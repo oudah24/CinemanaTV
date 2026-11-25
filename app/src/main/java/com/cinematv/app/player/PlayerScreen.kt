@@ -1,4 +1,5 @@
 @file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@file:kotlin.OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 
 package com.cinematv.app.player
 
