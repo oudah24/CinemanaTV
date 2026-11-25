@@ -34,14 +34,20 @@ interface CinemanaApi {
     @GET("categories")
     suspend fun categories(): List<Category>
 
+    /** Same call as the official app: type = "movies" | "series", year = "1900,<this year>", page from 0. */
     @GET("AdvancedSearch")
     suspend fun search(
         @Query("videoTitle") videoTitle: String?,
         @Query("staffTitle") staffTitle: String?,
-        @Query("type") type: String?,
+        @Query("type") type: String,
+        @Query(value = "year", encoded = true) year: String,
         @Query("page") page: Int,
         @Query("level") level: String,
     ): List<Video>
+
+    /** Title search used by the community TV app; merged in as a fallback. */
+    @GET("video/V/2/videoKind/{kind}/categoryNb/0/langNb/0/sortParam/desc/itemsPerPage/30/video_title_search/{q}")
+    suspend fun titleSearch(@Path("kind") kind: String, @Path("q") query: String): List<Video>
 
     @GET("allVideoInfo/id/{id}")
     suspend fun videoInfo(@Path("id") id: String): Video
@@ -108,6 +114,24 @@ interface AccountApi {
         @Field("refresh_token") refreshToken: String,
         @Field("scope") scope: String,
         @Field("grant_type") grantType: String = "refresh_token",
+    ): retrofit2.Response<TokenResponse>
+
+    /** OAuth device flow – the TV shows user_code, the Cinemana phone app approves it ("QR Login"). */
+    @FormUrlEncoded
+    @POST("core/connect/deviceauthorization")
+    suspend fun deviceAuthorization(
+        @Field("client_id") clientId: String,
+        @Field("client_secret") secret: String,
+        @Field("scope") scope: String,
+    ): retrofit2.Response<DeviceAuthResponse>
+
+    @FormUrlEncoded
+    @POST("core/connect/token")
+    suspend fun deviceToken(
+        @Field("client_id") clientId: String,
+        @Field("client_secret") secret: String,
+        @Field("device_code") deviceCode: String,
+        @Field("grant_type") grantType: String = "urn:ietf:params:oauth:grant-type:device_code",
     ): retrofit2.Response<TokenResponse>
 
     @GET("core/connect/userinfo")

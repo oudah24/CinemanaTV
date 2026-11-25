@@ -40,8 +40,34 @@ class CinemanaRepository(
 
     suspend fun categories(): List<Category> = runCatching { api.categories() }.getOrDefault(emptyList())
 
-    suspend fun search(query: String, page: Int = 1): List<Video> =
-        api.search(query, null, null, page, level())
+    /**
+     * Runs the official AdvancedSearch for movies and series plus the title-search
+     * endpoint in parallel, then merges: exact/starts-with title matches first.
+     */
+    suspend fun search(query: String): List<Video> = coroutineScope {
+        val lvl = level()
+        val years = "1900," + java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val calls = listOf(
+            async { runCatching { api.search(query, null, "movies", years, 0, lvl) }.getOrDefault(emptyList()) },
+            async { runCatching { api.search(query, null, "series", years, 0, lvl) }.getOrDefault(emptyList()) },
+            async { runCatching { api.titleSearch("1", query) }.getOrDefault(emptyList()) },
+            async { runCatching { api.titleSearch("2", query) }.getOrDefault(emptyList()) },
+            // searching by actor / director name too
+            async { runCatching { api.search(null, query, "movies", years, 0, lvl) }.getOrDefault(emptyList()) },
+        )
+        val all = calls.flatMap { it.await() }.filter { !it.nb.isNullOrBlank() }.distinctBy { it.id }
+        val q = query.trim().lowercase()
+        fun score(v: Video): Int {
+            val titles = listOf(v.title(false), v.title(true), v.enTitle.orEmpty(), v.arTitle.orEmpty()).map { it.lowercase() }
+            return when {
+                titles.any { it == q } -> 0
+                titles.any { it.startsWith(q) } -> 1
+                titles.any { it.contains(q) } -> 2
+                else -> 3
+            }
+        }
+        all.sortedBy { score(it) }
+    }
 
     suspend fun info(id: String, force: Boolean = false): Video {
         if (!force) infoCache[id]?.let { return it }

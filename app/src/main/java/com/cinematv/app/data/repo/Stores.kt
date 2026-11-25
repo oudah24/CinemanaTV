@@ -24,6 +24,7 @@ data class Session(
     val expiresAt: Long,
     val userId: String,
     val displayName: String,
+    val clientId: String = "Cinemana.Mobile.Id",
 ) {
     val isExpired: Boolean get() = System.currentTimeMillis() > expiresAt - 60_000
 }
@@ -61,6 +62,7 @@ class Stores(private val context: Context) {
         val expires = longPreferencesKey("expires")
         val userId = stringPreferencesKey("user_id")
         val name = stringPreferencesKey("name")
+        val client = stringPreferencesKey("client")
         val deviceId = stringPreferencesKey("device_id")
         val level = stringPreferencesKey("level")
         val lang = stringPreferencesKey("lang")
@@ -74,7 +76,7 @@ class Stores(private val context: Context) {
     // ---------- session ----------
     val session: Flow<Session?> = context.prefs.data.map { p ->
         val a = p[K.access] ?: return@map null
-        Session(a, p[K.refresh].orEmpty(), p[K.expires] ?: 0, p[K.userId].orEmpty(), p[K.name].orEmpty())
+        Session(a, p[K.refresh].orEmpty(), p[K.expires] ?: 0, p[K.userId].orEmpty(), p[K.name].orEmpty(), p[K.client] ?: "Cinemana.Mobile.Id")
     }
 
     /** Cached copy for the OkHttp interceptor (which cannot suspend). */
@@ -84,11 +86,11 @@ class Stores(private val context: Context) {
     suspend fun saveSession(s: Session?) {
         context.prefs.edit { p ->
             if (s == null) {
-                listOf(K.access, K.refresh, K.userId, K.name).forEach { p.remove(it) }
+                listOf(K.access, K.refresh, K.userId, K.name, K.client).forEach { p.remove(it) }
                 p.remove(K.expires)
             } else {
                 p[K.access] = s.accessToken; p[K.refresh] = s.refreshToken
-                p[K.expires] = s.expiresAt; p[K.userId] = s.userId; p[K.name] = s.displayName
+                p[K.expires] = s.expiresAt; p[K.userId] = s.userId; p[K.name] = s.displayName; p[K.client] = s.clientId
             }
         }
         cachedSession = s

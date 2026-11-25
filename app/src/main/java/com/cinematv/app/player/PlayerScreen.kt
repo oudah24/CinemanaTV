@@ -80,7 +80,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
 
     val remainingMs = (ui.durationMs - ui.positionMs).coerceAtLeast(0)
     val showNext = ui.next != null && ui.durationMs > 0 && (remainingMs <= 25_000 || ui.ended) && !ui.loading
-    val showSkip = ui.skipRange != null && menu == null && !showNext
+    val showSkip = ui.skipRange != null && menu == null && !showNext && ui.error == null && !ui.loading
 
     // clock for "peek" seek bar
     LaunchedEffect(Unit) { while (true) { now.longValue = System.currentTimeMillis(); delay(250) } }

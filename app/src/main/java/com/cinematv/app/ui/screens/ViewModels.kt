@@ -168,9 +168,18 @@ class DetailsViewModel(private val id: String) : ViewModel() {
     }
 }
 
+sealed interface DeviceUi {
+    data object Idle : DeviceUi
+    data object Starting : DeviceUi
+    data class Code(val code: String, val expiresAt: Long, val message: String? = null) : DeviceUi
+    data class Unavailable(val message: String, val unsupported: Boolean) : DeviceUi
+}
+
 class LoginViewModel : ViewModel() {
     val busy = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
+    val device = MutableStateFlow<DeviceUi>(DeviceUi.Idle)
+    private var pollJob: Job? = null
 
     fun login(user: String, pass: String, onDone: () -> Unit) {
         if (user.isBlank() || pass.isBlank()) { error.value = "Enter your Shabakaty username and password"; return }
@@ -182,4 +191,35 @@ class LoginViewModel : ViewModel() {
             busy.value = false
         }
     }
+
+    /** Starts the phone ("QR Login") sign-in and polls until the phone approves it. */
+    fun startDevice(onDone: () -> Unit) {
+        pollJob?.cancel()
+        pollJob = viewModelScope.launch {
+            device.value = DeviceUi.Starting
+            val dc = app.auth.startDeviceLogin().getOrElse { e ->
+                device.value = DeviceUi.Unavailable(
+                    if (e is com.cinematv.app.data.repo.DeviceLoginUnsupported) e.message.orEmpty() else e.friendly(),
+                    unsupported = e is com.cinematv.app.data.repo.DeviceLoginUnsupported,
+                )
+                return@launch
+            }
+            device.value = DeviceUi.Code(dc.userCode, dc.expiresAt)
+            var interval = dc.intervalMs
+            while (System.currentTimeMillis() < dc.expiresAt) {
+                delay(interval)
+                when (val r = app.auth.pollDevice(dc)) {
+                    com.cinematv.app.data.repo.DevicePoll.Pending -> Unit
+                    com.cinematv.app.data.repo.DevicePoll.SlowDown -> interval += 5_000
+                    com.cinematv.app.data.repo.DevicePoll.Done -> { onDone(); return@launch }
+                    is com.cinematv.app.data.repo.DevicePoll.Failed -> {
+                        device.value = DeviceUi.Code(dc.userCode, dc.expiresAt, r.message); return@launch
+                    }
+                }
+            }
+            device.value = DeviceUi.Code(dc.userCode, dc.expiresAt, "The code expired. Get a new one.")
+        }
+    }
+
+    fun stopDevice() { pollJob?.cancel(); device.value = DeviceUi.Idle }
 }

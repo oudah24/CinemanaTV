@@ -18,20 +18,29 @@ object Endpoints {
     const val CINEMANA = "https://cinemana.shabakaty.cc/api/android/"
     const val ACCOUNT = "https://account.shabakaty.cc/"
 
+    /** OAuth clients used by Cinemana's own apps (password sign-in). */
+    val PASSWORD_CLIENTS = listOf(OAuthClient("Cinemana.Mobile.Id"), OAuthClient("Shabakaty.Mobile"))
+
     /**
-     * OAuth client used by Cinemana's own apps ("Cinemana.Mobile.Id:secret", base64).
-     * The second one is the client id used by the newer Shabakaty mobile app; it is
-     * tried automatically if the first one is ever rejected.
+     * Candidates for the TV "QR login" (OAuth device flow). Shabakaty's own TV apps
+     * (Cinemana Leanback / shstore.com/CTV) use it; their exact client id isn't public,
+     * so these are tried in order until the identity server accepts one.
      */
-    val CLIENTS = listOf(
-        "Basic Q2luZW1hbmEuTW9iaWxlLklkOnNlY3JldA==",
-        "Basic " + android.util.Base64.encodeToString("Shabakaty.Mobile:secret".toByteArray(), android.util.Base64.NO_WRAP),
-    )
+    val DEVICE_CLIENTS = listOf(
+        "Cinemana.Leanback.Id", "Cinemana.Leanback", "Cinemana.TV.Id", "Cinemana.Tv.Id", "Cinemana.TV",
+        "Cinemana.CTV.Id", "Cinemana.CTV", "Cinemana.SmartTV.Id", "Cinemana.SmartTv.Id", "Shabakaty.TV",
+        "Shabakaty.Tv", "Cinemana.Web.Id", "Cinemana.Mobile.Id", "Shabakaty.Mobile",
+    ).map { OAuthClient(it) }
     const val SCOPE = "openid email offline_access earthlink.profile"
 
     /** Same User-Agent shape as the official app so the backend treats us like it. */
     val USER_AGENT: String =
         "Android ${Build.VERSION.RELEASE}; Cinemana 5.3.4; ${Build.MANUFACTURER} ${Build.MODEL}"
+}
+
+data class OAuthClient(val id: String, val secret: String = "secret") {
+    val basic: String
+        get() = "Basic " + android.util.Base64.encodeToString("$id:$secret".toByteArray(), android.util.Base64.NO_WRAP)
 }
 
 class Network(private val stores: Stores, private val refresher: suspend () -> Boolean) {

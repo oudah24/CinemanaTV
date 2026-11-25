@@ -5,25 +5,39 @@ import com.cinematv.app.data.model.TokenResponse
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+data class DeviceCode(
+    val client: OAuthClient,
+    val deviceCode: String,
+    val userCode: String,
+    val expiresAt: Long,
+    val intervalMs: Long,
+)
+
+sealed interface DevicePoll {
+    data object Pending : DevicePoll
+    data object SlowDown : DevicePoll
+    data object Done : DevicePoll
+    data class Failed(val message: String) : DevicePoll
+}
+
+class DeviceLoginUnsupported : Exception("QR sign-in isn't enabled for this app on Shabakaty's servers")
+
 class AuthRepository(private val stores: Stores) {
     lateinit var network: Network
     private val mutex = Mutex()
-    private var clientIndex = 0
 
     val session get() = stores.session
     val isLoggedIn: Boolean get() = stores.cachedSession != null
 
+    // ------------------------------------------------------------ username / password
     suspend fun login(username: String, password: String): Result<Unit> = runCatching {
         var lastError = "Login failed"
-        for ((i, client) in Endpoints.CLIENTS.withIndex()) {
-            val resp = network.account.passwordToken(client, username.trim(), password, Endpoints.SCOPE)
+        for (client in Endpoints.PASSWORD_CLIENTS) {
+            val resp = network.account.passwordToken(client.basic, username.trim(), password, Endpoints.SCOPE)
             val body = resp.body()
             if (resp.isSuccessful && body?.accessToken != null) {
-                clientIndex = i
-                persist(body, fallbackName = username.trim())
-                runCatching {
-                    network.cinemana.registerDevice(stores.deviceId(), "${Build.MANUFACTURER} ${Build.MODEL}", "")
-                }
+                persist(body, fallbackName = username.trim(), clientId = client.id)
+                registerDevice()
                 return@runCatching
             }
             val err = resp.errorBody()?.string().orEmpty()
@@ -32,11 +46,58 @@ class AuthRepository(private val stores: Stores) {
                 err.contains("invalid_client") -> "Login service rejected this app (client)"
                 else -> "Login failed (HTTP ${resp.code()})"
             }
-            if (!err.contains("invalid_client")) break   // only try the next client id for client errors
+            if (!err.contains("invalid_client")) break
         }
         throw IllegalStateException(lastError)
     }
 
+    // ------------------------------------------------------------ QR / phone sign-in (device flow)
+    private var workingDeviceClient: OAuthClient? = null
+
+    suspend fun startDeviceLogin(): Result<DeviceCode> = runCatching {
+        val scopes = listOf(Endpoints.SCOPE, "openid offline_access earthlink.profile", "openid offline_access")
+        val candidates = listOfNotNull(workingDeviceClient) + Endpoints.DEVICE_CLIENTS
+        for (client in candidates.distinct()) {
+            for (scope in scopes) {
+                val r = network.account.deviceAuthorization(client.id, client.secret, scope)
+                val b = r.body()
+                if (r.isSuccessful && b?.deviceCode != null && b.userCode != null) {
+                    workingDeviceClient = client
+                    return@runCatching DeviceCode(
+                        client = client,
+                        deviceCode = b.deviceCode,
+                        userCode = b.userCode,
+                        expiresAt = System.currentTimeMillis() + (b.expiresIn ?: 300) * 1000,
+                        intervalMs = ((b.interval ?: 5).coerceAtLeast(2)) * 1000,
+                    )
+                }
+                val err = r.errorBody()?.string().orEmpty()
+                if (!err.contains("invalid_scope")) break   // client unknown / not allowed → try next client
+            }
+        }
+        throw DeviceLoginUnsupported()
+    }
+
+    suspend fun pollDevice(dc: DeviceCode): DevicePoll {
+        val r = runCatching { network.account.deviceToken(dc.client.id, dc.client.secret, dc.deviceCode) }.getOrNull()
+            ?: return DevicePoll.Pending
+        val b = r.body()
+        if (r.isSuccessful && b?.accessToken != null) {
+            persist(b, fallbackName = "Shabakaty user", clientId = dc.client.id)
+            registerDevice()
+            return DevicePoll.Done
+        }
+        val err = r.errorBody()?.string().orEmpty()
+        return when {
+            err.contains("authorization_pending") -> DevicePoll.Pending
+            err.contains("slow_down") -> DevicePoll.SlowDown
+            err.contains("expired_token") -> DevicePoll.Failed("The code expired. Get a new one.")
+            err.contains("access_denied") -> DevicePoll.Failed("Sign-in was declined on the phone.")
+            else -> DevicePoll.Failed("Sign-in failed (HTTP ${r.code()})")
+        }
+    }
+
+    // ------------------------------------------------------------ tokens
     /** Called by the OkHttp authenticator and before requests when the token is close to expiry. */
     suspend fun refresh(): Boolean {
         return mutex.withLock { refreshLocked() }
@@ -45,12 +106,13 @@ class AuthRepository(private val stores: Stores) {
     private suspend fun refreshLocked(): Boolean {
         val s = stores.cachedSession ?: return false
         if (s.refreshToken.isBlank()) return false
+        val client = OAuthClient(s.clientId)
         val resp = runCatching {
-            network.account.refreshToken(Endpoints.CLIENTS[clientIndex], s.refreshToken, Endpoints.SCOPE)
+            network.account.refreshToken(client.basic, s.refreshToken, Endpoints.SCOPE)
         }.getOrNull() ?: return false
         val body = resp.body()
         return if (resp.isSuccessful && body?.accessToken != null) {
-            persist(body, fallbackName = s.displayName, keepUserId = s.userId)
+            persist(body, fallbackName = s.displayName, keepUserId = s.userId, clientId = s.clientId)
             true
         } else {
             if (resp.code() == 400 || resp.code() == 401) stores.saveSession(null) // refresh token revoked
@@ -68,11 +130,17 @@ class AuthRepository(private val stores: Stores) {
         stores.saveSession(null)
     }
 
-    private suspend fun persist(t: TokenResponse, fallbackName: String, keepUserId: String? = null) {
+    private suspend fun registerDevice() {
+        runCatching {
+            network.cinemana.registerDevice(stores.deviceId(), "${Build.MANUFACTURER} ${Build.MODEL}", "")
+        }
+    }
+
+    private suspend fun persist(t: TokenResponse, fallbackName: String, clientId: String, keepUserId: String? = null) {
         val access = t.accessToken!!
         val info = runCatching { network.account.userInfo("Bearer $access") }.getOrNull()
         val userId = info?.sub ?: keepUserId ?: jwtSub(access).orEmpty()
-        val name = info?.firstName ?: info?.name ?: info?.username ?: fallbackName
+        val name = info?.firstName ?: info?.name ?: info?.username ?: info?.email ?: fallbackName
         stores.saveSession(
             Session(
                 accessToken = access,
@@ -80,6 +148,7 @@ class AuthRepository(private val stores: Stores) {
                 expiresAt = System.currentTimeMillis() + (t.expiresIn ?: 3600) * 1000,
                 userId = userId,
                 displayName = name,
+                clientId = clientId,
             )
         )
     }

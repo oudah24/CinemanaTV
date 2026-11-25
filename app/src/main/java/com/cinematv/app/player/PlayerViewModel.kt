@@ -10,6 +10,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -58,7 +59,12 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     private val repo = app.repo
 
     val player: ExoPlayer = ExoPlayer.Builder(app)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(app.network.mediaHttp)))
+        .setMediaSourceFactory(
+            DefaultMediaSourceFactory(
+                // DefaultDataSource handles file:// (our cached subtitles) and delegates http(s) to OkHttp.
+                DefaultDataSource.Factory(app, OkHttpDataSource.Factory(app.network.mediaHttp))
+            )
+        )
         .setSeekBackIncrementMs(10_000)
         .setSeekForwardIncrementMs(10_000)
         .build()
@@ -70,6 +76,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     private var episodes: List<Video> = emptyList()
     private var seriesRoot: Video? = null
     private var addedToHistory = false
+    private var subtitleFallbackTried = false
     private var ticker: Job? = null
     private var lastSaved = 0L
 
@@ -92,10 +99,17 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             override fun onPlayerError(error: PlaybackException) {
                 // Fall back to the next lower quality before giving up.
                 val s = _ui.value
-                if (s.streamIndex + 1 < s.streams.size) {
+                if (s.subtitleIndex >= 0 && !subtitleFallbackTried) {
+                    subtitleFallbackTried = true
+                    _ui.value = s.copy(subtitleIndex = -1)
+                    viewModelScope.launch { prepare(player.currentPosition, true) }
+                } else if (s.streamIndex + 1 < s.streams.size) {
                     switchStream(s.streamIndex + 1, keepPosition = true)
                 } else {
-                    _ui.value = s.copy(error = "Playback failed: ${error.errorCodeName}", loading = false)
+                    _ui.value = s.copy(
+                        error = "Playback failed: ${error.errorCodeName}" + (error.cause?.message?.let { "\n$it" } ?: ""),
+                        loading = false,
+                    )
                 }
             }
         })
@@ -106,6 +120,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         saveProgress(force = true)
         currentId = id
         addedToHistory = false
+        subtitleFallbackTried = false
         _ui.value = PlayerUi(loading = true)
         viewModelScope.launch {
             runCatching {
@@ -155,7 +170,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         val stream = s.streams.getOrNull(s.streamIndex) ?: return
         val sub = s.subtitles.getOrNull(s.subtitleIndex)
         val subUri = sub?.let { localSubtitle(it) }
-        val builder = MediaItem.Builder().setUri(stream.videoUrl)
+        val builder = MediaItem.Builder().setUri(cleanUrl(stream.videoUrl.orEmpty()))
         if (sub != null && subUri != null) {
             builder.setSubtitleConfigurations(
                 listOf(
@@ -193,7 +208,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         runCatching {
             val file = File(app.cacheDir, "subs/${sub.url.hashCode()}.${sub.extension.ifBlank { "srt" }}")
             if (!file.exists()) {
-                val bytes = app.network.mediaHttp.newCall(Request.Builder().url(sub.url).build()).execute().use { r ->
+                val bytes = app.network.mediaHttp.newCall(Request.Builder().url(cleanUrl(sub.url)).build()).execute().use { r ->
                     if (!r.isSuccessful) error("HTTP ${r.code}")
                     r.body!!.bytes()
                 }
@@ -201,7 +216,15 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 file.writeText(decodeSubtitle(bytes), Charsets.UTF_8)
             }
             Uri.fromFile(file)
-        }.getOrElse { Uri.parse(sub.url) }
+        }.getOrElse { Uri.parse(cleanUrl(sub.url)) }
+    }
+
+    /** Fixes URLs the API sometimes returns with spaces or without a scheme. */
+    private fun cleanUrl(raw: String): String {
+        var u = raw.trim().replace(" ", "%20")
+        if (u.startsWith("//")) u = "https:$u"
+        else if (!u.startsWith("http://") && !u.startsWith("https://") && !u.startsWith("file:")) u = "https://$u"
+        return u
     }
 
     private fun decodeSubtitle(bytes: ByteArray): String {
