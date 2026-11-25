@@ -1,0 +1,298 @@
+package com.cinematv.app.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.cinematv.app.CinemaApp
+import com.cinematv.app.data.model.UserListKind
+import com.cinematv.app.data.model.Video
+import com.cinematv.app.ui.components.*
+import com.cinematv.app.ui.theme.C
+
+// ------------------------------------------------------------------ shared grid
+
+@Composable
+fun VideoGrid(
+    items: List<Video>,
+    ar: Boolean,
+    progressOf: (String) -> Float?,
+    onClick: (Video) -> Unit,
+    modifier: Modifier = Modifier,
+    onNearEnd: () -> Unit = {},
+    header: (@Composable () -> Unit)? = null,
+) {
+    val state = rememberLazyGridState()
+    val count by rememberUpdatedState(items.size)
+    val nearEnd by rememberUpdatedState(onNearEnd)
+    LaunchedEffect(state) {
+        snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+            .collect { last -> if (count > 0 && last >= count - 12) nearEnd() }
+    }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(150.dp),
+        state = state,
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 12.dp, bottom = 48.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
+        items(items, key = { it.id }) { v ->
+            PosterCard(v, ar, progress = progressOf(v.id), onClick = { onClick(v) })
+        }
+    }
+}
+
+@Composable
+fun SectionTitle(text: String, sub: String? = null) {
+    Column(Modifier.padding(start = 48.dp, top = 32.dp, bottom = 8.dp)) {
+        Text(text, style = MaterialTheme.typography.headlineSmall)
+        sub?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    }
+}
+
+@Composable
+private fun EmptyState(text: String, action: (@Composable () -> Unit)? = null) {
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(16.dp))
+        action?.invoke()
+    }
+}
+
+/** Grid that pages through a loader (used for Movies/Series and "See all"). */
+@Composable
+fun PagedGrid(vm: PagedViewModel, appState: AppStateViewModel, openDetails: (String) -> Unit, header: (@Composable () -> Unit)? = null) {
+    val items by vm.items.collectAsStateWithLifecycle()
+    val st by vm.state.collectAsStateWithLifecycle()
+    val progress by appState.progress.collectAsStateWithLifecycle()
+    val settings by appState.settings.collectAsStateWithLifecycle()
+    when (val s = st) {
+        is Load.Loading -> Column { header?.invoke(); Loading() }
+        is Load.Err -> ErrorState(s.message) { vm.reload() }
+        is Load.Ok -> if (items.isEmpty()) Column { header?.invoke(); EmptyState("Nothing here yet") }
+        else VideoGrid(items, settings.preferArabicTitles, { progress[it]?.fraction }, { openDetails(it.id) },
+            onNearEnd = { vm.loadMore() }, header = header)
+    }
+}
+
+// ------------------------------------------------------------------ SEARCH
+
+@Composable
+fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
+    val vm: SearchViewModel = viewModel()
+    val query by vm.query.collectAsStateWithLifecycle()
+    val results by vm.results.collectAsStateWithLifecycle()
+    val settings by appState.settings.collectAsStateWithLifecycle()
+    val progress by appState.progress.collectAsStateWithLifecycle()
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+
+    Column(Modifier.fillMaxSize()) {
+        OutlinedTextField(
+            value = query, onValueChange = vm::onQuery, singleLine = true,
+            placeholder = { Text("Search movies, series, actors…") },
+            leadingIcon = { Icon(Icons.Default.Search, null) },
+            colors = tvTextFieldColors(),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { vm.onQuery(query) }),
+            modifier = Modifier.padding(start = 48.dp, top = 32.dp, end = 48.dp, bottom = 12.dp)
+                .fillMaxWidth(0.6f).focusRequester(focus),
+        )
+        when (val r = results) {
+            is Load.Loading -> Loading()
+            is Load.Err -> ErrorState(r.message) { vm.onQuery(query) }
+            is Load.Ok -> when {
+                query.isBlank() -> EmptyState("Type a title to search Cinemana")
+                r.data.isEmpty() -> EmptyState("No results for “$query”")
+                else -> VideoGrid(r.data, settings.preferArabicTitles, { progress[it]?.fraction }, { openDetails(it.id) })
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ BROWSE (movies / series)
+
+@Composable
+fun BrowseSection(kind: String, title: String, appState: AppStateViewModel, openDetails: (String) -> Unit) {
+    val vm: BrowseViewModel = viewModel(key = "browse_$kind") { BrowseViewModel(kind) }
+    val cats by vm.categories.collectAsStateWithLifecycle()
+    val selected by vm.selected.collectAsStateWithLifecycle()
+    val settings by appState.settings.collectAsStateWithLifecycle()
+    val ar = settings.preferArabicTitles
+    PagedGrid(vm.paged, appState, openDetails, header = {
+        Column {
+            Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, bottom = 12.dp))
+            if (cats.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                item { Chip("All", selected == "0") { vm.select("0") } }
+                items(cats.filter { !it.nb.isNullOrBlank() }.distinctBy { it.nb }, key = { it.nb!! }) { c ->
+                    val name = (if (ar) c.arTitle ?: c.enTitle else c.enTitle ?: c.arTitle).orEmpty()
+                    Chip(name, selected == c.nb) { vm.select(c.nb!!) }
+                }
+            }
+        }
+    })
+}
+
+// ------------------------------------------------------------------ "See all" for a home row
+
+@Composable
+fun GroupGridScreen(groupId: String, title: String, openDetails: (String) -> Unit) {
+    val appState: AppStateViewModel = viewModel()
+    val vm: PagedViewModel = viewModel(key = "group_$groupId") {
+        PagedViewModel({ p -> CinemaApp.instance.repo.groupPage(groupId, p) }, firstPage = 1)
+    }
+    Box(Modifier.fillMaxSize().background(C.Bg)) {
+        PagedGrid(vm, appState, openDetails, header = {
+            Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
+        })
+    }
+}
+
+// ------------------------------------------------------------------ server lists
+
+@Composable
+fun UserListSection(kind: UserListKind, title: String, appState: AppStateViewModel, openDetails: (String) -> Unit, signIn: () -> Unit) {
+    val session by appState.session.collectAsStateWithLifecycle()
+    if (session == null) {
+        EmptyState("Sign in to see your $title") { TvButton("Sign in", Icons.AutoMirrored.Filled.Login, primary = true, onClick = signIn) }
+        return
+    }
+    val vm: PagedViewModel = viewModel(key = "list_${kind.code}") {
+        PagedViewModel({ p -> if (p == 1) CinemaApp.instance.repo.userList(kind, maxPages = 10) else emptyList() })
+    }
+    LaunchedEffect(Unit) { vm.reload() }
+    PagedGrid(vm, appState, openDetails, header = {
+        Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
+    })
+}
+
+@Composable
+fun HistorySection(appState: AppStateViewModel, openDetails: (String) -> Unit, play: (String, Long) -> Unit, signIn: () -> Unit) {
+    val progress by appState.progress.collectAsStateWithLifecycle()
+    val inProgress = remember(progress) { progress.values.filter { it.isInProgress }.sortedByDescending { it.updatedAt } }
+    val session by appState.session.collectAsStateWithLifecycle()
+    if (session == null) {
+        Column(Modifier.fillMaxSize()) {
+            if (inProgress.isNotEmpty()) {
+                SectionTitle("History")
+                ContinueRow(inProgress) { play(it.videoId, -1) }
+            }
+            EmptyState("Sign in to sync your full watch history") {
+                TvButton("Sign in", Icons.AutoMirrored.Filled.Login, primary = true, onClick = signIn)
+            }
+        }
+        return
+    }
+    val vm: PagedViewModel = viewModel(key = "list_history") {
+        PagedViewModel({ p -> if (p == 1) CinemaApp.instance.repo.userList(UserListKind.WATCHED, maxPages = 10) else emptyList() })
+    }
+    LaunchedEffect(Unit) { vm.reload() }
+    PagedGrid(vm, appState, openDetails, header = {
+        Column {
+            Text("History", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
+            if (inProgress.isNotEmpty()) Box(Modifier.offset(x = (-48).dp)) { ContinueRow(inProgress) { play(it.videoId, -1) } }
+            Text("Watched", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 4.dp))
+        }
+    })
+}
+
+// ------------------------------------------------------------------ SETTINGS
+
+@Composable
+fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: () -> Unit) {
+    val s by appState.settings.collectAsStateWithLifecycle()
+    val session by appState.session.collectAsStateWithLifecycle()
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 48.dp, vertical = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(26.dp)) {
+        Text("Settings", style = MaterialTheme.typography.headlineSmall)
+
+        SettingBlock("Account") {
+            if (session != null) {
+                Text("Signed in as ${session!!.displayName}", style = MaterialTheme.typography.bodyLarge.copy(color = C.Text))
+                Spacer(Modifier.height(10.dp))
+                TvButton("Sign out", Icons.AutoMirrored.Filled.Logout) { appState.logout(signedOut) }
+            } else {
+                Text("Not signed in", style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(10.dp))
+                TvButton("Sign in", Icons.AutoMirrored.Filled.Login, primary = true, onClick = signIn)
+            }
+        }
+        SettingBlock("Content filter", "Same levels as the official app.") {
+            Options(listOf("0" to "Default", "1" to "All", "2" to "Family", "3" to "Kids"), s.parentalLevel) { v ->
+                appState.update { it.copy(parentalLevel = v) }
+            }
+        }
+        SettingBlock("Home rows language") {
+            Options(listOf("en" to "English", "ar" to "العربية"), s.contentLang) { v -> appState.update { it.copy(contentLang = v) } }
+        }
+        SettingBlock("Titles") {
+            Options(listOf("en" to "English titles", "ar" to "Arabic titles"), if (s.preferArabicTitles) "ar" else "en") { v ->
+                appState.update { it.copy(preferArabicTitles = v == "ar") }
+            }
+        }
+        SettingBlock("Subtitles") {
+            Options(listOf("on" to "On by default", "off" to "Off by default"), if (s.subtitlesEnabled) "on" else "off") { v ->
+                appState.update { it.copy(subtitlesEnabled = v == "on") }
+            }
+            Spacer(Modifier.height(12.dp))
+            Options(listOf("0.8" to "Small", "1.0" to "Medium", "1.3" to "Large", "1.6" to "Extra large"), s.subtitleScale.toString()) { v ->
+                appState.update { it.copy(subtitleScale = v.toFloat()) }
+            }
+        }
+        SettingBlock("Autoplay next episode") {
+            Options(listOf("on" to "On", "off" to "Off"), if (s.autoplayNext) "on" else "off") { v ->
+                appState.update { it.copy(autoplayNext = v == "on") }
+            }
+        }
+        Text(
+            "Unofficial client for cinemana.shabakaty.cc. Resume positions are stored on this TV; watch history, My List and favourites sync with your Shabakaty account.",
+            style = MaterialTheme.typography.labelMedium,
+        )
+    }
+}
+
+@Composable
+private fun SettingBlock(title: String, sub: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().background(C.Surface, RoundedCornerShape(14.dp)).padding(22.dp)) {
+        Text(title, style = MaterialTheme.typography.titleLarge)
+        sub?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        Spacer(Modifier.height(12.dp))
+        content()
+    }
+}
+
+@Composable
+private fun Options(options: List<Pair<String, String>>, selected: String, onPick: (String) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        options.forEach { (value, label) -> Chip(label, value == selected) { onPick(value) } }
+    }
+}

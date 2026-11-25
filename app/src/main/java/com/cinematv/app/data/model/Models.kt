@@ -1,0 +1,196 @@
+package com.cinematv.app.data.model
+
+import com.google.gson.JsonElement
+import com.google.gson.annotations.SerializedName
+
+/*
+ * Models mirror the JSON returned by https://cinemana.shabakaty.cc/api/android/
+ * (field names taken from the official app, v5.3.4).
+ *
+ * Every field is nullable: Gson bypasses Kotlin constructors, and the backend is
+ * not always consistent. Fields that are sometimes an object and sometimes an
+ * empty array (classic PHP behaviour) are kept as JsonElement and parsed by hand.
+ */
+
+data class Video(
+    @SerializedName("nb") val nb: String? = null,
+    @SerializedName("en_title") val enTitle: String? = null,
+    @SerializedName("ar_title") val arTitle: String? = null,
+    @SerializedName("custom_en_title") val customEnTitle: String? = null,
+    @SerializedName("custom_ar_title") val customArTitle: String? = null,
+    @SerializedName("en_content") val enContent: String? = null,
+    @SerializedName("ar_content") val arContent: String? = null,
+    @SerializedName("stars") val stars: String? = null,
+    @SerializedName("year") val year: String? = null,
+    @SerializedName("kind") val kind: String? = null,
+    @SerializedName("season") val season: String? = null,
+    @SerializedName("episodeNummer") val episodeNummer: String? = null,
+    @SerializedName("rootSeries") val rootSeries: String? = null,
+    @SerializedName("duration") val duration: String? = null,
+    @SerializedName("filmRating") val filmRating: String? = null,
+    @SerializedName("seriesRating") val seriesRating: String? = null,
+    @SerializedName("imgObjUrl") val imgObjUrl: String? = null,
+    @SerializedName("imgMediumThumbObjUrl") val imgMediumThumbObjUrl: String? = null,
+    @SerializedName("imgThumbObjUrl") val imgThumbObjUrl: String? = null,
+    @SerializedName("trailer") val trailer: String? = null,
+    @SerializedName("imdbUrlRef") val imdbUrlRef: String? = null,
+    @SerializedName("isSpecial") val isSpecial: String? = null,
+    @SerializedName("translations") val translations: JsonElement? = null,
+    @SerializedName("skippingDurations") val skippingDurations: JsonElement? = null,
+    @SerializedName("introSkipping") val introSkipping: JsonElement? = null,
+    @SerializedName("categories") val categories: JsonElement? = null,
+    @SerializedName("actorsInfo") val actorsInfo: JsonElement? = null,
+    @SerializedName("directorsInfo") val directorsInfo: JsonElement? = null,
+) {
+    val id: String get() = nb.orEmpty()
+    val isSeries: Boolean get() = kind == "2"
+
+    fun title(preferArabic: Boolean = false): String {
+        val en = customEnTitle?.takeIf { it.isNotBlank() } ?: enTitle?.takeIf { it.isNotBlank() }
+        val ar = customArTitle?.takeIf { it.isNotBlank() } ?: arTitle?.takeIf { it.isNotBlank() }
+        return (if (preferArabic) ar ?: en else en ?: ar).orEmpty()
+    }
+
+    fun description(preferArabic: Boolean = false): String {
+        val en = enContent?.takeIf { it.isNotBlank() }
+        val ar = arContent?.takeIf { it.isNotBlank() }
+        return (if (preferArabic) ar ?: en else en ?: ar).orEmpty()
+    }
+
+    val poster: String? get() = imgObjUrl ?: imgMediumThumbObjUrl ?: imgThumbObjUrl
+    val thumb: String? get() = imgMediumThumbObjUrl ?: imgObjUrl ?: imgThumbObjUrl
+    val rating: String? get() = (filmRating ?: seriesRating)?.takeIf { it.isNotBlank() && it != "0" }
+    val seasonNo: Int get() = season?.toIntOrNull() ?: 0
+    val episodeNo: Int get() = episodeNummer?.toIntOrNull() ?: 0
+
+    /** Duration in seconds when the API provides it (as "HH:MM:SS" or seconds). */
+    val durationSeconds: Long
+        get() {
+            val d = duration?.trim().orEmpty()
+            if (d.isEmpty()) return 0
+            d.toLongOrNull()?.let { return it }
+            val parts = d.split(":").mapNotNull { it.toLongOrNull() }
+            return parts.fold(0L) { acc, p -> acc * 60 + p }
+        }
+
+    val genres: List<String>
+        get() = runCatching {
+            categories?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { el ->
+                val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                (o.get("en_title")?.takeIf { !it.isJsonNull }?.asString
+                    ?: o.get("ar_title")?.takeIf { !it.isJsonNull }?.asString)
+            }
+        }.getOrNull().orEmpty()
+
+    val actors: List<String>
+        get() = runCatching {
+            actorsInfo?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { el ->
+                el.takeIf { it.isJsonObject }?.asJsonObject?.get("name")
+                    ?.takeIf { !it.isJsonNull }?.asString
+            }
+        }.getOrNull().orEmpty()
+
+    val subtitles: List<Subtitle>
+        get() = runCatching {
+            translations?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { el ->
+                val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                fun s(k: String) = o.get(k)?.takeIf { !it.isJsonNull }?.asString
+                val file = s("file") ?: return@mapNotNull null
+                Subtitle(
+                    name = s("name") ?: s("type") ?: "Subtitle",
+                    type = s("type").orEmpty(),
+                    extension = (s("extention") ?: file.substringAfterLast('.', "")).lowercase(),
+                    url = file,
+                )
+            }
+        }.getOrNull().orEmpty()
+
+    /** Intro / recap ranges (seconds) used for the "Skip intro" button. */
+    val skipRanges: List<LongRange>
+        get() = runCatching {
+            val out = mutableListOf<LongRange>()
+            skippingDurations?.takeIf { it.isJsonObject }?.asJsonObject?.let { o ->
+                val starts = o.get("start")?.takeIf { it.isJsonArray }?.asJsonArray
+                val ends = o.get("end")?.takeIf { it.isJsonArray }?.asJsonArray
+                if (starts != null && ends != null) {
+                    for (i in 0 until minOf(starts.size(), ends.size())) {
+                        val s = starts[i].asString.toDoubleOrNull()?.toLong() ?: continue
+                        val e = ends[i].asString.toDoubleOrNull()?.toLong() ?: continue
+                        if (e > s) out += s..e
+                    }
+                }
+            }
+            introSkipping?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { el ->
+                val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@forEach
+                val s = o.get("start")?.asString?.toDoubleOrNull()?.toLong()
+                val e = o.get("end")?.asString?.toDoubleOrNull()?.toLong()
+                if (s != null && e != null && e > s) out += s..e
+            }
+            out
+        }.getOrNull().orEmpty()
+}
+
+data class Subtitle(val name: String, val type: String, val extension: String, val url: String) {
+    val isArabic: Boolean get() = name.contains("ar", true) || type.contains("ar", true) || name.contains("عرب")
+}
+
+data class TranscodedFile(
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("resolution") val resolution: String? = null,
+    @SerializedName("videoUrl") val videoUrl: String? = null,
+    @SerializedName("container") val container: String? = null,
+    @SerializedName("transcoddedFileName") val fileName: String? = null,
+) {
+    val height: Int get() = resolution?.filter { it.isDigit() }?.toIntOrNull() ?: 0
+    val label: String get() = resolution?.takeIf { it.isNotBlank() } ?: name.orEmpty()
+}
+
+data class HomeGroups(@SerializedName("groups") val groups: List<VideoGroup>? = null)
+
+data class VideoGroup(
+    @SerializedName("groupsID") val groupsID: String? = null,
+    @SerializedName("title") val title: String? = null,
+    @SerializedName("hasPagination") val hasPagination: Int? = null,
+    @SerializedName("content") val content: List<Video>? = null,
+)
+
+data class UserList(
+    @SerializedName("data") val data: List<Video>? = null,
+    @SerializedName("status") val status: String? = null,
+)
+
+data class Category(
+    @SerializedName("nb") val nb: String? = null,
+    @SerializedName("en_title") val enTitle: String? = null,
+    @SerializedName("ar_title") val arTitle: String? = null,
+)
+
+data class ApiStatus(
+    @SerializedName("status") val status: String? = null,
+    @SerializedName("message") val message: String? = null,
+)
+
+data class TokenResponse(
+    @SerializedName("access_token") val accessToken: String? = null,
+    @SerializedName("refresh_token") val refreshToken: String? = null,
+    @SerializedName("expires_in") val expiresIn: Long? = null,
+    @SerializedName("token_type") val tokenType: String? = null,
+    @SerializedName("error") val error: String? = null,
+    @SerializedName("error_description") val errorDescription: String? = null,
+)
+
+data class UserInfo(
+    @SerializedName("sub") val sub: String? = null,
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("preferred_username") val username: String? = null,
+    @SerializedName("email") val email: String? = null,
+    @SerializedName("given_name") val firstName: String? = null,
+    @SerializedName("picture") val picture: String? = null,
+)
+
+/** Server-side user lists ("kind" values used by the official app). */
+enum class UserListKind(val code: String) {
+    WATCHED("1"),     // watch history
+    WATCH_LATER("2"), // "My List"
+    FAVORITES("3"),
+}

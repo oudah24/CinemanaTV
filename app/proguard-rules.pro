@@ -1,0 +1,13 @@
+# Gson models are read by reflection
+-keep class com.cinematv.app.data.model.** { *; }
+-keepattributes Signature, *Annotation*, InnerClasses, EnclosingMethod
+# Retrofit
+-keep,allowobfuscation,allowshrinking interface retrofit2.Call
+-keep,allowobfuscation,allowshrinking class retrofit2.Response
+-keep,allowobfuscation,allowshrinking class kotlin.coroutines.Continuation
+-keep interface com.cinematv.app.data.api.** { *; }
+-dontwarn okhttp3.**
+-dontwarn org.conscrypt.**
+-keep class com.cinematv.app.data.repo.ProgressEntry { *; }
+-keep,allowobfuscation,allowshrinking class com.google.gson.reflect.TypeToken
+-keep,allowobfuscation,allowshrinking class * extends com.google.gson.reflect.TypeToken

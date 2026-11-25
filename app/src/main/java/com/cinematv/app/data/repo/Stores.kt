@@ -1,0 +1,159 @@
+package com.cinematv.app.data.repo
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.runBlocking
+
+private val Context.prefs: DataStore<Preferences> by preferencesDataStore(name = "cinema_tv")
+
+data class Session(
+    val accessToken: String,
+    val refreshToken: String,
+    val expiresAt: Long,
+    val userId: String,
+    val displayName: String,
+) {
+    val isExpired: Boolean get() = System.currentTimeMillis() > expiresAt - 60_000
+}
+
+data class AppSettings(
+    val parentalLevel: String = "0",     // 0 default, 1 all, 2 family, 3 kids (same as official app)
+    val contentLang: String = "en",      // language for home rows: "en" or "ar"
+    val preferArabicTitles: Boolean = false,
+    val subtitlesEnabled: Boolean = true,
+    val subtitleScale: Float = 1.0f,
+    val autoplayNext: Boolean = true,
+)
+
+data class ProgressEntry(
+    val videoId: String = "",
+    val positionMs: Long = 0,
+    val durationMs: Long = 0,
+    val updatedAt: Long = 0,
+    val title: String = "",
+    val image: String? = null,
+    val seriesId: String? = null,     // root series id when this is an episode
+    val season: Int = 0,
+    val episode: Int = 0,
+) {
+    val fraction: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    val isInProgress: Boolean get() = durationMs > 0 && positionMs > 30_000 && fraction < 0.93f
+}
+
+class Stores(private val context: Context) {
+    private val gson = Gson()
+
+    private object K {
+        val access = stringPreferencesKey("access")
+        val refresh = stringPreferencesKey("refresh")
+        val expires = longPreferencesKey("expires")
+        val userId = stringPreferencesKey("user_id")
+        val name = stringPreferencesKey("name")
+        val deviceId = stringPreferencesKey("device_id")
+        val level = stringPreferencesKey("level")
+        val lang = stringPreferencesKey("lang")
+        val arTitles = booleanPreferencesKey("ar_titles")
+        val subs = booleanPreferencesKey("subs")
+        val subScale = floatPreferencesKey("sub_scale")
+        val autoplay = booleanPreferencesKey("autoplay")
+        val progress = stringPreferencesKey("progress")
+    }
+
+    // ---------- session ----------
+    val session: Flow<Session?> = context.prefs.data.map { p ->
+        val a = p[K.access] ?: return@map null
+        Session(a, p[K.refresh].orEmpty(), p[K.expires] ?: 0, p[K.userId].orEmpty(), p[K.name].orEmpty())
+    }
+
+    /** Cached copy for the OkHttp interceptor (which cannot suspend). */
+    @Volatile var cachedSession: Session? = runBlocking { session.first() }
+        private set
+
+    suspend fun saveSession(s: Session?) {
+        context.prefs.edit { p ->
+            if (s == null) {
+                listOf(K.access, K.refresh, K.userId, K.name).forEach { p.remove(it) }
+                p.remove(K.expires)
+            } else {
+                p[K.access] = s.accessToken; p[K.refresh] = s.refreshToken
+                p[K.expires] = s.expiresAt; p[K.userId] = s.userId; p[K.name] = s.displayName
+            }
+        }
+        cachedSession = s
+    }
+
+    suspend fun deviceId(): String {
+        val existing = context.prefs.data.first()[K.deviceId]
+        if (existing != null) return existing
+        val id = java.util.UUID.randomUUID().toString()
+        context.prefs.edit { it[K.deviceId] = id }
+        return id
+    }
+
+    // ---------- settings ----------
+    val settings: Flow<AppSettings> = context.prefs.data.map { p ->
+        AppSettings(
+            parentalLevel = p[K.level] ?: "0",
+            contentLang = p[K.lang] ?: "en",
+            preferArabicTitles = p[K.arTitles] ?: false,
+            subtitlesEnabled = p[K.subs] ?: true,
+            subtitleScale = p[K.subScale] ?: 1.0f,
+            autoplayNext = p[K.autoplay] ?: true,
+        )
+    }
+
+    suspend fun currentSettings(): AppSettings = settings.first()
+
+    suspend fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        val n = transform(currentSettings())
+        context.prefs.edit { p ->
+            p[K.level] = n.parentalLevel; p[K.lang] = n.contentLang
+            p[K.arTitles] = n.preferArabicTitles; p[K.subs] = n.subtitlesEnabled
+            p[K.subScale] = n.subtitleScale; p[K.autoplay] = n.autoplayNext
+        }
+    }
+
+    // ---------- playback progress (kept on-device; the API has no resume-point endpoint) ----------
+    private val progressType = object : TypeToken<Map<String, ProgressEntry>>() {}.type
+
+    val progress: Flow<Map<String, ProgressEntry>> = context.prefs.data.map { p ->
+        p[K.progress]?.let { runCatching { gson.fromJson<Map<String, ProgressEntry>>(it, progressType) }.getOrNull() }
+            ?: emptyMap()
+    }
+
+    suspend fun progressFor(videoId: String): ProgressEntry? = progress.first()[videoId]
+
+    suspend fun saveProgress(entry: ProgressEntry) {
+        context.prefs.edit { p ->
+            val map = p[K.progress]?.let {
+                runCatching { gson.fromJson<Map<String, ProgressEntry>>(it, progressType) }.getOrNull()
+            }?.toMutableMap() ?: mutableMapOf()
+            map[entry.videoId] = entry
+            // keep the 300 most recent entries
+            val trimmed = map.values.sortedByDescending { it.updatedAt }.take(300).associateBy { it.videoId }
+            p[K.progress] = gson.toJson(trimmed)
+        }
+    }
+
+    suspend fun clearProgress(videoId: String) {
+        context.prefs.edit { p ->
+            val map = p[K.progress]?.let {
+                runCatching { gson.fromJson<Map<String, ProgressEntry>>(it, progressType) }.getOrNull()
+            }?.toMutableMap() ?: return@edit
+            map.remove(videoId)
+            p[K.progress] = gson.toJson(map)
+        }
+    }
+}
