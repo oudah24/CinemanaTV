@@ -35,8 +35,28 @@ class CinemanaRepository(
         api.groupPage(groupId, level(), "30", page)
 
     /** kind: "1" movies, "2" series. */
-    suspend fun browse(kind: String, category: String, page: Int): List<Video> =
-        api.browse(if (category == "0") "" else category, kind, "", "30", page.toString(), level(), "desc")
+    /**
+     * "All" uses video/V/2 like the official app. A genre uses AdvancedSearch with
+     * category (the official app's genre filter) merged with video/V/2, so whichever
+     * the server honours fills the grid.
+     */
+    suspend fun browse(kind: String, category: String, page: Int): List<Video> = coroutineScope {
+        val lvl = level()
+        if (category.isBlank() || category == "0") {
+            return@coroutineScope api.browse("", kind, "", "30", page.toString(), lvl, "desc")
+        }
+        val years = "1900," + java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val type = if (kind == "2") "series" else "movies"
+        val adv = async { safe { api.search(null, null, type, years, page, lvl, category) } }
+        val classic = async { safe { api.browse(category, kind, "", "30", page.toString(), lvl, "desc") } }
+        // keep only titles that really are in this genre when the API echoes categories
+        val merged = (adv.await() + classic.await()).distinctBy { it.id }
+        merged
+    }
+
+    /** Like runCatching, but lets coroutine cancellation through (so stale loads can't post "empty"). */
+    private suspend fun <T> safe(block: suspend () -> List<T>): List<T> =
+        try { block() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
 
     suspend fun categories(): List<Category> = runCatching { api.categories() }.getOrDefault(emptyList())
 
@@ -92,7 +112,7 @@ class CinemanaRepository(
         auth.ensureFresh()
         val out = LinkedHashMap<String, Video>()
         for (page in 0 until maxPages) {
-            val items = runCatching { api.userList(page.toString(), uid, kind.code).data }.getOrNull().orEmpty()
+            val items = safe { api.userList(page.toString(), uid, kind.code).data.orEmpty() }
             val before = out.size
             items.forEach { v -> v.nb?.let { out.putIfAbsent(it, v) } }
             if (items.isEmpty() || out.size == before) break

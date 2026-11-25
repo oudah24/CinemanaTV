@@ -10,6 +10,7 @@ import com.cinematv.app.data.repo.AppSettings
 import com.cinematv.app.data.repo.ProgressEntry
 import com.cinematv.app.data.repo.Row
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -72,26 +73,64 @@ class PagedViewModel(private val loader: suspend (page: Int) -> List<Video>, pri
     private var page = firstPage
     private var end = false
     private var job: Job? = null
+    private var generation = 0   // results from an older (cancelled) load are ignored
 
     init { loadMore() }
 
     fun loadMore() {
         if (end || job?.isActive == true) return
+        val gen = generation
         job = viewModelScope.launch {
-            runCatching { loader(page) }.onSuccess { list ->
+            try {
+                val list = loader(page)
+                if (gen != generation) return@launch
                 val known = _items.value.map { it.id }.toHashSet()
                 val fresh = list.filter { !it.nb.isNullOrBlank() && it.id !in known }
                 if (fresh.isEmpty()) end = true
                 _items.value = _items.value + fresh
                 page++
                 _state.value = Load.Ok(Unit)
-            }.onFailure {
-                if (_items.value.isEmpty()) _state.value = Load.Err(it.friendly()) else end = true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (gen != generation) return@launch
+                if (_items.value.isEmpty()) _state.value = Load.Err(e.friendly()) else end = true
             }
         }
     }
 
-    fun reload() { page = firstPage; end = false; _items.value = emptyList(); _state.value = Load.Loading; job?.cancel(); job = null; loadMore() }
+    /** Reload while keeping what's on screen until fresh data arrives (no flash of "empty"). */
+    fun reload() {
+        generation++
+        job?.cancel(); job = null
+        page = firstPage; end = false
+        if (_items.value.isEmpty()) _state.value = Load.Loading
+        val gen = generation
+        job = viewModelScope.launch {
+            try {
+                val list = loader(page)
+                if (gen != generation) return@launch
+                _items.value = list.filter { !it.nb.isNullOrBlank() }.distinctBy { it.id }
+                end = _items.value.isEmpty()
+                page++
+                _state.value = Load.Ok(Unit)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (gen != generation) return@launch
+                if (_items.value.isEmpty()) _state.value = Load.Err(e.friendly())
+            }
+        }
+    }
+
+    /** For filters (genres): clear immediately and show the spinner. */
+    fun resetAndLoad() {
+        generation++
+        job?.cancel(); job = null
+        page = firstPage; end = false
+        _items.value = emptyList(); _state.value = Load.Loading
+        loadMore()
+    }
 }
 
 class SearchViewModel : ViewModel() {
@@ -122,49 +161,76 @@ class BrowseViewModel(val kind: String) : ViewModel() {
     init { viewModelScope.launch { categories.value = app.repo.categories() } }
 
     fun select(cat: String) {
+        if (cat == selected.value) return
         selected.value = cat
-        paged.reload()
+        paged.resetAndLoad()
     }
 }
 
 data class DetailsState(
-    val video: Video,
+    val video: Video,                       // the show (or movie) being displayed
     val episodes: List<Video> = emptyList(),
     val inMyList: Boolean = false,
     val favorite: Boolean = false,
+    val focusEpisodeId: String? = null,     // set when the user opened a specific episode (e.g. from History)
+    val watchedIds: Set<String> = emptySet(),
 )
 
 class DetailsViewModel(private val id: String) : ViewModel() {
     private val _state = MutableStateFlow<Load<DetailsState>>(Load.Loading)
     val state: StateFlow<Load<DetailsState>> = _state
-    val selectedSeason = MutableStateFlow(0)
+    val selectedSeason = MutableStateFlow(-1)
 
     init { load() }
 
     fun load() = viewModelScope.launch {
-        _state.value = Load.Loading
-        runCatching {
+        if (_state.value !is Load.Ok) _state.value = Load.Loading
+        try {
             val v = app.repo.info(id)
-            val root = v.rootSeries?.takeIf { it.isNotBlank() && it != "0" } ?: v.id
-            val eps = if (v.isSeries) runCatching { app.repo.episodes(root) }.getOrDefault(emptyList()) else emptyList()
-            DetailsState(v, eps)
-        }.onSuccess { st ->
-            _state.value = Load.Ok(st)
-            selectedSeason.value = st.episodes.firstOrNull()?.seasonNo ?: 0
-            // list membership is fetched afterwards so the page shows instantly
-            val myList = runCatching { app.repo.isInList(UserListKind.WATCH_LATER, id) }.getOrDefault(false)
-            val fav = runCatching { app.repo.isInList(UserListKind.FAVORITES, id) }.getOrDefault(false)
-            (_state.value as? Load.Ok<DetailsState>)?.let { _state.value = Load.Ok(it.data.copy(inMyList = myList, favorite = fav)) }
-        }.onFailure { _state.value = Load.Err(it.friendly()) }
+            val rootId = v.rootSeries?.takeIf { it.isNotBlank() && it != "0" }
+            val isEpisode = rootId != null && rootId != v.id
+            val show = if (isEpisode) runCatching { app.repo.info(rootId!!) }.getOrDefault(v) else v
+            val series = v.isSeries || show.isSeries || isEpisode
+            val eps = if (series) runCatching { app.repo.episodes(rootId ?: v.id) }.getOrDefault(emptyList()) else emptyList()
+            val focusEp = if (isEpisode) v.id else null
+            _state.value = Load.Ok(DetailsState(show, eps, focusEpisodeId = focusEp))
+            if (selectedSeason.value < 0) {
+                selectedSeason.value = eps.firstOrNull { it.id == focusEp }?.seasonNo ?: eps.firstOrNull()?.seasonNo ?: 0
+            }
+            // Lists are fetched afterwards so the page shows instantly.
+            val showId = show.id
+            val lists = kotlinx.coroutines.coroutineScope {
+                val myList = async { runCatching { app.repo.userList(UserListKind.WATCH_LATER, 3) }.getOrDefault(emptyList()) }
+                val fav = async { runCatching { app.repo.userList(UserListKind.FAVORITES, 3) }.getOrDefault(emptyList()) }
+                val watched = async { runCatching { app.repo.userList(UserListKind.WATCHED, 6) }.getOrDefault(emptyList()) }
+                Triple(myList.await(), fav.await(), watched.await())
+            }
+            (_state.value as? Load.Ok<DetailsState>)?.let { cur ->
+                _state.value = Load.Ok(
+                    cur.data.copy(
+                        inMyList = lists.first.any { it.id == showId },
+                        favorite = lists.second.any { it.id == showId },
+                        watchedIds = lists.third.map { it.id }.toSet(),
+                    )
+                )
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (_state.value !is Load.Ok) _state.value = Load.Err(e.friendly())
+        }
     }
 
     fun toggle(kind: UserListKind) = viewModelScope.launch {
         val cur = (_state.value as? Load.Ok<DetailsState>)?.data ?: return@launch
+        val showId = cur.video.id
         val on = if (kind == UserListKind.WATCH_LATER) cur.inMyList else cur.favorite
-        val ok = if (on) app.repo.removeFrom(kind, id) else app.repo.addTo(kind, id)
-        if (ok) _state.value = Load.Ok(
-            if (kind == UserListKind.WATCH_LATER) cur.copy(inMyList = !on) else cur.copy(favorite = !on)
-        )
+        // optimistic update, reverted if the server call fails
+        _state.value = Load.Ok(if (kind == UserListKind.WATCH_LATER) cur.copy(inMyList = !on) else cur.copy(favorite = !on))
+        val ok = if (on) app.repo.removeFrom(kind, showId) else app.repo.addTo(kind, showId)
+        if (!ok) (_state.value as? Load.Ok<DetailsState>)?.let { now ->
+            _state.value = Load.Ok(if (kind == UserListKind.WATCH_LATER) now.data.copy(inMyList = on) else now.data.copy(favorite = on))
+        }
     }
 }
 

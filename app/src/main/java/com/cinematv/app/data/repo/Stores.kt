@@ -40,6 +40,7 @@ data class AppSettings(
     val subLineSpacing: Float = 1.25f,   // line height multiplier
     val subColor: String = "white",      // white | yellow
     val subLift: Float = 0f,             // extra distance from the bottom, as a fraction of screen height
+    val subFont: String = "default",     // default | tajawal | almarai | plex
 )
 
 data class ProgressEntry(
@@ -78,6 +79,7 @@ class Stores(private val context: Context) {
         val subLine = floatPreferencesKey("sub_line")
         val subColor = stringPreferencesKey("sub_color")
         val subLift = floatPreferencesKey("sub_lift")
+        val subFont = stringPreferencesKey("sub_font")
         val progress = stringPreferencesKey("progress")
     }
 
@@ -125,6 +127,7 @@ class Stores(private val context: Context) {
             subLineSpacing = p[K.subLine] ?: 1.25f,
             subColor = p[K.subColor] ?: "white",
             subLift = p[K.subLift] ?: 0f,
+            subFont = p[K.subFont] ?: "default",
         )
     }
 
@@ -137,7 +140,7 @@ class Stores(private val context: Context) {
             p[K.arTitles] = n.preferArabicTitles; p[K.subs] = n.subtitlesEnabled
             p[K.subScale] = n.subtitleScale; p[K.autoplay] = n.autoplayNext
             p[K.subBg] = n.subBgOpacity; p[K.subLine] = n.subLineSpacing
-            p[K.subColor] = n.subColor; p[K.subLift] = n.subLift
+            p[K.subColor] = n.subColor; p[K.subLift] = n.subLift; p[K.subFont] = n.subFont
         }
     }
 

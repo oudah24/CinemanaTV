@@ -1,40 +1,51 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.cinematv.app.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
+import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,10 +53,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.cinematv.app.data.model.UserListKind
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.data.repo.ProgressEntry
 import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.C
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val railItems = listOf(
     RailItem("search", "Search", Icons.Default.Search),
@@ -55,7 +69,7 @@ private val railItems = listOf(
     RailItem("mylist", "My List", Icons.Default.Bookmark),
     RailItem("favorites", "Favourites", Icons.Default.Favorite),
     RailItem("history", "History", Icons.Default.History),
-    RailItem("settings", "Account & Settings", Icons.Default.ManageAccounts),
+    RailItem("settings", "Settings", Icons.Default.ManageAccounts),
 )
 
 @Composable
@@ -71,21 +85,21 @@ fun MainScreen(
     val session by appState.session.collectAsStateWithLifecycle()
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
-        Box(Modifier.fillMaxSize().padding(start = 84.dp)) {
-            Crossfade(section, label = "section") { s ->
+        // Content keeps its last-focused item, so leaving the menu returns exactly where you were.
+        Box(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED).focusRestorer().focusGroup()) {
+            Crossfade(section, animationSpec = tween(220), label = "section") { s ->
                 when (s) {
                     "home" -> HomeSection(appState, openDetails, play, openGroup)
                     "search" -> SearchSection(appState, openDetails)
                     "movies" -> BrowseSection("1", "Movies", appState, openDetails)
                     "series" -> BrowseSection("2", "Series", appState, openDetails)
-                    "mylist" -> UserListSection(com.cinematv.app.data.model.UserListKind.WATCH_LATER, "My List", appState, openDetails, signIn)
-                    "favorites" -> UserListSection(com.cinematv.app.data.model.UserListKind.FAVORITES, "Favourites", appState, openDetails, signIn)
+                    "mylist" -> UserListSection(UserListKind.WATCH_LATER, "My List", appState, openDetails, signIn)
+                    "favorites" -> UserListSection(UserListKind.FAVORITES, "Favourites", appState, openDetails, signIn)
                     "history" -> HistorySection(appState, openDetails, play, signIn)
                     "settings" -> SettingsSection(appState, signIn, signedOut)
                 }
             }
         }
-    
         SideRail(railItems, section, onSelect = { section = it }) { expanded ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 10.dp)) {
                 Box(
@@ -95,7 +109,7 @@ fun MainScreen(
                 if (expanded) {
                     Spacer(Modifier.width(12.dp))
                     Column {
-                        Text("CINEMANA", color = C.Text, fontWeight = FontWeight.Black, fontSize = 16.sp)
+                        Text("CINEMANA", color = C.Text, fontWeight = FontWeight.Black, fontSize = 16.sp, maxLines = 1)
                         Text(session?.displayName ?: "Guest", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
                 }
@@ -125,87 +139,117 @@ fun HomeSection(
         is Load.Loading -> Loading()
         is Load.Err -> ErrorState(r.message) { vm.load() }
         is Load.Ok -> {
-            var hero by remember { mutableStateOf(r.data.firstOrNull()?.items?.firstOrNull()) }
-            val playFocus = remember { FocusRequester() }
             LaunchedEffect(Unit) { vm.refreshHistory() }
+            val featured = remember(r.data) { r.data.firstOrNull { it.wide }?.items.orEmpty().distinctBy { it.id } }
+            var featuredIndex by rememberSaveable { mutableIntStateOf(0) }
+            var hero by remember { mutableStateOf(featured.getOrNull(0) ?: r.data.firstOrNull()?.items?.firstOrNull()) }
+            var collapsed by rememberSaveable { mutableStateOf(false) }
+            var focusedRow by remember { mutableIntStateOf(-1) }
+            val playFocus = remember { FocusRequester() }
+            val listState = rememberLazyListState()
+            val scope = rememberCoroutineScope()
 
             val continueWatching = remember(progress) {
                 progress.values.filter { it.isInProgress }.sortedByDescending { it.updatedAt }.take(20)
             }
-            val listState = rememberLazyListState()
-            val scope = rememberCoroutineScope()
-            // Netflix-style: once you move into the rows the big hero scrolls away and a slim header remains.
-            val collapsed by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
-            val backdropAlpha by animateFloatAsState(if (collapsed) 0.35f else 1f, label = "backdrop")
-            val heroMin = LocalConfiguration.current.screenHeightDp.dp * 0.58f
-            fun snapTo(index: Int) { scope.launch { runCatching { listState.animateScrollToItem(index) } } }
+            val screenH = LocalConfiguration.current.screenHeightDp.dp
+            val heroH = (screenH * 0.52f).coerceIn(240.dp, 420.dp)
+            val compactH = 112.dp
+            val panelH by animateDpAsState(if (collapsed) compactH else heroH, tween(320), label = "heroH")
+            val backdropAlpha by animateFloatAsState(if (collapsed) 0.3f else 1f, tween(320), label = "backdrop")
 
-            // Start fully at the top (focusing Play used to nudge the list down a little).
-            LaunchedEffect(Unit) {
-                delay(60); runCatching { playFocus.requestFocus() }
-                delay(250); runCatching { listState.scrollToItem(0) }
+            fun showFeatured(i: Int) {
+                if (featured.isEmpty()) return
+                featuredIndex = ((i % featured.size) + featured.size) % featured.size
+                hero = featured[featuredIndex]
             }
 
-            // Featured carousel: rotates through the banner titles while the hero has focus.
-            val featured = remember(r.data) { r.data.firstOrNull { it.wide }?.items.orEmpty().distinctBy { it.id } }
-            var heroFocused by remember { mutableStateOf(true) }
-            var featuredIndex by remember { mutableIntStateOf(0) }
-            LaunchedEffect(heroFocused, featured) {
-                if (!heroFocused || featured.size < 2) return@LaunchedEffect
-                if (hero?.id !in featured.map { it.id }) hero = featured[featuredIndex]
-                while (true) {
-                    delay(7_000)
-                    featuredIndex = (featuredIndex + 1) % featured.size
-                    hero = featured[featuredIndex]
+            // initial focus
+            LaunchedEffect(Unit) { delay(80); runCatching { playFocus.requestFocus() } }
+
+            // carousel: auto-advance every 8s while the big hero is showing; any manual move restarts the timer
+            LaunchedEffect(collapsed, featuredIndex, featured) {
+                if (collapsed || featured.size < 2) return@LaunchedEffect
+                delay(8_000)
+                showFeatured(featuredIndex + 1)
+            }
+
+            fun expandHero() {
+                collapsed = false
+                focusedRow = -1
+                showFeatured(featuredIndex)
+                scope.launch {
+                    runCatching { listState.scrollToItem(0) }
+                    delay(60)
+                    runCatching { playFocus.requestFocus() }
                 }
             }
 
-            val cwIndex = 1
-            val recentIndex = if (continueWatching.isNotEmpty()) 2 else 1
-            val rowsBase = 1 + (if (continueWatching.isNotEmpty()) 1 else 0) + (if (history.isNotEmpty()) 1 else 0)
+            val rowEntries = buildList<@Composable () -> Unit> {
+                if (continueWatching.isNotEmpty()) add {
+                    ContinueRow(continueWatching, onFocus = { e -> hero = videoFromProgress(e) }) { play(it.videoId, -1) }
+                }
+                if (history.isNotEmpty()) add {
+                    MediaRow(
+                        "Recently watched", history, ar, { progress[it]?.fraction },
+                        onFocus = { hero = it }, onClick = { openDetails(it.id) }, showEpisode = true,
+                    )
+                }
+                r.data.forEach { row ->
+                    add {
+                        val seeAll: (@Composable () -> Unit)? =
+                            if (row.pageable && row.id.isNotBlank()) ({ SeeAllCard { openGroup(row.id, row.title) } }) else null
+                        MediaRow(
+                            row.title, row.items, ar, { progress[it]?.fraction },
+                            onFocus = { hero = it }, onClick = { openDetails(it.id) },
+                            trailing = seeAll, wide = row.wide,
+                        )
+                    }
+                }
+            }
 
             Box(Modifier.fillMaxSize()) {
                 HeroBackdrop(hero, Modifier.graphicsLayer { alpha = backdropAlpha })
                 Column(Modifier.fillMaxSize()) {
-                    AnimatedVisibility(collapsed, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                        CompactHeader(hero, ar)
-                    }
-                    LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(bottom = 40.dp)) {
-                        item(key = "hero") {
-                            HeroInfo(
-                                hero, ar, progress[hero?.id],
-                                Modifier.heightIn(min = heroMin).onFocusChanged {
-                                    heroFocused = it.hasFocus
-                                    if (it.hasFocus) snapTo(0)
-                                },
-                                playFocus,
+                    Box(Modifier.fillMaxWidth().height(panelH).clipToBounds()) {
+                        AnimatedContent(
+                            targetState = collapsed,
+                            transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) },
+                            label = "hero",
+                        ) { isCollapsed ->
+                            if (isCollapsed) CompactHeader(hero, ar, Modifier.height(compactH))
+                            else HeroPanel(
+                                video = hero, ar = ar, progress = progress[hero?.id],
+                                modifier = Modifier.height(heroH).onFocusChanged { if (it.hasFocus) { collapsed = false; focusedRow = -1 } },
+                                playFocus = playFocus,
                                 onPlay = { v -> if (v.isSeries) openDetails(v.id) else play(v.id, -1) },
                                 onInfo = { v -> openDetails(v.id) },
-                                dots = if (featured.size > 1 && hero?.id in featured.map { it.id }) featured.size to featured.indexOfFirst { it.id == hero?.id } else null,
+                                carousel = if (featured.size > 1) featured.size to featuredIndex else null,
+                                onPrev = { showFeatured(featuredIndex - 1) },
+                                onNext = { showFeatured(featuredIndex + 1) },
                             )
                         }
-                        if (continueWatching.isNotEmpty()) item(key = "cw") {
-                            Box(Modifier.onFocusChanged { if (it.hasFocus) snapTo(cwIndex) }) {
-                                ContinueRow(continueWatching, onClick = { play(it.videoId, -1) })
-                            }
-                        }
-                        if (history.isNotEmpty()) item(key = "recent") {
-                            Box(Modifier.onFocusChanged { if (it.hasFocus) snapTo(recentIndex) }) {
-                                MediaRow("Recently watched", history, ar, { progress[it]?.fraction },
-                                    onFocus = { hero = it }, onClick = { openDetails(it.id) })
-                            }
-                        }
-                        itemsIndexed(r.data, key = { i, _ -> "row_$i" }) { i, row ->
-                            val seeAll: (@Composable () -> Unit)? =
-                                if (row.pageable && row.id.isNotBlank()) ({ SeeAllCard { openGroup(row.id, row.title) } }) else null
-                            Box(Modifier.onFocusChanged { if (it.hasFocus) snapTo(rowsBase + i) }) {
-                                MediaRow(
-                                    row.title, row.items, ar, { progress[it]?.fraction },
-                                    onFocus = { hero = it }, onClick = { openDetails(it.id) },
-                                    trailing = seeAll,
-                                    wide = row.wide,
-                                )
-                            }
+                    }
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .onPreviewKeyEvent { e ->
+                                // Up from the first row always brings the full hero back
+                                if (e.type == KeyEventType.KeyDown &&
+                                    e.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_UP && focusedRow == 0
+                                ) { expandHero(); true } else false
+                            },
+                        contentPadding = PaddingValues(top = 6.dp, bottom = 300.dp),
+                    ) {
+                        itemsIndexed(rowEntries) { i, content ->
+                            Box(Modifier.onFocusChanged {
+                                if (it.hasFocus) {
+                                    focusedRow = i
+                                    collapsed = true
+                                    scope.launch { runCatching { listState.animateScrollToItem(i) } }
+                                }
+                            }) { content() }
                         }
                     }
                 }
@@ -214,10 +258,12 @@ fun HomeSection(
     }
 }
 
-/** Slim header shown above the rows once the big hero has scrolled away. */
+private fun videoFromProgress(e: ProgressEntry) = Video(nb = e.videoId, enTitle = e.title, imgObjUrl = e.image)
+
+/** Slim header shown above the rows while browsing them. Fixed height: nothing below it moves. */
 @Composable
-fun CompactHeader(video: Video?, ar: Boolean) {
-    Column(Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 20.dp, bottom = 8.dp)) {
+fun CompactHeader(video: Video?, ar: Boolean, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 18.dp), verticalArrangement = Arrangement.Top) {
         if (video == null) return@Column
         Text(video.title(ar), style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(4.dp))
@@ -225,7 +271,7 @@ fun CompactHeader(video: Video?, ar: Boolean) {
         Spacer(Modifier.height(4.dp))
         Text(
             video.description(ar), style = MaterialTheme.typography.bodyMedium,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.6f)
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.6f)
         )
     }
 }
@@ -233,7 +279,8 @@ fun CompactHeader(video: Video?, ar: Boolean) {
 @Composable
 fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize()) {
-        Crossfade(video?.poster, label = "hero", modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.72f)) { url ->
+        Crossfade(video?.poster, animationSpec = tween(450), label = "hero",
+            modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.72f)) { url ->
             AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
         Box(
@@ -241,16 +288,13 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
                 Brush.horizontalGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.6f), Color.Transparent))
             )
         )
-        Box(
-            Modifier.fillMaxWidth().fillMaxHeight(0.72f).background(
-                Brush.verticalGradient(0.5f to Color.Transparent, 1f to C.Bg)
-            )
-        )
+        Box(Modifier.fillMaxWidth().fillMaxHeight(0.72f).background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to C.Bg)))
     }
 }
 
+/** The big featured area. Content is bottom-anchored so the buttons never move between titles. */
 @Composable
-fun HeroInfo(
+fun HeroPanel(
     video: Video?,
     ar: Boolean,
     progress: ProgressEntry?,
@@ -258,38 +302,50 @@ fun HeroInfo(
     playFocus: FocusRequester,
     onPlay: (Video) -> Unit,
     onInfo: (Video) -> Unit,
-    dots: Pair<Int, Int>? = null,
+    carousel: Pair<Int, Int>?,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
 ) {
-    Column(modifier.fillMaxWidth().padding(start = 48.dp, top = 36.dp, end = 48.dp), verticalArrangement = Arrangement.Top) {
+    Column(
+        modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.Bottom,
+    ) {
         if (video == null) return@Column
-        Text(
-            video.title(ar), style = MaterialTheme.typography.displaySmall,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.55f)
-        )
-        Spacer(Modifier.height(10.dp))
-        MetaLine(video)
-        Spacer(Modifier.height(10.dp))
-        Text(
-            video.description(ar), style = MaterialTheme.typography.bodyLarge,
-            maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.5f)
-        )
-        Spacer(Modifier.height(18.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Crossfade(video, animationSpec = tween(300), label = "heroText") { v ->
+            Column {
+                Text(
+                    v.title(ar), style = MaterialTheme.typography.displaySmall,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.55f)
+                )
+                Spacer(Modifier.height(8.dp))
+                MetaLine(v)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    v.description(ar), style = MaterialTheme.typography.bodyLarge,
+                    minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.5f)
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             TvButton(
                 if (progress?.isInProgress == true) "Resume" else "Play", Icons.Default.PlayArrow,
                 Modifier.focusRequester(playFocus), primary = true,
             ) { onPlay(video) }
             TvButton("More info", Icons.Outlined.Info) { onInfo(video) }
-        }
-        if (dots != null) {
-            Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                repeat(dots.first) { i ->
-                    Box(
-                        Modifier.height(4.dp).width(if (i == dots.second) 22.dp else 8.dp)
-                            .background(if (i == dots.second) Color.White else Color.White.copy(alpha = 0.35f), RoundedCornerShape(2.dp))
-                    )
+            if (carousel != null) {
+                Spacer(Modifier.width(18.dp))
+                RoundIconButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous", onClick = onPrev)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    repeat(carousel.first) { i ->
+                        val w by animateDpAsState(if (i == carousel.second) 20.dp else 6.dp, label = "dot")
+                        Box(
+                            Modifier.height(5.dp).width(w)
+                                .background(if (i == carousel.second) Color.White else Color.White.copy(alpha = 0.3f), RoundedCornerShape(3.dp))
+                        )
+                    }
                 }
+                RoundIconButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next", onClick = onNext)
             }
         }
     }
@@ -309,12 +365,12 @@ fun MetaLine(video: Video) {
             Text("★ ${"%.1f".format(it)}", color = C.Gold, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             Spacer(Modifier.width(14.dp))
         }
-        Text(parts.joinToString("  •  "), style = MaterialTheme.typography.bodyMedium.copy(color = C.Text))
+        Text(parts.joinToString("  •  "), style = MaterialTheme.typography.bodyMedium.copy(color = C.Text), maxLines = 1)
     }
 }
 
 @Composable
-fun ContinueRow(items: List<ProgressEntry>, onClick: (ProgressEntry) -> Unit) {
+fun ContinueRow(items: List<ProgressEntry>, onFocus: (ProgressEntry) -> Unit = {}, onClick: (ProgressEntry) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
         Text("Continue watching", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 48.dp, bottom = 10.dp))
         LazyRow(
@@ -326,7 +382,7 @@ fun ContinueRow(items: List<ProgressEntry>, onClick: (ProgressEntry) -> Unit) {
                     e.seriesId != null && e.season > 0 -> "S${e.season} · E${e.episode}  ·  ${remaining(e)}"
                     else -> remaining(e)
                 }
-                WideCard(e.title, sub, e.image, e.fraction, onClick = { onClick(e) })
+                WideCard(e.title, sub, e.image, e.fraction, onFocus = { onFocus(e) }, onClick = { onClick(e) })
             }
         }
     }
@@ -344,7 +400,7 @@ fun SeeAllCard(onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            androidx.compose.material3.Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Color.White, modifier = Modifier.size(36.dp))
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Color.White, modifier = Modifier.size(36.dp))
             Spacer(Modifier.height(8.dp))
             Text("See all", style = MaterialTheme.typography.titleMedium)
         }

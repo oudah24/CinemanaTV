@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.cinematv.app.ui.components
 
 import androidx.compose.animation.core.animateDpAsState
@@ -24,6 +26,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -48,7 +54,11 @@ fun Modifier.tvFocusable(
 ): Modifier {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    val scale by animateFloatAsState(if (focused) focusedScale else 1f, label = "scale")
+    val scale by animateFloatAsState(
+        if (focused) focusedScale else 1f,
+        androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 380f),
+        label = "scale",
+    )
     LaunchedEffect(focused) { if (focused) onFocus?.invoke() }
     return this
         .graphicsLayer { scaleX = scale; scaleY = scale }
@@ -64,6 +74,7 @@ fun PosterCard(
     modifier: Modifier = Modifier,
     width: Dp = 150.dp,
     progress: Float? = null,
+    showEpisode: Boolean = false,
     onFocus: () -> Unit = {},
     onClick: () -> Unit,
 ) {
@@ -100,6 +111,12 @@ fun PosterCard(
             style = MaterialTheme.typography.labelMedium.copy(color = C.TextDim),
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
+        if (showEpisode && video.episodeNo > 0) {
+            Text(
+                "S${video.seasonNo} · E${video.episodeNo}",
+                color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+            )
+        }
     }
 }
 
@@ -111,6 +128,7 @@ fun WideCard(
     image: String?,
     progress: Float,
     modifier: Modifier = Modifier,
+    badge: String? = null,
     onFocus: () -> Unit = {},
     onClick: () -> Unit,
 ) {
@@ -124,7 +142,15 @@ fun WideCard(
         ) {
             AsyncImage(model = image, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))))
-            if (progress > 0f) {
+            if (badge != null) {
+                Text(
+                    badge, color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
+                        .background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                )
+            }
+            if (progress > 0f && progress < 0.999f) {
                 Icon(
                     Icons.Default.PlayArrow, null, tint = Color.White,
                     modifier = Modifier.align(Alignment.Center).size(44.dp)
@@ -132,6 +158,7 @@ fun WideCard(
                 )
                 ProgressStrip(progress, Modifier.align(Alignment.BottomStart))
             }
+            if (progress >= 0.999f) ProgressStrip(1f, Modifier.align(Alignment.BottomStart))
         }
         Spacer(Modifier.height(8.dp))
         Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -209,6 +236,7 @@ fun MediaRow(
     onClick: (Video) -> Unit,
     trailing: (@Composable () -> Unit)? = null,
     wide: Boolean = false,
+    showEpisode: Boolean = false,
 ) {
     Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
         Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 48.dp, bottom = 10.dp))
@@ -218,7 +246,7 @@ fun MediaRow(
         ) {
             items(items.distinctBy { it.id }, key = { it.id }) { v ->
                 if (wide) WideCard(v.title(preferArabic), v.year, v.poster, progressOf(v.id) ?: 0f, onFocus = { onFocus(v) }, onClick = { onClick(v) })
-                else PosterCard(v, preferArabic, progress = progressOf(v.id), onFocus = { onFocus(v) }, onClick = { onClick(v) })
+                else PosterCard(v, preferArabic, progress = progressOf(v.id), showEpisode = showEpisode, onFocus = { onFocus(v) }, onClick = { onClick(v) })
             }
             if (trailing != null) item { trailing() }
         }
@@ -240,51 +268,96 @@ fun ErrorState(message: String, onRetry: () -> Unit) {
     }
 }
 
-/** Collapsible side navigation rail (expands while it holds focus). */
+/** Collapsible side navigation rail. It overlays the content (nothing behind it moves). */
 data class RailItem(val key: String, val label: String, val icon: ImageVector)
+
+val RAIL_COLLAPSED = 84.dp
 
 @Composable
 fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit, header: @Composable (Boolean) -> Unit) {
     var hasFocus by remember { mutableStateOf(false) }
-    val width by animateDpAsState(if (hasFocus) 230.dp else 84.dp, label = "rail")
-    Column(
-        Modifier
-            .fillMaxHeight()
-            .width(width)
-            .background(
-                if (hasFocus) Brush.horizontalGradient(listOf(Color.Black, Color.Black.copy(alpha = 0.92f)))
-                else Brush.horizontalGradient(listOf(C.Bg, C.Bg))
+    val ease = androidx.compose.animation.core.FastOutSlowInEasing
+    val width by animateDpAsState(if (hasFocus) 236.dp else RAIL_COLLAPSED, androidx.compose.animation.core.tween(260, easing = ease), label = "rail")
+    val open by animateFloatAsState(if (hasFocus) 1f else 0f, androidx.compose.animation.core.tween(260, easing = ease), label = "railOpen")
+    val requesters = remember(items) { items.associate { it.key to FocusRequester() } }
+
+    Box(Modifier.fillMaxHeight()) {
+        // soft shadow that fades in over the content while the menu is open
+        if (open > 0.01f) Box(
+            Modifier.fillMaxHeight().width(width + 260.dp).background(
+                Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.85f * open), Color.Black.copy(alpha = 0.45f * open), Color.Transparent))
             )
-            .onFocusChanged { hasFocus = it.hasFocus }
-            .verticalScroll(rememberScrollState())   // short screens (phones) can still reach every item
-            .padding(vertical = 20.dp, horizontal = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        header(hasFocus)
-        Spacer(Modifier.height(14.dp))
-        items.forEach { item ->
-            val source = remember { MutableInteractionSource() }
-            val focused by source.collectIsFocusedAsState()
-            val isSel = item.key == selected
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (focused) Color.White else Color.Transparent)
-                    .clickable(interactionSource = source, indication = null) { onSelect(item.key) }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    item.icon, item.label,
-                    tint = when { focused -> Color.Black; isSel -> C.Accent; else -> C.TextDim },
-                    modifier = Modifier.size(26.dp)
-                )
-                if (hasFocus) {
-                    Spacer(Modifier.width(16.dp))
-                    Text(item.label, color = if (focused) Color.Black else C.Text, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+        )
+        Column(
+            Modifier
+                .fillMaxHeight()
+                .width(width)
+                .background(androidx.compose.ui.graphics.lerp(C.Bg, Color(0xFF050507), open))
+                .onFocusChanged { hasFocus = it.hasFocus }
+                .focusRestorer { requesters[selected] ?: FocusRequester.Default }
+                .focusGroup()
+                .verticalScroll(rememberScrollState())   // short screens (phones) can still reach every item
+                .padding(vertical = 20.dp, horizontal = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            header(hasFocus)
+            Spacer(Modifier.height(14.dp))
+            items.forEach { item ->
+                val source = remember { MutableInteractionSource() }
+                val focused by source.collectIsFocusedAsState()
+                val isSel = item.key == selected
+                val bg by androidx.compose.animation.animateColorAsState(if (focused) Color.White else Color.Transparent, label = "railBg")
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .focusRequester(requesters.getValue(item.key))
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(bg)
+                        .clickable(interactionSource = source, indication = null) { onSelect(item.key) }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        Icon(
+                            item.icon, item.label,
+                            tint = when { focused -> Color.Black; isSel -> Color.White; else -> C.TextDim },
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = hasFocus,
+                        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, delayMillis = 60)),
+                        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90)),
+                    ) {
+                        Text(
+                            item.label, color = if (focused) Color.Black else if (isSel) Color.White else C.TextDim,
+                            style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false,
+                            modifier = Modifier.padding(start = 16.dp),
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (isSel && !focused) Box(Modifier.size(6.dp).background(C.Accent, RoundedCornerShape(50)))
                 }
             }
         }
+    }
+}
+
+/** Small round icon button (carousel arrows etc.). */
+@Composable
+fun RoundIconButton(icon: ImageVector, description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    val scale by animateFloatAsState(if (focused) 1.12f else 1f, label = "rib")
+    Box(
+        modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .size(40.dp)
+            .clip(RoundedCornerShape(50))
+            .background(if (focused) Color.White else Color.White.copy(alpha = 0.12f))
+            .clickable(interactionSource = source, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, description, tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(24.dp))
     }
 }

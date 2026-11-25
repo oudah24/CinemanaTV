@@ -43,6 +43,7 @@ interface CinemanaApi {
         @Query(value = "year", encoded = true) year: String,
         @Query("page") page: Int,
         @Query("level") level: String,
+        @Query("category") category: String? = null,
     ): List<Video>
 
     /** Title search used by the community TV app; merged in as a fallback. */

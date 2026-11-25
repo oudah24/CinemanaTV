@@ -58,6 +58,8 @@ import com.cinematv.app.ui.components.TvButton
 import com.cinematv.app.ui.theme.C as Palette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shadow
@@ -449,8 +451,9 @@ private fun SubtitleOverlay(text: String, s: AppSettings, controls: Boolean, end
     ) {
         Text(
             text,
-            color = if (s.subColor == "yellow") Color(0xFFFFE14D) else Color.White,
+            color = when (s.subColor) { "yellow" -> Color(0xFFFFE14D); "cyan" -> Color(0xFF7FE7FF); else -> Color.White },
             fontSize = size,
+            fontFamily = subFontFamily(s.subFont),
             lineHeight = size * s.subLineSpacing,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
@@ -462,49 +465,121 @@ private fun SubtitleOverlay(text: String, s: AppSettings, controls: Boolean, end
     }
 }
 
-private class StyleRow(val title: String, val options: List<String>, val selected: Int, val onPick: (Int) -> Unit)
+private fun subFontFamily(key: String): androidx.compose.ui.text.font.FontFamily? = when (key) {
+    "tajawal" -> androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(com.cinematv.app.R.font.sub_tajawal))
+    "almarai" -> androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(com.cinematv.app.R.font.sub_almarai))
+    "plex" -> androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(com.cinematv.app.R.font.sub_plex))
+    else -> null   // system default (the original look)
+}
 
-private fun closest(values: List<Float>, v: Float): Int = values.indices.minByOrNull { kotlin.math.abs(values[it] - v) } ?: 0
+/** One focusable row: label on the left, value with − / + (or option chips) on the right. */
+@Composable
+private fun StepperRow(
+    title: String,
+    value: String,
+    first: Boolean,
+    last: Boolean,
+    firstFocus: FocusRequester?,
+    onMinus: () -> Unit,
+    onPlus: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        var mMinus: Modifier = Modifier
+        if (firstFocus != null) mMinus = mMinus.focusRequester(firstFocus)
+        mMinus = mMinus.focusProperties {
+            left = FocusRequester.Cancel
+            if (first) up = FocusRequester.Cancel
+            if (last) down = FocusRequester.Cancel
+        }
+        com.cinematv.app.ui.components.RoundIconButton(Icons.Default.Remove, "Less", mMinus, onClick = onMinus)
+        Text(
+            value, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center, modifier = Modifier.width(92.dp),
+        )
+        com.cinematv.app.ui.components.RoundIconButton(
+            Icons.Default.Add, "More",
+            Modifier.focusProperties {
+                right = FocusRequester.Cancel
+                if (first) up = FocusRequester.Cancel
+                if (last) down = FocusRequester.Cancel
+            },
+            onClick = onPlus,
+        )
+    }
+}
+
+private fun step(v: Float, delta: Float, min: Float, max: Float): Float =
+    (Math.round((v + delta) * 100f) / 100f).coerceIn(min, max)
 
 @Composable
 private fun SubtitleStylePanel(s: AppSettings, modifier: Modifier, update: ((AppSettings) -> AppSettings) -> Unit) {
-    val sizes = listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.8f)
-    val bgs = listOf(0f, 0.25f, 0.5f, 0.75f, 1f)
-    val lines = listOf(1.0f, 1.25f, 1.5f, 1.8f)
-    val lifts = listOf(0f, 0.06f, 0.12f)
-    val rows = listOf(
-        StyleRow("Text size", listOf("S", "M", "L", "XL", "XXL"), closest(sizes, s.subtitleScale)) { i -> update { it.copy(subtitleScale = sizes[i]) } },
-        StyleRow("Background", listOf("None", "25%", "50%", "75%", "100%"), closest(bgs, s.subBgOpacity)) { i -> update { it.copy(subBgOpacity = bgs[i]) } },
-        StyleRow("Line spacing", listOf("Tight", "Normal", "Relaxed", "Wide"), closest(lines, s.subLineSpacing)) { i -> update { it.copy(subLineSpacing = lines[i]) } },
-        StyleRow("Colour", listOf("White", "Yellow"), if (s.subColor == "yellow") 1 else 0) { i -> update { it.copy(subColor = if (i == 1) "yellow" else "white") } },
-        StyleRow("Position", listOf("Bottom", "Raised", "Higher"), closest(lifts, s.subLift)) { i -> update { it.copy(subLift = lifts[i]) } },
-    )
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(80); runCatching { first.requestFocus() } }
+    val fonts = listOf("default" to "Default", "tajawal" to "Tajawal", "almarai" to "Almarai", "plex" to "Plex")
+    val colors = listOf("white" to "White", "yellow" to "Yellow", "cyan" to "Cyan")
     Column(
-        modifier.fillMaxHeight().width(460.dp).background(Color(0xF0101014)).padding(28.dp),
+        modifier.fillMaxHeight().width(500.dp).background(Color(0xF2101014))
+            .verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("Subtitle style", style = MaterialTheme.typography.headlineSmall)
-        rows.forEachIndexed { r, row ->
-            Column {
-                Text(row.title, style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.options.forEachIndexed { c, label ->
-                        var m: Modifier = Modifier
-                        if (r == 0 && c == row.selected) m = m.focusRequester(first)
-                        m = m.focusProperties {
-                            if (c == 0) left = FocusRequester.Cancel
-                            if (c == row.options.lastIndex) right = FocusRequester.Cancel
-                            if (r == 0) up = FocusRequester.Cancel
-                            if (r == rows.lastIndex) down = FocusRequester.Cancel
-                        }
-                        com.cinematv.app.ui.components.Chip(label, c == row.selected, m) { row.onPick(c) }
-                    }
+        StepperRow("Text size", "${Math.round(s.subtitleScale * 100)}%", first = true, last = false, firstFocus = first,
+            onMinus = { update { it.copy(subtitleScale = step(it.subtitleScale, -0.05f, 0.5f, 1.4f)) } },
+            onPlus = { update { it.copy(subtitleScale = step(it.subtitleScale, 0.05f, 0.5f, 1.4f)) } })
+        StepperRow("Background", if (s.subBgOpacity <= 0f) "Off" else "${Math.round(s.subBgOpacity * 100)}%", first = false, last = false, firstFocus = null,
+            onMinus = { update { it.copy(subBgOpacity = step(it.subBgOpacity, -0.1f, 0f, 1f)) } },
+            onPlus = { update { it.copy(subBgOpacity = step(it.subBgOpacity, 0.1f, 0f, 1f)) } })
+        StepperRow("Line spacing", "×%.2f".format(s.subLineSpacing), first = false, last = false, firstFocus = null,
+            onMinus = { update { it.copy(subLineSpacing = step(it.subLineSpacing, -0.05f, 0.9f, 2.0f)) } },
+            onPlus = { update { it.copy(subLineSpacing = step(it.subLineSpacing, 0.05f, 0.9f, 2.0f)) } })
+        StepperRow("Position", if (s.subLift <= 0f) "Bottom" else "+${Math.round(s.subLift * 100)}%", first = false, last = false, firstFocus = null,
+            onMinus = { update { it.copy(subLift = step(it.subLift, -0.02f, 0f, 0.3f)) } },
+            onPlus = { update { it.copy(subLift = step(it.subLift, 0.02f, 0f, 0.3f)) } })
+        ChipRow("Colour", colors, s.subColor, last = false) { k -> update { it.copy(subColor = k) } }
+        ChipRow("Font", fonts, s.subFont, last = true, fontPreview = true) { k -> update { it.copy(subFont = k) } }
+        Text("Changes apply instantly. Press Back to return.", style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+private fun ChipRow(
+    title: String,
+    options: List<Pair<String, String>>,
+    selected: String,
+    last: Boolean,
+    fontPreview: Boolean = false,
+    onPick: (String) -> Unit,
+) {
+    Column {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEachIndexed { i, (key, label) ->
+                val m = Modifier.focusProperties {
+                    if (i == 0) left = FocusRequester.Cancel
+                    if (i == options.lastIndex) right = FocusRequester.Cancel
+                    if (last) down = FocusRequester.Cancel
+                }
+                if (fontPreview) {
+                    FontChip(label + " · عربي", key == selected, subFontFamily(key), m) { onPick(key) }
+                } else {
+                    com.cinematv.app.ui.components.Chip(label, key == selected, m) { onPick(key) }
                 }
             }
         }
-        Text("Changes apply instantly. Press Back to return.", style = MaterialTheme.typography.labelMedium)
     }
+}
+
+@Composable
+private fun FontChip(text: String, selected: Boolean, family: androidx.compose.ui.text.font.FontFamily?, modifier: Modifier, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    val bg = when { focused -> Color.White; selected -> Palette.Accent; else -> Palette.SurfaceHi }
+    Text(
+        text, color = if (focused) Color.Black else Color.White, fontSize = 14.sp, fontFamily = family, maxLines = 1,
+        modifier = modifier.clip(RoundedCornerShape(50)).background(bg)
+            .clickable(interactionSource = source, indication = null, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    )
 }

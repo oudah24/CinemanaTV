@@ -51,6 +51,7 @@ fun VideoGrid(
     modifier: Modifier = Modifier,
     onNearEnd: () -> Unit = {},
     header: (@Composable () -> Unit)? = null,
+    showEpisode: Boolean = false,
 ) {
     val state = rememberLazyGridState()
     val count by rememberUpdatedState(items.size)
@@ -69,7 +70,7 @@ fun VideoGrid(
     ) {
         if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
         items(items, key = { it.id }) { v ->
-            PosterCard(v, ar, progress = progressOf(v.id), onClick = { onClick(v) })
+            PosterCard(v, ar, progress = progressOf(v.id), showEpisode = showEpisode, onClick = { onClick(v) })
         }
     }
 }
@@ -92,7 +93,13 @@ private fun EmptyState(text: String, action: (@Composable () -> Unit)? = null) {
 
 /** Grid that pages through a loader (used for Movies/Series and "See all"). */
 @Composable
-fun PagedGrid(vm: PagedViewModel, appState: AppStateViewModel, openDetails: (String) -> Unit, header: (@Composable () -> Unit)? = null) {
+fun PagedGrid(
+    vm: PagedViewModel,
+    appState: AppStateViewModel,
+    openDetails: (String) -> Unit,
+    header: (@Composable () -> Unit)? = null,
+    showEpisode: Boolean = false,
+) {
     val items by vm.items.collectAsStateWithLifecycle()
     val st by vm.state.collectAsStateWithLifecycle()
     val progress by appState.progress.collectAsStateWithLifecycle()
@@ -102,7 +109,7 @@ fun PagedGrid(vm: PagedViewModel, appState: AppStateViewModel, openDetails: (Str
         is Load.Err -> ErrorState(s.message) { vm.reload() }
         is Load.Ok -> if (items.isEmpty()) Column { header?.invoke(); EmptyState("Nothing here yet") }
         else VideoGrid(items, settings.preferArabicTitles, { progress[it]?.fraction }, { openDetails(it.id) },
-            onNearEnd = { vm.loadMore() }, header = header)
+            onNearEnd = { vm.loadMore() }, header = header, showEpisode = showEpisode)
     }
 }
 
@@ -235,7 +242,7 @@ fun HistorySection(appState: AppStateViewModel, openDetails: (String) -> Unit, p
             if (inProgress.isNotEmpty()) Box(Modifier.offset(x = (-48).dp)) { ContinueRow(inProgress) { play(it.videoId, -1) } }
             Text("Watched", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 4.dp))
         }
-    })
+    }, showEpisode = true)
 }
 
 // ------------------------------------------------------------------ SETTINGS

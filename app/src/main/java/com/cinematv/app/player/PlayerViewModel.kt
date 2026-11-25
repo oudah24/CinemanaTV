@@ -308,11 +308,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             if (!addedToHistory && pos > 60_000) {
                 addedToHistory = true
                 val id = currentId
-                val root = seriesRoot?.id
-                viewModelScope.launch {
-                    repo.addTo(UserListKind.WATCHED, id)
-                    if (root != null && root != id) repo.addTo(UserListKind.WATCHED, root)
-                }
+                // Same as the official app: the watched episode/movie goes into history.
+                viewModelScope.launch { repo.addTo(UserListKind.WATCHED, id) }
             }
         }
     }
