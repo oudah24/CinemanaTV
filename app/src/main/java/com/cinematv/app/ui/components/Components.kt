@@ -124,12 +124,14 @@ fun WideCard(
         ) {
             AsyncImage(model = image, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))))
-            Icon(
-                Icons.Default.PlayArrow, null, tint = Color.White,
-                modifier = Modifier.align(Alignment.Center).size(44.dp)
-                    .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(50)).padding(8.dp)
-            )
-            ProgressStrip(progress, Modifier.align(Alignment.BottomStart))
+            if (progress > 0f) {
+                Icon(
+                    Icons.Default.PlayArrow, null, tint = Color.White,
+                    modifier = Modifier.align(Alignment.Center).size(44.dp)
+                        .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(50)).padding(8.dp)
+                )
+                ProgressStrip(progress, Modifier.align(Alignment.BottomStart))
+            }
         }
         Spacer(Modifier.height(8.dp))
         Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -206,6 +208,7 @@ fun MediaRow(
     onFocus: (Video) -> Unit,
     onClick: (Video) -> Unit,
     trailing: (@Composable () -> Unit)? = null,
+    wide: Boolean = false,
 ) {
     Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
         Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 48.dp, bottom = 10.dp))
@@ -214,7 +217,8 @@ fun MediaRow(
             horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             items(items.distinctBy { it.id }, key = { it.id }) { v ->
-                PosterCard(v, preferArabic, progress = progressOf(v.id), onFocus = { onFocus(v) }, onClick = { onClick(v) })
+                if (wide) WideCard(v.title(preferArabic), v.year, v.poster, progressOf(v.id) ?: 0f, onFocus = { onFocus(v) }, onClick = { onClick(v) })
+                else PosterCard(v, preferArabic, progress = progressOf(v.id), onFocus = { onFocus(v) }, onClick = { onClick(v) })
             }
             if (trailing != null) item { trailing() }
         }

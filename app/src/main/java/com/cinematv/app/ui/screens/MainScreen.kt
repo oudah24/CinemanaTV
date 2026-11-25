@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -69,7 +70,22 @@ fun MainScreen(
     val appState: AppStateViewModel = viewModel()
     val session by appState.session.collectAsStateWithLifecycle()
 
-    Row(Modifier.fillMaxSize().background(C.Bg)) {
+    Box(Modifier.fillMaxSize().background(C.Bg)) {
+        Box(Modifier.fillMaxSize().padding(start = 84.dp)) {
+            Crossfade(section, label = "section") { s ->
+                when (s) {
+                    "home" -> HomeSection(appState, openDetails, play, openGroup)
+                    "search" -> SearchSection(appState, openDetails)
+                    "movies" -> BrowseSection("1", "Movies", appState, openDetails)
+                    "series" -> BrowseSection("2", "Series", appState, openDetails)
+                    "mylist" -> UserListSection(com.cinematv.app.data.model.UserListKind.WATCH_LATER, "My List", appState, openDetails, signIn)
+                    "favorites" -> UserListSection(com.cinematv.app.data.model.UserListKind.FAVORITES, "Favourites", appState, openDetails, signIn)
+                    "history" -> HistorySection(appState, openDetails, play, signIn)
+                    "settings" -> SettingsSection(appState, signIn, signedOut)
+                }
+            }
+        }
+    
         SideRail(railItems, section, onSelect = { section = it }) { expanded ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 10.dp)) {
                 Box(
@@ -82,20 +98,6 @@ fun MainScreen(
                         Text("CINEMANA", color = C.Text, fontWeight = FontWeight.Black, fontSize = 16.sp)
                         Text(session?.displayName ?: "Guest", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
-                }
-            }
-        }
-        Box(Modifier.weight(1f).fillMaxHeight()) {
-            Crossfade(section, label = "section") { s ->
-                when (s) {
-                    "home" -> HomeSection(appState, openDetails, play, openGroup)
-                    "search" -> SearchSection(appState, openDetails)
-                    "movies" -> BrowseSection("1", "Movies", appState, openDetails)
-                    "series" -> BrowseSection("2", "Series", appState, openDetails)
-                    "mylist" -> UserListSection(com.cinematv.app.data.model.UserListKind.WATCH_LATER, "My List", appState, openDetails, signIn)
-                    "favorites" -> UserListSection(com.cinematv.app.data.model.UserListKind.FAVORITES, "Favourites", appState, openDetails, signIn)
-                    "history" -> HistorySection(appState, openDetails, play, signIn)
-                    "settings" -> SettingsSection(appState, signIn, signedOut)
                 }
             }
         }
@@ -125,7 +127,6 @@ fun HomeSection(
         is Load.Ok -> {
             var hero by remember { mutableStateOf(r.data.firstOrNull()?.items?.firstOrNull()) }
             val playFocus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { runCatching { playFocus.requestFocus() } }
             LaunchedEffect(Unit) { vm.refreshHistory() }
 
             val continueWatching = remember(progress) {
@@ -138,6 +139,26 @@ fun HomeSection(
             val backdropAlpha by animateFloatAsState(if (collapsed) 0.35f else 1f, label = "backdrop")
             val heroMin = LocalConfiguration.current.screenHeightDp.dp * 0.58f
             fun snapTo(index: Int) { scope.launch { runCatching { listState.animateScrollToItem(index) } } }
+
+            // Start fully at the top (focusing Play used to nudge the list down a little).
+            LaunchedEffect(Unit) {
+                delay(60); runCatching { playFocus.requestFocus() }
+                delay(250); runCatching { listState.scrollToItem(0) }
+            }
+
+            // Featured carousel: rotates through the banner titles while the hero has focus.
+            val featured = remember(r.data) { r.data.firstOrNull { it.wide }?.items.orEmpty().distinctBy { it.id } }
+            var heroFocused by remember { mutableStateOf(true) }
+            var featuredIndex by remember { mutableIntStateOf(0) }
+            LaunchedEffect(heroFocused, featured) {
+                if (!heroFocused || featured.size < 2) return@LaunchedEffect
+                if (hero?.id !in featured.map { it.id }) hero = featured[featuredIndex]
+                while (true) {
+                    delay(7_000)
+                    featuredIndex = (featuredIndex + 1) % featured.size
+                    hero = featured[featuredIndex]
+                }
+            }
 
             val cwIndex = 1
             val recentIndex = if (continueWatching.isNotEmpty()) 2 else 1
@@ -153,10 +174,14 @@ fun HomeSection(
                         item(key = "hero") {
                             HeroInfo(
                                 hero, ar, progress[hero?.id],
-                                Modifier.heightIn(min = heroMin).onFocusChanged { if (it.hasFocus) snapTo(0) },
+                                Modifier.heightIn(min = heroMin).onFocusChanged {
+                                    heroFocused = it.hasFocus
+                                    if (it.hasFocus) snapTo(0)
+                                },
                                 playFocus,
                                 onPlay = { v -> if (v.isSeries) openDetails(v.id) else play(v.id, -1) },
                                 onInfo = { v -> openDetails(v.id) },
+                                dots = if (featured.size > 1 && hero?.id in featured.map { it.id }) featured.size to featured.indexOfFirst { it.id == hero?.id } else null,
                             )
                         }
                         if (continueWatching.isNotEmpty()) item(key = "cw") {
@@ -178,6 +203,7 @@ fun HomeSection(
                                     row.title, row.items, ar, { progress[it]?.fraction },
                                     onFocus = { hero = it }, onClick = { openDetails(it.id) },
                                     trailing = seeAll,
+                                    wide = row.wide,
                                 )
                             }
                         }
@@ -232,6 +258,7 @@ fun HeroInfo(
     playFocus: FocusRequester,
     onPlay: (Video) -> Unit,
     onInfo: (Video) -> Unit,
+    dots: Pair<Int, Int>? = null,
 ) {
     Column(modifier.fillMaxWidth().padding(start = 48.dp, top = 36.dp, end = 48.dp), verticalArrangement = Arrangement.Top) {
         if (video == null) return@Column
@@ -253,6 +280,17 @@ fun HeroInfo(
                 Modifier.focusRequester(playFocus), primary = true,
             ) { onPlay(video) }
             TvButton("More info", Icons.Outlined.Info) { onInfo(video) }
+        }
+        if (dots != null) {
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(dots.first) { i ->
+                    Box(
+                        Modifier.height(4.dp).width(if (i == dots.second) 22.dp else 8.dp)
+                            .background(if (i == dots.second) Color.White else Color.White.copy(alpha = 0.35f), RoundedCornerShape(2.dp))
+                    )
+                }
+            }
         }
     }
 }

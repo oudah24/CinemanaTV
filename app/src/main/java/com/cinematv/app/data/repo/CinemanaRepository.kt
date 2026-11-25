@@ -4,7 +4,7 @@ import com.cinematv.app.data.model.*
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
-data class Row(val id: String, val title: String, val items: List<Video>, val pageable: Boolean = false)
+data class Row(val id: String, val title: String, val items: List<Video>, val pageable: Boolean = false, val wide: Boolean = false)
 
 class CinemanaRepository(
     private val net: Network,
@@ -22,7 +22,7 @@ class CinemanaRepository(
         val banner = async { runCatching { api.banner(s.parentalLevel) }.getOrDefault(emptyList()) }
         val groups = async { runCatching { api.homeGroups(s.contentLang, s.parentalLevel).groups }.getOrNull().orEmpty() }
         val rows = mutableListOf<Row>()
-        banner.await().takeIf { it.isNotEmpty() }?.let { rows += Row("banner", "Featured", it) }
+        banner.await().takeIf { it.isNotEmpty() }?.let { rows += Row("banner", "Featured", it, wide = true) }
         groups.await().forEach { g ->
             val items = g.content.orEmpty().filter { !it.nb.isNullOrBlank() }
             if (items.isNotEmpty()) rows += Row(g.groupsID.orEmpty(), g.title.orEmpty(), items, g.hasPagination == 1)
@@ -36,7 +36,7 @@ class CinemanaRepository(
 
     /** kind: "1" movies, "2" series. */
     suspend fun browse(kind: String, category: String, page: Int): List<Video> =
-        api.browse(category, kind, "0", "30", page.toString(), level(), "desc")
+        api.browse(if (category == "0") "" else category, kind, "", "30", page.toString(), level(), "desc")
 
     suspend fun categories(): List<Category> = runCatching { api.categories() }.getOrDefault(emptyList())
 
@@ -91,7 +91,7 @@ class CinemanaRepository(
         val uid = userId() ?: return emptyList()
         auth.ensureFresh()
         val out = LinkedHashMap<String, Video>()
-        for (page in 1..maxPages) {
+        for (page in 0 until maxPages) {
             val items = runCatching { api.userList(page.toString(), uid, kind.code).data }.getOrNull().orEmpty()
             val before = out.size
             items.forEach { v -> v.nb?.let { out.putIfAbsent(it, v) } }

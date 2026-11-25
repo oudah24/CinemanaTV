@@ -57,8 +57,10 @@ data class Video(
         return (if (preferArabic) ar ?: en else en ?: ar).orEmpty()
     }
 
-    val poster: String? get() = imgObjUrl ?: imgMediumThumbObjUrl ?: imgThumbObjUrl
-    val thumb: String? get() = imgMediumThumbObjUrl ?: imgObjUrl ?: imgThumbObjUrl
+    // The API often sends "" instead of null for missing images, so blanks are skipped.
+    val poster: String? get() = imgObjUrl.nb() ?: imgMediumThumbObjUrl.nb() ?: imgThumbObjUrl.nb()
+    val thumb: String? get() = imgMediumThumbObjUrl.nb() ?: imgObjUrl.nb() ?: imgThumbObjUrl.nb()
+    private fun String?.nb(): String? = this?.takeIf { it.isNotBlank() }
     val rating: String? get() = (filmRating ?: seriesRating)?.takeIf { it.isNotBlank() && it != "0" }
     val seasonNo: Int get() = season?.toIntOrNull() ?: 0
     val episodeNo: Int get() = episodeNummer?.toIntOrNull() ?: 0
@@ -131,6 +133,7 @@ data class Video(
 }
 
 data class Subtitle(val name: String, val type: String, val extension: String, val url: String) {
+    val label: String get() = name.trim().ifBlank { "Subtitle" } + if (extension.isNotBlank()) " · ${extension.uppercase()}" else ""
     val isArabic: Boolean get() = name.contains("ar", true) || type.contains("ar", true) || name.contains("عرب")
 }
 

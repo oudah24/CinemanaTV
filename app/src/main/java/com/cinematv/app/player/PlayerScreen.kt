@@ -56,13 +56,21 @@ import com.cinematv.app.data.repo.AppSettings
 import com.cinematv.app.ui.components.TvButton
 import com.cinematv.app.ui.theme.C as Palette
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 
-private enum class Menu { SUBTITLES, QUALITY }
+private enum class Menu { SUBTITLES, SUB_STYLE, QUALITY }
 
 @Composable
 fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
     val vm: PlayerViewModel = viewModel(key = "player_$videoId") { PlayerViewModel(videoId, startMs) }
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val cues by vm.cues.collectAsStateWithLifecycle()
     val settings by CinemaApp.instance.stores.settings.collectAsStateWithLifecycle(AppSettings())
 
     var controls by remember { mutableStateOf(true) }
@@ -114,6 +122,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
 
     BackHandler {
         when {
+            menu == Menu.SUB_STYLE -> menu = Menu.SUBTITLES
             menu != null -> menu = null
             controls && ui.isPlaying -> controls = false
             else -> exit()
@@ -162,20 +171,20 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                 }
             },
             update = { view ->
-                view.subtitleView?.apply {
-                    setApplyEmbeddedStyles(false)
-                    setStyle(
-                        CaptionStyleCompat(
-                            android.graphics.Color.WHITE, android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT,
-                            CaptionStyleCompat.EDGE_TYPE_OUTLINE, android.graphics.Color.BLACK, Typeface.DEFAULT_BOLD,
-                        )
-                    )
-                    setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * 1.1f * settings.subtitleScale)
-                    setBottomPaddingFraction(if (controls) 0.24f else 0.07f)
-                }
+                // Subtitles are drawn by SubtitleOverlay (fully stylable), not by PlayerView.
+                view.subtitleView?.visibility = android.view.View.GONE
             },
             onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize(),
+        )
+
+        val styling = menu == Menu.SUB_STYLE
+        SubtitleOverlay(
+            text = if (styling && cues.isBlank()) "This is how subtitles will look\nهكذا ستظهر الترجمة" else if (ui.subtitleIndex >= 0) cues else "",
+            s = settings,
+            controls = controls && menu == null,
+            endPad = if (styling) 470.dp else 80.dp,
+            modifier = Modifier.align(Alignment.BottomCenter),
         )
 
         if (ui.loading || (ui.buffering && !ui.ended)) {
@@ -197,7 +206,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
         }
 
         // ---------- full controls ----------
-        AnimatedVisibility(controls && ui.error == null, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(controls && ui.error == null && menu == null, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) lastPoke = System.currentTimeMillis() }) {
                 // top
                 Box(Modifier.fillMaxWidth().height(160.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent))))
@@ -275,26 +284,30 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
             }
         }
 
-        // ---------- side menus ----------
-        menu?.let { m ->
-            val options: List<String>
-            val selected: Int
-            when (m) {
-                Menu.SUBTITLES -> { options = listOf("Off") + ui.subtitles.map { it.name }; selected = ui.subtitleIndex + 1 }
-                Menu.QUALITY -> { options = ui.streams.map { it.label }; selected = ui.streamIndex }
-            }
-            SideMenu(
-                title = if (m == Menu.SUBTITLES) "Subtitles" else "Quality",
-                options = options, selected = selected,
+        // ---------- side menus (controls are hidden while one is open) ----------
+        when (menu) {
+            Menu.SUBTITLES -> SideMenu(
+                title = "Subtitles",
+                options = listOf("Off") + ui.subtitles.map { it.label } + "Subtitle style…",
+                selected = ui.subtitleIndex + 1,
                 modifier = Modifier.align(Alignment.CenterEnd),
             ) { i ->
-                when (m) {
-                    Menu.SUBTITLES -> vm.selectSubtitle(i - 1)
-                    Menu.QUALITY -> vm.switchStream(i)
+                if (i == ui.subtitles.size + 1) {
+                    menu = Menu.SUB_STYLE
+                } else {
+                    vm.selectSubtitle(i - 1); menu = null; poke()
                 }
-                menu = null
-                poke()
             }
+            Menu.QUALITY -> SideMenu(
+                title = "Quality",
+                options = ui.streams.map { it.label },
+                selected = ui.streamIndex,
+                modifier = Modifier.align(Alignment.CenterEnd),
+            ) { i -> vm.switchStream(i); menu = null; poke() }
+            Menu.SUB_STYLE -> SubtitleStylePanel(settings, Modifier.align(Alignment.CenterEnd)) { t ->
+                CinemaApp.instance.appScope.launch { CinemaApp.instance.stores.updateSettings(t) }
+            }
+            null -> Unit
         }
     }
 }
@@ -364,16 +377,16 @@ private fun SeekBar(
 private fun ControlButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(96.dp)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(84.dp)) {
         Box(
             modifier
-                .size(54.dp)
+                .size(44.dp)
                 .clip(CircleShape)
                 .background(if (focused) Color.White else Color.White.copy(alpha = 0.12f))
                 .clickable(interactionSource = source, indication = null, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, label, tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(30.dp))
+            Icon(icon, label, tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(24.dp))
         }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -398,6 +411,12 @@ private fun SideMenu(title: String, options: List<String>, selected: Int, modifi
                 val focused by source.collectIsFocusedAsState()
                 var m = Modifier.fillMaxWidth()
                 if (i == selected.coerceIn(0, (options.size - 1).coerceAtLeast(0))) m = m.focusRequester(first)
+                // keep focus inside the panel: Back closes it
+                m = m.focusProperties {
+                    left = FocusRequester.Cancel; right = FocusRequester.Cancel
+                    if (i == 0) up = FocusRequester.Cancel
+                    if (i == options.lastIndex) down = FocusRequester.Cancel
+                }
                 Row(
                     m.clip(RoundedCornerShape(10.dp))
                         .background(if (focused) Color.White else Color.Transparent)
@@ -413,5 +432,78 @@ private fun SideMenu(title: String, options: List<String>, selected: Int, modifi
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun SubtitleOverlay(text: String, s: AppSettings, controls: Boolean, endPad: androidx.compose.ui.unit.Dp, modifier: Modifier) {
+    if (text.isBlank()) return
+    val screenH = LocalConfiguration.current.screenHeightDp.dp
+    val bottom = (if (controls) 190.dp else 40.dp) + screenH * s.subLift
+    val size = (24f * s.subtitleScale).sp
+    Box(
+        modifier.fillMaxWidth().padding(start = 80.dp, end = endPad, bottom = bottom),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Text(
+            text,
+            color = if (s.subColor == "yellow") Color(0xFFFFE14D) else Color.White,
+            fontSize = size,
+            lineHeight = size * s.subLineSpacing,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            style = TextStyle(shadow = Shadow(Color.Black, Offset(0f, 2f), if (s.subBgOpacity < 0.3f) 10f else 2f)),
+            modifier = Modifier
+                .background(Color.Black.copy(alpha = s.subBgOpacity), RoundedCornerShape(6.dp))
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+        )
+    }
+}
+
+private class StyleRow(val title: String, val options: List<String>, val selected: Int, val onPick: (Int) -> Unit)
+
+private fun closest(values: List<Float>, v: Float): Int = values.indices.minByOrNull { kotlin.math.abs(values[it] - v) } ?: 0
+
+@Composable
+private fun SubtitleStylePanel(s: AppSettings, modifier: Modifier, update: ((AppSettings) -> AppSettings) -> Unit) {
+    val sizes = listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.8f)
+    val bgs = listOf(0f, 0.25f, 0.5f, 0.75f, 1f)
+    val lines = listOf(1.0f, 1.25f, 1.5f, 1.8f)
+    val lifts = listOf(0f, 0.06f, 0.12f)
+    val rows = listOf(
+        StyleRow("Text size", listOf("S", "M", "L", "XL", "XXL"), closest(sizes, s.subtitleScale)) { i -> update { it.copy(subtitleScale = sizes[i]) } },
+        StyleRow("Background", listOf("None", "25%", "50%", "75%", "100%"), closest(bgs, s.subBgOpacity)) { i -> update { it.copy(subBgOpacity = bgs[i]) } },
+        StyleRow("Line spacing", listOf("Tight", "Normal", "Relaxed", "Wide"), closest(lines, s.subLineSpacing)) { i -> update { it.copy(subLineSpacing = lines[i]) } },
+        StyleRow("Colour", listOf("White", "Yellow"), if (s.subColor == "yellow") 1 else 0) { i -> update { it.copy(subColor = if (i == 1) "yellow" else "white") } },
+        StyleRow("Position", listOf("Bottom", "Raised", "Higher"), closest(lifts, s.subLift)) { i -> update { it.copy(subLift = lifts[i]) } },
+    )
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(80); runCatching { first.requestFocus() } }
+    Column(
+        modifier.fillMaxHeight().width(460.dp).background(Color(0xF0101014)).padding(28.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text("Subtitle style", style = MaterialTheme.typography.headlineSmall)
+        rows.forEachIndexed { r, row ->
+            Column {
+                Text(row.title, style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.options.forEachIndexed { c, label ->
+                        var m: Modifier = Modifier
+                        if (r == 0 && c == row.selected) m = m.focusRequester(first)
+                        m = m.focusProperties {
+                            if (c == 0) left = FocusRequester.Cancel
+                            if (c == row.options.lastIndex) right = FocusRequester.Cancel
+                            if (r == 0) up = FocusRequester.Cancel
+                            if (r == rows.lastIndex) down = FocusRequester.Cancel
+                        }
+                        com.cinematv.app.ui.components.Chip(label, c == row.selected, m) { row.onPick(c) }
+                    }
+                }
+            }
+        }
+        Text("Changes apply instantly. Press Back to return.", style = MaterialTheme.typography.labelMedium)
     }
 }

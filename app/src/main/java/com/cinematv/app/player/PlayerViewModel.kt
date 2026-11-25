@@ -72,6 +72,10 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     private val _ui = MutableStateFlow(PlayerUi())
     val ui: StateFlow<PlayerUi> = _ui
 
+    /** Current subtitle text; drawn by our own Compose overlay so it can be fully styled. */
+    private val _cues = MutableStateFlow("")
+    val cues: StateFlow<String> = _cues
+
     private var currentId = initialId
     private var episodes: List<Video> = emptyList()
     private var seriesRoot: Video? = null
@@ -82,6 +86,11 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
 
     init {
         player.addListener(object : Player.Listener {
+            override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
+                _cues.value = cueGroup.cues.mapNotNull { it.text?.toString()?.trim()?.takeIf { t -> t.isNotEmpty() } }
+                    .joinToString("\n")
+            }
+
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _ui.value = _ui.value.copy(isPlaying = isPlaying)
                 if (!isPlaying) saveProgress(force = true)
@@ -187,6 +196,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, sub == null)
             .setPreferredTextLanguage("ar")
             .build()
+        _cues.value = ""
         player.setMediaItem(builder.build(), positionMs)
         player.prepare()
         player.playWhenReady = playWhenReady

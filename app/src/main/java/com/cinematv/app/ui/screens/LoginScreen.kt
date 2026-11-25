@@ -57,7 +57,6 @@ private fun qrBitmap(text: String, size: Int = 480): ImageBitmap {
 @Composable
 fun LoginScreen(onDone: () -> Unit) {
     val vm: LoginViewModel = viewModel()
-    var mode by remember { mutableStateOf("password") }
 
     Box(
         Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF3A0A0E), C.Bg), radius = 1400f)),
@@ -70,7 +69,8 @@ fun LoginScreen(onDone: () -> Unit) {
                 Spacer(Modifier.height(18.dp))
                 Text(
                     "Sign in to sync your watch history, My List and favourites with the Cinemana website and phone app.\n\n" +
-                        "Signed up with Google? Use \"Phone / Google\" – you approve the TV from the Cinemana phone app.",
+                        "Tip: your username usually works better than your email. Signed up with Google? " +
+                        "Set a password with \"Forgot password\" on account.shabakaty.cc, then sign in here.",
                     style = MaterialTheme.typography.bodyLarge, modifier = Modifier.widthIn(max = 460.dp)
                 )
                 Spacer(Modifier.height(24.dp))
@@ -80,13 +80,8 @@ fun LoginScreen(onDone: () -> Unit) {
                 Modifier.width(460.dp).background(C.Surface.copy(alpha = 0.88f), RoundedCornerShape(18.dp)).padding(28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Chip("Email & password", mode == "password") { mode = "password"; vm.stopDevice() }
-                    Chip("Phone / Google", mode == "device") {
-                        if (mode != "device") { mode = "device"; vm.startDevice(onDone) }
-                    }
-                }
-                if (mode == "password") PasswordForm(vm, onDone) else DevicePanel(vm, onDone) { mode = "password"; vm.stopDevice() }
+                Text("Sign in", style = MaterialTheme.typography.headlineSmall)
+                PasswordForm(vm, onDone)
             }
         }
     }
@@ -102,7 +97,7 @@ private fun PasswordForm(vm: LoginViewModel, onDone: () -> Unit) {
 
     OutlinedTextField(
         value = user, onValueChange = { user = it }, singleLine = true,
-        label = { Text("Username or email") }, colors = tvTextFieldColors(),
+        label = { Text("Username") }, colors = tvTextFieldColors(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
         keyboardActions = KeyboardActions(onNext = { runCatching { passFocus.requestFocus() } }),
         modifier = Modifier.fillMaxWidth(),

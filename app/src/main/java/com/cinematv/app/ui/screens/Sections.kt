@@ -27,6 +27,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -114,6 +117,14 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     val progress by appState.progress.collectAsStateWithLifecycle()
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    // Fire TV's keyboard shows "Next"/"Search"/"Done" – all of them close it and jump to the results.
+    fun closeKeyboard() {
+        vm.onQuery(query)
+        keyboard?.hide()
+        if (!focusManager.moveFocus(FocusDirection.Down)) focusManager.clearFocus()
+    }
 
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
@@ -122,7 +133,10 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
             leadingIcon = { Icon(Icons.Default.Search, null) },
             colors = tvTextFieldColors(),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { vm.onQuery(query) }),
+            keyboardActions = KeyboardActions(
+                onSearch = { closeKeyboard() }, onNext = { closeKeyboard() },
+                onDone = { closeKeyboard() }, onGo = { closeKeyboard() },
+            ),
             modifier = Modifier.padding(start = 48.dp, top = 32.dp, end = 48.dp, bottom = 12.dp)
                 .fillMaxWidth(0.6f).focusRequester(focus),
         )
@@ -263,10 +277,11 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
             Options(listOf("on" to "On by default", "off" to "Off by default"), if (s.subtitlesEnabled) "on" else "off") { v ->
                 appState.update { it.copy(subtitlesEnabled = v == "on") }
             }
-            Spacer(Modifier.height(12.dp))
-            Options(listOf("0.8" to "Small", "1.0" to "Medium", "1.3" to "Large", "1.6" to "Extra large"), s.subtitleScale.toString()) { v ->
-                appState.update { it.copy(subtitleScale = v.toFloat()) }
-            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Size, background, line spacing, colour and position: open Subtitles → Subtitle style while a video plays.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
         SettingBlock("Autoplay next episode") {
             Options(listOf("on" to "On", "off" to "Off"), if (s.autoplayNext) "on" else "off") { v ->

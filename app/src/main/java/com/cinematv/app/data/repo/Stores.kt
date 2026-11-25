@@ -36,6 +36,10 @@ data class AppSettings(
     val subtitlesEnabled: Boolean = true,
     val subtitleScale: Float = 1.0f,
     val autoplayNext: Boolean = true,
+    val subBgOpacity: Float = 0f,        // 0 = no box, otherwise opacity of the black box behind text
+    val subLineSpacing: Float = 1.25f,   // line height multiplier
+    val subColor: String = "white",      // white | yellow
+    val subLift: Float = 0f,             // extra distance from the bottom, as a fraction of screen height
 )
 
 data class ProgressEntry(
@@ -70,6 +74,10 @@ class Stores(private val context: Context) {
         val subs = booleanPreferencesKey("subs")
         val subScale = floatPreferencesKey("sub_scale")
         val autoplay = booleanPreferencesKey("autoplay")
+        val subBg = floatPreferencesKey("sub_bg")
+        val subLine = floatPreferencesKey("sub_line")
+        val subColor = stringPreferencesKey("sub_color")
+        val subLift = floatPreferencesKey("sub_lift")
         val progress = stringPreferencesKey("progress")
     }
 
@@ -113,6 +121,10 @@ class Stores(private val context: Context) {
             subtitlesEnabled = p[K.subs] ?: true,
             subtitleScale = p[K.subScale] ?: 1.0f,
             autoplayNext = p[K.autoplay] ?: true,
+            subBgOpacity = p[K.subBg] ?: 0f,
+            subLineSpacing = p[K.subLine] ?: 1.25f,
+            subColor = p[K.subColor] ?: "white",
+            subLift = p[K.subLift] ?: 0f,
         )
     }
 
@@ -124,6 +136,8 @@ class Stores(private val context: Context) {
             p[K.level] = n.parentalLevel; p[K.lang] = n.contentLang
             p[K.arTitles] = n.preferArabicTitles; p[K.subs] = n.subtitlesEnabled
             p[K.subScale] = n.subtitleScale; p[K.autoplay] = n.autoplayNext
+            p[K.subBg] = n.subBgOpacity; p[K.subLine] = n.subLineSpacing
+            p[K.subColor] = n.subColor; p[K.subLift] = n.subLift
         }
     }
 
