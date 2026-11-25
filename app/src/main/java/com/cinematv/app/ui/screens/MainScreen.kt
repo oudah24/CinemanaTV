@@ -1,6 +1,17 @@
 package com.cinematv.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -43,7 +54,7 @@ private val railItems = listOf(
     RailItem("mylist", "My List", Icons.Default.Bookmark),
     RailItem("favorites", "Favourites", Icons.Default.Favorite),
     RailItem("history", "History", Icons.Default.History),
-    RailItem("settings", "Settings", Icons.Default.Settings),
+    RailItem("settings", "Account & Settings", Icons.Default.ManageAccounts),
 )
 
 @Composable
@@ -120,31 +131,55 @@ fun HomeSection(
             val continueWatching = remember(progress) {
                 progress.values.filter { it.isInProgress }.sortedByDescending { it.updatedAt }.take(20)
             }
+            val listState = rememberLazyListState()
+            val scope = rememberCoroutineScope()
+            // Netflix-style: once you move into the rows the big hero scrolls away and a slim header remains.
+            val collapsed by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
+            val backdropAlpha by animateFloatAsState(if (collapsed) 0.35f else 1f, label = "backdrop")
+            val heroMin = LocalConfiguration.current.screenHeightDp.dp * 0.58f
+            fun snapTo(index: Int) { scope.launch { runCatching { listState.animateScrollToItem(index) } } }
+
+            val cwIndex = 1
+            val recentIndex = if (continueWatching.isNotEmpty()) 2 else 1
+            val rowsBase = 1 + (if (continueWatching.isNotEmpty()) 1 else 0) + (if (history.isNotEmpty()) 1 else 0)
 
             Box(Modifier.fillMaxSize()) {
-                HeroBackdrop(hero)
+                HeroBackdrop(hero, Modifier.graphicsLayer { alpha = backdropAlpha })
                 Column(Modifier.fillMaxSize()) {
-                    HeroInfo(
-                        hero, ar, progress[hero?.id], Modifier.height(300.dp), playFocus,
-                        onPlay = { v -> if (v.isSeries) openDetails(v.id) else play(v.id, -1) },
-                        onInfo = { v -> openDetails(v.id) },
-                    )
-                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 40.dp)) {
+                    AnimatedVisibility(collapsed, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                        CompactHeader(hero, ar)
+                    }
+                    LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(bottom = 40.dp)) {
+                        item(key = "hero") {
+                            HeroInfo(
+                                hero, ar, progress[hero?.id],
+                                Modifier.heightIn(min = heroMin).onFocusChanged { if (it.hasFocus) snapTo(0) },
+                                playFocus,
+                                onPlay = { v -> if (v.isSeries) openDetails(v.id) else play(v.id, -1) },
+                                onInfo = { v -> openDetails(v.id) },
+                            )
+                        }
                         if (continueWatching.isNotEmpty()) item(key = "cw") {
-                            ContinueRow(continueWatching, onClick = { play(it.videoId, -1) })
+                            Box(Modifier.onFocusChanged { if (it.hasFocus) snapTo(cwIndex) }) {
+                                ContinueRow(continueWatching, onClick = { play(it.videoId, -1) })
+                            }
                         }
                         if (history.isNotEmpty()) item(key = "recent") {
-                            MediaRow("Recently watched", history, ar, { progress[it]?.fraction },
-                                onFocus = { hero = it }, onClick = { openDetails(it.id) })
+                            Box(Modifier.onFocusChanged { if (it.hasFocus) snapTo(recentIndex) }) {
+                                MediaRow("Recently watched", history, ar, { progress[it]?.fraction },
+                                    onFocus = { hero = it }, onClick = { openDetails(it.id) })
+                            }
                         }
-                        itemsIndexed(r.data, key = { i, _ -> "row_$i" }) { _, row ->
+                        itemsIndexed(r.data, key = { i, _ -> "row_$i" }) { i, row ->
                             val seeAll: (@Composable () -> Unit)? =
                                 if (row.pageable && row.id.isNotBlank()) ({ SeeAllCard { openGroup(row.id, row.title) } }) else null
-                            MediaRow(
-                                row.title, row.items, ar, { progress[it]?.fraction },
-                                onFocus = { hero = it }, onClick = { openDetails(it.id) },
-                                trailing = seeAll,
-                            )
+                            Box(Modifier.onFocusChanged { if (it.hasFocus) snapTo(rowsBase + i) }) {
+                                MediaRow(
+                                    row.title, row.items, ar, { progress[it]?.fraction },
+                                    onFocus = { hero = it }, onClick = { openDetails(it.id) },
+                                    trailing = seeAll,
+                                )
+                            }
                         }
                     }
                 }
@@ -153,9 +188,25 @@ fun HomeSection(
     }
 }
 
+/** Slim header shown above the rows once the big hero has scrolled away. */
 @Composable
-fun HeroBackdrop(video: Video?) {
-    Box(Modifier.fillMaxSize()) {
+fun CompactHeader(video: Video?, ar: Boolean) {
+    Column(Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 20.dp, bottom = 8.dp)) {
+        if (video == null) return@Column
+        Text(video.title(ar), style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(4.dp))
+        MetaLine(video)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            video.description(ar), style = MaterialTheme.typography.bodyMedium,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.6f)
+        )
+    }
+}
+
+@Composable
+fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize()) {
         Crossfade(video?.poster, label = "hero", modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.72f)) { url ->
             AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
@@ -212,7 +263,7 @@ fun MetaLine(video: Video) {
         video.year?.takeIf { it.isNotBlank() && it != "0" }?.let { add(it) }
         if (video.isSeries) add("Series") else add("Movie")
         video.durationSeconds.takeIf { it > 0 }?.let { s -> add(if (s >= 3600) "${s / 3600}h ${(s % 3600) / 60}m" else "${s / 60}m") }
-        video.rating?.let { add(it) }
+        video.rating?.takeIf { r -> r.any { it.isLetter() } }?.let { add(it) }
         addAll(video.genres.take(3))
     }
     Row(verticalAlignment = Alignment.CenterVertically) {

@@ -65,7 +65,7 @@ fun LoginScreen(onDone: () -> Unit) {
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 64.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 32.dp)) {
-                Text("CINEMANA", color = C.Accent, fontSize = 52.sp, fontWeight = FontWeight.Black, letterSpacing = 4.sp)
+                Text("CINEMANA", color = C.Accent, fontSize = 40.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp, maxLines = 1, softWrap = false)
                 Text("for Android TV", style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(18.dp))
                 Text(

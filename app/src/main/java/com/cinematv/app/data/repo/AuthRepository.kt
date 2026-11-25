@@ -2,6 +2,7 @@ package com.cinematv.app.data.repo
 
 import android.os.Build
 import com.cinematv.app.data.model.TokenResponse
+import com.google.gson.Gson
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -30,23 +31,43 @@ class AuthRepository(private val stores: Stores) {
     val isLoggedIn: Boolean get() = stores.cachedSession != null
 
     // ------------------------------------------------------------ username / password
+    /**
+     * Tries every known app client and scope combination (the server answers a plain
+     * HTTP 400 for a scope or client it doesn't like). Stops early on wrong credentials.
+     */
     suspend fun login(username: String, password: String): Result<Unit> = runCatching {
+        val scopes = listOf(
+            Endpoints.SCOPE,
+            "openid email offline_access earthlink.profile fileservice songster", // official app's full scope
+            "openid offline_access",
+            "openid",
+        )
         var lastError = "Login failed"
         for (client in Endpoints.PASSWORD_CLIENTS) {
-            val resp = network.account.passwordToken(client.basic, username.trim(), password, Endpoints.SCOPE)
-            val body = resp.body()
-            if (resp.isSuccessful && body?.accessToken != null) {
-                persist(body, fallbackName = username.trim(), clientId = client.id)
-                registerDevice()
-                return@runCatching
+            for (scope in scopes) {
+                val resp = network.account.passwordToken(client.basic, username.trim(), password, scope)
+                val body = resp.body()
+                if (resp.isSuccessful && body?.accessToken != null) {
+                    persist(body, fallbackName = username.trim(), clientId = client.id)
+                    registerDevice()
+                    return@runCatching
+                }
+                val raw = resp.errorBody()?.string().orEmpty()
+                val parsed = runCatching { Gson().fromJson(raw, TokenResponse::class.java) }.getOrNull()
+                val code = parsed?.error ?: ""
+                val desc = parsed?.errorDescription?.takeIf { it.isNotBlank() }
+                if (code == "invalid_grant") {
+                    throw IllegalStateException(
+                        "Wrong email/username or password." +
+                            (desc?.let { " ($it)" } ?: "") +
+                            "\nIf you created your account with Google it has no password yet: use \"Phone / Google\", " +
+                            "or set one with \"Forgot password\" on account.shabakaty.cc."
+                    )
+                }
+                lastError = "Login failed (HTTP ${resp.code()}${if (code.isNotBlank()) ": $code" else ""})" +
+                    (desc?.let { " – $it" } ?: raw.take(120).takeIf { code.isBlank() && it.isNotBlank() }?.let { " – $it" } ?: "")
+                if (code == "invalid_client" || code == "unauthorized_client") break  // next client
             }
-            val err = resp.errorBody()?.string().orEmpty()
-            lastError = when {
-                err.contains("invalid_grant") -> "Wrong username or password"
-                err.contains("invalid_client") -> "Login service rejected this app (client)"
-                else -> "Login failed (HTTP ${resp.code()})"
-            }
-            if (!err.contains("invalid_client")) break
         }
         throw IllegalStateException(lastError)
     }

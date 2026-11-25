@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
@@ -250,11 +252,12 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
                 else Brush.horizontalGradient(listOf(C.Bg, C.Bg))
             )
             .onFocusChanged { hasFocus = it.hasFocus }
-            .padding(vertical = 28.dp, horizontal = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .verticalScroll(rememberScrollState())   // short screens (phones) can still reach every item
+            .padding(vertical = 20.dp, horizontal = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         header(hasFocus)
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(14.dp))
         items.forEach { item ->
             val source = remember { MutableInteractionSource() }
             val focused by source.collectIsFocusedAsState()
@@ -265,7 +268,7 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
                     .clip(RoundedCornerShape(12.dp))
                     .background(if (focused) Color.White else Color.Transparent)
                     .clickable(interactionSource = source, indication = null) { onSelect(item.key) }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
