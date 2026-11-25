@@ -12,7 +12,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -36,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -86,7 +84,7 @@ fun MainScreen(
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         // Content keeps its last-focused item, so leaving the menu returns exactly where you were.
-        Box(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED).focusRestorer().focusGroup()) {
+        Box(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED)) {
             Crossfade(section, animationSpec = tween(220), label = "section") { s ->
                 when (s) {
                     "home" -> HomeSection(appState, openDetails, play, openGroup)
@@ -334,18 +332,13 @@ fun HeroPanel(
             ) { onPlay(video) }
             TvButton("More info", Icons.Outlined.Info) { onInfo(video) }
             if (carousel != null) {
-                Spacer(Modifier.width(18.dp))
+                Spacer(Modifier.width(10.dp))
                 RoundIconButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous", onClick = onPrev)
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    repeat(carousel.first) { i ->
-                        val w by animateDpAsState(if (i == carousel.second) 20.dp else 6.dp, label = "dot")
-                        Box(
-                            Modifier.height(5.dp).width(w)
-                                .background(if (i == carousel.second) Color.White else Color.White.copy(alpha = 0.3f), RoundedCornerShape(3.dp))
-                        )
-                    }
-                }
                 RoundIconButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next", onClick = onNext)
+                Text(
+                    "${carousel.second + 1} / ${carousel.first}",
+                    color = C.TextDim, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                )
             }
         }
     }

@@ -21,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -57,9 +59,15 @@ fun DetailsScreen(
             val d = st.data
             val v = d.video
             val playFocus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { runCatching { playFocus.requestFocus() } }
+            val scroll = rememberScrollState()
+            val scope = rememberCoroutineScope()
+            // Focus Play, then force the page back to the very top (focusing can nudge it down).
+            LaunchedEffect(Unit) {
+                kotlinx.coroutines.delay(80); runCatching { playFocus.requestFocus() }
+                kotlinx.coroutines.delay(250); scroll.scrollTo(0)
+            }
 
-            val target: Video = remember(d, progress) { nextUp(v, d.episodes, progress, d.watchedIds, d.focusEpisodeId) }
+            val target: Video = remember(d, progress) { nextUp(v, d.episodes, progress, { d.isWatchedOnServer(it) }, d.focusEpisodeId) }
             val targetProgress = progress[target.id]
             val seasons = remember(d.episodes) { d.episodes.map { it.seasonNo }.distinct().sorted() }
             // open on the season of the episode we're pointing at
@@ -81,7 +89,7 @@ fun DetailsScreen(
                     shown,
                     enter = fadeIn(tween(350)) + slideInVertically(tween(350)) { it / 14 },
                 ) {
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 56.dp, bottom = 48.dp)) {
+                    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(top = 56.dp, bottom = 48.dp)) {
                         Column(Modifier.padding(horizontal = 64.dp).fillMaxWidth(0.55f)) {
                             Text(v.title(ar), style = MaterialTheme.typography.displaySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             val other = v.title(!ar)
@@ -107,7 +115,11 @@ fun DetailsScreen(
                                 isEp -> "Play $epLabel"
                                 else -> "Play"
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            // Whenever the buttons get focus, show the whole top of the page (title, info).
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                modifier = Modifier.onFocusChanged { if (it.hasFocus) scope.launch { scroll.animateScrollTo(0) } },
+                            ) {
                                 TvButton(playLabel, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus), primary = true) {
                                     play(target.id, -1)
                                 }
@@ -151,7 +163,7 @@ fun DetailsScreen(
                             ) {
                                 items(eps, key = { it.id }) { ep ->
                                     val p = progress[ep.id]
-                                    val watched = (p != null && p.fraction >= 0.93f) || (ep.id in d.watchedIds && (p == null || !p.isInProgress))
+                                    val watched = (p != null && p.fraction >= 0.93f) || (d.isWatchedOnServer(ep) && (p == null || !p.isInProgress))
                                     val epTitle = ep.title(ar).takeIf { t -> t != v.title(ar) }.orEmpty()
                                     WideCard(
                                         title = "E${ep.episodeNo}  $epTitle".trim(),
@@ -192,7 +204,7 @@ fun nextUp(
     show: Video,
     episodes: List<Video>,
     progress: Map<String, ProgressEntry>,
-    watchedIds: Set<String> = emptySet(),
+    watchedOnServer: (Video) -> Boolean = { false },
     focusEpisodeId: String? = null,
 ): Video {
     if (episodes.isEmpty()) return show
@@ -200,7 +212,7 @@ fun nextUp(
     val local = episodes.mapNotNull { e -> progress[e.id]?.let { e to it } }
     local.filter { it.second.isInProgress }.maxByOrNull { it.second.updatedAt }?.let { return it.first }
     val lastWatchedIndex = episodes.indexOfLast { e ->
-        e.id in watchedIds || (progress[e.id]?.fraction ?: 0f) >= 0.93f
+        watchedOnServer(e) || (progress[e.id]?.fraction ?: 0f) >= 0.93f
     }
     if (lastWatchedIndex >= 0) return episodes.getOrNull(lastWatchedIndex + 1) ?: episodes[lastWatchedIndex]
     return episodes.first()

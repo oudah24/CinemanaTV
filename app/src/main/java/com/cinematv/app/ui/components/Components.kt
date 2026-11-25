@@ -26,10 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -280,6 +278,11 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
     val width by animateDpAsState(if (hasFocus) 236.dp else RAIL_COLLAPSED, androidx.compose.animation.core.tween(260, easing = ease), label = "rail")
     val open by animateFloatAsState(if (hasFocus) 1f else 0f, androidx.compose.animation.core.tween(260, easing = ease), label = "railOpen")
     val requesters = remember(items) { items.associate { it.key to FocusRequester() } }
+    // Entering the menu always lands on the section you're in (plain focus request, no experimental APIs).
+    val currentSelected by rememberUpdatedState(selected)
+    LaunchedEffect(hasFocus) {
+        if (hasFocus) runCatching { requesters[currentSelected]?.requestFocus() }
+    }
 
     Box(Modifier.fillMaxHeight()) {
         // soft shadow that fades in over the content while the menu is open
@@ -294,8 +297,6 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
                 .width(width)
                 .background(androidx.compose.ui.graphics.lerp(C.Bg, Color(0xFF050507), open))
                 .onFocusChanged { hasFocus = it.hasFocus }
-                .focusRestorer { requesters[selected] ?: FocusRequester.Default }
-                .focusGroup()
                 .verticalScroll(rememberScrollState())   // short screens (phones) can still reach every item
                 .padding(vertical = 20.dp, horizontal = 14.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),

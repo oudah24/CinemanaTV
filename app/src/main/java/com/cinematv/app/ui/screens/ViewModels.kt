@@ -174,7 +174,11 @@ data class DetailsState(
     val favorite: Boolean = false,
     val focusEpisodeId: String? = null,     // set when the user opened a specific episode (e.g. from History)
     val watchedIds: Set<String> = emptySet(),
-)
+    val watchedEpisodes: Set<String> = emptySet(),   // "season:episode" keys of this show found in server history
+) {
+    fun isWatchedOnServer(ep: Video): Boolean =
+        ep.id in watchedIds || (ep.episodeNo > 0 && "${ep.seasonNo}:${ep.episodeNo}" in watchedEpisodes)
+}
 
 class DetailsViewModel(private val id: String) : ViewModel() {
     private val _state = MutableStateFlow<Load<DetailsState>>(Load.Loading)
@@ -202,7 +206,7 @@ class DetailsViewModel(private val id: String) : ViewModel() {
             val lists = kotlinx.coroutines.coroutineScope {
                 val myList = async { runCatching { app.repo.userList(UserListKind.WATCH_LATER, 3) }.getOrDefault(emptyList()) }
                 val fav = async { runCatching { app.repo.userList(UserListKind.FAVORITES, 3) }.getOrDefault(emptyList()) }
-                val watched = async { runCatching { app.repo.userList(UserListKind.WATCHED, 6) }.getOrDefault(emptyList()) }
+                val watched = async { runCatching { app.repo.userList(UserListKind.WATCHED, 12) }.getOrDefault(emptyList()) }
                 Triple(myList.await(), fav.await(), watched.await())
             }
             (_state.value as? Load.Ok<DetailsState>)?.let { cur ->
@@ -211,6 +215,13 @@ class DetailsViewModel(private val id: String) : ViewModel() {
                         inMyList = lists.first.any { it.id == showId },
                         favorite = lists.second.any { it.id == showId },
                         watchedIds = lists.third.map { it.id }.toSet(),
+                        // History entries from the phone/website may be different copies of the same
+                        // episode, so also match by this show + season + episode number.
+                        watchedEpisodes = lists.third.filter { h ->
+                            val hRoot = h.rootSeries?.takeIf { it.isNotBlank() && it != "0" }
+                            h.episodeNo > 0 && (hRoot == (rootId ?: show.id) || hRoot == show.id ||
+                                (h.title(false).isNotBlank() && h.title(false) == show.title(false)))
+                        }.map { "${it.seasonNo}:${it.episodeNo}" }.toSet(),
                     )
                 )
             }
