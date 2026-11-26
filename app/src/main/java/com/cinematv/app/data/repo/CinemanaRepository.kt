@@ -35,16 +35,16 @@ class CinemanaRepository(
         api.groupPage(groupId, level(), "30", page)
 
     /** kind: "1" movies, "2" series. */
-    private var categoryCache: List<Category> = emptyList()
-
     /**
      * "All" uses video/V/2 exactly like the official app. A genre runs every request shape the
      * official app uses for genres (video/V/2 by category, per-language variants of the category,
      * and AdvancedSearch by category_id) and merges the results.
      */
-    /** Per-request-style result counts for the last genre page (shown on screen while we diagnose). */
-    val genreDebug = kotlinx.coroutines.flow.MutableStateFlow("")
-
+    /**
+     * Genre pages, based on what the server actually answers (verified on device):
+     *  - movies: only AdvancedSearch with category_id returns results
+     *  - series: video/V/2 by categoryNb (AdvancedSearch merged in as a safety net)
+     */
     suspend fun browse(kind: String, category: String, page: Int): List<Video> = coroutineScope {
         val lvl = level()
         if (category.isBlank() || category == "0") {
@@ -52,43 +52,19 @@ class CinemanaRepository(
         }
         val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
         val type = if (kind == "2") "series" else "movies"
-        val langs = categoryCache.firstOrNull { it.nb == category }?.langs.orEmpty()
-            .filter { !it.catNb.isNullOrBlank() }
-            .distinctBy { (it.catNb ?: "") + "|" + (it.langNb ?: "") }
-            .take(6)
-        // label → request; each is tried, counted and merged
-        val requests = buildList<Pair<String, suspend () -> List<Video>>> {
-            add("Q" to suspend { api.browse(category, kind, "", "30", page.toString(), lvl, "desc") })
-            add("Q0" to suspend { api.browse(category, kind, "0", "30", page.toString(), lvl, "desc") })
-            add("P" to suspend { api.browsePath(kind, category, "0", page, lvl) })
-            if (page == 0) add("Pn" to suspend { api.browsePathNoPage(kind, category, "0") })
-            add("S" to suspend { api.search(null, null, type, "1900,${year + 1}", page, lvl, category) })
-            langs.forEachIndexed { i, l ->
-                val lang = l.langNb?.takeIf { it.isNotBlank() } ?: "0"
-                add("L$i" to suspend { api.browse(l.catNb!!, kind, lang, "30", page.toString(), lvl, "desc") })
-                add("LP$i" to suspend { api.browsePath(kind, l.catNb!!, lang, page, lvl) })
-            }
-        }
-        val results = requests.map { (label, call) ->
-            async {
-                label to try { Result.success(call()) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
-            }
-        }.map { it.await() }
-        if (page == 0) {
-            genreDebug.value = results.joinToString("  ") { (label, r) ->
-                r.fold({ "$label:${it.size}" }, { e -> "$label:" + ((e as? retrofit2.HttpException)?.code()?.toString() ?: "err") })
-            } + "  langs:" + langs.joinToString(",") { "${it.catNb}/${it.langNb}/${it.langFreq}" }
-        }
-        results.flatMap { it.second.getOrDefault(emptyList()) }.distinctBy { it.id }
-            .filter { v -> v.kind.isNullOrBlank() || (if (kind == "2") v.isSeries || v.episodeNo > 0 else !v.isSeries) }
+        val search = async { safe { api.search(null, null, type, "1900,${year + 1}", page, lvl, category) } }
+        val listing = if (kind == "2") async { safe { api.browse(category, kind, "", "30", page.toString(), lvl, "desc") } } else null
+        (search.await() + (listing?.await() ?: emptyList())).distinctBy { it.id }
     }
 
     /** Like runCatching, but lets coroutine cancellation through (so stale loads can't post "empty"). */
     private suspend fun <T> safe(block: suspend () -> List<T>): List<T> =
         try { block() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
 
+    /** Genres, biggest first (the server lists tiny niche tags before Action, Drama, …). */
     suspend fun categories(): List<Category> =
-        runCatching { api.categories() }.getOrDefault(emptyList()).also { if (it.isNotEmpty()) categoryCache = it }
+        runCatching { api.categories() }.getOrDefault(emptyList())
+            .sortedByDescending { c -> c.langs.sumOf { it.langFreq?.toLongOrNull() ?: 0L } }
 
     /**
      * Runs the official AdvancedSearch for movies and series plus the title-search
