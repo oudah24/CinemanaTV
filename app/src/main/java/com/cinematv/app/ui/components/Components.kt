@@ -336,8 +336,6 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
                             modifier = Modifier.padding(start = 16.dp),
                         )
                     }
-                    Spacer(Modifier.weight(1f))
-                    if (isSel && !focused) Box(Modifier.size(6.dp).background(C.Accent, RoundedCornerShape(50)))
                 }
             }
         }

@@ -8,6 +8,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -36,7 +39,19 @@ class MainActivity : ComponentActivity() {
         val app = application as CinemaApp
         setContent {
             CinemaTheme {
-                Box(Modifier.fillMaxSize().background(C.Bg)) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(C.Bg)
+                        // One press of Back always means "back" (the toolkit otherwise spends the first
+                        // press just clearing the highlight on TV remotes).
+                        .onPreviewKeyEvent { e ->
+                            if (e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+                                if (e.type == KeyEventType.KeyUp) onBackPressedDispatcher.onBackPressed()
+                                true
+                            } else false
+                        }
+                ) {
                     val nav = rememberNavController()
                     NavHost(nav, startDestination = if (app.auth.isLoggedIn) Routes.MAIN else Routes.LOGIN) {
                         composable(Routes.LOGIN) {
@@ -48,6 +63,10 @@ class MainActivity : ComponentActivity() {
                             MainScreen(
                                 openDetails = { nav.navigate(Routes.details(it)) },
                                 play = { id, start -> nav.navigate(Routes.player(id, start)) },
+                                playViaDetails = { detailsId, videoId ->
+                                    nav.navigate(Routes.details(detailsId))
+                                    nav.navigate(Routes.player(videoId))
+                                },
                                 openGroup = { id, title -> nav.navigate(Routes.group(id, title)) },
                                 signIn = { nav.navigate(Routes.LOGIN) },
                                 signedOut = {

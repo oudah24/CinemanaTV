@@ -135,19 +135,43 @@ class PagedViewModel(private val loader: suspend (page: Int) -> List<Video>, pri
 
 class SearchViewModel : ViewModel() {
     val query = MutableStateFlow("")
+    val type = MutableStateFlow("all")   // all | movies | series
     private val _results = MutableStateFlow<Load<List<Video>>>(Load.Ok(emptyList()))
     val results: StateFlow<Load<List<Video>>> = _results
     private var job: Job? = null
+    private var lastRun = ""
 
     fun onQuery(q: String) {
         query.value = q
+        run(debounce = true)
+    }
+
+    fun setType(t: String) {
+        if (t == type.value) return
+        type.value = t
+        run(debounce = false, force = true)
+    }
+
+    /** Called from the keyboard's Search/Next/Done key: search right away. */
+    fun submit() = run(debounce = false)
+
+    private fun run(debounce: Boolean, force: Boolean = false) {
+        val q = query.value.trim()
+        val key = q + "|" + type.value
+        if (q.isBlank()) { job?.cancel(); lastRun = ""; _results.value = Load.Ok(emptyList()); return }
+        if (!force && key == lastRun && _results.value !is Load.Err) return
         job?.cancel()
-        if (q.isBlank()) { _results.value = Load.Ok(emptyList()); return }
         job = viewModelScope.launch {
-            delay(550)
+            if (debounce) delay(550)
+            lastRun = key
             _results.value = Load.Loading
-            _results.value = runCatching { app.repo.search(q.trim()) }
-                .fold({ Load.Ok(it.distinctBy { v -> v.id }) }, { Load.Err(it.friendly()) })
+            try {
+                _results.value = Load.Ok(app.repo.search(q, type.value).distinctBy { v -> v.id })
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _results.value = Load.Err(e.friendly())
+            }
         }
     }
 }

@@ -81,6 +81,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     private var seriesRoot: Video? = null
     private var addedToHistory = false
     private var subtitleFallbackTried = false
+    private var upNextSaved = false
     private var ticker: Job? = null
     private var lastSaved = 0L
 
@@ -130,6 +131,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         currentId = id
         addedToHistory = false
         subtitleFallbackTried = false
+        upNextSaved = false
         _ui.value = PlayerUi(loading = true)
         viewModelScope.launch {
             runCatching {
@@ -279,6 +281,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
 
     private fun onEnded() {
         saveProgress(force = true, finished = true)
+        saveUpNext()
         viewModelScope.launch {
             if (_ui.value.next != null && app.stores.currentSettings().autoplayNext) {
                 delay(800)
@@ -303,6 +306,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         val video = _ui.value.video
         val range = video?.skipRanges?.firstOrNull { secs >= it.first && secs < it.last - 2 }
         _ui.value = _ui.value.copy(positionMs = pos, durationMs = dur, bufferedMs = player.bufferedPosition, skipRange = range)
+        // In the credits (or finished): queue the next episode in Continue watching.
+        if (dur > 0 && pos.toFloat() / dur >= 0.93f) saveUpNext()
         if (player.isPlaying) {
             if (pos - lastSaved > 10_000 || lastSaved - pos > 10_000) saveProgress()
             if (!addedToHistory && pos > 60_000) {
@@ -333,6 +338,27 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         )
         // appScope (not viewModelScope) so the final save in onCleared still runs.
         app.appScope.launch { app.stores.saveProgress(entry) }
+    }
+
+    private fun saveUpNext() {
+        if (upNextSaved) return
+        val next = _ui.value.next ?: return
+        upNextSaved = true
+        val title = _ui.value.title
+        val image = seriesRoot?.thumb ?: next.thumb ?: _ui.value.video?.thumb
+        val root = seriesRoot?.id
+        app.appScope.launch {
+            val existing = app.stores.progressFor(next.id)
+            if (existing?.isInProgress == true) return@launch   // already started: keep the real position
+            app.stores.saveProgress(
+                ProgressEntry(
+                    videoId = next.id, positionMs = 0, durationMs = 0,
+                    updatedAt = System.currentTimeMillis() + 1,
+                    title = title, image = image, seriesId = root,
+                    season = next.seasonNo, episode = next.episodeNo, upNext = true,
+                )
+            )
+        }
     }
 
     override fun onCleared() {

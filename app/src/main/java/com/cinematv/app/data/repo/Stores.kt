@@ -53,6 +53,7 @@ data class ProgressEntry(
     val seriesId: String? = null,     // root series id when this is an episode
     val season: Int = 0,
     val episode: Int = 0,
+    val upNext: Boolean = false,      // placeholder for "next episode" shown in Continue watching
 ) {
     val fraction: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val isInProgress: Boolean get() = durationMs > 0 && positionMs > 30_000 && fraction < 0.93f

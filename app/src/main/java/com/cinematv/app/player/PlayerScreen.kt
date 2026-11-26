@@ -227,6 +227,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                         positionMs = ui.positionMs, durationMs = ui.durationMs, bufferedMs = ui.bufferedMs,
                         onSeek = { delta -> vm.seekBy(delta); lastPoke = System.currentTimeMillis() },
                         onClick = { vm.togglePlay(); lastPoke = System.currentTimeMillis() },
+                        onUp = { controls = false },
                     )
                     Spacer(Modifier.height(18.dp))
                     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -337,6 +338,7 @@ private fun SeekBar(
     focusable: Boolean = true,
     onSeek: (Long) -> Unit,
     onClick: () -> Unit,
+    onUp: () -> Unit = {},
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
@@ -350,6 +352,7 @@ private fun SeekBar(
                 when (e.nativeKeyEvent.keyCode) {
                     AndroidKeyEvent.KEYCODE_DPAD_LEFT -> { onSeek(-seekStep(e.nativeKeyEvent.repeatCount)); true }
                     AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> { onSeek(seekStep(e.nativeKeyEvent.repeatCount)); true }
+                    AndroidKeyEvent.KEYCODE_DPAD_UP -> { onUp(); true }   // Up from the timeline hides the controls
                     else -> false
                 }
             }
@@ -453,7 +456,6 @@ private fun SubtitleOverlay(text: String, s: AppSettings, controls: Boolean, end
             text,
             color = when (s.subColor) { "yellow" -> Color(0xFFFFE14D); "cyan" -> Color(0xFF7FE7FF); else -> Color.White },
             fontSize = size,
-            fontFamily = subFontFamily(s.subFont),
             lineHeight = size * s.subLineSpacing,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
@@ -463,13 +465,6 @@ private fun SubtitleOverlay(text: String, s: AppSettings, controls: Boolean, end
                 .padding(horizontal = 14.dp, vertical = 6.dp),
         )
     }
-}
-
-private fun subFontFamily(key: String): androidx.compose.ui.text.font.FontFamily? = when (key) {
-    "tajawal" -> androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(com.cinematv.app.R.font.sub_tajawal))
-    "almarai" -> androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(com.cinematv.app.R.font.sub_almarai))
-    "plex" -> androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(com.cinematv.app.R.font.sub_plex))
-    else -> null   // system default (the original look)
 }
 
 /** One focusable row: label on the left, value with − / + (or option chips) on the right. */
@@ -516,7 +511,6 @@ private fun step(v: Float, delta: Float, min: Float, max: Float): Float =
 private fun SubtitleStylePanel(s: AppSettings, modifier: Modifier, update: ((AppSettings) -> AppSettings) -> Unit) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(80); runCatching { first.requestFocus() } }
-    val fonts = listOf("default" to "Default", "tajawal" to "Tajawal", "almarai" to "Almarai", "plex" to "Plex")
     val colors = listOf("white" to "White", "yellow" to "Yellow", "cyan" to "Cyan")
     Column(
         modifier.fillMaxHeight().width(500.dp).background(Color(0xF2101014))
@@ -536,9 +530,7 @@ private fun SubtitleStylePanel(s: AppSettings, modifier: Modifier, update: ((App
         StepperRow("Position", if (s.subLift <= 0f) "Bottom" else "+${Math.round(s.subLift * 100)}%", first = false, last = false, firstFocus = null,
             onMinus = { update { it.copy(subLift = step(it.subLift, -0.02f, 0f, 0.3f)) } },
             onPlus = { update { it.copy(subLift = step(it.subLift, 0.02f, 0f, 0.3f)) } })
-        ChipRow("Colour", colors, s.subColor, last = false) { k -> update { it.copy(subColor = k) } }
-        ChipRow("Font", fonts, s.subFont, last = true, fontPreview = true) { k -> update { it.copy(subFont = k) } }
-        Text("Changes apply instantly. Press Back to return.", style = MaterialTheme.typography.labelMedium)
+        ChipRow("Colour", colors, s.subColor, last = true) { k -> update { it.copy(subColor = k) } }
     }
 }
 
@@ -548,7 +540,6 @@ private fun ChipRow(
     options: List<Pair<String, String>>,
     selected: String,
     last: Boolean,
-    fontPreview: Boolean = false,
     onPick: (String) -> Unit,
 ) {
     Column {
@@ -561,25 +552,8 @@ private fun ChipRow(
                     if (i == options.lastIndex) right = FocusRequester.Cancel
                     if (last) down = FocusRequester.Cancel
                 }
-                if (fontPreview) {
-                    FontChip(label + " · عربي", key == selected, subFontFamily(key), m) { onPick(key) }
-                } else {
-                    com.cinematv.app.ui.components.Chip(label, key == selected, m) { onPick(key) }
-                }
+                com.cinematv.app.ui.components.Chip(label, key == selected, m) { onPick(key) }
             }
         }
     }
-}
-
-@Composable
-private fun FontChip(text: String, selected: Boolean, family: androidx.compose.ui.text.font.FontFamily?, modifier: Modifier, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    val focused by source.collectIsFocusedAsState()
-    val bg = when { focused -> Color.White; selected -> Palette.Accent; else -> Palette.SurfaceHi }
-    Text(
-        text, color = if (focused) Color.Black else Color.White, fontSize = 14.sp, fontFamily = family, maxLines = 1,
-        modifier = modifier.clip(RoundedCornerShape(50)).background(bg)
-            .clickable(interactionSource = source, indication = null, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    )
 }

@@ -68,9 +68,7 @@ fun LoginScreen(onDone: () -> Unit) {
                 Text("for Android TV", style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(18.dp))
                 Text(
-                    "Sign in to sync your watch history, My List and favourites with the Cinemana website and phone app.\n\n" +
-                        "Tip: your username usually works better than your email. Signed up with Google? " +
-                        "Set a password with \"Forgot password\" on account.shabakaty.cc, then sign in here.",
+                    "Sign in with your Shabakaty account.",
                     style = MaterialTheme.typography.bodyLarge, modifier = Modifier.widthIn(max = 460.dp)
                 )
                 Spacer(Modifier.height(24.dp))

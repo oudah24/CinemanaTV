@@ -64,18 +64,25 @@ class CinemanaRepository(
      * Runs the official AdvancedSearch for movies and series plus the title-search
      * endpoint in parallel, then merges: exact/starts-with title matches first.
      */
-    suspend fun search(query: String): List<Video> = coroutineScope {
+    /** type: "all" | "movies" | "series" */
+    suspend fun search(query: String, type: String = "all"): List<Video> = coroutineScope {
         val lvl = level()
         val years = "1900," + java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        val calls = listOf(
-            async { runCatching { api.search(query, null, "movies", years, 0, lvl) }.getOrDefault(emptyList()) },
-            async { runCatching { api.search(query, null, "series", years, 0, lvl) }.getOrDefault(emptyList()) },
-            async { runCatching { api.titleSearch("1", query) }.getOrDefault(emptyList()) },
-            async { runCatching { api.titleSearch("2", query) }.getOrDefault(emptyList()) },
-            // searching by actor / director name too
-            async { runCatching { api.search(null, query, "movies", years, 0, lvl) }.getOrDefault(emptyList()) },
-        )
+        val movies = type != "series"
+        val series = type != "movies"
+        val calls = buildList {
+            if (movies) {
+                add(async { safe { api.search(query, null, "movies", years, 0, lvl) } })
+                add(async { safe { api.titleSearch("1", query) } })
+                add(async { safe { api.search(null, query, "movies", years, 0, lvl) } })   // by actor / director
+            }
+            if (series) {
+                add(async { safe { api.search(query, null, "series", years, 0, lvl) } })
+                add(async { safe { api.titleSearch("2", query) } })
+            }
+        }
         val all = calls.flatMap { it.await() }.filter { !it.nb.isNullOrBlank() }.distinctBy { it.id }
+            .filter { v -> when (type) { "movies" -> !v.isSeries; "series" -> v.isSeries || v.episodeNo > 0; else -> true } }
         val q = query.trim().lowercase()
         fun score(v: Video): Int {
             val titles = listOf(v.title(false), v.title(true), v.enTitle.orEmpty(), v.arTitle.orEmpty()).map { it.lowercase() }

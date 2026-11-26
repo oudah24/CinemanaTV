@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -52,6 +53,7 @@ fun VideoGrid(
     onNearEnd: () -> Unit = {},
     header: (@Composable () -> Unit)? = null,
     showEpisode: Boolean = false,
+    firstFocus: FocusRequester? = null,
 ) {
     val state = rememberLazyGridState()
     val count by rememberUpdatedState(items.size)
@@ -69,8 +71,12 @@ fun VideoGrid(
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
-        items(items, key = { it.id }) { v ->
-            PosterCard(v, ar, progress = progressOf(v.id), showEpisode = showEpisode, onClick = { onClick(v) })
+        itemsIndexed(items, key = { _, v -> v.id }) { i, v ->
+            PosterCard(
+                v, ar,
+                modifier = if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier,
+                progress = progressOf(v.id), showEpisode = showEpisode, onClick = { onClick(v) },
+            )
         }
     }
 }
@@ -119,41 +125,68 @@ fun PagedGrid(
 fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     val vm: SearchViewModel = viewModel()
     val query by vm.query.collectAsStateWithLifecycle()
+    val type by vm.type.collectAsStateWithLifecycle()
     val results by vm.results.collectAsStateWithLifecycle()
     val settings by appState.settings.collectAsStateWithLifecycle()
     val progress by appState.progress.collectAsStateWithLifecycle()
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    val fieldFocus = remember { FocusRequester() }
+    val firstResult = remember { FocusRequester() }
+    val typeFocus = remember { FocusRequester() }
+    var jumpToResults by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { runCatching { fieldFocus.requestFocus() } }
     val keyboard = LocalSoftwareKeyboardController.current
-    val focusManager = LocalFocusManager.current
-    // Fire TV's keyboard shows "Next"/"Search"/"Done" – all of them close it and jump to the results.
-    fun closeKeyboard() {
-        vm.onQuery(query)
+
+    // Fire TV's keyboard shows "Next"/"Search"/"Done": all of them close it, search, and move to the results.
+    fun submit() {
         keyboard?.hide()
-        if (!focusManager.moveFocus(FocusDirection.Down)) focusManager.clearFocus()
+        vm.submit()
+        jumpToResults = true
+    }
+    // Once results arrive, put focus on the first one (or on the type filter if nothing was found).
+    LaunchedEffect(results, jumpToResults) {
+        if (!jumpToResults) return@LaunchedEffect
+        val r = results
+        if (r is Load.Ok && query.isNotBlank()) {
+            kotlinx.coroutines.delay(120)
+            val ok = runCatching { if (r.data.isNotEmpty()) firstResult.requestFocus() else typeFocus.requestFocus() }.isSuccess
+            if (ok) jumpToResults = false
+        } else if (r is Load.Err) jumpToResults = false
     }
 
     Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(
-            value = query, onValueChange = vm::onQuery, singleLine = true,
-            placeholder = { Text("Search movies, series, actors…") },
-            leadingIcon = { Icon(Icons.Default.Search, null) },
-            colors = tvTextFieldColors(),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(
-                onSearch = { closeKeyboard() }, onNext = { closeKeyboard() },
-                onDone = { closeKeyboard() }, onGo = { closeKeyboard() },
-            ),
-            modifier = Modifier.padding(start = 48.dp, top = 32.dp, end = 48.dp, bottom = 12.dp)
-                .fillMaxWidth(0.6f).focusRequester(focus),
-        )
+        Row(
+            Modifier.padding(start = 48.dp, top = 32.dp, end = 48.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = query, onValueChange = vm::onQuery, singleLine = true,
+                placeholder = { Text("Search movies, series, actors…") },
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                colors = tvTextFieldColors(),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(
+                    onSearch = { submit() }, onNext = { submit() },
+                    onDone = { submit() }, onGo = { submit() },
+                ),
+                modifier = Modifier.width(420.dp).focusRequester(fieldFocus),
+            )
+            Spacer(Modifier.width(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Chip("All", type == "all", Modifier.focusRequester(typeFocus)) { vm.setType("all") }
+                Chip("Movies", type == "movies") { vm.setType("movies") }
+                Chip("Series", type == "series") { vm.setType("series") }
+            }
+        }
         when (val r = results) {
             is Load.Loading -> Loading()
-            is Load.Err -> ErrorState(r.message) { vm.onQuery(query) }
+            is Load.Err -> ErrorState(r.message) { vm.submit() }
             is Load.Ok -> when {
                 query.isBlank() -> EmptyState("Type a title to search Cinemana")
                 r.data.isEmpty() -> EmptyState("No results for “$query”")
-                else -> VideoGrid(r.data, settings.preferArabicTitles, { progress[it]?.fraction }, { openDetails(it.id) })
+                else -> VideoGrid(
+                    r.data, settings.preferArabicTitles, { progress[it]?.fraction }, { openDetails(it.id) },
+                    firstFocus = firstResult,
+                )
             }
         }
     }
@@ -216,15 +249,15 @@ fun UserListSection(kind: UserListKind, title: String, appState: AppStateViewMod
 }
 
 @Composable
-fun HistorySection(appState: AppStateViewModel, openDetails: (String) -> Unit, play: (String, Long) -> Unit, signIn: () -> Unit) {
+fun HistorySection(appState: AppStateViewModel, openDetails: (String) -> Unit, playViaDetails: (String, String) -> Unit, signIn: () -> Unit) {
     val progress by appState.progress.collectAsStateWithLifecycle()
-    val inProgress = remember(progress) { progress.values.filter { it.isInProgress }.sortedByDescending { it.updatedAt } }
+    val inProgress = remember(progress) { progress.values.filter { it.isInProgress || it.upNext }.sortedByDescending { it.updatedAt } }
     val session by appState.session.collectAsStateWithLifecycle()
     if (session == null) {
         Column(Modifier.fillMaxSize()) {
             if (inProgress.isNotEmpty()) {
                 SectionTitle("History")
-                ContinueRow(inProgress) { play(it.videoId, -1) }
+                ContinueRow(inProgress) { playViaDetails(it.seriesId ?: it.videoId, it.videoId) }
             }
             EmptyState("Sign in to sync your full watch history") {
                 TvButton("Sign in", Icons.AutoMirrored.Filled.Login, primary = true, onClick = signIn)
@@ -239,7 +272,7 @@ fun HistorySection(appState: AppStateViewModel, openDetails: (String) -> Unit, p
     PagedGrid(vm, appState, openDetails, header = {
         Column {
             Text("History", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
-            if (inProgress.isNotEmpty()) Box(Modifier.offset(x = (-48).dp)) { ContinueRow(inProgress) { play(it.videoId, -1) } }
+            if (inProgress.isNotEmpty()) Box(Modifier.offset(x = (-48).dp)) { ContinueRow(inProgress) { playViaDetails(it.seriesId ?: it.videoId, it.videoId) } }
             Text("Watched", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 4.dp))
         }
     }, showEpisode = true)
@@ -267,7 +300,7 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
                 TvButton("Sign in", Icons.AutoMirrored.Filled.Login, primary = true, onClick = signIn)
             }
         }
-        SettingBlock("Content filter", "Same levels as the official app.") {
+        SettingBlock("Content filter") {
             Options(listOf("0" to "Default", "1" to "All", "2" to "Family", "3" to "Kids"), s.parentalLevel) { v ->
                 appState.update { it.copy(parentalLevel = v) }
             }
@@ -284,21 +317,12 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
             Options(listOf("on" to "On by default", "off" to "Off by default"), if (s.subtitlesEnabled) "on" else "off") { v ->
                 appState.update { it.copy(subtitlesEnabled = v == "on") }
             }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "Size, background, line spacing, colour and position: open Subtitles → Subtitle style while a video plays.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
         }
         SettingBlock("Autoplay next episode") {
             Options(listOf("on" to "On", "off" to "Off"), if (s.autoplayNext) "on" else "off") { v ->
                 appState.update { it.copy(autoplayNext = v == "on") }
             }
         }
-        Text(
-            "Unofficial client for cinemana.shabakaty.cc. Resume positions are stored on this TV; watch history, My List and favourites sync with your Shabakaty account.",
-            style = MaterialTheme.typography.labelMedium,
-        )
     }
 }
 

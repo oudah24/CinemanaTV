@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -74,11 +75,21 @@ private val railItems = listOf(
 fun MainScreen(
     openDetails: (String) -> Unit,
     play: (String, Long) -> Unit,
+    playViaDetails: (String, String) -> Unit,
     openGroup: (String, String) -> Unit,
     signIn: () -> Unit,
     signedOut: () -> Unit,
 ) {
     var section by rememberSaveable { mutableStateOf("home") }
+    var askExit by remember { mutableStateOf(false) }
+    // Back: other sections → Home; Home → "Exit Cinemana?"
+    androidx.activity.compose.BackHandler {
+        when {
+            askExit -> askExit = false
+            section != "home" -> section = "home"
+            else -> askExit = true
+        }
+    }
     val appState: AppStateViewModel = viewModel()
     val session by appState.session.collectAsStateWithLifecycle()
 
@@ -87,13 +98,13 @@ fun MainScreen(
         Box(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED)) {
             Crossfade(section, animationSpec = tween(220), label = "section") { s ->
                 when (s) {
-                    "home" -> HomeSection(appState, openDetails, play, openGroup)
+                    "home" -> HomeSection(appState, openDetails, play, playViaDetails, openGroup)
                     "search" -> SearchSection(appState, openDetails)
                     "movies" -> BrowseSection("1", "Movies", appState, openDetails)
                     "series" -> BrowseSection("2", "Series", appState, openDetails)
                     "mylist" -> UserListSection(UserListKind.WATCH_LATER, "My List", appState, openDetails, signIn)
                     "favorites" -> UserListSection(UserListKind.FAVORITES, "Favourites", appState, openDetails, signIn)
-                    "history" -> HistorySection(appState, openDetails, play, signIn)
+                    "history" -> HistorySection(appState, openDetails, playViaDetails, signIn)
                     "settings" -> SettingsSection(appState, signIn, signedOut)
                 }
             }
@@ -113,6 +124,38 @@ fun MainScreen(
                 }
             }
         }
+        if (askExit) ExitDialog(onStay = { askExit = false })
+    }
+}
+
+@Composable
+private fun ExitDialog(onStay: () -> Unit) {
+    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+    val stay = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(50); runCatching { stay.requestFocus() } }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.width(420.dp).background(C.Surface, RoundedCornerShape(18.dp)).padding(28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("Exit Cinemana?", style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(22.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                TvButton(
+                    "Stay", modifier = Modifier.focusRequester(stay).focusProperties {
+                        left = FocusRequester.Cancel; up = FocusRequester.Cancel; down = FocusRequester.Cancel
+                    }, primary = true, onClick = onStay,
+                )
+                TvButton(
+                    "Exit", modifier = Modifier.focusProperties {
+                        right = FocusRequester.Cancel; up = FocusRequester.Cancel; down = FocusRequester.Cancel
+                    },
+                ) { activity?.finish() }
+            }
+        }
     }
 }
 
@@ -123,6 +166,7 @@ fun HomeSection(
     appState: AppStateViewModel,
     openDetails: (String) -> Unit,
     play: (String, Long) -> Unit,
+    playViaDetails: (String, String) -> Unit,
     openGroup: (String, String) -> Unit,
 ) {
     val vm: HomeViewModel = viewModel()
@@ -148,7 +192,7 @@ fun HomeSection(
             val scope = rememberCoroutineScope()
 
             val continueWatching = remember(progress) {
-                progress.values.filter { it.isInProgress }.sortedByDescending { it.updatedAt }.take(20)
+                progress.values.filter { it.isInProgress || it.upNext }.sortedByDescending { it.updatedAt }.take(20)
             }
             val screenH = LocalConfiguration.current.screenHeightDp.dp
             val heroH = (screenH * 0.52f).coerceIn(240.dp, 420.dp)
@@ -185,7 +229,7 @@ fun HomeSection(
 
             val rowEntries = buildList<@Composable () -> Unit> {
                 if (continueWatching.isNotEmpty()) add {
-                    ContinueRow(continueWatching, onFocus = { e -> hero = videoFromProgress(e) }) { play(it.videoId, -1) }
+                    ContinueRow(continueWatching, onFocus = { e -> hero = videoFromProgress(e) }) { playViaDetails(it.seriesId ?: it.videoId, it.videoId) }
                 }
                 if (history.isNotEmpty()) add {
                     MediaRow(
@@ -372,10 +416,15 @@ fun ContinueRow(items: List<ProgressEntry>, onFocus: (ProgressEntry) -> Unit = {
         ) {
             items(items, key = { it.videoId }) { e ->
                 val sub = when {
+                    e.upNext -> "Next episode · S${e.season} · E${e.episode}"
                     e.seriesId != null && e.season > 0 -> "S${e.season} · E${e.episode}  ·  ${remaining(e)}"
                     else -> remaining(e)
                 }
-                WideCard(e.title, sub, e.image, e.fraction, onFocus = { onFocus(e) }, onClick = { onClick(e) })
+                WideCard(
+                    e.title, sub, e.image, if (e.upNext) 0f else e.fraction,
+                    badge = if (e.upNext) "NEXT" else null,
+                    onFocus = { onFocus(e) }, onClick = { onClick(e) },
+                )
             }
         }
     }
