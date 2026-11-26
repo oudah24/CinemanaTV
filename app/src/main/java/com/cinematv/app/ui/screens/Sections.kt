@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.cinematv.app.ui.screens
 
 import androidx.compose.foundation.background
@@ -47,6 +49,14 @@ import com.cinematv.app.ui.theme.C
 
 // ------------------------------------------------------------------ shared grid
 
+/** Scrolls only when the focused card isn't fully on screen, then parks it near the top: no bobbing. */
+private object GridPivot : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val fullyVisible = offset >= 0f && offset + size <= containerSize
+        return if (fullyVisible) 0f else offset - containerSize * 0.12f
+    }
+}
+
 @Composable
 fun VideoGrid(
     items: List<Video>,
@@ -66,6 +76,7 @@ fun VideoGrid(
         snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
             .collect { last -> if (count > 0 && last >= count - 12) nearEnd() }
     }
+    CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides GridPivot) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(150.dp),
         state = state,
@@ -82,6 +93,7 @@ fun VideoGrid(
                 progress = progressOf(v.id), showEpisode = showEpisode, onClick = { onClick(v) },
             )
         }
+    }
     }
 }
 
@@ -254,7 +266,8 @@ fun BrowseSection(kind: String, title: String, appState: AppStateViewModel, open
                 item { Chip("All", selected == "0") { vm.select("0") } }
                 items(cats.filter { !it.nb.isNullOrBlank() }.distinctBy { it.nb }, key = { it.nb!! }) { c ->
                     val name = (if (ar) c.arTitle ?: c.enTitle else c.enTitle ?: c.arTitle).orEmpty()
-                    Chip(name, selected == c.nb) { vm.select(c.nb!!) }
+                    val count = c.langs.sumOf { it.langFreq?.toIntOrNull() ?: 0 }
+                    Chip(if (count > 0) "$name · $count" else name, selected == c.nb) { vm.select(c.nb!!) }
                 }
             }
         }
@@ -330,8 +343,18 @@ fun HistorySection(appState: AppStateViewModel, openDetails: (String) -> Unit, p
 fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: () -> Unit) {
     val s by appState.settings.collectAsStateWithLifecycle()
     val session by appState.session.collectAsStateWithLifecycle()
+    val scroll = rememberScrollState()
+    val top = remember { FocusRequester() }
+    // Always start at the top, with the first option highlighted.
+    LaunchedEffect(Unit) {
+        scroll.scrollTo(0)
+        kotlinx.coroutines.delay(60)
+        runCatching { top.requestFocus() }
+        kotlinx.coroutines.delay(120)
+        scroll.scrollTo(0)
+    }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 48.dp, vertical = 32.dp),
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 48.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.spacedBy(26.dp)) {
         Text("Settings", style = MaterialTheme.typography.headlineSmall)
 
@@ -339,11 +362,11 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
             if (session != null) {
                 Text("Signed in as ${session!!.displayName}", style = MaterialTheme.typography.bodyLarge.copy(color = C.Text))
                 Spacer(Modifier.height(10.dp))
-                TvButton("Sign out", Icons.AutoMirrored.Filled.Logout) { appState.logout(signedOut) }
+                TvButton("Sign out", Icons.AutoMirrored.Filled.Logout, Modifier.focusRequester(top)) { appState.logout(signedOut) }
             } else {
                 Text("Not signed in", style = MaterialTheme.typography.bodyLarge)
                 Spacer(Modifier.height(10.dp))
-                TvButton("Sign in", Icons.AutoMirrored.Filled.Login, primary = true, onClick = signIn)
+                TvButton("Sign in", Icons.AutoMirrored.Filled.Login, Modifier.focusRequester(top), primary = true, onClick = signIn)
             }
         }
         SettingBlock("Content filter") {

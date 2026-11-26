@@ -166,6 +166,24 @@ data class Category(
     @SerializedName("nb") val nb: String? = null,
     @SerializedName("en_title") val enTitle: String? = null,
     @SerializedName("ar_title") val arTitle: String? = null,
+    @SerializedName("langArray") val langArray: JsonElement? = null,
+) {
+    /** Parsed leniently: a bad shape just means "no language variants". */
+    val langs: List<CategoryLang>
+        get() = runCatching {
+            langArray?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { el ->
+                val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                fun s(k: String) = o.get(k)?.takeIf { !it.isJsonNull }?.asString
+                CategoryLang(s("catNb"), s("langNb"), s("langFreq"))
+            }
+        }.getOrNull().orEmpty()
+}
+
+/** Per-language variant of a genre (the official app's category page can filter by these). */
+data class CategoryLang(
+    @SerializedName("catNb") val catNb: String? = null,
+    @SerializedName("langNb") val langNb: String? = null,
+    @SerializedName("langFreq") val langFreq: String? = null,
 )
 
 data class ApiStatus(

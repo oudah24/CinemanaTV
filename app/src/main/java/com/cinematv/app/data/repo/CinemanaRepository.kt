@@ -35,32 +35,44 @@ class CinemanaRepository(
         api.groupPage(groupId, level(), "30", page)
 
     /** kind: "1" movies, "2" series. */
+    private var categoryCache: List<Category> = emptyList()
+
     /**
-     * "All" uses video/V/2 like the official app. A genre uses AdvancedSearch with
-     * category (the official app's genre filter) merged with video/V/2, so whichever
-     * the server honours fills the grid.
+     * "All" uses video/V/2 exactly like the official app. A genre runs every request shape the
+     * official app uses for genres (video/V/2 by category, per-language variants of the category,
+     * and AdvancedSearch by category_id) and merges the results.
      */
     suspend fun browse(kind: String, category: String, page: Int): List<Video> = coroutineScope {
         val lvl = level()
         if (category.isBlank() || category == "0") {
             return@coroutineScope api.browse("", kind, "", "30", page.toString(), lvl, "desc")
         }
-        // wide year range: some titles are dated in the future or have no year at all
-        val years = "0,2100"
+        val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
         val type = if (kind == "2") "series" else "movies"
-        val adv = async { safe { api.search(null, null, type, years, page, lvl, category) } }
-        val advEmptyTitle = async { safe { api.search("", null, type, years, page, lvl, category) } }
-        val classic = async { safe { api.browse(category, kind, "", "30", page.toString(), lvl, "desc") } }
-        // keep only titles that really are in this genre when the API echoes categories
-        val merged = (adv.await() + advEmptyTitle.await() + classic.await()).distinctBy { it.id }
-        merged
+        val langs = categoryCache.firstOrNull { it.nb == category }?.langs.orEmpty()
+            .filter { !it.catNb.isNullOrBlank() }
+            .distinctBy { (it.catNb ?: "") + "|" + (it.langNb ?: "") }
+            .take(8)
+        val calls = buildList {
+            add(async { safe { api.browse(category, kind, "", "30", page.toString(), lvl, "desc") } })
+            add(async { safe { api.browse(category, kind, "0", "30", page.toString(), lvl, "desc") } })
+            langs.forEach { l ->
+                add(async { safe { api.browse(l.catNb!!, kind, l.langNb.orEmpty(), "30", page.toString(), lvl, "desc") } })
+                if (l.catNb != category) add(async { safe { api.browse(l.catNb!!, kind, "", "30", page.toString(), lvl, "desc") } })
+            }
+            add(async { safe { api.search(null, null, type, "1900,$year", page, lvl, category) } })
+            add(async { safe { api.search(null, null, type, "1900,${year + 1}", page, lvl, category) } })
+        }
+        calls.flatMap { it.await() }.distinctBy { it.id }
+            .filter { v -> if (kind == "2") v.isSeries || v.episodeNo > 0 else !v.isSeries }
     }
 
     /** Like runCatching, but lets coroutine cancellation through (so stale loads can't post "empty"). */
     private suspend fun <T> safe(block: suspend () -> List<T>): List<T> =
         try { block() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
 
-    suspend fun categories(): List<Category> = runCatching { api.categories() }.getOrDefault(emptyList())
+    suspend fun categories(): List<Category> =
+        runCatching { api.categories() }.getOrDefault(emptyList()).also { if (it.isNotEmpty()) categoryCache = it }
 
     /**
      * Runs the official AdvancedSearch for movies and series plus the title-search
@@ -69,7 +81,7 @@ class CinemanaRepository(
     /** type: "all" | "movies" | "series" */
     suspend fun search(query: String, type: String = "all"): List<Video> = coroutineScope {
         val lvl = level()
-        val years = "0,2100"
+        val years = "1900," + (java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) + 1)
         val movies = type != "series"
         val series = type != "movies"
         val calls = buildList {

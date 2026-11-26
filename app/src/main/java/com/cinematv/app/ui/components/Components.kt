@@ -105,14 +105,15 @@ fun PosterCard(
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            video.title(preferArabic),
+            video.title(preferArabic).ifBlank { " " },
             style = MaterialTheme.typography.labelMedium.copy(color = C.TextDim),
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        if (showEpisode && video.episodeNo > 0) {
+        if (showEpisode) {
+            // always reserve the line so every card in the row has the same height
             Text(
-                "S${video.seasonNo} · E${video.episodeNo}",
-                color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                if (video.episodeNo > 0) "S${video.seasonNo} · E${video.episodeNo}" else " ",
+                color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
             )
         }
     }
@@ -159,8 +160,9 @@ fun WideCard(
             if (progress >= 0.999f) ProgressStrip(1f, Modifier.align(Alignment.BottomStart))
         }
         Spacer(Modifier.height(8.dp))
-        Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        subtitle?.let { Text(it, style = MaterialTheme.typography.labelMedium, maxLines = 1) }
+        Text(title.ifBlank { " " }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // always reserve the subtitle line (fixed card height → rows never change height while scrolling)
+        Text(subtitle?.takeIf { it.isNotBlank() } ?: " ", style = MaterialTheme.typography.labelMedium, maxLines = 1)
     }
 }
 
