@@ -28,6 +28,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -68,6 +70,7 @@ fun VideoGrid(
     header: (@Composable () -> Unit)? = null,
     showEpisode: Boolean = false,
     firstFocus: FocusRequester? = null,
+    footer: (@Composable () -> Unit)? = null,
 ) {
     val state = rememberLazyGridState()
     val count by rememberUpdatedState(items.size)
@@ -93,6 +96,7 @@ fun VideoGrid(
                 progress = progressOf(v.id), showEpisode = showEpisode, onClick = { onClick(v) },
             )
         }
+        if (footer != null) item(span = { GridItemSpan(maxLineSpan) }) { footer() }
     }
     }
 }
@@ -121,17 +125,48 @@ fun PagedGrid(
     openDetails: (String) -> Unit,
     header: (@Composable () -> Unit)? = null,
     showEpisode: Boolean = false,
+    sortLocal: com.cinematv.app.data.model.SortOption? = null,
+    emptyText: String = "Nothing here yet",
 ) {
     val items by vm.items.collectAsStateWithLifecycle()
     val st by vm.state.collectAsStateWithLifecycle()
     val progress by appState.progress.collectAsStateWithLifecycle()
     val settings by appState.settings.collectAsStateWithLifecycle()
-    when (val s = st) {
-        is Load.Loading -> Column { header?.invoke(); Loading() }
-        is Load.Err -> ErrorState(s.message) { vm.reload() }
-        is Load.Ok -> if (items.isEmpty()) Column { header?.invoke(); EmptyState("Nothing here yet") }
-        else VideoGrid(items, settings.preferArabicTitles, { progress[it]?.fraction }, { openDetails(it.id) },
-            onNearEnd = { vm.loadMore() }, header = header, showEpisode = showEpisode)
+    val shown = remember(items, sortLocal) { sortLocal?.local(items) ?: items }
+    val s = st
+    if (s is Load.Err && items.isEmpty()) {
+        Column { header?.invoke(); ErrorState(s.message) { vm.reload() } }
+        return
+    }
+    // The grid (and its header with the chips) stays on screen while loading, so focus is never lost.
+    val loadingFooter: @Composable () -> Unit = {
+        Box(Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
+            androidx.compose.material3.CircularProgressIndicator(color = C.Accent)
+        }
+    }
+    val emptyFooter: @Composable () -> Unit = {
+        Box(Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
+            Text(emptyText, style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+    val footer: (@Composable () -> Unit)? =
+        if (items.isNotEmpty()) null else if (s is Load.Loading) loadingFooter else emptyFooter
+    VideoGrid(
+        shown, settings.preferArabicTitles, { progress[it]?.fraction }, { openDetails(it.id) },
+        onNearEnd = { vm.loadMore() }, header = header, showEpisode = showEpisode, footer = footer,
+    )
+}
+
+/** Row of sort chips. */
+@Composable
+fun SortRow(selected: com.cinematv.app.data.model.SortOption, allowServerOnly: Boolean, onPick: (com.cinematv.app.data.model.SortOption) -> Unit) {
+    val options = com.cinematv.app.data.model.SortOption.entries.filter { allowServerOnly || !it.serverOnly }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.AutoMirrored.Filled.Sort, null, tint = C.TextDim, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+            items(options, key = { it.name }) { o -> Chip(o.label, o == selected) { onPick(o) } }
+        }
     }
 }
 
@@ -257,9 +292,10 @@ fun BrowseSection(kind: String, title: String, appState: AppStateViewModel, open
     val vm: BrowseViewModel = viewModel(key = "browse_$kind") { BrowseViewModel(kind) }
     val cats by vm.categories.collectAsStateWithLifecycle()
     val selected by vm.selected.collectAsStateWithLifecycle()
+    val sort by vm.sort.collectAsStateWithLifecycle()
     val settings by appState.settings.collectAsStateWithLifecycle()
     val ar = settings.preferArabicTitles
-    PagedGrid(vm.paged, appState, openDetails, header = {
+    PagedGrid(vm.paged, appState, openDetails, emptyText = if (selected == "0") "Nothing here yet" else "No titles in this genre yet", header = {
         Column {
             Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, bottom = 12.dp))
             if (cats.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
@@ -269,6 +305,8 @@ fun BrowseSection(kind: String, title: String, appState: AppStateViewModel, open
                     Chip(name, selected == c.nb) { vm.select(c.nb!!) }
                 }
             }
+            Spacer(Modifier.height(4.dp))
+            SortRow(sort, allowServerOnly = true) { vm.setSort(it) }
         }
     })
 }
@@ -301,8 +339,12 @@ fun UserListSection(kind: UserListKind, title: String, appState: AppStateViewMod
         PagedViewModel({ p -> if (p == 1) CinemaApp.instance.repo.userList(kind, maxPages = 10) else emptyList() })
     }
     LaunchedEffect(Unit) { vm.reload() }
-    PagedGrid(vm, appState, openDetails, header = {
-        Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
+    var sort by rememberSaveable { mutableStateOf(com.cinematv.app.data.model.SortOption.ADDED) }
+    PagedGrid(vm, appState, openDetails, sortLocal = sort, emptyText = "Your $title is empty", header = {
+        Column {
+            Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
+            SortRow(sort, allowServerOnly = false) { sort = it }
+        }
     })
 }
 
@@ -327,11 +369,13 @@ fun HistorySection(appState: AppStateViewModel, openDetails: (String) -> Unit, p
         PagedViewModel({ p -> if (p == 1) CinemaApp.instance.repo.userList(UserListKind.WATCHED, maxPages = 10) else emptyList() })
     }
     LaunchedEffect(Unit) { vm.reload() }
-    PagedGrid(vm, appState, openDetails, header = {
+    var sort by rememberSaveable { mutableStateOf(com.cinematv.app.data.model.SortOption.ADDED) }
+    PagedGrid(vm, appState, openDetails, sortLocal = sort, emptyText = "Nothing watched yet", header = {
         Column {
             Text("History", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
             if (inProgress.isNotEmpty()) Box(Modifier.offset(x = (-48).dp)) { ContinueRow(inProgress) { playViaDetails(it.seriesId ?: it.videoId, it.videoId) } }
             Text("Watched", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 4.dp))
+            SortRow(sort, allowServerOnly = false) { sort = it }
         }
     }, showEpisode = true)
 }

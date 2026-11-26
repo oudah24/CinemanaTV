@@ -45,16 +45,22 @@ class CinemanaRepository(
      *  - movies: only AdvancedSearch with category_id returns results
      *  - series: video/V/2 by categoryNb (AdvancedSearch merged in as a safety net)
      */
-    suspend fun browse(kind: String, category: String, page: Int): List<Video> = coroutineScope {
+    suspend fun browse(kind: String, category: String, page: Int, sort: SortOption = SortOption.ADDED): List<Video> = coroutineScope {
         val lvl = level()
         if (category.isBlank() || category == "0") {
-            return@coroutineScope api.browse("", kind, "", "30", page.toString(), lvl, "desc")
+            return@coroutineScope api.browse("", kind, "", "30", page.toString(), lvl, sort.server)
         }
         val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
         val type = if (kind == "2") "series" else "movies"
-        val search = async { safe { api.search(null, null, type, "1900,${year + 1}", page, lvl, category) } }
-        val listing = if (kind == "2") async { safe { api.browse(category, kind, "", "30", page.toString(), lvl, "desc") } } else null
-        (search.await() + (listing?.await() ?: emptyList())).distinctBy { it.id }
+        // AdvancedSearch can't sort on the server: when a sort is chosen, fetch 3 pages per step
+        // and sort them here so each loaded block is in order.
+        val span = if (sort == SortOption.ADDED) 1 else 3
+        val searches = (0 until span).map { k ->
+            async { safe { api.search(null, null, type, "1900,${year + 1}", page * span + k, lvl, category) } }
+        }
+        val listing = if (kind == "2") async { safe { api.browse(category, kind, "", "30", page.toString(), lvl, sort.server) } } else null
+        val merged = (searches.flatMap { it.await() } + (listing?.await() ?: emptyList())).distinctBy { it.id }
+        sort.local(merged)
     }
 
     /** Like runCatching, but lets coroutine cancellation through (so stale loads can't post "empty"). */

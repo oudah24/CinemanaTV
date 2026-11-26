@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cinematv.app.CinemaApp
 import com.cinematv.app.data.model.Category
+import com.cinematv.app.data.model.SortOption
 import com.cinematv.app.data.model.UserListKind
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.data.repo.AppSettings
@@ -179,8 +180,15 @@ class SearchViewModel : ViewModel() {
 class BrowseViewModel(val kind: String) : ViewModel() {
     val categories = MutableStateFlow<List<Category>>(emptyList())
     val selected = MutableStateFlow("0")
-    var paged = PagedViewModel({ p -> app.repo.browse(kind, selected.value, p) }, firstPage = 0)
+    val sort = MutableStateFlow(SortOption.ADDED)
+    var paged = PagedViewModel({ p -> app.repo.browse(kind, selected.value, p, sort.value) }, firstPage = 0)
         private set
+
+    fun setSort(s: SortOption) {
+        if (s == sort.value) return
+        sort.value = s
+        paged.resetAndLoad()
+    }
 
     init { viewModelScope.launch { categories.value = app.repo.categories() } }
 
