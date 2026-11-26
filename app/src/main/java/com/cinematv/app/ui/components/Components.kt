@@ -204,7 +204,7 @@ fun TvButton(
             Icon(icon, null, tint = fg, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, color = fg, style = MaterialTheme.typography.labelLarge)
+        Text(text, color = fg, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
     }
 }
 
@@ -215,7 +215,7 @@ fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick
     val bg = when { focused -> Color.White; selected -> C.Accent; else -> C.SurfaceHi }
     val fg = if (focused) Color.Black else Color.White
     Text(
-        text, color = fg, style = MaterialTheme.typography.labelLarge,
+        text, color = fg, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false,
         modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(bg)

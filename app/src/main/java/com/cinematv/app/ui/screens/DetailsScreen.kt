@@ -1,8 +1,11 @@
 package com.cinematv.app.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
+import kotlinx.coroutines.delay
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -59,13 +62,6 @@ fun DetailsScreen(
             val d = st.data
             val v = d.video
             val playFocus = remember { FocusRequester() }
-            val scroll = rememberScrollState()
-            val scope = rememberCoroutineScope()
-            // Focus Play, then force the page back to the very top (focusing can nudge it down).
-            LaunchedEffect(Unit) {
-                kotlinx.coroutines.delay(80); runCatching { playFocus.requestFocus() }
-                kotlinx.coroutines.delay(250); scroll.scrollTo(0)
-            }
 
             val target: Video = remember(d, progress) { nextUp(v, d.episodes, progress, { d.isWatchedOnServer(it) }, d.focusEpisodeId) }
             val targetProgress = progress[target.id]
@@ -73,8 +69,10 @@ fun DetailsScreen(
             // open on the season of the episode we're pointing at
             LaunchedEffect(target.id) { if (v.isSeries || d.episodes.isNotEmpty()) vm.selectedSeason.value = target.seasonNo }
 
-            var shown by remember { mutableStateOf(false) }
-            LaunchedEffect(Unit) { shown = true }
+            // Netflix-style: the description collapses while you browse seasons/episodes, so nothing
+            // ever scrolls off the top and nothing jumps around.
+            var lower by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { delay(80); runCatching { playFocus.requestFocus() } }
 
             Box(Modifier.fillMaxSize().background(C.Bg)) {
                 AsyncImage(
@@ -83,63 +81,79 @@ fun DetailsScreen(
                 )
                 Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.6f).fillMaxHeight(0.85f)
                     .background(Brush.horizontalGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.55f), Color.Transparent))))
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 0.85f to C.Bg)))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.40f to Color.Transparent, 0.80f to C.Bg)))
 
-                AnimatedVisibility(
-                    shown,
-                    enter = fadeIn(tween(350)) + slideInVertically(tween(350)) { it / 14 },
-                ) {
-                    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(top = 56.dp, bottom = 48.dp)) {
-                        Column(Modifier.padding(horizontal = 64.dp).fillMaxWidth(0.55f)) {
-                            Text(v.title(ar), style = MaterialTheme.typography.displaySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            val other = v.title(!ar)
-                            if (other.isNotBlank() && other != v.title(ar)) Text(other, style = MaterialTheme.typography.titleMedium.copy(color = C.TextDim))
-                            Spacer(Modifier.height(12.dp))
+                Column(Modifier.fillMaxSize().padding(top = 36.dp, bottom = 16.dp)) {
+                    // ---------- text (animates between full and compact) ----------
+                    AnimatedContent(
+                        targetState = lower,
+                        transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(160)) },
+                        modifier = Modifier.padding(horizontal = 64.dp),
+                        label = "detailsHeader",
+                    ) { compact ->
+                        Column(Modifier.fillMaxWidth(0.58f)) {
+                            Text(
+                                v.title(ar),
+                                style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.displaySmall,
+                                maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis,
+                            )
+                            if (!compact) {
+                                val other = v.title(!ar)
+                                if (other.isNotBlank() && other != v.title(ar))
+                                    Text(other, style = MaterialTheme.typography.titleMedium.copy(color = C.TextDim), maxLines = 1)
+                            }
+                            Spacer(Modifier.height(8.dp))
                             MetaLine(v)
-                            if (d.episodes.isNotEmpty())
-                                Text("${seasons.size} season${if (seasons.size == 1) "" else "s"} · ${d.episodes.size} episodes",
-                                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
-                            Spacer(Modifier.height(14.dp))
-                            Text(v.description(ar), style = MaterialTheme.typography.bodyLarge, maxLines = 5, overflow = TextOverflow.Ellipsis)
-                            if (v.actors.isNotEmpty()) {
-                                Spacer(Modifier.height(10.dp))
-                                Text("Starring: " + v.actors.take(5).joinToString(", "), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            Spacer(Modifier.height(24.dp))
-
-                            val isEp = d.episodes.isNotEmpty() && target.id != v.id
-                            val epLabel = "S${target.seasonNo}:E${target.episodeNo}"
-                            val playLabel = when {
-                                targetProgress?.isInProgress == true && isEp -> "Resume $epLabel"
-                                targetProgress?.isInProgress == true -> "Resume"
-                                isEp -> "Play $epLabel"
-                                else -> "Play"
-                            }
-                            // Whenever the buttons get focus, show the whole top of the page (title, info).
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                modifier = Modifier.onFocusChanged { if (it.hasFocus) scope.launch { scroll.animateScrollTo(0) } },
-                            ) {
-                                TvButton(playLabel, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus), primary = true) {
-                                    play(target.id, -1)
+                            if (!compact) {
+                                if (d.episodes.isNotEmpty())
+                                    Text("${seasons.size} season${if (seasons.size == 1) "" else "s"} · ${d.episodes.size} episodes",
+                                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+                                Spacer(Modifier.height(12.dp))
+                                Text(v.description(ar), style = MaterialTheme.typography.bodyLarge, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                                if (v.actors.isNotEmpty()) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text("Starring: " + v.actors.take(5).joinToString(", "), style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                if (targetProgress?.isInProgress == true)
-                                    TvButton("Start over", Icons.Default.Replay) { play(target.id, 0) }
-                                TvButton(if (d.inMyList) "In My List" else "My List", if (d.inMyList) Icons.Default.Check else Icons.Default.Add) {
-                                    vm.toggle(UserListKind.WATCH_LATER)
-                                }
-                                TvButton("Favourite", if (d.favorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder) {
-                                    vm.toggle(UserListKind.FAVORITES)
-                                }
-                            }
-                            if (targetProgress?.isInProgress == true) {
-                                Spacer(Modifier.height(14.dp))
-                                Box(Modifier.width(320.dp)) { ProgressStrip(targetProgress.fraction) }
                             }
                         }
+                    }
+                    Spacer(Modifier.height(18.dp))
 
-                        if (d.episodes.isNotEmpty()) {
-                            Spacer(Modifier.height(36.dp))
+                    // ---------- buttons (always present, never wrap) ----------
+                    val isEp = d.episodes.isNotEmpty() && target.id != v.id
+                    val epLabel = "S${target.seasonNo}:E${target.episodeNo}"
+                    val playLabel = when {
+                        targetProgress?.isInProgress == true && isEp -> "Resume $epLabel"
+                        targetProgress?.isInProgress == true -> "Resume"
+                        isEp -> "Play $epLabel"
+                        else -> "Play"
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 64.dp).onFocusChanged { if (it.hasFocus) lower = false },
+                    ) {
+                        TvButton(playLabel, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus), primary = true) {
+                            play(target.id, -1)
+                        }
+                        if (targetProgress?.isInProgress == true)
+                            TvButton("Start over", Icons.Default.Replay) { play(target.id, 0) }
+                        TvButton(if (d.inMyList) "In My List" else "My List", if (d.inMyList) Icons.Default.Check else Icons.Default.Add) {
+                            vm.toggle(UserListKind.WATCH_LATER)
+                        }
+                        TvButton("Favourite", if (d.favorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder) {
+                            vm.toggle(UserListKind.FAVORITES)
+                        }
+                        if (targetProgress?.isInProgress == true) {
+                            Box(Modifier.width(160.dp)) { ProgressStrip(targetProgress.fraction) }
+                        }
+                    }
+
+                    // ---------- seasons + episodes ----------
+                    if (d.episodes.isNotEmpty()) {
+                        Column(Modifier.onFocusChanged { if (it.hasFocus) lower = true }) {
+                            Spacer(Modifier.height(22.dp))
                             if (seasons.size > 1) {
                                 LazyRow(
                                     contentPadding = PaddingValues(horizontal = 64.dp),
@@ -149,16 +163,16 @@ fun DetailsScreen(
                                         Chip(if (s == 0) "Specials" else "Season $s", s == season) { vm.selectedSeason.value = s }
                                     }
                                 }
-                                Spacer(Modifier.height(14.dp))
+                                Spacer(Modifier.height(6.dp))
                             } else {
-                                Text("Episodes", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 64.dp, bottom = 6.dp))
+                                Text("Episodes", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 64.dp, bottom = 2.dp))
                             }
                             val eps = remember(d.episodes, season) { d.episodes.filter { it.seasonNo == season }.distinctBy { it.id } }
                             val startIndex = eps.indexOfFirst { it.id == target.id }.coerceAtLeast(0)
                             val rowState = rememberLazyListState(initialFirstVisibleItemIndex = startIndex)
                             LazyRow(
                                 state = rowState,
-                                contentPadding = PaddingValues(horizontal = 64.dp, vertical = 12.dp),
+                                contentPadding = PaddingValues(horizontal = 64.dp, vertical = 14.dp),
                                 horizontalArrangement = Arrangement.spacedBy(18.dp),
                             ) {
                                 items(eps, key = { it.id }) { ep ->
@@ -170,7 +184,7 @@ fun DetailsScreen(
                                         subtitle = when {
                                             p?.isInProgress == true -> "${((p.durationMs - p.positionMs) / 60_000).coerceAtLeast(1)}m left"
                                             watched -> "Watched"
-                                            else -> ep.durationSeconds.takeIf { it > 0 }?.let { "${it / 60} min" }
+                                            else -> ep.durationSeconds.takeIf { it > 0 }?.let { "${it / 60} min" } ?: " "
                                         },
                                         image = ep.thumb ?: v.thumb,
                                         progress = when {

@@ -45,12 +45,14 @@ class CinemanaRepository(
         if (category.isBlank() || category == "0") {
             return@coroutineScope api.browse("", kind, "", "30", page.toString(), lvl, "desc")
         }
-        val years = "1900," + java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        // wide year range: some titles are dated in the future or have no year at all
+        val years = "0,2100"
         val type = if (kind == "2") "series" else "movies"
         val adv = async { safe { api.search(null, null, type, years, page, lvl, category) } }
+        val advEmptyTitle = async { safe { api.search("", null, type, years, page, lvl, category) } }
         val classic = async { safe { api.browse(category, kind, "", "30", page.toString(), lvl, "desc") } }
         // keep only titles that really are in this genre when the API echoes categories
-        val merged = (adv.await() + classic.await()).distinctBy { it.id }
+        val merged = (adv.await() + advEmptyTitle.await() + classic.await()).distinctBy { it.id }
         merged
     }
 
@@ -67,7 +69,7 @@ class CinemanaRepository(
     /** type: "all" | "movies" | "series" */
     suspend fun search(query: String, type: String = "all"): List<Video> = coroutineScope {
         val lvl = level()
-        val years = "1900," + java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val years = "0,2100"
         val movies = type != "series"
         val series = type != "movies"
         val calls = buildList {

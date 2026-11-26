@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.cinematv.app.ui.screens
 
@@ -272,6 +272,10 @@ fun HomeSection(
                             )
                         }
                     }
+                    // The rows' vertical position is managed explicitly (focused row snaps to the top),
+                    // so disable the list's own "nudge into view" that made the screen bob up and down.
+                    val defaultSpec = androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current
+                    CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides NoVerticalNudge) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
@@ -291,13 +295,21 @@ fun HomeSection(
                                     collapsed = true
                                     scope.launch { runCatching { listState.animateScrollToItem(i) } }
                                 }
-                            }) { content() }
+                            }) {
+                                // rows still follow focus horizontally
+                                CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec) { content() }
+                            }
                         }
+                    }
                     }
                 }
             }
         }
     }
+}
+
+private object NoVerticalNudge : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
 }
 
 private fun videoFromProgress(e: ProgressEntry) = Video(nb = e.videoId, enTitle = e.title, imgObjUrl = e.image)

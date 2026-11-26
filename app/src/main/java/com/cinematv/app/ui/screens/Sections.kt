@@ -28,6 +28,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -121,6 +125,30 @@ fun PagedGrid(
 
 // ------------------------------------------------------------------ SEARCH
 
+/** Looks like a search field; opens the keyboard only when OK is pressed on it. */
+@Composable
+private fun SearchBox(query: String, modifier: Modifier, onOpen: () -> Unit) {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    Row(
+        modifier
+            .width(420.dp).height(56.dp)
+            .background(if (focused) C.SurfaceHi else C.Surface, RoundedCornerShape(6.dp))
+            .border(if (focused) 2.dp else 1.dp, if (focused) androidx.compose.ui.graphics.Color.White else C.TextFaint, RoundedCornerShape(6.dp))
+            .clickable(interactionSource = source, indication = null, onClick = onOpen)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Default.Search, null, tint = if (focused) androidx.compose.ui.graphics.Color.White else C.TextDim)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            query.ifBlank { "Search movies, series, actors…" },
+            color = if (query.isBlank()) C.TextDim else C.Text, maxLines = 1,
+            style = MaterialTheme.typography.bodyLarge,
+        )
+    }
+}
+
 @Composable
 fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     val vm: SearchViewModel = viewModel()
@@ -133,12 +161,21 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     val firstResult = remember { FocusRequester() }
     val typeFocus = remember { FocusRequester() }
     var jumpToResults by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { runCatching { fieldFocus.requestFocus() } }
+    // The real text field (and the keyboard) only exists while editing: highlighting the box does nothing.
+    var editing by remember { mutableStateOf(false) }
+    val boxFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { boxFocus.requestFocus() } }
+    LaunchedEffect(editing) {
+        kotlinx.coroutines.delay(40)
+        if (editing) runCatching { fieldFocus.requestFocus() }
+        else if (jumpToResults) runCatching { boxFocus.requestFocus() }   // hold focus here until results arrive
+    }
     val keyboard = LocalSoftwareKeyboardController.current
 
     // Fire TV's keyboard shows "Next"/"Search"/"Done": all of them close it, search, and move to the results.
     fun submit() {
         keyboard?.hide()
+        editing = false
         vm.submit()
         jumpToResults = true
     }
@@ -158,18 +195,27 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
             Modifier.padding(start = 48.dp, top = 32.dp, end = 48.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OutlinedTextField(
-                value = query, onValueChange = vm::onQuery, singleLine = true,
-                placeholder = { Text("Search movies, series, actors…") },
-                leadingIcon = { Icon(Icons.Default.Search, null) },
-                colors = tvTextFieldColors(),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(
-                    onSearch = { submit() }, onNext = { submit() },
-                    onDone = { submit() }, onGo = { submit() },
-                ),
-                modifier = Modifier.width(420.dp).focusRequester(fieldFocus),
-            )
+            if (editing) {
+                var hadFocus by remember { mutableStateOf(false) }
+                OutlinedTextField(
+                    value = query, onValueChange = vm::onQuery, singleLine = true,
+                    placeholder = { Text("Search movies, series, actors…") },
+                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    colors = tvTextFieldColors(),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = { submit() }, onNext = { submit() },
+                        onDone = { submit() }, onGo = { submit() },
+                    ),
+                    modifier = Modifier.width(420.dp).height(56.dp).focusRequester(fieldFocus)
+                        .onFocusChanged {
+                            if (it.isFocused) hadFocus = true
+                            else if (hadFocus && editing) { editing = false; vm.submit() }   // left the field: keep the text, close the editor
+                        },
+                )
+            } else {
+                SearchBox(query, Modifier.focusRequester(boxFocus)) { editing = true }
+            }
             Spacer(Modifier.width(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Chip("All", type == "all", Modifier.focusRequester(typeFocus)) { vm.setType("all") }

@@ -446,7 +446,7 @@ private fun SideMenu(title: String, options: List<String>, selected: Int, modifi
 private fun SubtitleOverlay(text: String, s: AppSettings, controls: Boolean, endPad: androidx.compose.ui.unit.Dp, modifier: Modifier) {
     if (text.isBlank()) return
     val screenH = LocalConfiguration.current.screenHeightDp.dp
-    val bottom = (if (controls) 190.dp else 40.dp) + screenH * s.subLift
+    val bottom = ((if (controls) 190.dp else 40.dp) + screenH * s.subLift).coerceAtLeast(6.dp)
     val size = (24f * s.subtitleScale).sp
     Box(
         modifier.fillMaxWidth().padding(start = 80.dp, end = endPad, bottom = bottom),
@@ -527,9 +527,11 @@ private fun SubtitleStylePanel(s: AppSettings, modifier: Modifier, update: ((App
         StepperRow("Line spacing", "×%.2f".format(s.subLineSpacing), first = false, last = false, firstFocus = null,
             onMinus = { update { it.copy(subLineSpacing = step(it.subLineSpacing, -0.05f, 0.9f, 2.0f)) } },
             onPlus = { update { it.copy(subLineSpacing = step(it.subLineSpacing, 0.05f, 0.9f, 2.0f)) } })
-        StepperRow("Position", if (s.subLift <= 0f) "Bottom" else "+${Math.round(s.subLift * 100)}%", first = false, last = false, firstFocus = null,
-            onMinus = { update { it.copy(subLift = step(it.subLift, -0.02f, 0f, 0.3f)) } },
-            onPlus = { update { it.copy(subLift = step(it.subLift, 0.02f, 0f, 0.3f)) } })
+        val liftPct = Math.round(s.subLift * 100)
+        StepperRow("Position", when { liftPct == 0 -> "Default"; liftPct > 0 -> "↑ $liftPct%"; else -> "↓ ${-liftPct}%" },
+            first = false, last = false, firstFocus = null,
+            onMinus = { update { it.copy(subLift = step(it.subLift, -0.01f, -0.06f, 0.5f)) } },
+            onPlus = { update { it.copy(subLift = step(it.subLift, 0.01f, -0.06f, 0.5f)) } })
         ChipRow("Colour", colors, s.subColor, last = true) { k -> update { it.copy(subColor = k) } }
     }
 }
