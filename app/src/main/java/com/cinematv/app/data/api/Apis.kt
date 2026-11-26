@@ -31,6 +31,23 @@ interface CinemanaApi {
         @Query("sortParam") sortParam: String,
     ): List<Video>
 
+    /** Path-style listing (the format the community TV app uses). */
+    @GET("video/V/2/videoKind/{kind}/categoryNb/{cat}/langNb/{lang}/sortParam/desc/itemsPerPage/30/pageNumber/{page}")
+    suspend fun browsePath(
+        @Path("kind") kind: String,
+        @Path("cat") cat: String,
+        @Path("lang") lang: String,
+        @Path("page") page: Int,
+        @Query("level") level: String,
+    ): List<Video>
+
+    @GET("video/V/2/videoKind/{kind}/categoryNb/{cat}/langNb/{lang}/sortParam/desc/itemsPerPage/30")
+    suspend fun browsePathNoPage(
+        @Path("kind") kind: String,
+        @Path("cat") cat: String,
+        @Path("lang") lang: String,
+    ): List<Video>
+
     @GET("categories")
     suspend fun categories(): List<Category>
 

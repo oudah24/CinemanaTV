@@ -42,6 +42,9 @@ class CinemanaRepository(
      * official app uses for genres (video/V/2 by category, per-language variants of the category,
      * and AdvancedSearch by category_id) and merges the results.
      */
+    /** Per-request-style result counts for the last genre page (shown on screen while we diagnose). */
+    val genreDebug = kotlinx.coroutines.flow.MutableStateFlow("")
+
     suspend fun browse(kind: String, category: String, page: Int): List<Video> = coroutineScope {
         val lvl = level()
         if (category.isBlank() || category == "0") {
@@ -52,19 +55,32 @@ class CinemanaRepository(
         val langs = categoryCache.firstOrNull { it.nb == category }?.langs.orEmpty()
             .filter { !it.catNb.isNullOrBlank() }
             .distinctBy { (it.catNb ?: "") + "|" + (it.langNb ?: "") }
-            .take(8)
-        val calls = buildList {
-            add(async { safe { api.browse(category, kind, "", "30", page.toString(), lvl, "desc") } })
-            add(async { safe { api.browse(category, kind, "0", "30", page.toString(), lvl, "desc") } })
-            langs.forEach { l ->
-                add(async { safe { api.browse(l.catNb!!, kind, l.langNb.orEmpty(), "30", page.toString(), lvl, "desc") } })
-                if (l.catNb != category) add(async { safe { api.browse(l.catNb!!, kind, "", "30", page.toString(), lvl, "desc") } })
+            .take(6)
+        // label → request; each is tried, counted and merged
+        val requests = buildList<Pair<String, suspend () -> List<Video>>> {
+            add("Q" to suspend { api.browse(category, kind, "", "30", page.toString(), lvl, "desc") })
+            add("Q0" to suspend { api.browse(category, kind, "0", "30", page.toString(), lvl, "desc") })
+            add("P" to suspend { api.browsePath(kind, category, "0", page, lvl) })
+            if (page == 0) add("Pn" to suspend { api.browsePathNoPage(kind, category, "0") })
+            add("S" to suspend { api.search(null, null, type, "1900,${year + 1}", page, lvl, category) })
+            langs.forEachIndexed { i, l ->
+                val lang = l.langNb?.takeIf { it.isNotBlank() } ?: "0"
+                add("L$i" to suspend { api.browse(l.catNb!!, kind, lang, "30", page.toString(), lvl, "desc") })
+                add("LP$i" to suspend { api.browsePath(kind, l.catNb!!, lang, page, lvl) })
             }
-            add(async { safe { api.search(null, null, type, "1900,$year", page, lvl, category) } })
-            add(async { safe { api.search(null, null, type, "1900,${year + 1}", page, lvl, category) } })
         }
-        calls.flatMap { it.await() }.distinctBy { it.id }
-            .filter { v -> if (kind == "2") v.isSeries || v.episodeNo > 0 else !v.isSeries }
+        val results = requests.map { (label, call) ->
+            async {
+                label to try { Result.success(call()) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+            }
+        }.map { it.await() }
+        if (page == 0) {
+            genreDebug.value = results.joinToString("  ") { (label, r) ->
+                r.fold({ "$label:${it.size}" }, { e -> "$label:" + ((e as? retrofit2.HttpException)?.code()?.toString() ?: "err") })
+            } + "  langs:" + langs.joinToString(",") { "${it.catNb}/${it.langNb}/${it.langFreq}" }
+        }
+        results.flatMap { it.second.getOrDefault(emptyList()) }.distinctBy { it.id }
+            .filter { v -> v.kind.isNullOrBlank() || (if (kind == "2") v.isSeries || v.episodeNo > 0 else !v.isSeries) }
     }
 
     /** Like runCatching, but lets coroutine cancellation through (so stale loads can't post "empty"). */

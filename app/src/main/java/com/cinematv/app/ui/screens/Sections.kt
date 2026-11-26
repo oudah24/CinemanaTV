@@ -259,6 +259,7 @@ fun BrowseSection(kind: String, title: String, appState: AppStateViewModel, open
     val selected by vm.selected.collectAsStateWithLifecycle()
     val settings by appState.settings.collectAsStateWithLifecycle()
     val ar = settings.preferArabicTitles
+    val debug by CinemaApp.instance.repo.genreDebug.collectAsStateWithLifecycle()
     PagedGrid(vm.paged, appState, openDetails, header = {
         Column {
             Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, bottom = 12.dp))
@@ -269,6 +270,10 @@ fun BrowseSection(kind: String, title: String, appState: AppStateViewModel, open
                     val count = c.langs.sumOf { it.langFreq?.toIntOrNull() ?: 0 }
                     Chip(if (count > 0) "$name · $count" else name, selected == c.nb) { vm.select(c.nb!!) }
                 }
+            }
+            // temporary diagnostic: how many titles each request style returned for this genre
+            if (selected != "0" && debug.isNotBlank()) {
+                Text(debug, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
             }
         }
     })
