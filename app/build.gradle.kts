@@ -12,8 +12,20 @@ android {
         applicationId = "com.cinematv.app"
         minSdk = 23
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1.0"
+        // GitHub builds pass -PbuildNumber=<run number>; every build gets a higher version (needed for updates).
+        val build = (project.findProperty("buildNumber") as String?)?.toIntOrNull()
+        versionCode = build?.plus(100) ?: 3
+        versionName = "1.2" + (build?.let { ".$it" } ?: "")
+    }
+
+    // One permanent key for every build, so new versions install over old ones (and the in-app updater works).
+    signingConfigs {
+        create("cinematv") {
+            storeFile = file("cinematv.keystore")
+            storePassword = "cinematv-key"
+            keyAlias = "cinematv"
+            keyPassword = "cinematv-key"
+        }
     }
 
     buildTypes {
@@ -21,9 +33,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Signed with the debug key so the release APK installs straight away.
-            // Replace with your own keystore if you plan to distribute it.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("cinematv")
         }
     }
     compileOptions {

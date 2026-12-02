@@ -3,6 +3,7 @@
 package com.cinematv.app.ui.components
 
 import androidx.compose.animation.core.animateDpAsState
+import com.cinematv.app.ui.t
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -73,6 +74,7 @@ fun PosterCard(
     width: Dp = 150.dp,
     progress: Float? = null,
     showEpisode: Boolean = false,
+    episodePrefix: String = "",
     onFocus: () -> Unit = {},
     onClick: () -> Unit,
 ) {
@@ -112,14 +114,14 @@ fun PosterCard(
         if (showEpisode) {
             // always reserve the line so every card in the row has the same height
             Text(
-                if (video.episodeNo > 0) "S${video.seasonNo} · E${video.episodeNo}" else " ",
+                if (video.episodeNo > 0) "$episodePrefix" + "S${video.seasonNo} · E${video.episodeNo}" else " ",
                 color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
             )
         }
     }
 }
 
-/** Landscape card used by "Continue watching". */
+/** Landscape card used by t("Continue watching"). */
 @Composable
 fun WideCard(
     title: String,
@@ -264,7 +266,7 @@ fun Loading(modifier: Modifier = Modifier) {
 fun ErrorState(message: String, onRetry: () -> Unit) {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Text(message, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(24.dp))
-        TvButton("Try again", onClick = onRetry)
+        TvButton(t("Try again"), onClick = onRetry)
     }
 }
 
@@ -333,7 +335,7 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
                         exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90)),
                     ) {
                         Text(
-                            item.label, color = if (focused) Color.Black else if (isSel) Color.White else C.TextDim,
+                            t(item.label), color = if (focused) Color.Black else if (isSel) Color.White else C.TextDim,
                             style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false,
                             modifier = Modifier.padding(start = 16.dp),
                         )
@@ -360,5 +362,27 @@ fun RoundIconButton(icon: ImageVector, description: String, modifier: Modifier =
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, description, tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(24.dp))
+    }
+}
+
+/** Round photo + name + role, used in t("Cast & crew"). */
+@Composable
+fun PersonCard(person: com.cinematv.app.data.model.Person, onClick: () -> Unit) {
+    Column(Modifier.width(112.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(96.dp)
+                .tvFocusable(shape = RoundedCornerShape(50), focusedScale = 1.1f, onClick = onClick)
+                .background(C.SurfaceHi, RoundedCornerShape(50)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(person.name.take(1).uppercase(), color = C.TextDim, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+            if (!person.image.isNullOrBlank()) AsyncImage(
+                model = person.image, contentDescription = person.name, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(50)),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(person.name, style = MaterialTheme.typography.labelMedium.copy(color = C.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(com.cinematv.app.ui.t(person.role), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

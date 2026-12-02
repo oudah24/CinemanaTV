@@ -34,6 +34,7 @@ class AppStateViewModel : ViewModel() {
     val settings: StateFlow<AppSettings> = app.stores.settings.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
     val progress: StateFlow<Map<String, ProgressEntry>> = app.stores.progress.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
     val session = app.stores.session.stateIn(viewModelScope, SharingStarted.Eagerly, app.stores.cachedSession)
+    val seriesWatch = app.stores.seriesWatch.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     fun update(t: (AppSettings) -> AppSettings) = viewModelScope.launch { app.stores.updateSettings(t) }
     fun logout(done: () -> Unit) = viewModelScope.launch { app.auth.logout(); done() }
@@ -42,15 +43,18 @@ class AppStateViewModel : ViewModel() {
 class HomeViewModel : ViewModel() {
     private val _rows = MutableStateFlow<Load<List<Row>>>(Load.Loading)
     val rows: StateFlow<Load<List<Row>>> = _rows
-    private val _history = MutableStateFlow<List<Video>>(emptyList())
-    val history: StateFlow<List<Video>> = _history
+    /** Recently watched: one card per show, newest first (server history merged with this TV). */
+    private val _history = MutableStateFlow<List<com.cinematv.app.data.repo.WatchedItem>>(emptyList())
+    val history: StateFlow<List<com.cinematv.app.data.repo.WatchedItem>> = _history
 
     init { load() }
 
     fun load() = viewModelScope.launch {
         _rows.value = Load.Loading
         _rows.value = runCatching { app.repo.home() }.fold({ Load.Ok(it) }, { Load.Err(it.friendly()) })
-        _history.value = runCatching { app.repo.userList(UserListKind.WATCHED, maxPages = 1) }.getOrDefault(emptyList())
+        refreshHistory()
+        // new season / new episode alerts (cheap: at most every 6 hours per show)
+        app.appScope.launch { runCatching { app.repo.checkNewEpisodes() } }
     }
 
     private var lastKey: String? = null
@@ -61,7 +65,7 @@ class HomeViewModel : ViewModel() {
     }
 
     fun refreshHistory() = viewModelScope.launch {
-        _history.value = runCatching { app.repo.userList(UserListKind.WATCHED, maxPages = 1) }.getOrDefault(_history.value)
+        _history.value = runCatching { app.repo.groupByShow(app.repo.watchHistory()).take(20) }.getOrDefault(_history.value)
     }
 }
 
@@ -131,6 +135,31 @@ class PagedViewModel(private val loader: suspend (page: Int) -> List<Video>, pri
         page = firstPage; end = false
         _items.value = emptyList(); _state.value = Load.Loading
         loadMore()
+    }
+}
+
+/** History: newest first; All / Movies / Series (Series = one card per show). */
+class HistoryViewModel : ViewModel() {
+    val filter = MutableStateFlow("all")
+    private var shows: Map<String, String> = emptyMap()   // video id -> show id
+
+    val paged = PagedViewModel({ p ->
+        if (p != 1) return@PagedViewModel emptyList()
+        val all = app.repo.watchHistory()
+        shows = all.associate { it.video.id to it.showId }
+        when (filter.value) {
+            "movies" -> all.filter { !it.video.isSeries && !it.video.isEpisode }
+            "series" -> app.repo.groupByShow(all.filter { it.video.isSeries || it.video.isEpisode })
+            else -> all
+        }.map { it.video }
+    })
+
+    fun showIdOf(videoId: String): String = shows[videoId] ?: videoId
+
+    fun setFilter(f: String) {
+        if (f == filter.value) return
+        filter.value = f
+        paged.resetAndLoad()
     }
 }
 
@@ -216,6 +245,8 @@ class DetailsViewModel(private val id: String) : ViewModel() {
     private val _state = MutableStateFlow<Load<DetailsState>>(Load.Loading)
     val state: StateFlow<Load<DetailsState>> = _state
     val selectedSeason = MutableStateFlow(-1)
+    /** "More like this" (Shabakaty's recommendations); stays empty — row hidden — if there aren't enough. */
+    val similar = MutableStateFlow<List<Video>>(emptyList())
 
     init { load() }
 
@@ -235,10 +266,16 @@ class DetailsViewModel(private val id: String) : ViewModel() {
             }
             // Lists are fetched afterwards so the page shows instantly.
             val showId = show.id
+            launch { similar.value = runCatching { app.repo.similar(show) }.getOrDefault(emptyList()) }
             val lists = kotlinx.coroutines.coroutineScope {
                 val myList = async { runCatching { app.repo.userList(UserListKind.WATCH_LATER, 3) }.getOrDefault(emptyList()) }
                 val fav = async { runCatching { app.repo.userList(UserListKind.FAVORITES, 3) }.getOrDefault(emptyList()) }
-                val watched = async { runCatching { app.repo.userList(UserListKind.WATCHED, 12) }.getOrDefault(emptyList()) }
+                val watched = async {
+                    // server history + everything played on this TV
+                    val server = runCatching { app.repo.userList(UserListKind.WATCHED, 25) }.getOrDefault(emptyList())
+                    val local = app.stores.historyLog.first().keys.mapNotNull { id -> eps.firstOrNull { it.id == id } }
+                    server + local
+                }
                 Triple(myList.await(), fav.await(), watched.await())
             }
             (_state.value as? Load.Ok<DetailsState>)?.let { cur ->

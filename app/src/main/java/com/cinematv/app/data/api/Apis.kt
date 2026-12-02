@@ -31,6 +31,17 @@ interface CinemanaApi {
         @Query("sortParam") sortParam: String,
     ): List<Video>
 
+    /** Actor / director page (by id, so results are exact). */
+    @GET("staff/actorID/{actorId}/level/{level}")
+    suspend fun staff(@Path("actorId") actorId: String, @Path("level") level: String): StaffPage
+
+    /** Shabakaty's recommendation service ("More like this" in the official app). */
+    @POST
+    suspend fun recommendations(@Url url: String, @Body body: RecommendationsRequest): RecommendationsResponse
+
+    @GET("getCollection/collectionID/{id}/level/{level}")
+    suspend fun collection(@Path("id") id: String, @Path("level") level: String): List<CollectionItem>
+
     @GET("categories")
     suspend fun categories(): List<Category>
 

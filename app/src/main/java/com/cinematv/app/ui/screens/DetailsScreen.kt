@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -39,12 +40,15 @@ import com.cinematv.app.data.model.Video
 import com.cinematv.app.data.repo.ProgressEntry
 import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.C
+import com.cinematv.app.player.Start
+import com.cinematv.app.ui.t
 
 @Composable
 fun DetailsScreen(
     id: String,
     play: (String, Long) -> Unit,
     openDetails: (String) -> Unit,
+    openPerson: (String, String) -> Unit,
     back: () -> Unit,
 ) {
     val vm: DetailsViewModel = viewModel(key = "details_$id") { DetailsViewModel(id) }
@@ -53,6 +57,7 @@ fun DetailsScreen(
     val progress by appState.progress.collectAsStateWithLifecycle()
     val settings by appState.settings.collectAsStateWithLifecycle()
     val season by vm.selectedSeason.collectAsStateWithLifecycle()
+    val similar by vm.similar.collectAsStateWithLifecycle()
     val ar = settings.preferArabicTitles
 
     when (val st = state) {
@@ -106,13 +111,13 @@ fun DetailsScreen(
                             MetaLine(v)
                             if (!compact) {
                                 if (d.episodes.isNotEmpty())
-                                    Text("${seasons.size} season${if (seasons.size == 1) "" else "s"} · ${d.episodes.size} episodes",
+                                    Text("${seasons.size} " + t(if (seasons.size == 1) "season" else "seasons") + " · ${d.episodes.size} " + t("episodes"),
                                         style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
                                 Spacer(Modifier.height(12.dp))
                                 Text(v.description(ar), style = MaterialTheme.typography.bodyLarge, maxLines = 4, overflow = TextOverflow.Ellipsis)
                                 if (v.actors.isNotEmpty()) {
                                     Spacer(Modifier.height(8.dp))
-                                    Text("Starring: " + v.actors.take(5).joinToString(", "), style = MaterialTheme.typography.bodyMedium,
+                                    Text(t("Starring") + ": " + v.actors.take(5).joinToString(", "), style = MaterialTheme.typography.bodyMedium,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
@@ -124,10 +129,10 @@ fun DetailsScreen(
                     val isEp = d.episodes.isNotEmpty() && target.id != v.id
                     val epLabel = "S${target.seasonNo}:E${target.episodeNo}"
                     val playLabel = when {
-                        targetProgress?.isInProgress == true && isEp -> "Resume $epLabel"
-                        targetProgress?.isInProgress == true -> "Resume"
-                        isEp -> "Play $epLabel"
-                        else -> "Play"
+                        targetProgress?.isInProgress == true && isEp -> t("Resume") + " $epLabel"
+                        targetProgress?.isInProgress == true -> t("Resume")
+                        isEp -> t("Play") + " $epLabel"
+                        else -> t("Play")
                     }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -135,14 +140,14 @@ fun DetailsScreen(
                         modifier = Modifier.padding(horizontal = 64.dp).onFocusChanged { if (it.hasFocus) lower = false },
                     ) {
                         TvButton(playLabel, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus), primary = true) {
-                            play(target.id, -1)
+                            play(target.id, Start.RESUME)   // the page itself offers Resume / Start over
                         }
                         if (targetProgress?.isInProgress == true)
-                            TvButton("Start over", Icons.Default.Replay) { play(target.id, 0) }
-                        TvButton(if (d.inMyList) "In My List" else "My List", if (d.inMyList) Icons.Default.Check else Icons.Default.Add) {
+                            TvButton(t("Start over"), Icons.Default.Replay) { play(target.id, 0) }
+                        TvButton(if (d.inMyList) t("In My List") else t("My List"), if (d.inMyList) Icons.Default.Check else Icons.Default.Add) {
                             vm.toggle(UserListKind.WATCH_LATER)
                         }
-                        TvButton("Favourite", if (d.favorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder) {
+                        TvButton(t("Favourite"), if (d.favorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder) {
                             vm.toggle(UserListKind.FAVORITES)
                         }
                         if (targetProgress?.isInProgress == true) {
@@ -150,63 +155,94 @@ fun DetailsScreen(
                         }
                     }
 
-                    // ---------- seasons + episodes ----------
-                    if (d.episodes.isNotEmpty()) {
-                        Column(Modifier.onFocusChanged { if (it.hasFocus) lower = true }) {
-                            Spacer(Modifier.height(22.dp))
-                            if (seasons.size > 1) {
+                    // ---------- lower area: episodes, cast, more like this ----------
+                    val cast = remember(v) { v.cast.filter { !it.id.isNullOrBlank() }.take(15) }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).onFocusChanged { if (it.hasFocus) lower = true },
+                        contentPadding = PaddingValues(top = 18.dp, bottom = 40.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (d.episodes.isNotEmpty()) item(key = t("episodes")) {
+                            Column {
+                                if (seasons.size > 1) {
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 64.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        items(seasons) { s ->
+                                            Chip(if (s == 0) t("Specials") else t("Season") + " $s", s == season) { vm.selectedSeason.value = s }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                } else {
+                                    SectionLabel(t("Episodes"))
+                                }
+                                val eps = remember(d.episodes, season) { d.episodes.filter { it.seasonNo == season }.distinctBy { it.id } }
+                                val startIndex = eps.indexOfFirst { it.id == target.id }.coerceAtLeast(0)
+                                val rowState = rememberLazyListState(initialFirstVisibleItemIndex = startIndex)
                                 LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 64.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    state = rowState,
+                                    contentPadding = PaddingValues(horizontal = 64.dp, vertical = 14.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(18.dp),
                                 ) {
-                                    items(seasons) { s ->
-                                        Chip(if (s == 0) "Specials" else "Season $s", s == season) { vm.selectedSeason.value = s }
+                                    items(eps, key = { it.id }) { ep ->
+                                        val p = progress[ep.id]?.takeIf { !it.upNext }
+                                        val watched = (p != null && p.fraction >= 0.93f) || (d.isWatchedOnServer(ep) && (p == null || !p.isInProgress))
+                                        val epTitle = ep.title(ar).takeIf { t -> t != v.title(ar) }.orEmpty()
+                                        WideCard(
+                                            title = "E${ep.episodeNo}  $epTitle".trim(),
+                                            subtitle = when {
+                                                p?.isInProgress == true -> "${((p.durationMs - p.positionMs) / 60_000).coerceAtLeast(1)}" + t("m left")
+                                                watched -> t("Watched")
+                                                else -> ep.durationSeconds.takeIf { it > 0 }?.let { "${it / 60} " + t("min") } ?: " "
+                                            },
+                                            image = ep.thumb ?: v.thumb,
+                                            progress = when {
+                                                p?.isInProgress == true -> p.fraction
+                                                watched -> 1f
+                                                else -> 0f
+                                            },
+                                            badge = when {
+                                                ep.id == target.id && !watched -> t("UP NEXT")
+                                                watched -> "✓ " + t("WATCHED")
+                                                else -> null
+                                            },
+                                            // started episodes ask "Resume or start over?"
+                                            onClick = { play(ep.id, Start.ASK) },
+                                        )
                                     }
                                 }
-                                Spacer(Modifier.height(6.dp))
-                            } else {
-                                Text("Episodes", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 64.dp, bottom = 2.dp))
                             }
-                            val eps = remember(d.episodes, season) { d.episodes.filter { it.seasonNo == season }.distinctBy { it.id } }
-                            val startIndex = eps.indexOfFirst { it.id == target.id }.coerceAtLeast(0)
-                            val rowState = rememberLazyListState(initialFirstVisibleItemIndex = startIndex)
-                            LazyRow(
-                                state = rowState,
-                                contentPadding = PaddingValues(horizontal = 64.dp, vertical = 14.dp),
-                                horizontalArrangement = Arrangement.spacedBy(18.dp),
-                            ) {
-                                items(eps, key = { it.id }) { ep ->
-                                    val p = progress[ep.id]
-                                    val watched = (p != null && p.fraction >= 0.93f) || (d.isWatchedOnServer(ep) && (p == null || !p.isInProgress))
-                                    val epTitle = ep.title(ar).takeIf { t -> t != v.title(ar) }.orEmpty()
-                                    WideCard(
-                                        title = "E${ep.episodeNo}  $epTitle".trim(),
-                                        subtitle = when {
-                                            p?.isInProgress == true -> "${((p.durationMs - p.positionMs) / 60_000).coerceAtLeast(1)}m left"
-                                            watched -> "Watched"
-                                            else -> ep.durationSeconds.takeIf { it > 0 }?.let { "${it / 60} min" } ?: " "
-                                        },
-                                        image = ep.thumb ?: v.thumb,
-                                        progress = when {
-                                            p?.isInProgress == true -> p.fraction
-                                            watched -> 1f
-                                            else -> 0f
-                                        },
-                                        badge = when {
-                                            ep.id == target.id && !watched -> "UP NEXT"
-                                            watched -> "✓ WATCHED"
-                                            else -> null
-                                        },
-                                        onClick = { play(ep.id, -1) },
-                                    )
+                        }
+                        if (cast.isNotEmpty()) item(key = "cast") {
+                            Column {
+                                SectionLabel(t("Cast & crew"))
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 64.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                                ) {
+                                    items(cast, key = { (it.id ?: "") + it.name + it.role }) { person ->
+                                        PersonCard(person) { openPerson(person.id!!, person.name) }
+                                    }
                                 }
                             }
+                        }
+                        if (similar.isNotEmpty()) item(key = "similar") {
+                            MediaRow(
+                                t("More like this"), similar, ar, { progress[it]?.fraction },
+                                onFocus = {}, onClick = { openDetails(it.id) },
+                            )
                         }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 64.dp, bottom = 2.dp))
 }
 
 /**

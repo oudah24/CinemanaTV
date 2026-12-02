@@ -10,6 +10,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -17,8 +19,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.cinematv.app.CinemaApp
 import com.cinematv.app.data.model.Subtitle
 import com.cinematv.app.data.model.TranscodedFile
-import com.cinematv.app.data.model.UserListKind
 import com.cinematv.app.data.model.Video
+import com.cinematv.app.data.repo.AppSettings
 import com.cinematv.app.data.repo.ProgressEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,6 +36,12 @@ import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.Charset
 
+/** Start modes passed in the route. */
+object Start {
+    const val RESUME = -1L   // resume silently (Continue watching, History)
+    const val ASK = -2L      // ask "Resume or start over?" when there is a saved position
+}
+
 data class PlayerUi(
     val loading: Boolean = true,
     val error: String? = null,
@@ -45,13 +53,21 @@ data class PlayerUi(
     val subtitles: List<Subtitle> = emptyList(),
     val subtitleIndex: Int = -1,           // -1 = off
     val next: Video? = null,
-    val isPlaying: Boolean = false,
+    val isPlaying: Boolean = false,        // video is actually moving
+    val wantPlay: Boolean = false,         // what the user asked for (drives the Play/Pause icon)
     val buffering: Boolean = false,
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val bufferedMs: Long = 0,
     val skipRange: LongRange? = null,      // seconds; set while inside an intro range
     val ended: Boolean = false,
+    val askResumeAt: Long? = null,         // saved position to offer before starting
+    val scrubMs: Long? = null,             // target while the user is still pressing ◀/▶
+    val speed: Float = 1f,
+    val audioTracks: List<String> = emptyList(),
+    val audioIndex: Int = 0,
+    val stillWatching: Boolean = false,    // "Are you still watching?"
+    val exit: Boolean = false,             // close the player (long pause / not watching)
 )
 
 class PlayerViewModel(initialId: String, private val initialStartMs: Long) : ViewModel() {
@@ -76,16 +92,27 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     private val _cues = MutableStateFlow("")
     val cues: StateFlow<String> = _cues
 
+    private var settings = AppSettings()
     private var currentId = initialId
     private var episodes: List<Video> = emptyList()
     private var seriesRoot: Video? = null
-    private var addedToHistory = false
+    private var logged = false
+    private var finishedHandled = false
     private var subtitleFallbackTried = false
     private var upNextSaved = false
     private var ticker: Job? = null
+    private var scrubJob: Job? = null
     private var lastSaved = 0L
+    private var skippedRanges = HashSet<LongRange>()
+    private var audioGroups: List<Tracks.Group> = emptyList()
+
+    // "Still watching?" / sleep bookkeeping
+    private var lastInteraction = System.currentTimeMillis()
+    private var autoPlayedInRow = 0
+    private var pausedSince = 0L
 
     init {
+        viewModelScope.launch { app.stores.settings.collect { settings = it } }
         player.addListener(object : Player.Listener {
             override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
                 _cues.value = cueGroup.cues.mapNotNull { it.text?.toString()?.trim()?.takeIf { t -> t.isNotEmpty() } }
@@ -95,6 +122,17 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _ui.value = _ui.value.copy(isPlaying = isPlaying)
                 if (!isPlaying) saveProgress(force = true)
+                if (isPlaying && !logged) {
+                    logged = true
+                    val id = currentId
+                    // appScope: the retries keep going even if the player is closed.
+                    app.appScope.launch { repo.logWatched(id); repo.clearNewEpisode(id) }
+                }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                _ui.value = _ui.value.copy(wantPlay = playWhenReady)
+                pausedSince = if (playWhenReady) 0L else System.currentTimeMillis()
             }
 
             override fun onPlaybackStateChanged(state: Int) {
@@ -106,15 +144,25 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 if (state == Player.STATE_ENDED) onEnded()
             }
 
+            override fun onTracksChanged(tracks: Tracks) {
+                audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.length > 0 }
+                val labels = audioGroups.mapIndexed { i, g ->
+                    val f = g.getTrackFormat(0)
+                    f.label ?: f.language?.let { java.util.Locale(it).displayLanguage.ifBlank { it } } ?: "Track ${i + 1}"
+                }
+                val sel = audioGroups.indexOfFirst { it.isSelected }.coerceAtLeast(0)
+                // The picker only appears when a file really has more than one audio track.
+                _ui.value = _ui.value.copy(audioTracks = if (labels.size > 1) labels else emptyList(), audioIndex = sel)
+            }
+
             override fun onPlayerError(error: PlaybackException) {
-                // Fall back to the next lower quality before giving up.
                 val s = _ui.value
                 if (s.subtitleIndex >= 0 && !subtitleFallbackTried) {
                     subtitleFallbackTried = true
                     _ui.value = s.copy(subtitleIndex = -1)
                     viewModelScope.launch { prepare(player.currentPosition, true) }
                 } else if (s.streamIndex + 1 < s.streams.size) {
-                    switchStream(s.streamIndex + 1, keepPosition = true)
+                    switchStream(s.streamIndex + 1, userChoice = false)
                 } else {
                     _ui.value = s.copy(
                         error = "Playback failed: ${error.errorCodeName}" + (error.cause?.message?.let { "\n$it" } ?: ""),
@@ -129,51 +177,81 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     fun load(id: String, startMs: Long) {
         saveProgress(force = true)
         currentId = id
-        addedToHistory = false
+        logged = false
+        finishedHandled = false
         subtitleFallbackTried = false
         upNextSaved = false
-        _ui.value = PlayerUi(loading = true)
+        skippedRanges = HashSet()
+        _ui.value = PlayerUi(loading = true, speed = _ui.value.speed)
         viewModelScope.launch {
             runCatching {
+                settings = app.stores.currentSettings()
                 val video = repo.info(id)
                 val streams = repo.streams(id)
                 if (streams.isEmpty()) error("No playable files for this title")
-                if (video.isSeries || !video.rootSeries.isNullOrBlank() && video.rootSeries != "0") {
-                    val root = video.rootSeries?.takeIf { it.isNotBlank() && it != "0" } ?: video.id
+                if (video.isSeries || video.isEpisode) {
+                    val root = video.showId
                     if (episodes.isEmpty() || episodes.none { it.id == id }) {
                         episodes = runCatching { repo.episodes(root) }.getOrDefault(emptyList())
                         seriesRoot = runCatching { repo.info(root) }.getOrNull()
                     }
+                } else {
+                    episodes = emptyList(); seriesRoot = null
                 }
                 Triple(video, streams, episodes)
             }.onSuccess { (video, streams, eps) ->
-                val settings = app.stores.currentSettings()
                 val ar = settings.preferArabicTitles
                 val idx = eps.indexOfFirst { it.id == id }
                 val next = if (idx >= 0) eps.getOrNull(idx + 1) else null
                 val isEpisode = idx >= 0
                 val showTitle = seriesRoot?.title(ar)?.takeIf { isEpisode && it.isNotBlank() } ?: video.title(ar)
                 val subs = video.subtitles
-                val subIdx = if (!settings.subtitlesEnabled || subs.isEmpty()) -1
+                val prefs = seriesRoot?.let { app.stores.showPrefs(it.id) }
+
+                // Subtitles: this show's last choice, else Arabic by default.
+                var subIdx = if (!settings.subtitlesEnabled || subs.isEmpty()) -1
                     else subs.indexOfFirst { it.isArabic }.takeIf { it >= 0 } ?: 0
-                // Prefer 1080p or lower by default (smoother on most TV boxes), else the best available.
-                val streamIdx = streams.indexOfFirst { it.height in 1..1080 }.takeIf { it >= 0 } ?: 0
+                when (val p = prefs?.subtitle) {
+                    null -> Unit
+                    "off" -> subIdx = -1
+                    else -> subs.indexOfFirst { it.label == p }.takeIf { it >= 0 }
+                        ?.let { subIdx = it }
+                        ?: subs.indexOfFirst { it.name == p.substringBefore(" · ") }.takeIf { it >= 0 }?.let { subIdx = it }
+                }
+                // Quality: this show's last choice, else 1080p or lower (smoother on most TV boxes).
+                val streamIdx = prefs?.qualityHeight?.takeIf { it > 0 }
+                    ?.let { h -> streams.indexOfFirst { it.height == h }.takeIf { it >= 0 } }
+                    ?: streams.indexOfFirst { it.height in 1..1080 }.takeIf { it >= 0 } ?: 0
+
                 _ui.value = _ui.value.copy(
                     video = video, title = showTitle,
                     subtitleLine = if (isEpisode) "S${video.seasonNo}:E${video.episodeNo}  ${video.title(ar).takeIf { it != showTitle }.orEmpty()}".trim() else listOfNotNull(video.year).joinToString(),
                     streams = streams, streamIndex = streamIdx,
                     subtitles = subs, subtitleIndex = subIdx, next = next, error = null,
                 )
-                val start = when {
-                    startMs >= 0 -> startMs
-                    else -> app.stores.progressFor(id)?.takeIf { it.isInProgress }?.positionMs ?: 0L
+                val saved = app.stores.progressFor(id)?.takeIf { it.isInProgress }?.positionMs
+                when {
+                    startMs >= 0 -> begin(startMs)
+                    startMs == Start.ASK && saved != null -> _ui.value = _ui.value.copy(loading = false, askResumeAt = saved)
+                    else -> begin(saved ?: 0L)
                 }
-                prepare(start, playWhenReady = true)
-                startTicker()
             }.onFailure {
                 _ui.value = _ui.value.copy(loading = false, error = it.message ?: "Couldn't load this video")
             }
         }
+    }
+
+    /** Answer to "Resume or start over?". */
+    fun chooseStart(resume: Boolean) {
+        val at = _ui.value.askResumeAt ?: return
+        _ui.value = _ui.value.copy(askResumeAt = null)
+        viewModelScope.launch { begin(if (resume) at else 0L) }
+    }
+
+    private suspend fun begin(positionMs: Long) {
+        player.setPlaybackSpeed(_ui.value.speed)
+        prepare(positionMs, playWhenReady = true)
+        startTicker()
     }
 
     private suspend fun prepare(positionMs: Long, playWhenReady: Boolean) {
@@ -202,7 +280,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         player.setMediaItem(builder.build(), positionMs)
         player.prepare()
         player.playWhenReady = playWhenReady
-        _ui.value = _ui.value.copy(loading = false)
+        _ui.value = _ui.value.copy(loading = false, wantPlay = playWhenReady)
     }
 
     private fun mimeFor(ext: String) = when (ext.lowercase()) {
@@ -249,43 +327,115 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 .decode(ByteBuffer.wrap(bytes)).toString()
         }.getOrNull()
         val text = utf8 ?: String(bytes, Charset.forName("windows-1256"))
-        return text.removePrefix("\uFEFF")
+        return text.removePrefix("﻿")
     }
 
     // ------------------------------------------------------------ controls
 
-    fun togglePlay() { if (player.isPlaying) player.pause() else { if (player.playbackState == Player.STATE_ENDED) player.seekTo(0); player.play() } }
-    fun seekBy(deltaMs: Long) {
-        val dur = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
-        player.seekTo((player.currentPosition + deltaMs).coerceIn(0, dur))
-        tick()
+    /** Any remote press: resets the "still watching" and sleep clocks. */
+    fun interaction() {
+        lastInteraction = System.currentTimeMillis()
+        autoPlayedInRow = 0
     }
-    fun seekTo(ms: Long) { player.seekTo(ms.coerceAtLeast(0)); tick() }
 
-    fun skipIntro() { _ui.value.skipRange?.let { seekTo((it.last + 1) * 1000) } }
+    fun togglePlay() {
+        interaction()
+        if (player.playWhenReady) player.pause()
+        else {
+            if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+            player.play()
+        }
+        _ui.value = _ui.value.copy(wantPlay = player.playWhenReady)
+    }
 
-    fun switchStream(index: Int, keepPosition: Boolean = true) {
-        val pos = if (keepPosition) player.currentPosition else 0
+    fun pause() { if (player.playWhenReady) togglePlay() }
+
+    /**
+     * ◀/▶ while seeking: the target moves immediately on screen, and the player seeks once the
+     * presses stop. Works the same while paused (it loads and shows the new spot).
+     */
+    fun seekBy(deltaMs: Long) {
+        interaction()
+        val dur = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+        val base = _ui.value.scrubMs ?: player.currentPosition
+        val target = (base + deltaMs).coerceIn(0, dur)
+        _ui.value = _ui.value.copy(scrubMs = target, positionMs = target)
+        scrubJob?.cancel()
+        scrubJob = viewModelScope.launch {
+            delay(450)
+            player.seekTo(target)
+            delay(150)
+            _ui.value = _ui.value.copy(scrubMs = null)
+        }
+    }
+
+    fun seekTo(ms: Long) {
+        scrubJob?.cancel()
+        _ui.value = _ui.value.copy(scrubMs = null)
+        player.seekTo(ms.coerceAtLeast(0)); tick()
+    }
+
+    fun skipIntro() { interaction(); _ui.value.skipRange?.let { skippedRanges += it; seekTo((it.last + 1) * 1000) } }
+
+    fun switchStream(index: Int, userChoice: Boolean = true) {
+        val pos = player.currentPosition
         _ui.value = _ui.value.copy(streamIndex = index, error = null)
+        if (userChoice) {
+            val h = _ui.value.streams.getOrNull(index)?.height ?: 0
+            seriesRoot?.id?.let { root -> app.appScope.launch { app.stores.saveShowPrefs(root) { it.copy(qualityHeight = h) } } }
+        }
         viewModelScope.launch { prepare(pos, true) }
     }
 
     fun selectSubtitle(index: Int) {
-        if (index == _ui.value.subtitleIndex) return
+        val s = _ui.value
+        seriesRoot?.id?.let { root ->
+            val label = s.subtitles.getOrNull(index)?.label ?: "off"
+            app.appScope.launch { app.stores.saveShowPrefs(root) { it.copy(subtitle = label) } }
+        }
+        if (index == s.subtitleIndex) return
         val pos = player.currentPosition
-        _ui.value = _ui.value.copy(subtitleIndex = index)
+        _ui.value = s.copy(subtitleIndex = index)
         viewModelScope.launch { prepare(pos, player.playWhenReady) }
     }
 
-    fun playNext() { _ui.value.next?.let { load(it.id, -1) } }
+    fun setSpeed(speed: Float) {
+        player.setPlaybackSpeed(speed)
+        _ui.value = _ui.value.copy(speed = speed)
+    }
+
+    fun selectAudio(index: Int) {
+        val g = audioGroups.getOrNull(index) ?: return
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0))
+            .build()
+        _ui.value = _ui.value.copy(audioIndex = index)
+    }
+
+    fun setAutoSkip(on: Boolean) {
+        app.appScope.launch { app.stores.updateSettings { it.copy(autoSkipIntro = on) } }
+    }
+
+    fun playNext(auto: Boolean = false) {
+        val next = _ui.value.next ?: return
+        if (auto) autoPlayedInRow++ else interaction()
+        load(next.id, Start.RESUME)
+    }
+
+    /** "Are you still watching?" → Continue. */
+    fun stillHere() {
+        interaction()
+        _ui.value = _ui.value.copy(stillWatching = false)
+        player.play()
+    }
 
     private fun onEnded() {
         saveProgress(force = true, finished = true)
         saveUpNext()
         viewModelScope.launch {
-            if (_ui.value.next != null && app.stores.currentSettings().autoplayNext) {
+            if (_ui.value.next != null && settings.autoplayNext) {
                 delay(800)
-                if (_ui.value.ended) playNext()
+                if (_ui.value.ended && !_ui.value.stillWatching) playNext(auto = true)
             }
         }
     }
@@ -305,18 +455,49 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         val secs = pos / 1000
         val video = _ui.value.video
         val range = video?.skipRanges?.firstOrNull { secs >= it.first && secs < it.last - 2 }
-        _ui.value = _ui.value.copy(positionMs = pos, durationMs = dur, bufferedMs = player.bufferedPosition, skipRange = range)
-        // In the credits (or finished): queue the next episode in Continue watching.
-        if (dur > 0 && pos.toFloat() / dur >= 0.93f) saveUpNext()
+        val scrubbing = _ui.value.scrubMs != null
+        _ui.value = _ui.value.copy(
+            positionMs = _ui.value.scrubMs ?: pos, durationMs = dur,
+            bufferedMs = player.bufferedPosition, skipRange = range,
+        )
+        // Auto-skip intro (off by default; each range is skipped once, so seeking back into it works).
+        if (range != null && settings.autoSkipIntro && !scrubbing && player.isPlaying && range !in skippedRanges) {
+            skippedRanges += range
+            seekTo((range.last + 1) * 1000)
+        }
+        if (dur > 0 && pos.toFloat() / dur >= 0.93f) {
+            saveUpNext()          // credits: queue the next episode in Continue watching
+            onFinishedOnce()
+        }
         if (player.isPlaying) {
             if (pos - lastSaved > 10_000 || lastSaved - pos > 10_000) saveProgress()
-            if (!addedToHistory && pos > 60_000) {
-                addedToHistory = true
-                val id = currentId
-                // Same as the official app: the watched episode/movie goes into history.
-                viewModelScope.launch { repo.addTo(UserListKind.WATCHED, id) }
+            // "Are you still watching?": 3 episodes in a row, or 2½ hours, without a button press.
+            val idle = System.currentTimeMillis() - lastInteraction
+            if (!_ui.value.stillWatching && (autoPlayedInRow >= 3 || idle > 150 * 60_000L)) {
+                player.pause()
+                _ui.value = _ui.value.copy(stillWatching = true)
             }
         }
+        // Paused for 30 minutes (or the question unanswered for 5): close so the TV can sleep.
+        if (!player.playWhenReady && pausedSince > 0) {
+            val limit = if (_ui.value.stillWatching) 5 * 60_000L else 30 * 60_000L
+            if (System.currentTimeMillis() - pausedSince > limit && !_ui.value.exit) {
+                saveProgress(force = true)
+                _ui.value = _ui.value.copy(exit = true)
+            }
+        }
+    }
+
+    /** Last available episode watched → remember it, to flag a new season/episode later. */
+    private fun onFinishedOnce() {
+        if (finishedHandled) return
+        finishedHandled = true
+        val root = seriesRoot ?: return
+        val v = _ui.value.video ?: return
+        if (_ui.value.next != null || episodes.isEmpty()) return
+        val title = _ui.value.title
+        val count = episodes.size
+        app.appScope.launch { repo.rememberFinishedShow(root.id, title, root.thumb ?: v.thumb, v.id, count) }
     }
 
     private fun saveProgress(force: Boolean = false, finished: Boolean = false) {

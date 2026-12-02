@@ -1,0 +1,81 @@
+package com.cinematv.app.ui
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/**
+ * Interface language. Every visible phrase goes through t(); when Arabic is on, it is looked up
+ * here (anything missing simply stays in English). Titles and descriptions come from Cinemana and
+ * follow the "Titles" setting instead.
+ */
+object Strings {
+    var arabic by mutableStateOf(false)
+
+    val ar: Map<String, String> = mapOf(
+        // navigation
+        "Search" to "بحث", "Home" to "الرئيسية", "Movies" to "أفلام", "Series" to "مسلسلات",
+        "My List" to "قائمتي", "Favourites" to "المفضلة", "History" to "سجل المشاهدة", "Settings" to "الإعدادات",
+        "Guest" to "زائر",
+        // home
+        "Play" to "تشغيل", "Resume" to "استئناف", "More info" to "المزيد", "See all" to "عرض الكل",
+        "Featured" to "مميز", "Continue watching" to "متابعة المشاهدة", "Recently watched" to "شوهد مؤخراً",
+        "Next episode" to "الحلقة التالية", "NEXT" to "التالي", "NEW SEASON" to "موسم جديد", "NEW EPISODE" to "حلقة جديدة",
+        "m left" to " د متبقية", "Previous" to "السابق", "Next" to "التالي",
+        "Exit Cinemana?" to "الخروج من سينمانا؟", "Stay" to "البقاء", "Exit" to "خروج",
+        // details
+        "Start over" to "من البداية", "In My List" to "في قائمتي", "Favourite" to "مفضل",
+        "Season" to "الموسم", "Specials" to "حلقات خاصة", "Episodes" to "الحلقات", "episodes" to "حلقة",
+        "season" to "موسم", "seasons" to "مواسم", "Starring" to "بطولة", "Watched" to "تمت المشاهدة",
+        "WATCHED" to "تمت المشاهدة", "UP NEXT" to "التالي", "min" to "د", "Cast & crew" to "طاقم العمل",
+        "More like this" to "أعمال مشابهة", "Actor" to "ممثل", "Director" to "مخرج", "Writer" to "كاتب",
+        "titles" to "عمل", "Movie" to "فيلم",
+        // lists & search
+        "All" to "الكل", "Nothing here yet" to "لا يوجد شيء هنا بعد", "No titles in this genre yet" to "لا توجد أعمال في هذا التصنيف بعد",
+        "Nothing watched yet" to "لم تشاهد شيئاً بعد", "Last watched" to "آخر مشاهدة",
+        "Showing what was watched on this TV. Sign in to include the website and phone app." to
+            "يظهر ما شوهد على هذا التلفاز. سجّل الدخول لإضافة الموقع وتطبيق الهاتف.",
+        "Search movies, series, actors…" to "ابحث عن أفلام، مسلسلات، ممثلين…",
+        "Type a title to search Cinemana" to "اكتب اسم عمل للبحث في سينمانا", "No results for" to "لا توجد نتائج لـ",
+        "Sign in" to "تسجيل الدخول", "Sign out" to "تسجيل الخروج", "Try again" to "حاول مجدداً",
+        "Recently added" to "أضيف مؤخراً", "Newest" to "الأحدث", "Oldest" to "الأقدم", "Top rated" to "الأعلى تقييماً",
+        "Most viewed" to "الأكثر مشاهدة", "A–Z" to "أ–ي", "Your My List is empty" to "قائمتك فارغة",
+        "Your Favourites is empty" to "المفضلة فارغة", "Sign in to see your" to "سجّل الدخول لعرض",
+        "Couldn't load this page" to "تعذّر تحميل هذه الصفحة",
+        // settings
+        "Account" to "الحساب", "Signed in as" to "مسجّل باسم", "Not signed in" to "غير مسجّل الدخول",
+        "Content filter" to "تصفية المحتوى", "Default" to "افتراضي", "Family" to "العائلة", "Kids" to "الأطفال",
+        "Home rows language" to "لغة صفوف الرئيسية", "Titles" to "العناوين", "English titles" to "عناوين إنجليزية",
+        "Arabic titles" to "عناوين عربية", "Subtitles" to "الترجمة", "On by default" to "مفعّلة افتراضياً",
+        "Off by default" to "متوقفة افتراضياً", "Autoplay next episode" to "تشغيل الحلقة التالية تلقائياً",
+        "On" to "تشغيل", "Off" to "إيقاف", "Skip intros automatically" to "تخطي المقدمة تلقائياً",
+        "App language" to "لغة التطبيق", "Home rows" to "صفوف الرئيسية",
+        "Hide rows you don't use and move your favourites up. OK on a row shows or hides it." to
+            "أخفِ الصفوف التي لا تستخدمها وارفع المفضلة. اضغط OK على الصف لإظهاره أو إخفائه.",
+        "Hidden" to "مخفي", "Move up" to "للأعلى", "Move down" to "للأسفل", "Reset" to "إعادة ضبط",
+        "App updates" to "تحديثات التطبيق", "Version" to "الإصدار", "Check for updates" to "البحث عن تحديثات",
+        "Checking…" to "جارٍ البحث…", "You have the latest version" to "لديك أحدث إصدار",
+        // updates
+        "Update available" to "يتوفر تحديث", "A new version of Cinemana TV is ready" to "إصدار جديد من سينمانا TV جاهز",
+        "Install" to "تثبيت", "Later" to "لاحقاً", "Downloading…" to "جارٍ التنزيل…", "Download failed" to "فشل التنزيل",
+        "Open setting" to "فتح الإعداد",
+        "First allow Cinemana TV to install updates: on the next screen turn it on, press Back, then choose Install again." to
+            "اسمح أولاً لسينمانا TV بتثبيت التحديثات: فعّل الخيار في الشاشة التالية، اضغط رجوع، ثم اختر تثبيت مجدداً.",
+        // player
+        "Skip intro" to "تخطي المقدمة", "Up next" to "التالي", "Next episode in" to "الحلقة التالية خلال",
+        "Play next episode" to "تشغيل الحلقة التالية", "Subtitle style…" to "شكل الترجمة…", "Subtitle style" to "شكل الترجمة",
+        "Quality" to "الجودة", "Playback" to "التشغيل", "Speed" to "السرعة", "Audio" to "الصوت", "Normal" to "عادية",
+        "Resume from" to "استئناف من", "Start from the beginning" to "البدء من البداية",
+        "Are you still watching?" to "هل ما زلت تشاهد؟", "Continue watching." to "متابعة المشاهدة", "Stop" to "إيقاف",
+        "Pause" to "إيقاف مؤقت", "Back 10s" to "رجوع 10ث", "Forward 10s" to "تقديم 10ث", "More" to "المزيد",
+        "Retry" to "إعادة المحاولة", "Back" to "رجوع", "Text size" to "حجم النص", "Background" to "الخلفية",
+        "Line spacing" to "تباعد الأسطر", "Position" to "الموضع", "Colour" to "اللون", "White" to "أبيض",
+        "Yellow" to "أصفر", "Cyan" to "سماوي",
+        // login
+        "for Android TV" to "لأجهزة أندرويد TV", "Sign in with your Shabakaty account." to "سجّل الدخول بحساب شبكتي.",
+        "Username" to "اسم المستخدم", "Password" to "كلمة المرور", "Skip for now" to "تخطٍ الآن", "Signing in…" to "جارٍ تسجيل الدخول…",
+    )
+}
+
+/** Translate an interface phrase (English in, current language out). */
+fun t(en: String): String = if (Strings.arabic) Strings.ar[en] ?: en else en

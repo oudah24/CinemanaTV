@@ -11,3 +11,6 @@
 -keep class com.cinematv.app.data.repo.ProgressEntry { *; }
 -keep,allowobfuscation,allowshrinking class com.google.gson.reflect.TypeToken
 -keep,allowobfuscation,allowshrinking class * extends com.google.gson.reflect.TypeToken
+# Stored JSON (settings, per-show prefs, watch log, new-episode tracking)
+-keep class com.cinematv.app.data.repo.** { *; }
+-keep class com.cinematv.app.data.model.** { *; }

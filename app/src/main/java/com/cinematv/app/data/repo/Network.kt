@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit
 object Endpoints {
     const val CINEMANA = "https://cinemana.shabakaty.cc/api/android/"
     const val ACCOUNT = "https://account.shabakaty.cc/"
+    const val RECOMMEND = "https://recommend.shabakaty.cc/api/recommendation/recommend/"
 
     /** OAuth clients used by Cinemana's own apps (password sign-in). */
     val PASSWORD_CLIENTS = listOf(OAuthClient("Cinemana.Mobile.Id"), OAuthClient("Shabakaty.Mobile"))
@@ -48,7 +49,7 @@ class Network(private val stores: Stores, private val refresher: suspend () -> B
     private val headers = Interceptor { chain ->
         val b = chain.request().newBuilder().header("User-Agent", Endpoints.USER_AGENT)
         val host = chain.request().url.host
-        if (host.startsWith("cinemana.")) {
+        if (host.startsWith("cinemana.") || host.startsWith("recommend.")) {
             // The official app sends the raw access token in "authorization" (no "Bearer").
             stores.cachedSession?.let { b.header("authorization", it.accessToken) }
         }
@@ -57,7 +58,7 @@ class Network(private val stores: Stores, private val refresher: suspend () -> B
 
     /** Retries once with a refreshed token when the Cinemana API answers 401. */
     private val authenticator = Authenticator { _: Route?, response: Response ->
-        if (response.request.url.host.startsWith("account.")) return@Authenticator null
+        if (!response.request.url.host.let { it.startsWith("cinemana.") || it.startsWith("recommend.") }) return@Authenticator null
         if (response.priorResponse != null) return@Authenticator null
         val before = stores.cachedSession?.accessToken ?: return@Authenticator null
         val ok = runBlocking { refresher() }

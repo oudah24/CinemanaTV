@@ -3,6 +3,7 @@
 package com.cinematv.app.ui.screens
 
 import androidx.compose.foundation.background
+import com.cinematv.app.ui.t
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -28,6 +29,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.launch
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.FocusRequester
@@ -71,6 +76,7 @@ fun VideoGrid(
     showEpisode: Boolean = false,
     firstFocus: FocusRequester? = null,
     footer: (@Composable () -> Unit)? = null,
+    episodePrefix: String = "",
 ) {
     val state = rememberLazyGridState()
     val count by rememberUpdatedState(items.size)
@@ -93,7 +99,7 @@ fun VideoGrid(
             PosterCard(
                 v, ar,
                 modifier = if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier,
-                progress = progressOf(v.id), showEpisode = showEpisode, onClick = { onClick(v) },
+                progress = progressOf(v.id), showEpisode = showEpisode, episodePrefix = episodePrefix, onClick = { onClick(v) },
             )
         }
         if (footer != null) item(span = { GridItemSpan(maxLineSpan) }) { footer() }
@@ -117,7 +123,7 @@ private fun EmptyState(text: String, action: (@Composable () -> Unit)? = null) {
     }
 }
 
-/** Grid that pages through a loader (used for Movies/Series and "See all"). */
+/** Grid that pages through a loader (used for Movies/Series and t("See all")). */
 @Composable
 fun PagedGrid(
     vm: PagedViewModel,
@@ -126,7 +132,8 @@ fun PagedGrid(
     header: (@Composable () -> Unit)? = null,
     showEpisode: Boolean = false,
     sortLocal: com.cinematv.app.data.model.SortOption? = null,
-    emptyText: String = "Nothing here yet",
+    emptyText: String = t("Nothing here yet"),
+    episodePrefix: String = "",
 ) {
     val items by vm.items.collectAsStateWithLifecycle()
     val st by vm.state.collectAsStateWithLifecycle()
@@ -153,7 +160,7 @@ fun PagedGrid(
         if (items.isNotEmpty()) null else if (s is Load.Loading) loadingFooter else emptyFooter
     VideoGrid(
         shown, settings.preferArabicTitles, { progress[it]?.fraction }, { openDetails(it.id) },
-        onNearEnd = { vm.loadMore() }, header = header, showEpisode = showEpisode, footer = footer,
+        onNearEnd = { vm.loadMore() }, header = header, showEpisode = showEpisode, footer = footer, episodePrefix = episodePrefix,
     )
 }
 
@@ -165,7 +172,7 @@ fun SortRow(selected: com.cinematv.app.data.model.SortOption, allowServerOnly: B
         Icon(Icons.AutoMirrored.Filled.Sort, null, tint = C.TextDim, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(10.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
-            items(options, key = { it.name }) { o -> Chip(o.label, o == selected) { onPick(o) } }
+            items(options, key = { it.name }) { o -> Chip(t(o.label), o == selected) { onPick(o) } }
         }
     }
 }
@@ -189,7 +196,7 @@ private fun SearchBox(query: String, modifier: Modifier, onOpen: () -> Unit) {
         Icon(Icons.Default.Search, null, tint = if (focused) androidx.compose.ui.graphics.Color.White else C.TextDim)
         Spacer(Modifier.width(12.dp))
         Text(
-            query.ifBlank { "Search movies, series, actors…" },
+            query.ifBlank { t("Search movies, series, actors…") },
             color = if (query.isBlank()) C.TextDim else C.Text, maxLines = 1,
             style = MaterialTheme.typography.bodyLarge,
         )
@@ -246,7 +253,7 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                 var hadFocus by remember { mutableStateOf(false) }
                 OutlinedTextField(
                     value = query, onValueChange = vm::onQuery, singleLine = true,
-                    placeholder = { Text("Search movies, series, actors…") },
+                    placeholder = { Text(t("Search movies, series, actors…")) },
                     leadingIcon = { Icon(Icons.Default.Search, null) },
                     colors = tvTextFieldColors(),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -265,17 +272,17 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
             }
             Spacer(Modifier.width(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Chip("All", type == "all", Modifier.focusRequester(typeFocus)) { vm.setType("all") }
-                Chip("Movies", type == "movies") { vm.setType("movies") }
-                Chip("Series", type == "series") { vm.setType("series") }
+                Chip(t("All"), type == "all", Modifier.focusRequester(typeFocus)) { vm.setType("all") }
+                Chip(t("Movies"), type == "movies") { vm.setType("movies") }
+                Chip(t("Series"), type == "series") { vm.setType("series") }
             }
         }
         when (val r = results) {
             is Load.Loading -> Loading()
             is Load.Err -> ErrorState(r.message) { vm.submit() }
             is Load.Ok -> when {
-                query.isBlank() -> EmptyState("Type a title to search Cinemana")
-                r.data.isEmpty() -> EmptyState("No results for “$query”")
+                query.isBlank() -> EmptyState(t("Type a title to search Cinemana"))
+                r.data.isEmpty() -> EmptyState(t("No results for") + " “$query”")
                 else -> VideoGrid(
                     r.data, settings.preferArabicTitles, { progress[it]?.fraction }, { openDetails(it.id) },
                     firstFocus = firstResult,
@@ -295,11 +302,11 @@ fun BrowseSection(kind: String, title: String, appState: AppStateViewModel, open
     val sort by vm.sort.collectAsStateWithLifecycle()
     val settings by appState.settings.collectAsStateWithLifecycle()
     val ar = settings.preferArabicTitles
-    PagedGrid(vm.paged, appState, openDetails, emptyText = if (selected == "0") "Nothing here yet" else "No titles in this genre yet", header = {
+    PagedGrid(vm.paged, appState, openDetails, emptyText = if (selected == "0") t("Nothing here yet") else t("No titles in this genre yet"), header = {
         Column {
             Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, bottom = 12.dp))
             if (cats.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
-                item { Chip("All", selected == "0") { vm.select("0") } }
+                item { Chip(t("All"), selected == "0") { vm.select("0") } }
                 items(cats.filter { !it.nb.isNullOrBlank() }.distinctBy { it.nb }, key = { it.nb!! }) { c ->
                     val name = (if (ar) c.arTitle ?: c.enTitle else c.enTitle ?: c.arTitle).orEmpty()
                     Chip(name, selected == c.nb) { vm.select(c.nb!!) }
@@ -317,7 +324,7 @@ fun BrowseSection(kind: String, title: String, appState: AppStateViewModel, open
 fun GroupGridScreen(groupId: String, title: String, openDetails: (String) -> Unit) {
     val appState: AppStateViewModel = viewModel()
     val vm: PagedViewModel = viewModel(key = "group_$groupId") {
-        PagedViewModel({ p -> CinemaApp.instance.repo.groupPage(groupId, p) }, firstPage = 1)
+        PagedViewModel({ p -> CinemaApp.instance.repo.groupPage(groupId, p) }, firstPage = 0)
     }
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         PagedGrid(vm, appState, openDetails, header = {
@@ -332,7 +339,7 @@ fun GroupGridScreen(groupId: String, title: String, openDetails: (String) -> Uni
 fun UserListSection(kind: UserListKind, title: String, appState: AppStateViewModel, openDetails: (String) -> Unit, signIn: () -> Unit) {
     val session by appState.session.collectAsStateWithLifecycle()
     if (session == null) {
-        EmptyState("Sign in to see your $title") { TvButton("Sign in", Icons.AutoMirrored.Filled.Login, primary = true, onClick = signIn) }
+        EmptyState(t("Sign in to see your") + " $title") { TvButton(t("Sign in"), Icons.AutoMirrored.Filled.Login, primary = true, onClick = signIn) }
         return
     }
     val vm: PagedViewModel = viewModel(key = "list_${kind.code}") {
@@ -340,7 +347,7 @@ fun UserListSection(kind: UserListKind, title: String, appState: AppStateViewMod
     }
     LaunchedEffect(Unit) { vm.reload() }
     var sort by rememberSaveable { mutableStateOf(com.cinematv.app.data.model.SortOption.ADDED) }
-    PagedGrid(vm, appState, openDetails, sortLocal = sort, emptyText = "Your $title is empty", header = {
+    PagedGrid(vm, appState, openDetails, sortLocal = sort, emptyText = if (title == t("My List")) t("Your My List is empty") else t("Your Favourites is empty"), header = {
         Column {
             Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
             SortRow(sort, allowServerOnly = false) { sort = it }
@@ -349,35 +356,33 @@ fun UserListSection(kind: UserListKind, title: String, appState: AppStateViewMod
 }
 
 @Composable
-fun HistorySection(appState: AppStateViewModel, openDetails: (String) -> Unit, playViaDetails: (String, String) -> Unit, signIn: () -> Unit) {
-    val progress by appState.progress.collectAsStateWithLifecycle()
-    val inProgress = remember(progress) { progress.values.filter { it.isInProgress || it.upNext }.sortedByDescending { it.updatedAt } }
+fun HistorySection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
+    val vm: HistoryViewModel = viewModel()
+    val filter by vm.filter.collectAsStateWithLifecycle()
     val session by appState.session.collectAsStateWithLifecycle()
-    if (session == null) {
-        Column(Modifier.fillMaxSize()) {
-            if (inProgress.isNotEmpty()) {
-                SectionTitle("History")
-                ContinueRow(inProgress) { playViaDetails(it.seriesId ?: it.videoId, it.videoId) }
+    LaunchedEffect(Unit) { vm.paged.reload() }
+    PagedGrid(
+        vm.paged, appState,
+        // All: the exact episode (its show page opens on it). Series: the show page, next episode ready.
+        openDetails = { id -> openDetails(if (filter == "series") vm.showIdOf(id) else id) },
+        emptyText = t("Nothing watched yet"),
+        showEpisode = true,
+        episodePrefix = if (filter == "series") t("Last watched") + ": " else "",
+        header = {
+            Column {
+                Text(t("History"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+                    Chip(t("All"), filter == "all") { vm.setFilter("all") }
+                    Chip(t("Movies"), filter == "movies") { vm.setFilter("movies") }
+                    Chip(t("Series"), filter == "series") { vm.setFilter("series") }
+                }
+                if (session == null) Text(
+                    t("Showing what was watched on this TV. Sign in to include the website and phone app."),
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp),
+                )
             }
-            EmptyState("Sign in to sync your full watch history") {
-                TvButton("Sign in", Icons.AutoMirrored.Filled.Login, primary = true, onClick = signIn)
-            }
-        }
-        return
-    }
-    val vm: PagedViewModel = viewModel(key = "list_history") {
-        PagedViewModel({ p -> if (p == 1) CinemaApp.instance.repo.userList(UserListKind.WATCHED, maxPages = 10) else emptyList() })
-    }
-    LaunchedEffect(Unit) { vm.reload() }
-    var sort by rememberSaveable { mutableStateOf(com.cinematv.app.data.model.SortOption.ADDED) }
-    PagedGrid(vm, appState, openDetails, sortLocal = sort, emptyText = "Nothing watched yet", header = {
-        Column {
-            Text("History", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
-            if (inProgress.isNotEmpty()) Box(Modifier.offset(x = (-48).dp)) { ContinueRow(inProgress) { playViaDetails(it.seriesId ?: it.videoId, it.videoId) } }
-            Text("Watched", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 4.dp))
-            SortRow(sort, allowServerOnly = false) { sort = it }
-        }
-    }, showEpisode = true)
+        },
+    )
 }
 
 // ------------------------------------------------------------------ SETTINGS
@@ -399,41 +404,108 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
 
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 48.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.spacedBy(26.dp)) {
-        Text("Settings", style = MaterialTheme.typography.headlineSmall)
+        Text(t("Settings"), style = MaterialTheme.typography.headlineSmall)
 
-        SettingBlock("Account") {
+        SettingBlock(t("Account")) {
             if (session != null) {
-                Text("Signed in as ${session!!.displayName}", style = MaterialTheme.typography.bodyLarge.copy(color = C.Text))
+                Text(t("Signed in as") + " ${session!!.displayName}", style = MaterialTheme.typography.bodyLarge.copy(color = C.Text))
                 Spacer(Modifier.height(10.dp))
-                TvButton("Sign out", Icons.AutoMirrored.Filled.Logout, Modifier.focusRequester(top)) { appState.logout(signedOut) }
+                TvButton(t("Sign out"), Icons.AutoMirrored.Filled.Logout, Modifier.focusRequester(top)) { appState.logout(signedOut) }
             } else {
-                Text("Not signed in", style = MaterialTheme.typography.bodyLarge)
+                Text(t("Not signed in"), style = MaterialTheme.typography.bodyLarge)
                 Spacer(Modifier.height(10.dp))
-                TvButton("Sign in", Icons.AutoMirrored.Filled.Login, Modifier.focusRequester(top), primary = true, onClick = signIn)
+                TvButton(t("Sign in"), Icons.AutoMirrored.Filled.Login, Modifier.focusRequester(top), primary = true, onClick = signIn)
             }
         }
-        SettingBlock("Content filter") {
-            Options(listOf("0" to "Default", "1" to "All", "2" to "Family", "3" to "Kids"), s.parentalLevel) { v ->
+        SettingBlock(t("Content filter")) {
+            Options(listOf("0" to t("Default"), "1" to t("All"), "2" to t("Family"), "3" to t("Kids")), s.parentalLevel) { v ->
                 appState.update { it.copy(parentalLevel = v) }
             }
         }
-        SettingBlock("Home rows language") {
+        SettingBlock(t("Home rows language")) {
             Options(listOf("en" to "English", "ar" to "العربية"), s.contentLang) { v -> appState.update { it.copy(contentLang = v) } }
         }
-        SettingBlock("Titles") {
-            Options(listOf("en" to "English titles", "ar" to "Arabic titles"), if (s.preferArabicTitles) "ar" else "en") { v ->
+        SettingBlock(t("Titles")) {
+            Options(listOf("en" to t("English titles"), "ar" to t("Arabic titles")), if (s.preferArabicTitles) "ar" else "en") { v ->
                 appState.update { it.copy(preferArabicTitles = v == "ar") }
             }
         }
-        SettingBlock("Subtitles") {
-            Options(listOf("on" to "On by default", "off" to "Off by default"), if (s.subtitlesEnabled) "on" else "off") { v ->
+        SettingBlock(t("Subtitles")) {
+            Options(listOf("on" to t("On by default"), "off" to t("Off by default")), if (s.subtitlesEnabled) "on" else "off") { v ->
                 appState.update { it.copy(subtitlesEnabled = v == "on") }
             }
         }
-        SettingBlock("Autoplay next episode") {
-            Options(listOf("on" to "On", "off" to "Off"), if (s.autoplayNext) "on" else "off") { v ->
+        SettingBlock(t("Autoplay next episode")) {
+            Options(listOf("on" to t("On"), "off" to t("Off")), if (s.autoplayNext) "on" else "off") { v ->
                 appState.update { it.copy(autoplayNext = v == "on") }
             }
+        }
+        SettingBlock(t("Skip intros automatically")) {
+            Options(listOf("on" to t("On"), "off" to t("Off")), if (s.autoSkipIntro) "on" else "off") { v ->
+                appState.update { it.copy(autoSkipIntro = v == "on") }
+            }
+        }
+        SettingBlock(t("App language")) {
+            Options(listOf("en" to "English", "ar" to "العربية"), if (s.arabicUi) "ar" else "en") { v ->
+                appState.update { it.copy(arabicUi = v == "ar") }
+            }
+        }
+        HomeRowsEditor(appState, s)
+        SettingBlock(t("App updates")) {
+            Text(t("Version") + " " + com.cinematv.app.BuildConfig.VERSION_NAME, style = MaterialTheme.typography.bodyLarge.copy(color = C.Text))
+            Spacer(Modifier.height(10.dp))
+            val scope = rememberCoroutineScope()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TvButton(if (UpdateUi.checking) t("Checking…") else t("Check for updates"), Icons.Default.SystemUpdate) {
+                    if (!UpdateUi.checking) scope.launch { UpdateUi.check(manual = true) }
+                }
+                UpdateUi.lastResult?.let {
+                    Spacer(Modifier.width(16.dp))
+                    Text(it, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}
+
+/** Home rows: show / hide each row and move it up or down. */
+@Composable
+private fun HomeRowsEditor(appState: AppStateViewModel, s: com.cinematv.app.data.repo.AppSettings) {
+    val home: HomeViewModel = viewModel()
+    val rows by home.rows.collectAsStateWithLifecycle()
+    val keys = buildList {
+        add(HOME_CONTINUE); add(HOME_RECENT)
+        (rows as? Load.Ok<List<com.cinematv.app.data.repo.Row>>)?.data?.forEach { add(it.title) }
+    }.distinct()
+    val ordered = s.homeOrder.filter { it in keys } + keys.filter { it !in s.homeOrder }
+
+    fun saveOrder(list: List<String>) = appState.update { it.copy(homeOrder = list) }
+
+    SettingBlock(t("Home rows"), t("Hide rows you don't use and move your favourites up. OK on a row shows or hides it.")) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ordered.forEachIndexed { i, key ->
+                val hidden = key in s.homeHidden
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Chip(
+                        (if (key == HOME_CONTINUE || key == HOME_RECENT || key == "Featured") t(key) else key) +
+                            if (hidden) "  ·  " + t("Hidden") else "",
+                        selected = !hidden,
+                        modifier = Modifier.widthIn(min = 320.dp),
+                    ) {
+                        appState.update { it.copy(homeHidden = if (hidden) it.homeHidden - key else it.homeHidden + key) }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    com.cinematv.app.ui.components.RoundIconButton(Icons.Default.KeyboardArrowUp, t("Move up")) {
+                        if (i > 0) saveOrder(ordered.toMutableList().also { l -> l[i] = l[i - 1]; l[i - 1] = key })
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    com.cinematv.app.ui.components.RoundIconButton(Icons.Default.KeyboardArrowDown, t("Move down")) {
+                        if (i < ordered.lastIndex) saveOrder(ordered.toMutableList().also { l -> l[i] = l[i + 1]; l[i + 1] = key })
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            TvButton(t("Reset")) { appState.update { it.copy(homeOrder = emptyList(), homeHidden = emptySet()) } }
         }
     }
 }

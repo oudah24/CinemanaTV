@@ -40,7 +40,31 @@ data class AppSettings(
     val subLineSpacing: Float = 1.25f,   // line height multiplier
     val subColor: String = "white",      // white | yellow
     val subLift: Float = 0f,             // extra distance from the bottom, as a fraction of screen height
-    val subFont: String = "default",     // default | tajawal | almarai | plex
+    val subFont: String = "default",     // kept for compatibility (font picker was removed)
+    val autoSkipIntro: Boolean = false,  // off by default
+    val arabicUi: Boolean = false,       // interface language
+    val homeHidden: Set<String> = emptySet(),   // home row titles the user hid
+    val homeOrder: List<String> = emptyList(),  // home row titles in the user's order (others follow)
+)
+
+/** Per-series choices remembered by the player. */
+data class ShowPrefs(
+    val subtitle: String? = null,   // subtitle label, "off", or null = default
+    val qualityHeight: Int = 0,     // 0 = default
+)
+
+/** What we knew about a finished series, to detect new episodes later. */
+data class SeriesWatch(
+    val seriesId: String = "",
+    val title: String = "",
+    val image: String? = null,
+    val lastEpisodeId: String = "",
+    val episodeCount: Int = 0,
+    val newEpisodeId: String? = null,   // first new episode, when new content was found
+    val newSeason: Boolean = false,
+    val newSeasonNo: Int = 0,
+    val newEpisodeNo: Int = 0,
+    val checkedAt: Long = 0,
 )
 
 data class ProgressEntry(
@@ -82,7 +106,18 @@ class Stores(private val context: Context) {
         val subLift = floatPreferencesKey("sub_lift")
         val subFont = stringPreferencesKey("sub_font")
         val progress = stringPreferencesKey("progress")
+        val autoSkip = booleanPreferencesKey("auto_skip")
+        val arabicUi = booleanPreferencesKey("arabic_ui")
+        val homeHidden = stringPreferencesKey("home_hidden")
+        val homeOrder = stringPreferencesKey("home_order")
+        val showPrefs = stringPreferencesKey("show_prefs")
+        val seriesWatch = stringPreferencesKey("series_watch")
+        val historyLog = stringPreferencesKey("history_log")
     }
+
+    private val listType = object : TypeToken<List<String>>() {}.type
+    private fun strList(json: String?): List<String> =
+        json?.let { runCatching { gson.fromJson<List<String>>(it, listType) }.getOrNull() }.orEmpty()
 
     // ---------- session ----------
     val session: Flow<Session?> = context.prefs.data.map { p ->
@@ -129,6 +164,10 @@ class Stores(private val context: Context) {
             subColor = p[K.subColor] ?: "white",
             subLift = p[K.subLift] ?: 0f,
             subFont = p[K.subFont] ?: "default",
+            autoSkipIntro = p[K.autoSkip] ?: false,
+            arabicUi = p[K.arabicUi] ?: false,
+            homeHidden = strList(p[K.homeHidden]).toSet(),
+            homeOrder = strList(p[K.homeOrder]),
         )
     }
 
@@ -142,6 +181,8 @@ class Stores(private val context: Context) {
             p[K.subScale] = n.subtitleScale; p[K.autoplay] = n.autoplayNext
             p[K.subBg] = n.subBgOpacity; p[K.subLine] = n.subLineSpacing
             p[K.subColor] = n.subColor; p[K.subLift] = n.subLift; p[K.subFont] = n.subFont
+            p[K.autoSkip] = n.autoSkipIntro; p[K.arabicUi] = n.arabicUi
+            p[K.homeHidden] = gson.toJson(n.homeHidden.toList()); p[K.homeOrder] = gson.toJson(n.homeOrder)
         }
     }
 
@@ -174,6 +215,57 @@ class Stores(private val context: Context) {
             }?.toMutableMap() ?: return@edit
             map.remove(videoId)
             p[K.progress] = gson.toJson(map)
+        }
+    }
+
+    // ---------- per-show player choices ----------
+    private val showPrefsType = object : TypeToken<Map<String, ShowPrefs>>() {}.type
+
+    suspend fun showPrefs(seriesId: String): ShowPrefs? =
+        context.prefs.data.first()[K.showPrefs]
+            ?.let { runCatching { gson.fromJson<Map<String, ShowPrefs>>(it, showPrefsType) }.getOrNull() }
+            ?.get(seriesId)
+
+    suspend fun saveShowPrefs(seriesId: String, transform: (ShowPrefs) -> ShowPrefs) {
+        context.prefs.edit { p ->
+            val map = p[K.showPrefs]?.let { runCatching { gson.fromJson<Map<String, ShowPrefs>>(it, showPrefsType) }.getOrNull() }
+                ?.toMutableMap() ?: mutableMapOf()
+            map[seriesId] = transform(map[seriesId] ?: ShowPrefs())
+            p[K.showPrefs] = gson.toJson(map.entries.toList().takeLast(200).associate { it.key to it.value })
+        }
+    }
+
+    // ---------- finished series (for "new season / new episode" alerts) ----------
+    private val seriesWatchType = object : TypeToken<Map<String, SeriesWatch>>() {}.type
+
+    val seriesWatch: Flow<Map<String, SeriesWatch>> = context.prefs.data.map { p ->
+        p[K.seriesWatch]?.let { runCatching { gson.fromJson<Map<String, SeriesWatch>>(it, seriesWatchType) }.getOrNull() } ?: emptyMap()
+    }
+
+    suspend fun updateSeriesWatch(seriesId: String, transform: (SeriesWatch?) -> SeriesWatch?) {
+        context.prefs.edit { p ->
+            val map = p[K.seriesWatch]?.let { runCatching { gson.fromJson<Map<String, SeriesWatch>>(it, seriesWatchType) }.getOrNull() }
+                ?.toMutableMap() ?: mutableMapOf()
+            val n = transform(map[seriesId])
+            if (n == null) map.remove(seriesId) else map[seriesId] = n
+            p[K.seriesWatch] = gson.toJson(map)
+        }
+    }
+
+    // ---------- local watch log (newest first): the order History is shown in ----------
+    /** videoId -> last time it was played on this TV. Survives even if the server log fails. */
+    private val logType = object : TypeToken<Map<String, Long>>() {}.type
+
+    val historyLog: Flow<Map<String, Long>> = context.prefs.data.map { p ->
+        p[K.historyLog]?.let { runCatching { gson.fromJson<Map<String, Long>>(it, logType) }.getOrNull() } ?: emptyMap()
+    }
+
+    suspend fun logWatched(videoId: String) {
+        context.prefs.edit { p ->
+            val map = p[K.historyLog]?.let { runCatching { gson.fromJson<Map<String, Long>>(it, logType) }.getOrNull() }
+                ?.toMutableMap() ?: mutableMapOf()
+            map[videoId] = System.currentTimeMillis()
+            p[K.historyLog] = gson.toJson(map.entries.sortedByDescending { it.value }.take(500).associate { it.key to it.value })
         }
     }
 }

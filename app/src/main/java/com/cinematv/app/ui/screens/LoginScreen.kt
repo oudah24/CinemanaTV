@@ -1,6 +1,7 @@
 package com.cinematv.app.ui.screens
 
 import android.graphics.Bitmap
+import com.cinematv.app.ui.t
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -65,20 +66,20 @@ fun LoginScreen(onDone: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 64.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 32.dp)) {
                 Text("CINEMANA", color = C.Accent, fontSize = 40.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp, maxLines = 1, softWrap = false)
-                Text("for Android TV", style = MaterialTheme.typography.headlineSmall)
+                Text(t("for Android TV"), style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(18.dp))
                 Text(
-                    "Sign in with your Shabakaty account.",
+                    t("Sign in with your Shabakaty account."),
                     style = MaterialTheme.typography.bodyLarge, modifier = Modifier.widthIn(max = 460.dp)
                 )
                 Spacer(Modifier.height(24.dp))
-                TvButton("Skip for now", onClick = onDone)
+                TvButton(t("Skip for now"), onClick = onDone)
             }
             Column(
                 Modifier.width(460.dp).background(C.Surface.copy(alpha = 0.88f), RoundedCornerShape(18.dp)).padding(28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text("Sign in", style = MaterialTheme.typography.headlineSmall)
+                Text(t("Sign in"), style = MaterialTheme.typography.headlineSmall)
                 PasswordForm(vm, onDone)
             }
         }
@@ -95,21 +96,21 @@ private fun PasswordForm(vm: LoginViewModel, onDone: () -> Unit) {
 
     OutlinedTextField(
         value = user, onValueChange = { user = it }, singleLine = true,
-        label = { Text("Username") }, colors = tvTextFieldColors(),
+        label = { Text(t("Username")) }, colors = tvTextFieldColors(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
         keyboardActions = KeyboardActions(onNext = { runCatching { passFocus.requestFocus() } }),
         modifier = Modifier.fillMaxWidth(),
     )
     OutlinedTextField(
         value = pass, onValueChange = { pass = it }, singleLine = true,
-        label = { Text("Password") }, colors = tvTextFieldColors(),
+        label = { Text(t("Password")) }, colors = tvTextFieldColors(),
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { vm.login(user, pass, onDone) }),
         modifier = Modifier.fillMaxWidth().focusRequester(passFocus),
     )
     error?.let { Text(it, color = Color(0xFFFF6B6B), style = MaterialTheme.typography.bodyMedium) }
-    TvButton(if (busy) "Signing in…" else "Sign in", Icons.AutoMirrored.Filled.Login, primary = true) {
+    TvButton(if (busy) t("Signing in…") else t("Sign in"), Icons.AutoMirrored.Filled.Login, primary = true) {
         if (!busy) vm.login(user, pass, onDone)
     }
 }
@@ -157,7 +158,7 @@ private fun DevicePanel(vm: LoginViewModel, onDone: () -> Unit, usePassword: () 
                 style = MaterialTheme.typography.bodyMedium,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TvButton("Try again", Icons.Default.QrCode2) { vm.startDevice(onDone) }
+                TvButton(t("Try again"), Icons.Default.QrCode2) { vm.startDevice(onDone) }
                 TvButton("Use email & password", primary = true, onClick = usePassword)
             }
         }

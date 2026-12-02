@@ -41,15 +41,33 @@ data class Video(
     @SerializedName("categories") val categories: JsonElement? = null,
     @SerializedName("actorsInfo") val actorsInfo: JsonElement? = null,
     @SerializedName("directorsInfo") val directorsInfo: JsonElement? = null,
+    @SerializedName("list_id") val listId: String? = null,
+    @SerializedName("videoViewsNumber") val views: String? = null,
 ) {
     val id: String get() = nb.orEmpty()
     val isSeries: Boolean get() = kind == "2"
 
+    /**
+     * The item's own title. "custom_*_title" is NOT used: in collection rows the server puts the
+     * collection's name there (the official app only uses it as the heading of a collection page).
+     */
     fun title(preferArabic: Boolean = false): String {
-        val en = customEnTitle?.takeIf { it.isNotBlank() } ?: enTitle?.takeIf { it.isNotBlank() }
-        val ar = customArTitle?.takeIf { it.isNotBlank() } ?: arTitle?.takeIf { it.isNotBlank() }
+        val en = enTitle?.takeIf { it.isNotBlank() } ?: customEnTitle?.takeIf { it.isNotBlank() }
+        val ar = arTitle?.takeIf { it.isNotBlank() } ?: customArTitle?.takeIf { it.isNotBlank() }
         return (if (preferArabic) ar ?: en else en ?: ar).orEmpty()
     }
+
+    /** Collection name the server attached to this item (used as a "See all" page title). */
+    fun collectionTitle(preferArabic: Boolean = false): String? {
+        val en = customEnTitle?.takeIf { it.isNotBlank() }
+        val ar = customArTitle?.takeIf { it.isNotBlank() }
+        return if (preferArabic) ar ?: en else en ?: ar
+    }
+
+    /** True for an episode of a series (has a root series different from itself). */
+    val isEpisode: Boolean get() = rootSeries?.let { it.isNotBlank() && it != "0" && it != nb } == true || episodeNo > 0
+    /** The series this belongs to (itself for a series/movie). */
+    val showId: String get() = rootSeries?.takeIf { it.isNotBlank() && it != "0" } ?: id
 
     fun description(preferArabic: Boolean = false): String {
         val en = enContent?.takeIf { it.isNotBlank() }
@@ -84,13 +102,19 @@ data class Video(
             }
         }.getOrNull().orEmpty()
 
-    val actors: List<String>
-        get() = runCatching {
-            actorsInfo?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { el ->
-                el.takeIf { it.isJsonObject }?.asJsonObject?.get("name")
-                    ?.takeIf { !it.isJsonNull }?.asString
-            }
-        }.getOrNull().orEmpty()
+    val actors: List<String> get() = cast.map { it.name }
+
+    /** Actors then directors, with their ids (used for actor pages). */
+    val cast: List<Person> get() = people(actorsInfo, "Actor") + people(directorsInfo, "Director")
+
+    private fun people(el: JsonElement?, defaultRole: String): List<Person> = runCatching {
+        el?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { e ->
+            val o = e.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            fun s(k: String) = o.get(k)?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
+            val name = s("name") ?: return@mapNotNull null
+            Person(s("nb"), name, s("role") ?: defaultRole, s("staff_img_medium_thumb") ?: s("staff_img") ?: s("staff_img_thumb"))
+        }
+    }.getOrNull().orEmpty().distinctBy { (it.id ?: "") + it.name }
 
     val subtitles: List<Subtitle>
         get() = runCatching {
@@ -223,4 +247,34 @@ data class DeviceAuthResponse(
     @SerializedName("verification_uri_complete") val verificationUriComplete: String? = null,
     @SerializedName("expires_in") val expiresIn: Long? = null,
     @SerializedName("interval") val interval: Long? = null,
+)
+
+data class Person(val id: String?, val name: String, val role: String, val image: String?)
+
+/** staff/actorID/{id}/level/{level} */
+data class StaffPage(
+    @SerializedName("title") val title: String? = null,
+    @SerializedName("role") val role: String? = null,
+    @SerializedName("imgObjUrl") val imgObjUrl: String? = null,
+    @SerializedName("imgMediumThumbObjUrl") val imgMediumThumbObjUrl: String? = null,
+    @SerializedName("items") val items: List<Video>? = null,
+)
+
+/** Body for recommend.shabakaty.cc (same request the official app sends). */
+data class RecommendationsRequest(
+    @SerializedName("MovieId") val movieId: String,
+    @SerializedName("MovieName") val movieName: String,
+    @SerializedName("ReProcessIfExpired") val reprocessIfExpired: Boolean = false,
+)
+
+data class RecommendationsResponse(
+    @SerializedName("recommendations") val recommendations: List<Video>? = null,
+)
+
+/** getCollection/collectionID/{id} items */
+data class CollectionItem(
+    @SerializedName("id") val id: String? = null,
+    @SerializedName("title") val title: String? = null,
+    @SerializedName("display_name") val displayName: String? = null,
+    @SerializedName("content") val content: List<Video>? = null,
 )

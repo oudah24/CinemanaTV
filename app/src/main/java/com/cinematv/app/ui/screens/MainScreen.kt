@@ -57,6 +57,8 @@ import com.cinematv.app.data.model.Video
 import com.cinematv.app.data.repo.ProgressEntry
 import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.C
+import com.cinematv.app.player.Start
+import com.cinematv.app.ui.t
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -100,11 +102,11 @@ fun MainScreen(
                 when (s) {
                     "home" -> HomeSection(appState, openDetails, play, playViaDetails, openGroup)
                     "search" -> SearchSection(appState, openDetails)
-                    "movies" -> BrowseSection("1", "Movies", appState, openDetails)
-                    "series" -> BrowseSection("2", "Series", appState, openDetails)
-                    "mylist" -> UserListSection(UserListKind.WATCH_LATER, "My List", appState, openDetails, signIn)
-                    "favorites" -> UserListSection(UserListKind.FAVORITES, "Favourites", appState, openDetails, signIn)
-                    "history" -> HistorySection(appState, openDetails, playViaDetails, signIn)
+                    "movies" -> BrowseSection("1", t("Movies"), appState, openDetails)
+                    "series" -> BrowseSection("2", t("Series"), appState, openDetails)
+                    "mylist" -> UserListSection(UserListKind.WATCH_LATER, t("My List"), appState, openDetails, signIn)
+                    "favorites" -> UserListSection(UserListKind.FAVORITES, t("Favourites"), appState, openDetails, signIn)
+                    "history" -> HistorySection(appState, openDetails)
                     "settings" -> SettingsSection(appState, signIn, signedOut)
                 }
             }
@@ -119,7 +121,7 @@ fun MainScreen(
                     Spacer(Modifier.width(12.dp))
                     Column {
                         Text("CINEMANA", color = C.Text, fontWeight = FontWeight.Black, fontSize = 16.sp, maxLines = 1)
-                        Text(session?.displayName ?: "Guest", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        Text(session?.displayName ?: t("Guest"), style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
                 }
             }
@@ -141,16 +143,16 @@ private fun ExitDialog(onStay: () -> Unit) {
             Modifier.width(420.dp).background(C.Surface, RoundedCornerShape(18.dp)).padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("Exit Cinemana?", style = MaterialTheme.typography.headlineSmall)
+            Text(t("Exit Cinemana?"), style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(22.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 TvButton(
-                    "Stay", modifier = Modifier.focusRequester(stay).focusProperties {
+                    t("Stay"), modifier = Modifier.focusRequester(stay).focusProperties {
                         left = FocusRequester.Cancel; up = FocusRequester.Cancel; down = FocusRequester.Cancel
                     }, primary = true, onClick = onStay,
                 )
                 TvButton(
-                    "Exit", modifier = Modifier.focusProperties {
+                    t("Exit"), modifier = Modifier.focusProperties {
                         right = FocusRequester.Cancel; up = FocusRequester.Cancel; down = FocusRequester.Cancel
                     },
                 ) { activity?.finish() }
@@ -191,9 +193,21 @@ fun HomeSection(
             val listState = rememberLazyListState()
             val scope = rememberCoroutineScope()
 
-            val continueWatching = remember(progress) {
-                progress.values.filter { it.isInProgress || it.upNext }.sortedByDescending { it.updatedAt }.take(20)
+            val seriesWatch by appState.seriesWatch.collectAsStateWithLifecycle()
+            // New season / new episode of a finished show comes first, then one card per show, newest first.
+            val alerts = remember(seriesWatch) {
+                seriesWatch.values.filter { it.newEpisodeId != null }.map { w ->
+                    ProgressEntry(
+                        videoId = w.newEpisodeId!!, updatedAt = Long.MAX_VALUE, title = w.title, image = w.image,
+                        seriesId = w.seriesId, season = w.newSeasonNo, episode = w.newEpisodeNo, upNext = true,
+                    ) to (if (w.newSeason) t("NEW SEASON") else t("NEW EPISODE"))
+                }
             }
+            val continueWatching = remember(progress, alerts) {
+                (alerts.map { it.first } + progress.values.filter { it.isInProgress || it.upNext }.sortedByDescending { it.updatedAt })
+                    .distinctBy { it.seriesId ?: it.videoId }.take(20)
+            }
+            val badges = remember(alerts) { alerts.associate { it.first.videoId to it.second } }
             val screenH = LocalConfiguration.current.screenHeightDp.dp
             val heroH = (screenH * 0.52f).coerceIn(240.dp, 420.dp)
             val compactH = 112.dp
@@ -227,27 +241,35 @@ fun HomeSection(
                 }
             }
 
-            val rowEntries = buildList<@Composable () -> Unit> {
-                if (continueWatching.isNotEmpty()) add {
-                    ContinueRow(continueWatching, onFocus = { e -> hero = videoFromProgress(e) }) { playViaDetails(it.seriesId ?: it.videoId, it.videoId) }
-                }
-                if (history.isNotEmpty()) add {
+            // (key, row) in the default order; the user's order and hidden rows (Settings → Home rows) apply on top.
+            val allRows = buildList<Pair<String, @Composable () -> Unit>> {
+                if (continueWatching.isNotEmpty()) add(homeRow(HOME_CONTINUE) {
+                    ContinueRow(continueWatching, badges, onFocus = { e -> hero = videoFromProgress(e) }) { playViaDetails(it.seriesId ?: it.videoId, it.videoId) }
+                })
+                if (history.isNotEmpty()) add(homeRow(HOME_RECENT) {
                     MediaRow(
-                        "Recently watched", history, ar, { progress[it]?.fraction },
-                        onFocus = { hero = it }, onClick = { openDetails(it.id) }, showEpisode = true,
+                        t("Recently watched"), history.map { it.video }, ar, { progress[it]?.fraction },
+                        onFocus = { hero = it },
+                        // a show opens its page with the next episode ready
+                        onClick = { openDetails(it.showId) }, showEpisode = true,
                     )
-                }
+                })
                 r.data.forEach { row ->
-                    add {
+                    add(homeRow(row.title) {
                         val seeAll: (@Composable () -> Unit)? =
                             if (row.pageable && row.id.isNotBlank()) ({ SeeAllCard { openGroup(row.id, row.title) } }) else null
                         MediaRow(
-                            row.title, row.items, ar, { progress[it]?.fraction },
+                            if (row.wide) t("Featured") else row.title, row.items, ar, { progress[it]?.fraction },
                             onFocus = { hero = it }, onClick = { openDetails(it.id) },
                             trailing = seeAll, wide = row.wide,
                         )
-                    }
+                    })
                 }
+            }
+            val rowEntries = run {
+                val visible = allRows.filter { it.first !in settings.homeHidden }
+                val ordered = settings.homeOrder.mapNotNull { k -> visible.firstOrNull { it.first == k } }
+                (ordered + visible.filter { it.first !in settings.homeOrder }).map { it.second }
             }
 
             Box(Modifier.fillMaxSize()) {
@@ -264,7 +286,7 @@ fun HomeSection(
                                 video = hero, ar = ar, progress = progress[hero?.id],
                                 modifier = Modifier.height(heroH).onFocusChanged { if (it.hasFocus) { collapsed = false; focusedRow = -1 } },
                                 playFocus = playFocus,
-                                onPlay = { v -> if (v.isSeries) openDetails(v.id) else play(v.id, -1) },
+                                onPlay = { v -> if (v.isSeries) openDetails(v.id) else play(v.id, Start.ASK) },
                                 onInfo = { v -> openDetails(v.id) },
                                 carousel = if (featured.size > 1) featured.size to featuredIndex else null,
                                 onPrev = { showFeatured(featuredIndex - 1) },
@@ -311,6 +333,12 @@ fun HomeSection(
 private object NoVerticalNudge : androidx.compose.foundation.gestures.BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
 }
+
+/** Pairs a home row's key with its content (explicit type keeps the lambda @Composable). */
+private fun homeRow(key: String, content: @Composable () -> Unit): Pair<String, @Composable () -> Unit> = key to content
+
+const val HOME_CONTINUE = "Continue watching"
+const val HOME_RECENT = "Recently watched"
 
 private fun videoFromProgress(e: ProgressEntry) = Video(nb = e.videoId, enTitle = e.title, imgObjUrl = e.image)
 
@@ -383,14 +411,14 @@ fun HeroPanel(
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             TvButton(
-                if (progress?.isInProgress == true) "Resume" else "Play", Icons.Default.PlayArrow,
+                if (progress?.isInProgress == true) t("Resume") else t("Play"), Icons.Default.PlayArrow,
                 Modifier.focusRequester(playFocus), primary = true,
             ) { onPlay(video) }
-            TvButton("More info", Icons.Outlined.Info) { onInfo(video) }
+            TvButton(t("More info"), Icons.Outlined.Info) { onInfo(video) }
             if (carousel != null) {
                 Spacer(Modifier.width(10.dp))
-                RoundIconButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous", onClick = onPrev)
-                RoundIconButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next", onClick = onNext)
+                RoundIconButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, t("Previous"), onClick = onPrev)
+                RoundIconButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, t("Next"), onClick = onNext)
                 Text(
                     "${carousel.second + 1} / ${carousel.first}",
                     color = C.TextDim, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
@@ -404,7 +432,7 @@ fun HeroPanel(
 fun MetaLine(video: Video) {
     val parts = buildList {
         video.year?.takeIf { it.isNotBlank() && it != "0" }?.let { add(it) }
-        if (video.isSeries) add("Series") else add("Movie")
+        if (video.isSeries) add(t("Series")) else add(t("Movie"))
         video.durationSeconds.takeIf { it > 0 }?.let { s -> add(if (s >= 3600) "${s / 3600}h ${(s % 3600) / 60}m" else "${s / 60}m") }
         video.rating?.takeIf { r -> r.any { it.isLetter() } }?.let { add(it) }
         addAll(video.genres.take(3))
@@ -419,22 +447,29 @@ fun MetaLine(video: Video) {
 }
 
 @Composable
-fun ContinueRow(items: List<ProgressEntry>, onFocus: (ProgressEntry) -> Unit = {}, onClick: (ProgressEntry) -> Unit) {
+fun ContinueRow(
+    items: List<ProgressEntry>,
+    badges: Map<String, String> = emptyMap(),
+    onFocus: (ProgressEntry) -> Unit = {},
+    onClick: (ProgressEntry) -> Unit,
+) {
     Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
-        Text("Continue watching", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 48.dp, bottom = 10.dp))
+        Text(t("Continue watching"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 48.dp, bottom = 10.dp))
         LazyRow(
             contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             items(items, key = { it.videoId }) { e ->
+                val badge = badges[e.videoId]
                 val sub = when {
-                    e.upNext -> "Next episode · S${e.season} · E${e.episode}"
+                    badge != null -> "S${e.season} · E${e.episode}"
+                    e.upNext -> t("Next episode") + " · S${e.season} · E${e.episode}"
                     e.seriesId != null && e.season > 0 -> "S${e.season} · E${e.episode}  ·  ${remaining(e)}"
                     else -> remaining(e)
                 }
                 WideCard(
                     e.title, sub, e.image, if (e.upNext) 0f else e.fraction,
-                    badge = if (e.upNext) "NEXT" else null,
+                    badge = badge ?: if (e.upNext) t("NEXT") else null,
                     onFocus = { onFocus(e) }, onClick = { onClick(e) },
                 )
             }
@@ -444,7 +479,7 @@ fun ContinueRow(items: List<ProgressEntry>, onFocus: (ProgressEntry) -> Unit = {
 
 private fun remaining(e: ProgressEntry): String {
     val mins = ((e.durationMs - e.positionMs) / 60_000).coerceAtLeast(1)
-    return "${mins}m left"
+    return "$mins" + t("m left")
 }
 
 @Composable
@@ -456,7 +491,7 @@ fun SeeAllCard(onClick: () -> Unit) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Color.White, modifier = Modifier.size(36.dp))
             Spacer(Modifier.height(8.dp))
-            Text("See all", style = MaterialTheme.typography.titleMedium)
+            Text(t("See all"), style = MaterialTheme.typography.titleMedium)
         }
     }
 }
