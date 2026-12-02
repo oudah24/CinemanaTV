@@ -28,14 +28,16 @@ class CinemaApp : Application(), ImageLoaderFactory {
         auth = AuthRepository(stores)
         network = Network(stores) { auth.refresh() }
         auth.network = network
-        repo = CinemanaRepository(network, stores, auth)
+        repo = CinemanaRepository(network, stores, auth, cacheDir)
     }
 
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
         .okHttpClient { network.mediaHttp }
-        .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.20).build() }
-        .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(200L * 1024 * 1024).build() }
-        .crossfade(true)
+        .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.25).build() }
+        .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(300L * 1024 * 1024).build() }
+        .crossfade(220)
+        // Cinemana's image server sends no-cache headers; images never change, so keep them anyway.
+        .respectCacheHeaders(false)
         .build()
 
     companion object {

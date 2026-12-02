@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.cinematv.app.ui.screens
 
 import androidx.compose.animation.AnimatedContent
@@ -26,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.clipToBounds
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -46,46 +49,57 @@ import com.cinematv.app.ui.t
 @Composable
 fun DetailsScreen(
     id: String,
+    lastHint: String? = null,
     play: (String, Long) -> Unit,
     openDetails: (String) -> Unit,
     openPerson: (String, String) -> Unit,
     back: () -> Unit,
 ) {
-    val vm: DetailsViewModel = viewModel(key = "details_$id") { DetailsViewModel(id) }
+    val vm: DetailsViewModel = viewModel(key = "details_$id") { DetailsViewModel(id, lastHint) }
+    val screen = "details/$id"
     val appState: AppStateViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val progress by appState.progress.collectAsStateWithLifecycle()
     val settings by appState.settings.collectAsStateWithLifecycle()
-    val season by vm.selectedSeason.collectAsStateWithLifecycle()
+    val pickedSeason by vm.selectedSeason.collectAsStateWithLifecycle()
     val similar by vm.similar.collectAsStateWithLifecycle()
     val ar = settings.preferArabicTitles
 
     when (val st = state) {
-        is Load.Loading -> Loading()
+        is Load.Loading -> DetailsSkeleton()
         is Load.Err -> ErrorState(st.message) { vm.load() }
         is Load.Ok -> {
             val d = st.data
             val v = d.video
             val playFocus = remember { FocusRequester() }
 
-            val target: Video = remember(d, progress) { nextUp(v, d.episodes, progress, { d.isWatchedOnServer(it) }, d.focusEpisodeId) }
+            val hintId = d.lastHint
+            val target: Video = remember(d, progress) {
+                nextUp(v, d.episodes, progress, { it.id == hintId || d.isWatchedOnServer(it) }, d.focusEpisodeId)
+            }
+            // "Play" only points at an episode once we know what was watched (never the wrong one).
+            val ready = d.complete && (d.episodes.isEmpty() || d.watchedLoaded || d.focusEpisodeId != null ||
+                hintId != null || d.episodes.any { progress[it.id]?.isInProgress == true })
             val targetProgress = progress[target.id]
             val seasons = remember(d.episodes) { d.episodes.map { it.seasonNo }.distinct().sorted() }
+            // until a season is picked, show the one holding the episode "Play" points at
+            val season = if (pickedSeason >= 0) pickedSeason else target.seasonNo
             // open on the season of the episode we're pointing at
-            LaunchedEffect(target.id) { if (v.isSeries || d.episodes.isNotEmpty()) vm.selectedSeason.value = target.seasonNo }
+            LaunchedEffect(target.id, ready) { if (ready && (v.isSeries || d.episodes.isNotEmpty())) vm.selectedSeason.value = target.seasonNo }
 
             // Netflix-style: the description collapses while you browse seasons/episodes, so nothing
             // ever scrolls off the top and nothing jumps around.
             var lower by remember { mutableStateOf(false) }
-            LaunchedEffect(Unit) { delay(80); runCatching { playFocus.requestFocus() } }
+            // Back from the player / another title puts the highlight where it was; otherwise on Play.
+            LaunchedEffect(Unit) { if (!FocusRestore.pendingFor(screen)) { delay(80); runCatching { playFocus.requestFocus() } } }
 
             Box(Modifier.fillMaxSize().background(C.Bg)) {
                 AsyncImage(
                     model = v.poster, contentDescription = null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.6f).fillMaxHeight(0.85f),
+                    modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f),
                 )
-                Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.6f).fillMaxHeight(0.85f)
-                    .background(Brush.horizontalGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.55f), Color.Transparent))))
+                Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f)
+                    .background(Brush.horizontalGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.5f), Color.Transparent))))
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.40f to Color.Transparent, 0.80f to C.Bg)))
 
                 Column(Modifier.fillMaxSize().padding(top = 36.dp, bottom = 16.dp)) {
@@ -125,10 +139,13 @@ fun DetailsScreen(
                     }
                     Spacer(Modifier.height(18.dp))
 
+                    val lowerState = rememberLazyListState()
+                    val scope = rememberCoroutineScope()
                     // ---------- buttons (always present, never wrap) ----------
                     val isEp = d.episodes.isNotEmpty() && target.id != v.id
                     val epLabel = "S${target.seasonNo}:E${target.episodeNo}"
                     val playLabel = when {
+                        !ready -> t("Loading…")
                         targetProgress?.isInProgress == true && isEp -> t("Resume") + " $epLabel"
                         targetProgress?.isInProgress == true -> t("Resume")
                         isEp -> t("Play") + " $epLabel"
@@ -137,12 +154,14 @@ fun DetailsScreen(
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 64.dp).onFocusChanged { if (it.hasFocus) lower = false },
+                        modifier = Modifier.padding(horizontal = 64.dp).onFocusChanged {
+                            if (it.hasFocus) { lower = false; scope.launch { runCatching { lowerState.scrollToItem(0) } } }
+                        },
                     ) {
                         TvButton(playLabel, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus), primary = true) {
-                            play(target.id, Start.RESUME)   // the page itself offers Resume / Start over
+                            if (ready) play(target.id, Start.RESUME)   // the page itself offers Resume / Start over
                         }
-                        if (targetProgress?.isInProgress == true)
+                        if (ready && targetProgress?.isInProgress == true)
                             TvButton(t("Start over"), Icons.Default.Replay) { play(target.id, 0) }
                         TvButton(if (d.inMyList) t("In My List") else t("My List"), if (d.inMyList) Icons.Default.Check else Icons.Default.Add) {
                             vm.toggle(UserListKind.WATCH_LATER)
@@ -150,20 +169,38 @@ fun DetailsScreen(
                         TvButton(t("Favourite"), if (d.favorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder) {
                             vm.toggle(UserListKind.FAVORITES)
                         }
-                        if (targetProgress?.isInProgress == true) {
+                        if (ready && targetProgress?.isInProgress == true) {
                             Box(Modifier.width(160.dp)) { ProgressStrip(targetProgress.fraction) }
                         }
                     }
 
                     // ---------- lower area: episodes, cast, more like this ----------
                     val cast = remember(v) { v.cast.filter { !it.id.isNullOrBlank() }.take(15) }
+                    // Each section snaps to the top of this area when it gets the highlight, so rows are
+                    // either fully visible or fully scrolled away (nothing slides under the buttons).
+                    val sectionModifier: (Int) -> Modifier = { index ->
+                        Modifier.onFocusChanged { f ->
+                            if (f.hasFocus) scope.launch { runCatching { lowerState.animateScrollToItem(index) } }
+                        }
+                    }
+                    val defaultSpec = androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current
+                    Spacer(Modifier.height(16.dp))
+                    CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides NoNudge) {
                     LazyColumn(
-                        modifier = Modifier.weight(1f).onFocusChanged { if (it.hasFocus) lower = true },
-                        contentPadding = PaddingValues(top = 18.dp, bottom = 40.dp),
+                        state = lowerState,
+                        modifier = Modifier.weight(1f).clipToBounds().onFocusChanged { if (it.hasFocus) lower = true },
+                        contentPadding = PaddingValues(bottom = 420.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (d.episodes.isNotEmpty()) item(key = t("episodes")) {
-                            Column {
+                        var section = if (d.complete) 0 else 1
+                        if (!d.complete) item(key = "skeleton") {
+                            Row(Modifier.padding(start = 64.dp, top = 14.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                repeat(5) { Skeleton(Modifier.width(260.dp).aspectRatio(16f / 9f)) }
+                            }
+                        }
+                        if (d.episodes.isNotEmpty()) { val idx = section++; item(key = "episodes") {
+                            CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec) {
+                            Column(sectionModifier(idx)) {
                                 if (seasons.size > 1) {
                                     LazyRow(
                                         contentPadding = PaddingValues(horizontal = 64.dp),
@@ -180,6 +217,13 @@ fun DetailsScreen(
                                 val eps = remember(d.episodes, season) { d.episodes.filter { it.seasonNo == season }.distinctBy { it.id } }
                                 val startIndex = eps.indexOfFirst { it.id == target.id }.coerceAtLeast(0)
                                 val rowState = rememberLazyListState(initialFirstVisibleItemIndex = startIndex)
+                                // once we know which episode is next, bring it into view
+                                LaunchedEffect(ready, target.id, season) {
+                                    if (ready && !FocusRestore.pendingFor(screen)) {
+                                        val i = eps.indexOfFirst { it.id == target.id }
+                                        if (i >= 0) runCatching { rowState.scrollToItem(i) }
+                                    }
+                                }
                                 LazyRow(
                                     state = rowState,
                                     contentPadding = PaddingValues(horizontal = 64.dp, vertical = 14.dp),
@@ -202,8 +246,9 @@ fun DetailsScreen(
                                                 watched -> 1f
                                                 else -> 0f
                                             },
+                                            focusKey = "$screen|ep/${ep.id}",
                                             badge = when {
-                                                ep.id == target.id && !watched -> t("UP NEXT")
+                                                ready && ep.id == target.id && !watched -> t("UP NEXT")
                                                 watched -> "✓ " + t("WATCHED")
                                                 else -> null
                                             },
@@ -213,29 +258,63 @@ fun DetailsScreen(
                                     }
                                 }
                             }
-                        }
-                        if (cast.isNotEmpty()) item(key = "cast") {
-                            Column {
+                            }
+                        } }
+                        if (cast.isNotEmpty()) { val idx = section++; item(key = "cast") {
+                            CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec) {
+                            Column(sectionModifier(idx)) {
                                 SectionLabel(t("Cast & crew"))
                                 LazyRow(
                                     contentPadding = PaddingValues(horizontal = 64.dp, vertical = 12.dp),
                                     horizontalArrangement = Arrangement.spacedBy(20.dp),
                                 ) {
                                     items(cast, key = { (it.id ?: "") + it.name + it.role }) { person ->
-                                        PersonCard(person) { openPerson(person.id!!, person.name) }
+                                        PersonCard(person, focusKey = "$screen|cast/${person.id}") { openPerson(person.id!!, person.name) }
                                     }
                                 }
                             }
-                        }
-                        if (similar.isNotEmpty()) item(key = "similar") {
-                            MediaRow(
-                                t("More like this"), similar, ar, { progress[it]?.fraction },
-                                onFocus = {}, onClick = { openDetails(it.id) },
-                            )
-                        }
+                            }
+                        } }
+                        if (similar.isNotEmpty()) { val idx = section++; item(key = "similar") {
+                            CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec) {
+                            Box(sectionModifier(idx)) {
+                                MediaRow(
+                                    t("More like this"), similar, ar, { progress[it]?.fraction },
+                                    onFocus = {}, onClick = { openDetails(it.id) }, focusKeyPrefix = "$screen|similar",
+                                )
+                            }
+                            }
+                        } }
+                    }
                     }
                 }
             }
+        }
+    }
+}
+
+private object NoNudge : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+}
+
+/** Placeholder while a show page loads for the first time. */
+@Composable
+private fun DetailsSkeleton() {
+    Column(Modifier.fillMaxSize().background(C.Bg).padding(start = 64.dp, top = 48.dp)) {
+        Skeleton(Modifier.width(420.dp).height(44.dp), 8.dp)
+        Spacer(Modifier.height(16.dp))
+        Skeleton(Modifier.width(300.dp).height(18.dp), 6.dp)
+        Spacer(Modifier.height(18.dp))
+        Skeleton(Modifier.width(520.dp).height(16.dp), 6.dp)
+        Spacer(Modifier.height(8.dp))
+        Skeleton(Modifier.width(480.dp).height(16.dp), 6.dp)
+        Spacer(Modifier.height(26.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            repeat(3) { Skeleton(Modifier.width(150.dp).height(44.dp), 22.dp) }
+        }
+        Spacer(Modifier.height(40.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            repeat(5) { Skeleton(Modifier.width(260.dp).aspectRatio(16f / 9f)) }
         }
     }
 }

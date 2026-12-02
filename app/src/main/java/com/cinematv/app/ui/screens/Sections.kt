@@ -77,6 +77,7 @@ fun VideoGrid(
     firstFocus: FocusRequester? = null,
     footer: (@Composable () -> Unit)? = null,
     episodePrefix: String = "",
+    focusKeyPrefix: String? = null,
 ) {
     val state = rememberLazyGridState()
     val count by rememberUpdatedState(items.size)
@@ -99,7 +100,8 @@ fun VideoGrid(
             PosterCard(
                 v, ar,
                 modifier = if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier,
-                progress = progressOf(v.id), showEpisode = showEpisode, episodePrefix = episodePrefix, onClick = { onClick(v) },
+                progress = progressOf(v.id), showEpisode = showEpisode, episodePrefix = episodePrefix,
+                focusKey = focusKeyPrefix?.let { "$it/${v.id}" }, onClick = { onClick(v) },
             )
         }
         if (footer != null) item(span = { GridItemSpan(maxLineSpan) }) { footer() }
@@ -134,6 +136,7 @@ fun PagedGrid(
     sortLocal: com.cinematv.app.data.model.SortOption? = null,
     emptyText: String = t("Nothing here yet"),
     episodePrefix: String = "",
+    focusKeyPrefix: String? = null,
 ) {
     val items by vm.items.collectAsStateWithLifecycle()
     val st by vm.state.collectAsStateWithLifecycle()
@@ -146,11 +149,7 @@ fun PagedGrid(
         return
     }
     // The grid (and its header with the chips) stays on screen while loading, so focus is never lost.
-    val loadingFooter: @Composable () -> Unit = {
-        Box(Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
-            androidx.compose.material3.CircularProgressIndicator(color = C.Accent)
-        }
-    }
+    val loadingFooter: @Composable () -> Unit = { SkeletonGrid() }
     val emptyFooter: @Composable () -> Unit = {
         Box(Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
             Text(emptyText, style = MaterialTheme.typography.bodyLarge)
@@ -161,6 +160,7 @@ fun PagedGrid(
     VideoGrid(
         shown, settings.preferArabicTitles, { progress[it]?.fraction }, { openDetails(it.id) },
         onNearEnd = { vm.loadMore() }, header = header, showEpisode = showEpisode, footer = footer, episodePrefix = episodePrefix,
+        focusKeyPrefix = focusKeyPrefix,
     )
 }
 
@@ -218,7 +218,7 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     // The real text field (and the keyboard) only exists while editing: highlighting the box does nothing.
     var editing by remember { mutableStateOf(false) }
     val boxFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { boxFocus.requestFocus() } }
+    LaunchedEffect(Unit) { if (!FocusRestore.pendingFor("search")) runCatching { boxFocus.requestFocus() } }
     LaunchedEffect(editing) {
         kotlinx.coroutines.delay(40)
         if (editing) runCatching { fieldFocus.requestFocus() }
@@ -278,14 +278,14 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
             }
         }
         when (val r = results) {
-            is Load.Loading -> Loading()
+            is Load.Loading -> Box(Modifier.padding(start = 48.dp)) { SkeletonGrid() }
             is Load.Err -> ErrorState(r.message) { vm.submit() }
             is Load.Ok -> when {
                 query.isBlank() -> EmptyState(t("Type a title to search Cinemana"))
                 r.data.isEmpty() -> EmptyState(t("No results for") + " “$query”")
                 else -> VideoGrid(
                     r.data, settings.preferArabicTitles, { progress[it]?.fraction }, { openDetails(it.id) },
-                    firstFocus = firstResult,
+                    firstFocus = firstResult, focusKeyPrefix = "search|grid",
                 )
             }
         }
@@ -302,7 +302,7 @@ fun BrowseSection(kind: String, title: String, appState: AppStateViewModel, open
     val sort by vm.sort.collectAsStateWithLifecycle()
     val settings by appState.settings.collectAsStateWithLifecycle()
     val ar = settings.preferArabicTitles
-    PagedGrid(vm.paged, appState, openDetails, emptyText = if (selected == "0") t("Nothing here yet") else t("No titles in this genre yet"), header = {
+    PagedGrid(vm.paged, appState, openDetails, focusKeyPrefix = (if (kind == "2") "series" else "movies") + "|grid", emptyText = if (selected == "0") t("Nothing here yet") else t("No titles in this genre yet"), header = {
         Column {
             Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, bottom = 12.dp))
             if (cats.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
@@ -327,7 +327,7 @@ fun GroupGridScreen(groupId: String, title: String, openDetails: (String) -> Uni
         PagedViewModel({ p -> CinemaApp.instance.repo.groupPage(groupId, p) }, firstPage = 0)
     }
     Box(Modifier.fillMaxSize().background(C.Bg)) {
-        PagedGrid(vm, appState, openDetails, header = {
+        PagedGrid(vm, appState, openDetails, focusKeyPrefix = "group/$groupId|grid", header = {
             Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
         })
     }
@@ -347,7 +347,7 @@ fun UserListSection(kind: UserListKind, title: String, appState: AppStateViewMod
     }
     LaunchedEffect(Unit) { vm.reload() }
     var sort by rememberSaveable { mutableStateOf(com.cinematv.app.data.model.SortOption.ADDED) }
-    PagedGrid(vm, appState, openDetails, sortLocal = sort, emptyText = if (title == t("My List")) t("Your My List is empty") else t("Your Favourites is empty"), header = {
+    PagedGrid(vm, appState, openDetails, sortLocal = sort, focusKeyPrefix = (if (kind == UserListKind.WATCH_LATER) "mylist" else "favorites") + "|grid", emptyText = if (title == t("My List")) t("Your My List is empty") else t("Your Favourites is empty"), header = {
         Column {
             Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
             SortRow(sort, allowServerOnly = false) { sort = it }
@@ -363,11 +363,12 @@ fun HistorySection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     LaunchedEffect(Unit) { vm.paged.reload() }
     PagedGrid(
         vm.paged, appState,
-        // All: the exact episode (its show page opens on it). Series: the show page, next episode ready.
-        openDetails = { id -> openDetails(if (filter == "series") vm.showIdOf(id) else id) },
+        // A show opens its page already knowing the last episode watched (next one ready to play).
+        openDetails = { id -> openDetails(vm.detailsFor(id)) },
+        focusKeyPrefix = "history|grid",
         emptyText = t("Nothing watched yet"),
         showEpisode = true,
-        episodePrefix = if (filter == "series") t("Last watched") + ": " else "",
+        episodePrefix = if (filter != "movies") t("Last watched") + ": " else "",
         header = {
             Column {
                 Text(t("History"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
@@ -385,144 +386,3 @@ fun HistorySection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     )
 }
 
-// ------------------------------------------------------------------ SETTINGS
-
-@Composable
-fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: () -> Unit) {
-    val s by appState.settings.collectAsStateWithLifecycle()
-    val session by appState.session.collectAsStateWithLifecycle()
-    val scroll = rememberScrollState()
-    val top = remember { FocusRequester() }
-    // Always start at the top, with the first option highlighted.
-    LaunchedEffect(Unit) {
-        scroll.scrollTo(0)
-        kotlinx.coroutines.delay(60)
-        runCatching { top.requestFocus() }
-        kotlinx.coroutines.delay(120)
-        scroll.scrollTo(0)
-    }
-
-    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 48.dp, vertical = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(26.dp)) {
-        Text(t("Settings"), style = MaterialTheme.typography.headlineSmall)
-
-        SettingBlock(t("Account")) {
-            if (session != null) {
-                Text(t("Signed in as") + " ${session!!.displayName}", style = MaterialTheme.typography.bodyLarge.copy(color = C.Text))
-                Spacer(Modifier.height(10.dp))
-                TvButton(t("Sign out"), Icons.AutoMirrored.Filled.Logout, Modifier.focusRequester(top)) { appState.logout(signedOut) }
-            } else {
-                Text(t("Not signed in"), style = MaterialTheme.typography.bodyLarge)
-                Spacer(Modifier.height(10.dp))
-                TvButton(t("Sign in"), Icons.AutoMirrored.Filled.Login, Modifier.focusRequester(top), primary = true, onClick = signIn)
-            }
-        }
-        SettingBlock(t("Content filter")) {
-            Options(listOf("0" to t("Default"), "1" to t("All"), "2" to t("Family"), "3" to t("Kids")), s.parentalLevel) { v ->
-                appState.update { it.copy(parentalLevel = v) }
-            }
-        }
-        SettingBlock(t("Home rows language")) {
-            Options(listOf("en" to "English", "ar" to "العربية"), s.contentLang) { v -> appState.update { it.copy(contentLang = v) } }
-        }
-        SettingBlock(t("Titles")) {
-            Options(listOf("en" to t("English titles"), "ar" to t("Arabic titles")), if (s.preferArabicTitles) "ar" else "en") { v ->
-                appState.update { it.copy(preferArabicTitles = v == "ar") }
-            }
-        }
-        SettingBlock(t("Subtitles")) {
-            Options(listOf("on" to t("On by default"), "off" to t("Off by default")), if (s.subtitlesEnabled) "on" else "off") { v ->
-                appState.update { it.copy(subtitlesEnabled = v == "on") }
-            }
-        }
-        SettingBlock(t("Autoplay next episode")) {
-            Options(listOf("on" to t("On"), "off" to t("Off")), if (s.autoplayNext) "on" else "off") { v ->
-                appState.update { it.copy(autoplayNext = v == "on") }
-            }
-        }
-        SettingBlock(t("Skip intros automatically")) {
-            Options(listOf("on" to t("On"), "off" to t("Off")), if (s.autoSkipIntro) "on" else "off") { v ->
-                appState.update { it.copy(autoSkipIntro = v == "on") }
-            }
-        }
-        SettingBlock(t("App language")) {
-            Options(listOf("en" to "English", "ar" to "العربية"), if (s.arabicUi) "ar" else "en") { v ->
-                appState.update { it.copy(arabicUi = v == "ar") }
-            }
-        }
-        HomeRowsEditor(appState, s)
-        SettingBlock(t("App updates")) {
-            Text(t("Version") + " " + com.cinematv.app.BuildConfig.VERSION_NAME, style = MaterialTheme.typography.bodyLarge.copy(color = C.Text))
-            Spacer(Modifier.height(10.dp))
-            val scope = rememberCoroutineScope()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TvButton(if (UpdateUi.checking) t("Checking…") else t("Check for updates"), Icons.Default.SystemUpdate) {
-                    if (!UpdateUi.checking) scope.launch { UpdateUi.check(manual = true) }
-                }
-                UpdateUi.lastResult?.let {
-                    Spacer(Modifier.width(16.dp))
-                    Text(it, style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
-    }
-}
-
-/** Home rows: show / hide each row and move it up or down. */
-@Composable
-private fun HomeRowsEditor(appState: AppStateViewModel, s: com.cinematv.app.data.repo.AppSettings) {
-    val home: HomeViewModel = viewModel()
-    val rows by home.rows.collectAsStateWithLifecycle()
-    val keys = buildList {
-        add(HOME_CONTINUE); add(HOME_RECENT)
-        (rows as? Load.Ok<List<com.cinematv.app.data.repo.Row>>)?.data?.forEach { add(it.title) }
-    }.distinct()
-    val ordered = s.homeOrder.filter { it in keys } + keys.filter { it !in s.homeOrder }
-
-    fun saveOrder(list: List<String>) = appState.update { it.copy(homeOrder = list) }
-
-    SettingBlock(t("Home rows"), t("Hide rows you don't use and move your favourites up. OK on a row shows or hides it.")) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ordered.forEachIndexed { i, key ->
-                val hidden = key in s.homeHidden
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Chip(
-                        (if (key == HOME_CONTINUE || key == HOME_RECENT || key == "Featured") t(key) else key) +
-                            if (hidden) "  ·  " + t("Hidden") else "",
-                        selected = !hidden,
-                        modifier = Modifier.widthIn(min = 320.dp),
-                    ) {
-                        appState.update { it.copy(homeHidden = if (hidden) it.homeHidden - key else it.homeHidden + key) }
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    com.cinematv.app.ui.components.RoundIconButton(Icons.Default.KeyboardArrowUp, t("Move up")) {
-                        if (i > 0) saveOrder(ordered.toMutableList().also { l -> l[i] = l[i - 1]; l[i - 1] = key })
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    com.cinematv.app.ui.components.RoundIconButton(Icons.Default.KeyboardArrowDown, t("Move down")) {
-                        if (i < ordered.lastIndex) saveOrder(ordered.toMutableList().also { l -> l[i] = l[i + 1]; l[i + 1] = key })
-                    }
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            TvButton(t("Reset")) { appState.update { it.copy(homeOrder = emptyList(), homeHidden = emptySet()) } }
-        }
-    }
-}
-
-@Composable
-private fun SettingBlock(title: String, sub: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().background(C.Surface, RoundedCornerShape(14.dp)).padding(22.dp)) {
-        Text(title, style = MaterialTheme.typography.titleLarge)
-        sub?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        Spacer(Modifier.height(12.dp))
-        content()
-    }
-}
-
-@Composable
-private fun Options(options: List<Pair<String, String>>, selected: String, onPick: (String) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        options.forEach { (value, label) -> Chip(label, value == selected) { onPick(value) } }
-    }
-}

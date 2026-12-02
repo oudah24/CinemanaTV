@@ -45,6 +45,7 @@ data class AppSettings(
     val arabicUi: Boolean = false,       // interface language
     val homeHidden: Set<String> = emptySet(),   // home row titles the user hid
     val homeOrder: List<String> = emptyList(),  // home row titles in the user's order (others follow)
+    val homeSeen: Set<String> = emptySet(),     // rows already shown in Settings (new ones get a "New" tag)
 )
 
 /** Per-series choices remembered by the player. */
@@ -110,6 +111,7 @@ class Stores(private val context: Context) {
         val arabicUi = booleanPreferencesKey("arabic_ui")
         val homeHidden = stringPreferencesKey("home_hidden")
         val homeOrder = stringPreferencesKey("home_order")
+        val homeSeen = stringPreferencesKey("home_seen")
         val showPrefs = stringPreferencesKey("show_prefs")
         val seriesWatch = stringPreferencesKey("series_watch")
         val historyLog = stringPreferencesKey("history_log")
@@ -168,6 +170,7 @@ class Stores(private val context: Context) {
             arabicUi = p[K.arabicUi] ?: false,
             homeHidden = strList(p[K.homeHidden]).toSet(),
             homeOrder = strList(p[K.homeOrder]),
+            homeSeen = strList(p[K.homeSeen]).toSet(),
         )
     }
 
@@ -183,6 +186,7 @@ class Stores(private val context: Context) {
             p[K.subColor] = n.subColor; p[K.subLift] = n.subLift; p[K.subFont] = n.subFont
             p[K.autoSkip] = n.autoSkipIntro; p[K.arabicUi] = n.arabicUi
             p[K.homeHidden] = gson.toJson(n.homeHidden.toList()); p[K.homeOrder] = gson.toJson(n.homeOrder)
+            p[K.homeSeen] = gson.toJson(n.homeSeen.toList())
         }
     }
 

@@ -71,6 +71,18 @@ object Strings {
         "Retry" to "إعادة المحاولة", "Back" to "رجوع", "Text size" to "حجم النص", "Background" to "الخلفية",
         "Line spacing" to "تباعد الأسطر", "Position" to "الموضع", "Colour" to "اللون", "White" to "أبيض",
         "Yellow" to "أصفر", "Cyan" to "سماوي",
+        // v15
+        "Loading…" to "جارٍ التحميل…", "Because you watched" to "لأنك شاهدت", "Playback" to "التشغيل",
+        "Language & content" to "اللغة والمحتوى", "About & updates" to "حول التطبيق والتحديثات",
+        "Sign in to sync My List, Favourites and History with the website and phone app." to
+            "سجّل الدخول لمزامنة قائمتي والمفضلة وسجل المشاهدة مع الموقع وتطبيق الهاتف.",
+        "Starts the next episode when one ends" to "يبدأ الحلقة التالية عند انتهاء الحالية",
+        "When off, a Skip intro button appears instead" to "عند الإيقاف يظهر زر تخطي المقدمة بدلاً من ذلك",
+        "This is how subtitles will look" to "هكذا ستظهر الترجمة",
+        "Line spacing and position can be changed while watching (More → Subtitle style)." to
+            "يمكن تغيير تباعد الأسطر والموضع أثناء المشاهدة (المزيد ← شكل الترجمة).",
+        "OK: show / hide" to "OK: إظهار / إخفاء", "▲ ▼: move" to "▲ ▼: نقل",
+        "Show every row in Cinemana's order" to "إظهار كل الصفوف بترتيب سينمانا", "New" to "جديد",
         // login
         "for Android TV" to "لأجهزة أندرويد TV", "Sign in with your Shabakaty account." to "سجّل الدخول بحساب شبكتي.",
         "Username" to "اسم المستخدم", "Password" to "كلمة المرور", "Skip for now" to "تخطٍ الآن", "Signing in…" to "جارٍ تسجيل الدخول…",

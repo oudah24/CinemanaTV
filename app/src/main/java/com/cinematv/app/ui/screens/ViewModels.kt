@@ -16,6 +16,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
+/** Details route argument for a show, carrying the last watched episode when known. */
+fun showWithHint(showId: String, lastEpisode: String?): String =
+    if (lastEpisode.isNullOrBlank() || lastEpisode == showId) showId else "$showId?last=$lastEpisode"
+
 sealed interface Load<out T> {
     data object Loading : Load<Nothing>
     data class Ok<T>(val data: T) : Load<T>
@@ -46,26 +50,69 @@ class HomeViewModel : ViewModel() {
     /** Recently watched: one card per show, newest first (server history merged with this TV). */
     private val _history = MutableStateFlow<List<com.cinematv.app.data.repo.WatchedItem>>(emptyList())
     val history: StateFlow<List<com.cinematv.app.data.repo.WatchedItem>> = _history
+    /** "Because you watched …": (title watched, recommendations). */
+    val because = MutableStateFlow<List<Pair<Video, List<Video>>>>(emptyList())
+    private var becauseFor: String? = null
 
     init { load() }
 
-    fun load() = viewModelScope.launch {
-        _rows.value = Load.Loading
-        _rows.value = runCatching { app.repo.home() }.fold({ Load.Ok(it) }, { Load.Err(it.friendly()) })
+    /**
+     * Shows the saved copy of Home straight away, then swaps in the fresh one from Cinemana
+     * (only if it actually changed, so nothing moves under the highlight for no reason).
+     */
+    fun load(reset: Boolean = false) = viewModelScope.launch {
+        if (reset || _rows.value !is Load.Ok) {
+            val cached = runCatching { app.repo.cachedHome() }.getOrNull()
+            _rows.value = if (cached != null) Load.Ok(cached) else Load.Loading
+        }
+        runCatching { app.repo.home() }
+            .onSuccess { fresh ->
+                val cur = (_rows.value as? Load.Ok<List<Row>>)?.data
+                if (cur == null || signature(cur) != signature(fresh)) _rows.value = Load.Ok(fresh)
+                prefetchImages(fresh)
+            }
+            .onFailure { if (_rows.value !is Load.Ok) _rows.value = Load.Err(it.friendly()) }
         refreshHistory()
         // new season / new episode alerts (cheap: at most every 6 hours per show)
         app.appScope.launch { runCatching { app.repo.checkNewEpisodes() } }
+    }
+
+    private fun signature(rows: List<Row>) = rows.joinToString("|") { r -> r.id + ":" + r.title + ":" + r.items.joinToString(",") { it.id } }
+
+    /** Downloads the first posters of every row in the background, so scrolling Home is instant. */
+    private fun prefetchImages(rows: List<Row>) {
+        app.appScope.launch {
+            delay(2_500)
+            val loader = coil.Coil.imageLoader(app)
+            rows.drop(2).forEach { r ->
+                r.items.take(7).forEach { v ->
+                    (if (r.wide) v.poster else v.thumb)?.let { url ->
+                        loader.enqueue(
+                            coil.request.ImageRequest.Builder(app).data(url).size(200, 300)
+                                .memoryCachePolicy(coil.request.CachePolicy.DISABLED).build()
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private var lastKey: String? = null
     fun onSettings(key: String) {
         val prev = lastKey
         lastKey = key
-        if (prev != null && prev != key) load()
+        if (prev != null && prev != key) load(reset = true)
     }
 
     fun refreshHistory() = viewModelScope.launch {
         _history.value = runCatching { app.repo.groupByShow(app.repo.watchHistory()).take(20) }.getOrDefault(_history.value)
+        // Recommendations follow the two most recent titles; only rebuilt when those change.
+        val head = _history.value.take(3).joinToString(",") { it.showId }
+        if (head.isNotBlank() && head != becauseFor) {
+            becauseFor = head
+            val recs = runCatching { app.repo.becauseYouWatched(_history.value) }.getOrDefault(emptyList())
+            because.value = recs
+        }
     }
 }
 
@@ -143,6 +190,7 @@ class HistoryViewModel : ViewModel() {
     val filter = MutableStateFlow("all")
     private var shows: Map<String, String> = emptyMap()   // video id -> show id
 
+    // One card per show everywhere (All and Series); movies as they are.
     val paged = PagedViewModel({ p ->
         if (p != 1) return@PagedViewModel emptyList()
         val all = app.repo.watchHistory()
@@ -150,11 +198,14 @@ class HistoryViewModel : ViewModel() {
         when (filter.value) {
             "movies" -> all.filter { !it.video.isSeries && !it.video.isEpisode }
             "series" -> app.repo.groupByShow(all.filter { it.video.isSeries || it.video.isEpisode })
-            else -> all
+            else -> app.repo.groupByShow(all)
         }.map { it.video }
     })
 
     fun showIdOf(videoId: String): String = shows[videoId] ?: videoId
+
+    /** Page to open for a History card: the show, already knowing the last episode watched. */
+    fun detailsFor(videoId: String): String = showWithHint(showIdOf(videoId), videoId)
 
     fun setFilter(f: String) {
         if (f == filter.value) return
@@ -236,19 +287,43 @@ data class DetailsState(
     val focusEpisodeId: String? = null,     // set when the user opened a specific episode (e.g. from History)
     val watchedIds: Set<String> = emptySet(),
     val watchedEpisodes: Set<String> = emptySet(),   // "season:episode" keys of this show found in server history
+    val complete: Boolean = true,           // false while only a quick preview (from cache) is shown
+    val watchedLoaded: Boolean = false,     // history is known, so "Play" can point at the right episode
+    val lastHint: String? = null,           // last watched episode, passed in from History / Recently watched
 ) {
     fun isWatchedOnServer(ep: Video): Boolean =
         ep.id in watchedIds || (ep.episodeNo > 0 && "${ep.seasonNo}:${ep.episodeNo}" in watchedEpisodes)
 }
 
-class DetailsViewModel(private val id: String) : ViewModel() {
+class DetailsViewModel(private val id: String, private val lastHint: String? = null) : ViewModel() {
     private val _state = MutableStateFlow<Load<DetailsState>>(Load.Loading)
     val state: StateFlow<Load<DetailsState>> = _state
     val selectedSeason = MutableStateFlow(-1)
-    /** "More like this" (Shabakaty's recommendations); stays empty — row hidden — if there aren't enough. */
+    /** "More like this"; stays empty — row hidden — if there aren't enough good matches. */
     val similar = MutableStateFlow<List<Video>>(emptyList())
 
-    init { load() }
+    init { seed(); load() }
+
+    /** Show the page instantly from what was already loaded (e.g. while the card was highlighted). */
+    private fun seed() {
+        val v = app.repo.cachedInfo(id) ?: return
+        val rootId = v.rootSeries?.takeIf { it.isNotBlank() && it != "0" }
+        val isEpisode = rootId != null && rootId != v.id
+        val show = if (isEpisode) app.repo.cachedInfo(rootId!!) ?: return else v
+        val series = v.isSeries || show.isSeries || isEpisode
+        val eps = if (series) app.repo.cachedEpisodes(rootId ?: v.id) else emptyList()
+        val loggedIn = app.stores.cachedSession != null
+        val watched = if (loggedIn) app.repo.cachedList(UserListKind.WATCHED) else emptyList()
+        _state.value = Load.Ok(
+            withLists(
+                DetailsState(
+                    show, eps.orEmpty(), focusEpisodeId = if (isEpisode) v.id else null,
+                    complete = eps != null, lastHint = lastHint,
+                ),
+                rootId, watched, app.repo.cachedList(UserListKind.WATCH_LATER), app.repo.cachedList(UserListKind.FAVORITES),
+            )
+        )
+    }
 
     fun load() = viewModelScope.launch {
         if (_state.value !is Load.Ok) _state.value = Load.Loading
@@ -260,45 +335,51 @@ class DetailsViewModel(private val id: String) : ViewModel() {
             val series = v.isSeries || show.isSeries || isEpisode
             val eps = if (series) runCatching { app.repo.episodes(rootId ?: v.id) }.getOrDefault(emptyList()) else emptyList()
             val focusEp = if (isEpisode) v.id else null
-            _state.value = Load.Ok(DetailsState(show, eps, focusEpisodeId = focusEp))
-            if (selectedSeason.value < 0) {
-                selectedSeason.value = eps.firstOrNull { it.id == focusEp }?.seasonNo ?: eps.firstOrNull()?.seasonNo ?: 0
-            }
-            // Lists are fetched afterwards so the page shows instantly.
-            val showId = show.id
+            val prev = (_state.value as? Load.Ok<DetailsState>)?.data
+            _state.value = Load.Ok(
+                (prev ?: DetailsState(show)).copy(video = show, episodes = eps, focusEpisodeId = focusEp, complete = true, lastHint = lastHint)
+            )
+            // Lists come afterwards (from a recent copy when possible) so the page shows instantly.
             launch { similar.value = runCatching { app.repo.similar(show) }.getOrDefault(emptyList()) }
             val lists = kotlinx.coroutines.coroutineScope {
-                val myList = async { runCatching { app.repo.userList(UserListKind.WATCH_LATER, 3) }.getOrDefault(emptyList()) }
-                val fav = async { runCatching { app.repo.userList(UserListKind.FAVORITES, 3) }.getOrDefault(emptyList()) }
-                val watched = async {
-                    // server history + everything played on this TV
-                    val server = runCatching { app.repo.userList(UserListKind.WATCHED, 25) }.getOrDefault(emptyList())
-                    val local = app.stores.historyLog.first().keys.mapNotNull { id -> eps.firstOrNull { it.id == id } }
-                    server + local
-                }
+                val myList = async { runCatching { app.repo.userListCached(UserListKind.WATCH_LATER, 3) }.getOrDefault(emptyList()) }
+                val fav = async { runCatching { app.repo.userListCached(UserListKind.FAVORITES, 3) }.getOrDefault(emptyList()) }
+                val watched = async { runCatching { app.repo.watchedServer() }.getOrDefault(emptyList()) }
                 Triple(myList.await(), fav.await(), watched.await())
             }
             (_state.value as? Load.Ok<DetailsState>)?.let { cur ->
-                _state.value = Load.Ok(
-                    cur.data.copy(
-                        inMyList = lists.first.any { it.id == showId },
-                        favorite = lists.second.any { it.id == showId },
-                        watchedIds = lists.third.map { it.id }.toSet(),
-                        // History entries from the phone/website may be different copies of the same
-                        // episode, so also match by this show + season + episode number.
-                        watchedEpisodes = lists.third.filter { h ->
-                            val hRoot = h.rootSeries?.takeIf { it.isNotBlank() && it != "0" }
-                            h.episodeNo > 0 && (hRoot == (rootId ?: show.id) || hRoot == show.id ||
-                                (h.title(false).isNotBlank() && h.title(false) == show.title(false)))
-                        }.map { "${it.seasonNo}:${it.episodeNo}" }.toSet(),
-                    )
-                )
+                val log = runCatching { app.stores.historyLog.first().keys }.getOrDefault(emptySet())
+                _state.value = Load.Ok(withLists(cur.data, rootId, lists.third, lists.first, lists.second, log))
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             if (_state.value !is Load.Ok) _state.value = Load.Err(e.friendly())
         }
+    }
+
+    /** Adds My List / Favourite / watched information (any of them may still be unknown = null). */
+    private fun withLists(
+        d: DetailsState, rootId: String?, watchedServer: List<Video>?, myList: List<Video>?, fav: List<Video>?,
+        localLog: Set<String> = emptySet(),
+    ): DetailsState {
+        val show = d.video
+        val showId = show.id
+        val local = localLog.mapNotNull { lid -> d.episodes.firstOrNull { it.id == lid } }
+        val watched = watchedServer.orEmpty() + local
+        return d.copy(
+            inMyList = myList?.any { it.id == showId } ?: d.inMyList,
+            favorite = fav?.any { it.id == showId } ?: d.favorite,
+            watchedIds = watched.map { it.id }.toSet(),
+            // History entries from the phone/website may be different copies of the same
+            // episode, so also match by this show + season + episode number.
+            watchedEpisodes = watched.filter { h ->
+                val hRoot = h.rootSeries?.takeIf { it.isNotBlank() && it != "0" }
+                h.episodeNo > 0 && (hRoot == (rootId ?: show.id) || hRoot == show.id ||
+                    (h.title(false).isNotBlank() && h.title(false) == show.title(false)))
+            }.map { "${it.seasonNo}:${it.episodeNo}" }.toSet(),
+            watchedLoaded = d.watchedLoaded || watchedServer != null,
+        )
     }
 
     fun toggle(kind: UserListKind) = viewModelScope.launch {

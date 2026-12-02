@@ -102,7 +102,16 @@ data class Video(
             }
         }.getOrNull().orEmpty()
 
-    val actors: List<String> get() = cast.map { it.name }
+    /** Genre ids (category "nb"), used to find similar titles. */
+    val genreIds: List<String>
+        get() = runCatching {
+            categories?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { el ->
+                el.takeIf { it.isJsonObject }?.asJsonObject?.get("nb")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
+            }
+        }.getOrNull().orEmpty()
+
+    val actors: List<String> get() = cast.filter { it.role == "Actor" }.map { it.name }.ifEmpty { cast.map { it.name } }
+    val directors: List<Person> get() = cast.filter { it.role == "Director" }
 
     /** Actors then directors, with their ids (used for actor pages). */
     val cast: List<Person> get() = people(actorsInfo, "Actor") + people(directorsInfo, "Director")
@@ -112,7 +121,7 @@ data class Video(
             val o = e.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
             fun s(k: String) = o.get(k)?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
             val name = s("name") ?: return@mapNotNull null
-            Person(s("nb"), name, s("role") ?: defaultRole, s("staff_img_medium_thumb") ?: s("staff_img") ?: s("staff_img_thumb"))
+            Person(s("nb"), name, roleLabel(s("role")) ?: defaultRole, s("staff_img_medium_thumb") ?: s("staff_img") ?: s("staff_img_thumb"))
         }
     }.getOrNull().orEmpty().distinctBy { (it.id ?: "") + it.name }
 
@@ -250,6 +259,24 @@ data class DeviceAuthResponse(
 )
 
 data class Person(val id: String?, val name: String, val role: String, val image: String?)
+
+/**
+ * Cinemana sends staff roles as codes ("1" = director, "2" = actor). Known codes become words,
+ * real words are kept, anything else is hidden (null).
+ */
+fun roleLabel(raw: String?): String? {
+    val r = raw?.trim().orEmpty()
+    return when {
+        r.isEmpty() -> null
+        r == "1" -> "Director"
+        r == "2" -> "Actor"
+        r.equals("director", true) -> "Director"
+        r.equals("actor", true) || r.equals("actress", true) -> "Actor"
+        r.equals("writer", true) -> "Writer"
+        r.any { it.isDigit() } -> null
+        else -> r.replaceFirstChar { it.uppercase() }
+    }
+}
 
 /** staff/actorID/{id}/level/{level} */
 data class StaffPage(

@@ -75,6 +75,7 @@ fun PosterCard(
     progress: Float? = null,
     showEpisode: Boolean = false,
     episodePrefix: String = "",
+    focusKey: String? = null,
     onFocus: () -> Unit = {},
     onClick: () -> Unit,
 ) {
@@ -83,13 +84,17 @@ fun PosterCard(
             Modifier
                 .width(width)
                 .aspectRatio(2f / 3f)
-                .tvFocusable(onFocus = onFocus, onClick = onClick)
+                .restoreFocus(focusKey)
+                .tvFocusable(onFocus = { Prefetch.onFocus(video); onFocus() }, onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() })
                 .background(C.Surface)
         ) {
-            AsyncImage(
+            var failed by remember(video.thumb) { mutableStateOf(false) }
+            if (video.thumb == null || failed) TitleArt(video.title(preferArabic))
+            if (video.thumb != null) AsyncImage(
                 model = video.thumb,
                 contentDescription = video.title(preferArabic),
                 contentScale = ContentScale.Crop,
+                onError = { failed = true },
                 modifier = Modifier.fillMaxSize(),
             )
             video.stars?.toDoubleOrNull()?.takeIf { it > 0 }?.let { stars ->
@@ -130,6 +135,7 @@ fun WideCard(
     progress: Float,
     modifier: Modifier = Modifier,
     badge: String? = null,
+    focusKey: String? = null,
     onFocus: () -> Unit = {},
     onClick: () -> Unit,
 ) {
@@ -138,10 +144,16 @@ fun WideCard(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .tvFocusable(onFocus = onFocus, onClick = onClick)
+                .restoreFocus(focusKey)
+                .tvFocusable(onFocus = onFocus, onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() })
                 .background(C.Surface)
         ) {
-            AsyncImage(model = image, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            var failed by remember(image) { mutableStateOf(false) }
+            if (image.isNullOrBlank() || failed) TitleArt(title)
+            if (!image.isNullOrBlank()) AsyncImage(
+                model = image, contentDescription = title, contentScale = ContentScale.Crop,
+                onError = { failed = true }, modifier = Modifier.fillMaxSize(),
+            )
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))))
             if (badge != null) {
                 Text(
@@ -165,6 +177,23 @@ fun WideCard(
         Text(title.ifBlank { " " }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         // always reserve the subtitle line (fixed card height → rows never change height while scrolling)
         Text(subtitle?.takeIf { it.isNotBlank() } ?: " ", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+    }
+}
+
+/** Stand-in for a missing poster: the title on a styled background. */
+@Composable
+fun TitleArt(title: String) {
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.linearGradient(listOf(C.SurfaceHi, C.Surface, C.Accent.copy(alpha = 0.35f)))
+        ).padding(12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            title.ifBlank { "CINEMANA" }, color = C.Text, fontWeight = FontWeight.Bold, fontSize = 17.sp,
+            maxLines = 4, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            lineHeight = 21.sp,
+        )
     }
 }
 
@@ -239,6 +268,7 @@ fun MediaRow(
     trailing: (@Composable () -> Unit)? = null,
     wide: Boolean = false,
     showEpisode: Boolean = false,
+    focusKeyPrefix: String? = null,
 ) {
     Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
         Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 48.dp, bottom = 10.dp))
@@ -247,8 +277,12 @@ fun MediaRow(
             horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             items(items.distinctBy { it.id }, key = { it.id }) { v ->
-                if (wide) WideCard(v.title(preferArabic), v.year, v.poster, progressOf(v.id) ?: 0f, onFocus = { onFocus(v) }, onClick = { onClick(v) })
-                else PosterCard(v, preferArabic, progress = progressOf(v.id), showEpisode = showEpisode, onFocus = { onFocus(v) }, onClick = { onClick(v) })
+                val key = focusKeyPrefix?.let { "$it/${v.id}" }
+                if (wide) WideCard(
+                    v.title(preferArabic), v.year, v.poster, progressOf(v.id) ?: 0f, focusKey = key,
+                    onFocus = { Prefetch.onFocus(v); onFocus(v) }, onClick = { onClick(v) },
+                )
+                else PosterCard(v, preferArabic, progress = progressOf(v.id), showEpisode = showEpisode, focusKey = key, onFocus = { onFocus(v) }, onClick = { onClick(v) })
             }
             if (trailing != null) item { trailing() }
         }
@@ -277,7 +311,9 @@ val RAIL_COLLAPSED = 84.dp
 
 @Composable
 fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit, header: @Composable (Boolean) -> Unit) {
-    var hasFocus by remember { mutableStateOf(false) }
+    var railFocus by remember { mutableStateOf(false) }
+    // While Back is putting the highlight back on a card, the menu doesn't open (no flash).
+    val hasFocus = railFocus && !FocusRestore.restoring
     val ease = androidx.compose.animation.core.FastOutSlowInEasing
     val width by animateDpAsState(if (hasFocus) 236.dp else RAIL_COLLAPSED, androidx.compose.animation.core.tween(260, easing = ease), label = "rail")
     val open by animateFloatAsState(if (hasFocus) 1f else 0f, androidx.compose.animation.core.tween(260, easing = ease), label = "railOpen")
@@ -300,7 +336,7 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
                 .fillMaxHeight()
                 .width(width)
                 .background(androidx.compose.ui.graphics.lerp(C.Bg, Color(0xFF050507), open))
-                .onFocusChanged { hasFocus = it.hasFocus }
+                .onFocusChanged { railFocus = it.hasFocus }
                 .verticalScroll(rememberScrollState())   // short screens (phones) can still reach every item
                 .padding(vertical = 20.dp, horizontal = 14.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -326,7 +362,7 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
                         Icon(
                             item.icon, item.label,
                             tint = when { focused -> Color.Black; isSel -> Color.White; else -> C.TextDim },
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                     androidx.compose.animation.AnimatedVisibility(
@@ -367,22 +403,25 @@ fun RoundIconButton(icon: ImageVector, description: String, modifier: Modifier =
 
 /** Round photo + name + role, used in t("Cast & crew"). */
 @Composable
-fun PersonCard(person: com.cinematv.app.data.model.Person, onClick: () -> Unit) {
+fun PersonCard(person: com.cinematv.app.data.model.Person, focusKey: String? = null, onClick: () -> Unit) {
     Column(Modifier.width(112.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(96.dp)
-                .tvFocusable(shape = RoundedCornerShape(50), focusedScale = 1.1f, onClick = onClick)
+                .restoreFocus(focusKey)
+                .tvFocusable(shape = RoundedCornerShape(50), focusedScale = 1.1f, onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() })
                 .background(C.SurfaceHi, RoundedCornerShape(50)),
             contentAlignment = Alignment.Center,
         ) {
             Text(person.name.take(1).uppercase(), color = C.TextDim, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-            if (!person.image.isNullOrBlank()) AsyncImage(
+            var failed by remember(person.image) { mutableStateOf(false) }
+            if (!person.image.isNullOrBlank() && !failed) AsyncImage(
                 model = person.image, contentDescription = person.name, contentScale = ContentScale.Crop,
+                onError = { failed = true },
                 modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(50)),
             )
         }
         Spacer(Modifier.height(8.dp))
         Text(person.name, style = MaterialTheme.typography.labelMedium.copy(color = C.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(com.cinematv.app.ui.t(person.role), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(person.role.takeIf { it.isNotBlank() }?.let { com.cinematv.app.ui.t(it) } ?: " ", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

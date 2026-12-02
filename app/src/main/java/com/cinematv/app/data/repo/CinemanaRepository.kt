@@ -4,6 +4,9 @@ import com.cinematv.app.data.model.*
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** id = the list id the official app uses for "See all" (first item's list_id, falling back to groupsID). */
 data class Row(val id: String, val title: String, val items: List<Video>, val pageable: Boolean = false, val wide: Boolean = false)
@@ -15,11 +18,15 @@ class CinemanaRepository(
     private val net: Network,
     private val stores: Stores,
     private val auth: AuthRepository,
+    private val cacheDir: java.io.File? = null,
 ) {
+    private val gson = com.google.gson.Gson()
     private val api get() = net.cinemana
     private suspend fun level() = stores.currentSettings().parentalLevel
 
-    private val infoCache = HashMap<String, Video>()
+    private val infoCache = java.util.concurrent.ConcurrentHashMap<String, Video>()
+    private val episodesCache = java.util.concurrent.ConcurrentHashMap<String, List<Video>>()
+    private val similarCache = java.util.concurrent.ConcurrentHashMap<String, List<Video>>()
     /** Items shown in each home row, so "See all" is never empty even if the server returns nothing. */
     private val rowItems = HashMap<String, List<Video>>()
 
@@ -40,7 +47,29 @@ class CinemanaRepository(
             }
         }
         if (rows.isEmpty()) throw IllegalStateException("Couldn't load Cinemana. Check your connection (the service is only reachable from some networks).")
+        saveHomeCache(s.contentLang + "_" + s.parentalLevel, rows)
         rows
+    }
+
+    // ---------------- saved copy of Home: shown instantly on the next launch ----------------
+    private val rowListType = object : com.google.gson.reflect.TypeToken<List<Row>>() {}.type
+    private fun homeFile(key: String) = cacheDir?.resolve("home_$key.json")
+
+    private fun saveHomeCache(key: String, rows: List<Row>) {
+        runCatching { homeFile(key)?.writeText(gson.toJson(rows)) }
+    }
+
+    /** The Home rows from last time (null if none / unreadable). */
+    suspend fun cachedHome(): List<Row>? {
+        val s = stores.currentSettings()
+        return runCatching {
+            val f = homeFile(s.contentLang + "_" + s.parentalLevel) ?: return null
+            if (!f.exists()) return null
+            gson.fromJson<List<Row>>(f.readText(), rowListType)
+                ?.filter { it.title != null && it.items != null }
+                ?.takeIf { it.isNotEmpty() }
+                ?.also { list -> list.forEach { r -> if (r.id.isNotBlank()) rowItems[r.id] = r.items } }
+        }.getOrNull()
     }
 
     /**
@@ -135,11 +164,25 @@ class CinemanaRepository(
         return api.videoInfo(id).also { infoCache[id] = it }
     }
 
-    /** All episodes of a series, sorted by season / episode. */
-    suspend fun episodes(rootId: String): List<Video> =
-        api.seasons(rootId)
+    fun cachedInfo(id: String): Video? = infoCache[id]
+    fun cachedEpisodes(rootId: String): List<Video>? = episodesCache[rootId]
+
+    /** All episodes of a series, sorted by season / episode (kept for a few minutes). */
+    suspend fun episodes(rootId: String, force: Boolean = false): List<Video> {
+        if (!force) episodesCache[rootId]?.let { return it }
+        return api.seasons(rootId)
             .filter { !it.nb.isNullOrBlank() }
             .sortedWith(compareBy({ it.seasonNo }, { it.episodeNo }))
+            .also { if (it.isNotEmpty()) episodesCache[rootId] = it }
+    }
+
+    /** Warm everything a show page needs while its card is highlighted. */
+    suspend fun prefetchDetails(id: String, isSeries: Boolean) = coroutineScope {
+        val v = async { runCatching { info(id) }.getOrNull() }
+        val eps = if (isSeries) async { runCatching { episodes(id) } } else null
+        val w = async { runCatching { watchedServer() } }
+        v.await(); eps?.await(); w.await()
+    }
 
     /** Streams for a video, best quality first. */
     suspend fun streams(id: String): List<TranscodedFile> =
@@ -147,6 +190,31 @@ class CinemanaRepository(
 
     // ---------------- user lists (server side) ----------------
     private fun userId(): String? = stores.cachedSession?.userId?.takeIf { it.isNotBlank() }
+
+    // Server lists are kept for a few minutes so show pages don't re-download them every time.
+    private data class Cached(val items: List<Video>, val at: Long, val pages: Int)
+    private val listCache = java.util.concurrent.ConcurrentHashMap<String, Cached>()
+    private val listLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+
+    /** Same as [userList] but reuses a recent copy (fresh = newer than [maxAgeMs]). */
+    suspend fun userListCached(kind: UserListKind, maxPages: Int, maxAgeMs: Long = 3 * 60_000L): List<Video> {
+        val uid = userId() ?: return emptyList()
+        val key = uid + ":" + kind.code
+        val lock = listLocks.getOrPut(key) { Mutex() }
+        return lock.withLock {
+            val c = listCache[key]
+            if (c != null && c.pages >= maxPages && System.currentTimeMillis() - c.at < maxAgeMs) return@withLock c.items
+            userList(kind, maxPages).also { listCache[key] = Cached(it, System.currentTimeMillis(), maxPages) }
+        }
+    }
+
+    /** The server's watch history (25 pages), cached. */
+    suspend fun watchedServer(): List<Video> = userListCached(UserListKind.WATCHED, 25)
+
+    fun cachedList(kind: UserListKind): List<Video>? =
+        userId()?.let { listCache[it + ":" + kind.code]?.items }
+
+    private fun invalidate(kind: UserListKind) { userId()?.let { listCache.remove(it + ":" + kind.code) } }
 
     suspend fun userList(kind: UserListKind, maxPages: Int = 5): List<Video> {
         val uid = userId() ?: return emptyList()
@@ -163,12 +231,12 @@ class CinemanaRepository(
 
     suspend fun addTo(kind: UserListKind, videoId: String): Boolean {
         val uid = userId() ?: return false
-        return runCatching { api.addToList(uid, videoId, kind.code); true }.getOrDefault(false)
+        return runCatching { api.addToList(uid, videoId, kind.code); true }.getOrDefault(false).also { if (it) invalidate(kind) }
     }
 
     suspend fun removeFrom(kind: UserListKind, videoId: String): Boolean {
         val uid = userId() ?: return false
-        return runCatching { api.removeFromList(uid, videoId, kind.code); true }.getOrDefault(false)
+        return runCatching { api.removeFromList(uid, videoId, kind.code); true }.getOrDefault(false).also { if (it) invalidate(kind) }
     }
 
     suspend fun isInList(kind: UserListKind, videoId: String): Boolean =
@@ -180,7 +248,7 @@ class CinemanaRepository(
      * played here; the rest follow in the server's order. Works even if the server log failed.
      */
     suspend fun watchHistory(): List<WatchedItem> {
-        val server = if (userId() != null) userList(UserListKind.WATCHED, maxPages = 25) else emptyList()
+        val server = if (userId() != null) watchedServer() else emptyList()
         val log = stores.historyLog.first()
         val progress = stores.progress.first().filterValues { !it.upNext && it.durationMs > 0 }
         val byId = server.associateBy { it.id }
@@ -213,7 +281,7 @@ class CinemanaRepository(
         repeat(6) {
             val ok = try { api.addToList(uid, videoId, UserListKind.WATCHED.code); true }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }
-            if (ok) return
+            if (ok) { invalidate(UserListKind.WATCHED); return }
             kotlinx.coroutines.delay(wait); wait = (wait * 2).coerceAtMost(60_000)
         }
     }
@@ -221,13 +289,120 @@ class CinemanaRepository(
     // ---------------- people & recommendations ----------------
     suspend fun person(id: String): StaffPage = api.staff(id, level())
 
-    /** Shabakaty's own recommendations; empty (row hidden) unless there are at least 3 real titles. */
-    suspend fun similar(v: Video): List<Video> {
-        val id = v.showId
-        val list = safe {
-            net.cinemana.recommendations(Endpoints.RECOMMEND, RecommendationsRequest(id, v.enTitle.orEmpty())).recommendations.orEmpty()
-        }.filter { !it.nb.isNullOrBlank() && it.id != id && it.showId != id }.distinctBy { it.showId }
-        return if (list.size >= 3) list.take(20) else emptyList()
+    /**
+     * "More like this". Candidates come from four places — Shabakaty's own recommendations, the
+     * same franchise, the same director, and top-rated titles in the same genres — then each one is
+     * scored. A title must share at least one genre and be the same type (series with series,
+     * movies with movies); sequels of the same franchise always qualify. Things already watched are
+     * left out. Fewer than 3 good matches → empty (the row is hidden).
+     */
+    suspend fun similar(v: Video, limit: Int = 20): List<Video> {
+        val showId = v.showId
+        similarCache[showId]?.let { return it.take(limit) }
+        val src = if (v.id == showId) v else runCatching { info(showId) }.getOrDefault(v)
+        val result = withTimeoutOrNull(20_000) { buildSimilar(src) } ?: return emptyList()
+        if (result.isNotEmpty()) similarCache[showId] = result
+        return result.take(limit)
+    }
+
+    private suspend fun buildSimilar(src: Video): List<Video> = coroutineScope {
+        val lvl = level()
+        val srcId = src.showId
+        val series = src.isSeries
+        val type = if (series) "series" else "movies"
+        val years = "1900," + (java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) + 1)
+        val srcGenres = src.genres.map { it.lowercase() }.toSet()
+        val core = franchiseCore(src.title(false))
+
+        val shabakaty = async {
+            safe {
+                net.cinemana.recommendations(Endpoints.RECOMMEND, RecommendationsRequest(srcId, src.enTitle.orEmpty())).recommendations.orEmpty()
+            }
+        }
+        val franchise = async {
+            if (core.length < 4) emptyList() else safe { api.search(core, null, type, years, 0, lvl) }
+                .filter { franchiseCore(it.title(false)) == core }
+        }
+        val director = async {
+            src.directors.mapNotNull { it.id }.take(2).flatMap { id -> safe { listOf(api.staff(id, lvl)) }.flatMap { it.items.orEmpty() } }
+        }
+        val byGenre = async {
+            src.genreIds.take(2).map { g -> async { safe { api.search(null, null, type, years, 0, lvl, g) } } }.flatMap { it.await() }
+        }
+        val watched = async {
+            val server = runCatching { watchedServer() }.getOrDefault(emptyList()).map { it.showId }
+            val local = runCatching { stores.historyLog.first().keys }.getOrDefault(emptySet())
+            (server + local).toHashSet()
+        }
+
+        val fromShabakaty = shabakaty.await().map { it.showId }.toHashSet()
+        val fromFranchise = franchise.await().map { it.showId }.toHashSet()
+        val fromDirector = director.await().map { it.showId }.toHashSet()
+        val genreList = byGenre.await()
+        val fromGenre = genreList.map { it.showId }.toHashSet()
+        val seen = watched.await()
+
+        val candidates = (franchise.await() + shabakaty.await() + director.await() + genreList)
+            .filter { !it.nb.isNullOrBlank() && it.showId != srcId && it.id != srcId }
+            .distinctBy { it.showId }
+            .filter { it.showId !in seen && it.id !in seen }
+            .take(60)
+
+        // Candidates without genre information get their details (in parallel, cached, capped).
+        val needInfo = candidates.filter { (it.genres.isEmpty() && it.showId !in fromGenre) || it.id != it.showId }.take(24)
+        val filled = needInfo.map { c -> async { c.showId to runCatching { info(c.showId) }.getOrNull() } }
+            .associate { it.await() }
+        val full = candidates.map { c -> filled[c.showId] ?: c }.filter { it.id == it.showId }   // shows, not single episodes
+
+        val srcYear = src.year?.toIntOrNull()
+        val srcActors = src.cast.filter { it.role == "Actor" }.map { it.name.lowercase() }.toSet()
+        val srcDirectors = src.directors.map { it.name.lowercase() }.toSet()
+
+        full.mapNotNull { c ->
+            val isFranchise = c.showId in fromFranchise
+            val sameType = c.isSeries == series || (series && c.isEpisode)
+            if (!isFranchise && !sameType) return@mapNotNull null
+            val g = c.genres.map { it.lowercase() }.toSet()
+            val shared = if (c.showId in fromGenre && g.isEmpty()) 1 else g.intersect(srcGenres).size
+            if (!isFranchise && srcGenres.isNotEmpty() && shared == 0) return@mapNotNull null
+            var score = 0.0
+            if (srcGenres.isNotEmpty()) score += 4.0 * shared / srcGenres.size
+            if (isFranchise) score += 6.0
+            val sameDirector = c.showId in fromDirector || c.directors.any { it.name.lowercase() in srcDirectors }
+            if (sameDirector) score += 2.0
+            if (c.showId in fromShabakaty) score += 1.5
+            score += (c.stars?.toDoubleOrNull() ?: 0.0) / 10.0 * 1.5
+            val y = c.year?.toIntOrNull()
+            if (srcYear != null && y != null) {
+                val d = kotlin.math.abs(srcYear - y)
+                score += when { d <= 5 -> 1.0; d <= 10 -> 0.5; d > 25 -> -1.0; else -> 0.0 }
+            }
+            val sharedActors = c.cast.count { it.role == "Actor" && it.name.lowercase() in srcActors }
+            score += minOf(sharedActors * 0.5, 1.5)
+            c to score
+        }.sortedByDescending { it.second }.map { it.first }.let { if (it.size >= 3) it.take(20) else emptyList() }
+    }
+
+    /** "The Conjuring 2: …" → "conjuring". Only exact core matches count as the same franchise. */
+    private fun franchiseCore(title: String): String {
+        var t = title.lowercase().trim()
+        t = t.substringBefore(':').substringBefore(" - ").trim()
+        t = t.removePrefix("the ").trim()
+        t = t.replace(Regex("""\b(part|chapter|season|vol\.?|volume)\s*\w+$"""), "").trim()
+        t = t.replace(Regex("""\s+(\d+|[ivx]+)$"""), "").trim()
+        return t
+    }
+
+    /** "Because you watched …" rows for Home: up to two recent titles with at least 3 good matches. */
+    suspend fun becauseYouWatched(history: List<WatchedItem>): List<Pair<Video, List<Video>>> {
+        val out = mutableListOf<Pair<Video, List<Video>>>()
+        for (item in history.distinctBy { it.showId }.take(4)) {
+            if (out.size >= 2) break
+            val show = runCatching { info(item.showId) }.getOrNull() ?: continue
+            val recs = runCatching { similar(show, 15) }.getOrDefault(emptyList())
+            if (recs.size >= 3) out += show to recs
+        }
+        return out
     }
 
     // ---------------- new season / new episode alerts ----------------

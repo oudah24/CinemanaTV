@@ -67,9 +67,30 @@ class Network(private val stores: Stores, private val refresher: suspend () -> B
         else response.request.newBuilder().header("authorization", after).build()
     }
 
+    /**
+     * Fire TV Wi-Fi drops for a moment now and then: reads (GET, and the history list) are retried
+     * twice with a short pause before an error is shown. Writes are never repeated.
+     */
+    private val retry = Interceptor { chain ->
+        val req = chain.request()
+        val safeToRepeat = req.method == "GET" || req.url.encodedPath.endsWith("/history/")
+        var attempt = 0
+        while (true) {
+            try {
+                return@Interceptor chain.proceed(req)
+            } catch (e: java.io.IOException) {
+                if (!safeToRepeat || attempt >= 2 || chain.call().isCanceled()) throw e
+                try { Thread.sleep(if (attempt == 0) 600L else 1_600L) } catch (_: InterruptedException) { throw e }
+                attempt++
+            }
+        }
+        throw IllegalStateException("unreachable")
+    }
+
     val okHttp: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
+        .addInterceptor(retry)
         .addInterceptor(headers)
         .authenticator(authenticator)
         .build()

@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -51,7 +52,7 @@ fun PersonScreen(personId: String, name: String, openDetails: (String) -> Unit) 
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         when (val s = st) {
-            is Load.Loading -> Loading()
+            is Load.Loading -> Box(Modifier.padding(start = 48.dp, top = 120.dp)) { com.cinematv.app.ui.components.SkeletonGrid() }
             is Load.Err -> ErrorState(s.message) { vm.load() }
             is Load.Ok -> {
                 val p = s.data
@@ -66,23 +67,34 @@ fun PersonScreen(personId: String, name: String, openDetails: (String) -> Unit) 
                     header = {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 24.dp, bottom = 12.dp)) {
                             val img = p.imgMediumThumbObjUrl?.takeIf { it.isNotBlank() } ?: p.imgObjUrl?.takeIf { it.isNotBlank() }
-                            if (img != null) {
-                                AsyncImage(
-                                    img, null, contentScale = ContentScale.Crop,
-                                    modifier = Modifier.size(88.dp).clip(RoundedCornerShape(50)).background(C.SurfaceHi),
+                            val shownName = p.title?.takeIf { it.isNotBlank() } ?: name
+                            // The initial shows when there's no photo (or while it loads / if it fails).
+                            Box(
+                                Modifier.size(88.dp).clip(RoundedCornerShape(50)).background(C.SurfaceHi),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    shownName.take(1).uppercase(), color = C.TextDim, fontSize = 34.sp,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                                 )
-                                Spacer(Modifier.width(20.dp))
+                                var failed by remember(img) { mutableStateOf(false) }
+                                if (img != null && !failed) AsyncImage(
+                                    img, null, contentScale = ContentScale.Crop, onError = { failed = true },
+                                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(50)),
+                                )
                             }
+                            Spacer(Modifier.width(20.dp))
                             Column {
                                 Text(p.title?.takeIf { it.isNotBlank() } ?: name, style = MaterialTheme.typography.headlineSmall)
                                 Text(
-                                    listOfNotNull(p.role?.takeIf { it.isNotBlank() }?.let { t(it) }, "${items.size} " + t("titles")).joinToString("  ·  "),
+                                    listOfNotNull(com.cinematv.app.data.model.roleLabel(p.role)?.let { t(it) }, "${items.size} " + t("titles")).joinToString("  ·  "),
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                             }
                         }
                     },
                     footer = if (items.isEmpty()) emptyFooter else null,
+                    focusKeyPrefix = "person/$personId|grid",
                 )
             }
         }

@@ -13,6 +13,26 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
   **Skip intro** (uses Cinemana's own intro timings), **Next episode** countdown + autoplay, media-remote keys.
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.3
+- Back returns the highlight to the exact poster you opened, on every screen.
+- Show pages open instantly (details load while a poster is highlighted) and open on the right episode from History / Recently watched. Play never points at the wrong episode.
+- History "All" shows one card per show. Cast shows Director / Actor. Posters without an image show the title.
+- Smarter "More like this" (Shabakaty + franchise + director + genre, scored, already-watched removed) and "Because you watched…" rows on Home.
+- Home appears instantly from the last saved copy; loading placeholders everywhere; automatic retry on network drops.
+- New two-pane Settings with a cleaner Home rows editor and a live subtitle preview.
+
+## New in 1.2
+- Collections ("4K …" rows): real titles under every poster, working "See all" on every row.
+- Player: focus stays where you are, seeking works while paused, Play/Pause shows your choice (with a
+  spinner while loading), one press of OK = pause, "Resume or start over?", "Are you still watching?",
+  speed, audio tracks (when a file has several), auto-skip intros (off by default), remembers subtitle
+  and quality per show, screen stays on only while playing.
+- History: newest first, All / Movies / Series (one card per show), works offline; plays are logged
+  reliably. Recently watched on Home shows one card per show.
+- New season / new episode alerts at the front of Continue watching.
+- Cast & crew with actor pages, "More like this" (Shabakaty's recommendations).
+- Home rows: hide / reorder. Arabic interface. Built-in updates from this repo's Releases.
+
 ## Remote controls in the player
 | Key | Controls hidden | Controls shown |
 |---|---|---|
@@ -28,7 +48,9 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
 
 **Command line:** `./gradlew assembleRelease` (JDK 17 + Android SDK 34). APK: `app/build/outputs/apk/release/`.
 
-The release build is signed with the debug key so it installs directly. Sideload with
+Every build is signed with the project's own key (`app/cinematv.keystore`), so new versions install
+over old ones. Each GitHub build is also published as a Release, which the app's built-in updater
+reads (the repository must be public for that). Sideload with
 `adb install app-release.apk` or a file manager / "Send Files to TV".
 
 ## How it talks to Cinemana

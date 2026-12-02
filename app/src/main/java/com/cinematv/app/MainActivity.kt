@@ -4,6 +4,11 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -69,7 +74,14 @@ class MainActivity : ComponentActivity() {
                     ) {
                         val nav = rememberNavController()
                         val openPerson: (String, String) -> Unit = { id, name -> nav.navigate(Routes.person(id, name)) }
-                        NavHost(nav, startDestination = if (app.auth.isLoggedIn) Routes.MAIN else Routes.LOGIN) {
+                        NavHost(
+                            nav, startDestination = if (app.auth.isLoggedIn) Routes.MAIN else Routes.LOGIN,
+                            // Pages open with a gentle zoom + fade, and close the same way in reverse.
+                            enterTransition = { fadeIn(tween(240)) + scaleIn(tween(260), initialScale = 0.96f) },
+                            exitTransition = { fadeOut(tween(180)) },
+                            popEnterTransition = { fadeIn(tween(220)) },
+                            popExitTransition = { fadeOut(tween(180)) + scaleOut(tween(220), targetScale = 0.97f) },
+                        ) {
                             composable(Routes.LOGIN) {
                                 LoginScreen(onDone = {
                                     nav.navigate(Routes.MAIN) { popUpTo(nav.graph.id) { inclusive = true } }
@@ -92,11 +104,15 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                             composable(
-                                "details/{id}",
-                                arguments = listOf(navArgument("id") { type = NavType.StringType }),
+                                "details/{id}?last={last}",
+                                arguments = listOf(
+                                    navArgument("id") { type = NavType.StringType },
+                                    navArgument("last") { type = NavType.StringType; nullable = true; defaultValue = null },
+                                ),
                             ) { e ->
                                 DetailsScreen(
                                     id = e.arguments?.getString("id").orEmpty(),
+                                    lastHint = e.arguments?.getString("last"),
                                     play = { id, start -> nav.navigate(Routes.player(id, start)) },
                                     openDetails = { nav.navigate(Routes.details(it)) },
                                     openPerson = openPerson,

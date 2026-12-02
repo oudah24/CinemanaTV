@@ -174,14 +174,15 @@ fun HomeSection(
     val vm: HomeViewModel = viewModel()
     val rows by vm.rows.collectAsStateWithLifecycle()
     val history by vm.history.collectAsStateWithLifecycle()
+    val because by vm.because.collectAsStateWithLifecycle()
     val progress by appState.progress.collectAsStateWithLifecycle()
     val settings by appState.settings.collectAsStateWithLifecycle()
     val ar = settings.preferArabicTitles
     LaunchedEffect(settings.parentalLevel, settings.contentLang) { vm.onSettings(settings.parentalLevel + "|" + settings.contentLang) }
 
     when (val r = rows) {
-        is Load.Loading -> Loading()
-        is Load.Err -> ErrorState(r.message) { vm.load() }
+        is Load.Loading -> SkeletonRows(3, Modifier.padding(top = 220.dp), wideFirst = true)
+        is Load.Err -> ErrorState(r.message) { vm.load(reset = true) }
         is Load.Ok -> {
             LaunchedEffect(Unit) { vm.refreshHistory() }
             val featured = remember(r.data) { r.data.firstOrNull { it.wide }?.items.orEmpty().distinctBy { it.id } }
@@ -221,7 +222,8 @@ fun HomeSection(
             }
 
             // initial focus
-            LaunchedEffect(Unit) { delay(80); runCatching { playFocus.requestFocus() } }
+            // (unless Back is returning to a card: then that card gets the highlight)
+            LaunchedEffect(Unit) { if (!FocusRestore.pendingFor("home")) { delay(80); runCatching { playFocus.requestFocus() } } }
 
             // carousel: auto-advance every 8s while the big hero is showing; any manual move restarts the timer
             LaunchedEffect(collapsed, featuredIndex, featured) {
@@ -244,24 +246,35 @@ fun HomeSection(
             // (key, row) in the default order; the user's order and hidden rows (Settings → Home rows) apply on top.
             val allRows = buildList<Pair<String, @Composable () -> Unit>> {
                 if (continueWatching.isNotEmpty()) add(homeRow(HOME_CONTINUE) {
-                    ContinueRow(continueWatching, badges, onFocus = { e -> hero = videoFromProgress(e) }) { playViaDetails(it.seriesId ?: it.videoId, it.videoId) }
+                    ContinueRow(continueWatching, badges, onFocus = { e -> hero = videoFromProgress(e) }) {
+                        playViaDetails(showWithHint(it.seriesId ?: it.videoId, it.videoId.takeIf { _ -> it.seriesId != null }), it.videoId)
+                    }
                 })
                 if (history.isNotEmpty()) add(homeRow(HOME_RECENT) {
                     MediaRow(
                         t("Recently watched"), history.map { it.video }, ar, { progress[it]?.fraction },
                         onFocus = { hero = it },
-                        // a show opens its page with the next episode ready
-                        onClick = { openDetails(it.showId) }, showEpisode = true,
+                        // a show opens its page already knowing the last episode watched
+                        onClick = { openDetails(showWithHint(it.showId, it.id)) }, showEpisode = true,
+                        focusKeyPrefix = "home|recent",
                     )
                 })
+                because.forEachIndexed { i, (show, recs) ->
+                    add(homeRow(if (i == 0) HOME_BYW1 else HOME_BYW2) {
+                        MediaRow(
+                            t("Because you watched") + " " + show.title(ar), recs, ar, { progress[it]?.fraction },
+                            onFocus = { hero = it }, onClick = { openDetails(it.id) }, focusKeyPrefix = "home|byw$i",
+                        )
+                    })
+                }
                 r.data.forEach { row ->
                     add(homeRow(row.title) {
                         val seeAll: (@Composable () -> Unit)? =
-                            if (row.pageable && row.id.isNotBlank()) ({ SeeAllCard { openGroup(row.id, row.title) } }) else null
+                            if (row.pageable && row.id.isNotBlank()) ({ SeeAllCard("home|seeall:${row.title}") { openGroup(row.id, row.title) } }) else null
                         MediaRow(
                             if (row.wide) t("Featured") else row.title, row.items, ar, { progress[it]?.fraction },
                             onFocus = { hero = it }, onClick = { openDetails(it.id) },
-                            trailing = seeAll, wide = row.wide,
+                            trailing = seeAll, wide = row.wide, focusKeyPrefix = "home|row:${row.title}",
                         )
                     })
                 }
@@ -339,6 +352,8 @@ private fun homeRow(key: String, content: @Composable () -> Unit): Pair<String, 
 
 const val HOME_CONTINUE = "Continue watching"
 const val HOME_RECENT = "Recently watched"
+const val HOME_BYW1 = "Because you watched (1)"
+const val HOME_BYW2 = "Because you watched (2)"
 
 private fun videoFromProgress(e: ProgressEntry) = Video(nb = e.videoId, enTitle = e.title, imgObjUrl = e.image)
 
@@ -470,7 +485,8 @@ fun ContinueRow(
                 WideCard(
                     e.title, sub, e.image, if (e.upNext) 0f else e.fraction,
                     badge = badge ?: if (e.upNext) t("NEXT") else null,
-                    onFocus = { onFocus(e) }, onClick = { onClick(e) },
+                    focusKey = "home|continue/${e.videoId}",
+                    onFocus = { Prefetch.onFocus(e.seriesId ?: e.videoId, e.seriesId != null); onFocus(e) }, onClick = { onClick(e) },
                 )
             }
         }
@@ -483,9 +499,10 @@ private fun remaining(e: ProgressEntry): String {
 }
 
 @Composable
-fun SeeAllCard(onClick: () -> Unit) {
+fun SeeAllCard(focusKey: String? = null, onClick: () -> Unit) {
     Box(
-        Modifier.width(150.dp).aspectRatio(2f / 3f).tvFocusable(onClick = onClick).background(C.SurfaceHi),
+        Modifier.width(150.dp).aspectRatio(2f / 3f).restoreFocus(focusKey)
+            .tvFocusable(onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() }).background(C.SurfaceHi),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {

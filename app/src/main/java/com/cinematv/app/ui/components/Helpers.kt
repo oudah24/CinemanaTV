@@ -1,0 +1,139 @@
+package com.cinematv.app.ui.components
+
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.cinematv.app.CinemaApp
+import com.cinematv.app.data.model.Video
+import com.cinematv.app.ui.theme.C
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Remembers which card opened a page, so Back puts the highlight on that exact card again.
+ * Keys look like "<screen>|<row>/<item>"; each screen keeps its own entry, so nested pages
+ * (Home → show → similar show) each return to the right card.
+ */
+object FocusRestore {
+    private val targets = HashMap<String, String>()   // screen -> full key
+    /** While a card is being re-highlighted, the side menu stays closed (no flash of the menu). */
+    var restoring by mutableStateOf(false)
+        internal set
+
+    private fun screenOf(key: String) = key.substringBefore('|')
+
+    fun save(key: String) { targets[screenOf(key)] = key }
+    fun pendingFor(screen: String): Boolean = targets.containsKey(screen)
+    fun isTarget(key: String): Boolean = targets[screenOf(key)] == key
+    fun clear(key: String) { if (targets[screenOf(key)] == key) targets.remove(screenOf(key)) }
+    fun clearScreen(screen: String) { targets.remove(screen) }
+}
+
+/**
+ * Attaches focus memory to a card. When the screen is shown again after Back, the card that was
+ * pressed asks for focus. Pass the same [key] to [FocusRestore.save] when the card is clicked.
+ */
+@Composable
+fun Modifier.restoreFocus(key: String?): Modifier {
+    if (key == null) return this
+    val requester = remember { FocusRequester() }
+    // Decided once, when the card is (re)created: a card that is already on screen when it is
+    // clicked never grabs focus back before the next page opens.
+    val shouldRestore = remember { FocusRestore.isTarget(key) }
+    if (shouldRestore) LaunchedEffect(Unit) {
+        FocusRestore.restoring = true
+        try {
+            repeat(12) {
+                delay(50)
+                if (runCatching { requester.requestFocus() }.isSuccess) {
+                    delay(60)
+                    FocusRestore.clear(key)
+                    return@LaunchedEffect
+                }
+            }
+            FocusRestore.clear(key)
+        } finally {
+            FocusRestore.restoring = false
+        }
+    }
+    return this.focusRequester(requester)
+}
+
+/**
+ * Loads a title's details in the background while its card stays highlighted (after a short
+ * pause, so fast scrolling costs nothing). Opening the page is then usually instant.
+ */
+object Prefetch {
+    private var job: Job? = null
+    private val done = LinkedHashSet<String>()
+
+    fun onFocus(detailsId: String?, isSeries: Boolean) {
+        val id = detailsId?.takeIf { it.isNotBlank() } ?: return
+        job?.cancel()
+        if (id in done) return
+        val app = CinemaApp.instance
+        job = app.appScope.launch {
+            delay(550)
+            runCatching { app.repo.prefetchDetails(id, isSeries) }
+            done += id
+            if (done.size > 300) done.remove(done.first())
+        }
+    }
+
+    fun onFocus(v: Video) = onFocus(v.showId, v.isSeries || v.isEpisode)
+}
+
+/** Grey placeholder block that gently pulses while content loads. */
+@Composable
+fun Skeleton(modifier: Modifier, radius: Dp = 10.dp) {
+    val pulse = rememberInfiniteTransition(label = "skeleton")
+    val a by pulse.animateFloat(0.45f, 0.9f, infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "skA")
+    Box(modifier.graphicsLayer { alpha = a }.background(C.SurfaceHi, RoundedCornerShape(radius)))
+}
+
+/** Placeholder rows of poster cards (Home, show pages). */
+@Composable
+fun SkeletonRows(rows: Int = 3, modifier: Modifier = Modifier, wideFirst: Boolean = false) {
+    Column(modifier.fillMaxWidth().clipToBounds().padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
+        repeat(rows) { r ->
+            Column(Modifier.padding(start = 48.dp)) {
+                Skeleton(Modifier.width(200.dp).height(22.dp), 6.dp)
+                Spacer(Modifier.height(14.dp))
+                Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    val wide = wideFirst && r == 0
+                    repeat(if (wide) 5 else 8) {
+                        if (wide) Skeleton(Modifier.width(260.dp).aspectRatio(16f / 9f))
+                        else Skeleton(Modifier.width(150.dp).aspectRatio(2f / 3f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Placeholder grid of posters (Movies, Series, History, lists). */
+@Composable
+fun SkeletonGrid(rows: Int = 2) {
+    Column(Modifier.fillMaxWidth().clipToBounds().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        repeat(rows) {
+            Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                repeat(7) { Skeleton(Modifier.width(150.dp).aspectRatio(2f / 3f)) }
+            }
+        }
+    }
+}
