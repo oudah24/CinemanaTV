@@ -47,18 +47,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.cinematv.app.data.repo.AppSettings
 import com.cinematv.app.ui.t
+import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.C
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** A list of choices shown in the side panel. */
-private class Picker(
-    val title: String,
-    val options: List<Pair<String, String>>,   // value -> label
-    val selected: String,
-    val onPick: (String) -> Unit,
-)
-
 private data class SettingsCategory(val key: String, val label: String, val icon: ImageVector)
 
 private val categories = listOf(
@@ -85,14 +79,6 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
 
     // Always opens with the highlight on the first category.
     LaunchedEffect(Unit) { delay(60); runCatching { requesters.getValue(cat).requestFocus() } }
-    androidx.activity.compose.BackHandler(enabled = picker != null) { picker = null }
-    // When the choice panel closes, the highlight goes back to the row that opened it.
-    var wasOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(picker) {
-        if (picker != null) wasOpen = true
-        else if (wasOpen) { wasOpen = false; delay(60); runCatching { SettingsFocus.last?.requestFocus() } }
-    }
-
     Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize().padding(top = 32.dp)) {
             // ---------- categories ----------
@@ -135,24 +121,8 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
                 }
             }
         }
-        // ---------- choice panel ----------
-        AnimatedVisibility(
-            visible = picker != null,
-            enter = fadeIn(tween(160)),
-            exit = fadeOut(tween(140)),
-        ) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
-        }
-        AnimatedVisibility(
-            visible = picker != null,
-            enter = slideInHorizontally(tween(220)) { it / 2 } + fadeIn(tween(220)),
-            exit = slideOutHorizontally(tween(160)) { it / 2 } + fadeOut(tween(160)),
-            modifier = Modifier.align(Alignment.CenterEnd),
-        ) {
-            var last by remember { mutableStateOf<Picker?>(null) }
-            picker?.let { last = it }
-            last?.let { p -> ChoicePanel(p) { v -> p.onPick(v); picker = null } }
-        }
+        // ---------- choice panel (shared side panel) ----------
+        PickerOverlay(picker) { picker = null }
     }
 }
 
@@ -177,109 +147,26 @@ private fun CategoryItem(c: SettingsCategory, selected: Boolean, modifier: Modif
     }
 }
 
-private object SettingsFocus { var last: FocusRequester? = null }
-
-/** One slim option row: name on the left, value (or a switch) on the right. */
-@Composable
-private fun SettingRow(
-    label: String,
-    modifier: Modifier = Modifier,
-    value: String? = null,
-    sub: String? = null,
-    switch: Boolean? = null,
-    chevron: Boolean = false,
-    onClick: (() -> Unit)? = null,
-) {
-    val source = remember { MutableInteractionSource() }
-    val focused by source.collectIsFocusedAsState()
-    val self = remember { FocusRequester() }
-    val bg by animateColorAsState(if (focused) Color.White else C.Surface, tween(140), label = "rowBg")
-    val fg = if (focused) Color.Black else C.Text
-    val dim = if (focused) Color.Black.copy(alpha = 0.65f) else C.TextDim
-    Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(bg)
-            .then(
-                if (onClick != null) Modifier.focusRequester(self)
-                    .clickable(interactionSource = source, indication = null) { SettingsFocus.last = self; onClick() }
-                else Modifier
-            )
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(label, color = fg, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            sub?.let { Text(it, color = dim, style = MaterialTheme.typography.bodyMedium, maxLines = 2) }
-        }
-        if (value != null) Text(value, color = dim, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
-        if (switch != null) Switch(switch, focused)
-        if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = dim, modifier = Modifier.padding(start = 6.dp).size(22.dp))
-    }
-}
-
-@Composable
-private fun Switch(on: Boolean, focused: Boolean) {
-    val track by animateColorAsState(if (on) C.Accent else if (focused) Color(0xFFBDBDC4) else C.SurfaceHi, tween(160), label = "track")
-    val offset by androidx.compose.animation.core.animateDpAsState(if (on) 20.dp else 0.dp, tween(160), label = "knob")
-    Box(Modifier.width(46.dp).height(26.dp).clip(RoundedCornerShape(50)).background(track).padding(3.dp)) {
-        Box(Modifier.offset(x = offset).size(20.dp).clip(RoundedCornerShape(50)).background(Color.White))
-    }
-}
-
-@Composable
-private fun ChoicePanel(p: Picker, onPick: (String) -> Unit) {
-    val first = remember { FocusRequester() }
-    LaunchedEffect(p) { delay(40); runCatching { first.requestFocus() } }
-    Column(
-        Modifier.width(400.dp).fillMaxHeight().background(C.Surface).padding(horizontal = 24.dp, vertical = 40.dp),
-    ) {
-        Text(p.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 6.dp, bottom = 18.dp))
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            val start = p.options.indexOfFirst { it.first == p.selected }.coerceAtLeast(0)
-            p.options.forEachIndexed { i, (value, label) ->
-                val source = remember { MutableInteractionSource() }
-                val focused by source.collectIsFocusedAsState()
-                val fg = if (focused) Color.Black else C.Text
-                Row(
-                    Modifier.fillMaxWidth()
-                        .then(if (i == start) Modifier.focusRequester(first) else Modifier)
-                        .focusProperties {
-                            left = FocusRequester.Cancel; right = FocusRequester.Cancel
-                            if (i == 0) up = FocusRequester.Cancel
-                            if (i == p.options.lastIndex) down = FocusRequester.Cancel
-                        }
-                        .clip(RoundedCornerShape(10.dp)).background(if (focused) Color.White else Color.Transparent)
-                        .clickable(interactionSource = source, indication = null) { onPick(value) }
-                        .padding(horizontal = 16.dp, vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(label, color = fg, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    if (value == p.selected) Icon(Icons.Default.Check, null, tint = if (focused) Color.Black else C.Accent, modifier = Modifier.size(22.dp))
-                }
-            }
-        }
-    }
-}
-
 // ------------------------------------------------------------------ panes
 
 @Composable
 private fun AccountPane(name: String?, first: FocusRequester, rowMod: Modifier, signIn: () -> Unit, signOut: () -> Unit) {
     if (name != null) {
-        SettingRow(t("Signed in as"), value = name)
-        SettingRow(t("Sign out"), rowMod.focusRequester(first), chevron = true, onClick = signOut)
+        OptionRow(t("Signed in as"), value = name)
+        OptionRow(t("Sign out"), rowMod.focusRequester(first), chevron = true, onClick = signOut)
     } else {
-        SettingRow(t("Not signed in"), sub = t("Sign in to sync My List, Favourites and History with the website and phone app."))
-        SettingRow(t("Sign in"), rowMod.focusRequester(first), chevron = true, onClick = signIn)
+        OptionRow(t("Not signed in"), sub = t("Sign in to sync My List, Favourites and History with the website and phone app."))
+        OptionRow(t("Sign in"), rowMod.focusRequester(first), chevron = true, onClick = signIn)
     }
 }
 
 @Composable
 private fun PlaybackPane(s: AppSettings, first: FocusRequester, rowMod: Modifier, app: AppStateViewModel) {
-    SettingRow(
+    OptionRow(
         t("Autoplay next episode"), rowMod.focusRequester(first), switch = s.autoplayNext,
         sub = t("Starts the next episode when one ends"),
     ) { app.update { it.copy(autoplayNext = !it.autoplayNext) } }
-    SettingRow(
+    OptionRow(
         t("Skip intros automatically"), rowMod, switch = s.autoSkipIntro,
         sub = t("When off, a Skip intro button appears instead"),
     ) { app.update { it.copy(autoSkipIntro = !it.autoSkipIntro) } }
@@ -289,25 +176,25 @@ private fun PlaybackPane(s: AppSettings, first: FocusRequester, rowMod: Modifier
 private fun SubtitlesPane(s: AppSettings, first: FocusRequester, rowMod: Modifier, app: AppStateViewModel, open: (Picker) -> Unit) {
     SubtitlePreview(s)
     Spacer(Modifier.height(8.dp))
-    SettingRow(t("Subtitles"), rowMod.focusRequester(first), switch = s.subtitlesEnabled, sub = t("On by default")) {
+    OptionRow(t("Subtitles"), rowMod.focusRequester(first), switch = s.subtitlesEnabled, sub = t("On by default")) {
         app.update { it.copy(subtitlesEnabled = !it.subtitlesEnabled) }
     }
     val sizes = listOf(50, 60, 70, 80, 90, 100, 110, 120, 130, 140)
     val curSize = Math.round(s.subtitleScale * 100)
-    SettingRow(t("Text size"), rowMod, value = "$curSize%", chevron = true) {
+    OptionRow(t("Text size"), rowMod, value = "$curSize%", chevron = true) {
         open(Picker(t("Text size"), sizes.map { "$it" to "$it%" }, sizes.minBy { kotlin.math.abs(it - curSize) }.toString()) { v ->
             app.update { it.copy(subtitleScale = v.toInt() / 100f) }
         })
     }
     val bgs = listOf(0, 25, 50, 75, 100)
     val curBg = Math.round(s.subBgOpacity * 100)
-    SettingRow(t("Background"), rowMod, value = if (curBg <= 0) t("Off") else "$curBg%", chevron = true) {
+    OptionRow(t("Background"), rowMod, value = if (curBg <= 0) t("Off") else "$curBg%", chevron = true) {
         open(Picker(t("Background"), bgs.map { "$it" to if (it == 0) t("Off") else "$it%" }, bgs.minBy { kotlin.math.abs(it - curBg) }.toString()) { v ->
             app.update { it.copy(subBgOpacity = v.toInt() / 100f) }
         })
     }
     val colours = listOf("white" to t("White"), "yellow" to t("Yellow"), "cyan" to t("Cyan"))
-    SettingRow(t("Colour"), rowMod, value = colours.firstOrNull { it.first == s.subColor }?.second ?: t("White"), chevron = true) {
+    OptionRow(t("Colour"), rowMod, value = colours.firstOrNull { it.first == s.subColor }?.second ?: t("White"), chevron = true) {
         open(Picker(t("Colour"), colours, s.subColor) { v -> app.update { it.copy(subColor = v) } })
     }
     Text(
@@ -341,18 +228,18 @@ private fun SubtitlePreview(s: AppSettings) {
 @Composable
 private fun LanguagePane(s: AppSettings, first: FocusRequester, rowMod: Modifier, app: AppStateViewModel, open: (Picker) -> Unit) {
     val langs = listOf("en" to "English", "ar" to "العربية")
-    SettingRow(t("App language"), rowMod.focusRequester(first), value = if (s.arabicUi) "العربية" else "English", chevron = true) {
+    OptionRow(t("App language"), rowMod.focusRequester(first), value = if (s.arabicUi) "العربية" else "English", chevron = true) {
         open(Picker(t("App language"), langs, if (s.arabicUi) "ar" else "en") { v -> app.update { it.copy(arabicUi = v == "ar") } })
     }
     val titles = listOf("en" to t("English titles"), "ar" to t("Arabic titles"))
-    SettingRow(t("Titles"), rowMod, value = if (s.preferArabicTitles) t("Arabic titles") else t("English titles"), chevron = true) {
+    OptionRow(t("Titles"), rowMod, value = if (s.preferArabicTitles) t("Arabic titles") else t("English titles"), chevron = true) {
         open(Picker(t("Titles"), titles, if (s.preferArabicTitles) "ar" else "en") { v -> app.update { it.copy(preferArabicTitles = v == "ar") } })
     }
-    SettingRow(t("Home rows language"), rowMod, value = (langs.firstOrNull { it.first == s.contentLang } ?: langs[0]).second, chevron = true) {
+    OptionRow(t("Home rows language"), rowMod, value = (langs.firstOrNull { it.first == s.contentLang } ?: langs[0]).second, chevron = true) {
         open(Picker(t("Home rows language"), langs, s.contentLang) { v -> app.update { it.copy(contentLang = v) } })
     }
     val filters = listOf("0" to t("Default"), "1" to t("All"), "2" to t("Family"), "3" to t("Kids"))
-    SettingRow(t("Content filter"), rowMod, value = filters.firstOrNull { it.first == s.parentalLevel }?.second ?: t("Default"), chevron = true) {
+    OptionRow(t("Content filter"), rowMod, value = filters.firstOrNull { it.first == s.parentalLevel }?.second ?: t("Default"), chevron = true) {
         open(Picker(t("Content filter"), filters, s.parentalLevel) { v -> app.update { it.copy(parentalLevel = v) } })
     }
 }
@@ -360,8 +247,8 @@ private fun LanguagePane(s: AppSettings, first: FocusRequester, rowMod: Modifier
 @Composable
 private fun AboutPane(first: FocusRequester, rowMod: Modifier) {
     val scope = rememberCoroutineScope()
-    SettingRow(t("Version"), value = com.cinematv.app.BuildConfig.VERSION_NAME)
-    SettingRow(
+    OptionRow(t("Version"), value = com.cinematv.app.BuildConfig.VERSION_NAME)
+    OptionRow(
         if (UpdateUi.checking) t("Checking…") else t("Check for updates"), rowMod.focusRequester(first),
         sub = UpdateUi.lastResult, chevron = true,
     ) { if (!UpdateUi.checking) scope.launch { UpdateUi.check(manual = true) } }
@@ -408,7 +295,7 @@ private fun HomeRowsPane(s: AppSettings, first: FocusRequester, rowMod: Modifier
         )
     }
     Spacer(Modifier.height(10.dp))
-    SettingRow(t("Reset"), rowMod, sub = t("Show every row in Cinemana's order")) {
+    OptionRow(t("Reset"), rowMod, sub = t("Show every row in Cinemana's order")) {
         app.update { it.copy(homeOrder = emptyList(), homeHidden = emptySet()) }
     }
 }
@@ -433,7 +320,7 @@ private fun HomeRowItem(
                 .padding(horizontal = 18.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Switch(!hidden, focused)
+            ToggleSwitch(!hidden, focused)
             Spacer(Modifier.width(16.dp))
             Text(
                 label, color = fg, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,

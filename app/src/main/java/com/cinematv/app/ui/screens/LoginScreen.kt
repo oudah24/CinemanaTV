@@ -65,8 +65,17 @@ fun LoginScreen(onDone: () -> Unit) {
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 64.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 32.dp)) {
-                Text("CINEMANA", color = C.Accent, fontSize = 40.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp, maxLines = 1, softWrap = false)
-                Text(t("for Android TV"), style = MaterialTheme.typography.headlineSmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Image(
+                        androidx.compose.ui.res.painterResource(com.cinematv.app.R.mipmap.ic_launcher), "Cinemana",
+                        Modifier.size(76.dp),
+                    )
+                    Spacer(Modifier.width(14.dp))
+                    Column {
+                        Text("CINEMANA", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp, maxLines = 1, softWrap = false)
+                        Text(t("for Android TV"), style = MaterialTheme.typography.titleLarge.copy(color = C.TextDim))
+                    }
+                }
                 Spacer(Modifier.height(18.dp))
                 Text(
                     t("Sign in with your Shabakaty account."),
@@ -76,7 +85,7 @@ fun LoginScreen(onDone: () -> Unit) {
                 TvButton(t("Skip for now"), onClick = onDone)
             }
             Column(
-                Modifier.width(460.dp).background(C.Surface.copy(alpha = 0.88f), RoundedCornerShape(18.dp)).padding(28.dp),
+                Modifier.width(460.dp).background(com.cinematv.app.ui.theme.Ui.PanelBg, com.cinematv.app.ui.theme.Ui.ShapeL).padding(28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Text(t("Sign in"), style = MaterialTheme.typography.headlineSmall)
@@ -96,14 +105,14 @@ private fun PasswordForm(vm: LoginViewModel, onDone: () -> Unit) {
 
     OutlinedTextField(
         value = user, onValueChange = { user = it }, singleLine = true,
-        label = { Text(t("Username")) }, colors = tvTextFieldColors(),
+        label = { Text(t("Username")) }, colors = tvTextFieldColors(), shape = com.cinematv.app.ui.theme.Ui.ShapeM,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
         keyboardActions = KeyboardActions(onNext = { runCatching { passFocus.requestFocus() } }),
         modifier = Modifier.fillMaxWidth(),
     )
     OutlinedTextField(
         value = pass, onValueChange = { pass = it }, singleLine = true,
-        label = { Text(t("Password")) }, colors = tvTextFieldColors(),
+        label = { Text(t("Password")) }, colors = tvTextFieldColors(), shape = com.cinematv.app.ui.theme.Ui.ShapeM,
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { vm.login(user, pass, onDone) }),

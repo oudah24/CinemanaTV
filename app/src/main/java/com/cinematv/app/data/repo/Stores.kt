@@ -46,6 +46,8 @@ data class AppSettings(
     val homeHidden: Set<String> = emptySet(),   // home row titles the user hid
     val homeOrder: List<String> = emptyList(),  // home row titles in the user's order (others follow)
     val homeSeen: Set<String> = emptySet(),     // rows already shown in Settings (new ones get a "New" tag)
+    val recentSearches: List<String> = emptyList(),
+    val keyboardLang: String = "",              // "", "en" or "ar": last layout used on the search keyboard
 )
 
 /** Per-series choices remembered by the player. */
@@ -112,6 +114,8 @@ class Stores(private val context: Context) {
         val homeHidden = stringPreferencesKey("home_hidden")
         val homeOrder = stringPreferencesKey("home_order")
         val homeSeen = stringPreferencesKey("home_seen")
+        val recentSearches = stringPreferencesKey("recent_searches")
+        val keyboardLang = stringPreferencesKey("keyboard_lang")
         val showPrefs = stringPreferencesKey("show_prefs")
         val seriesWatch = stringPreferencesKey("series_watch")
         val historyLog = stringPreferencesKey("history_log")
@@ -171,6 +175,8 @@ class Stores(private val context: Context) {
             homeHidden = strList(p[K.homeHidden]).toSet(),
             homeOrder = strList(p[K.homeOrder]),
             homeSeen = strList(p[K.homeSeen]).toSet(),
+            recentSearches = strList(p[K.recentSearches]),
+            keyboardLang = p[K.keyboardLang] ?: "",
         )
     }
 
@@ -187,6 +193,8 @@ class Stores(private val context: Context) {
             p[K.autoSkip] = n.autoSkipIntro; p[K.arabicUi] = n.arabicUi
             p[K.homeHidden] = gson.toJson(n.homeHidden.toList()); p[K.homeOrder] = gson.toJson(n.homeOrder)
             p[K.homeSeen] = gson.toJson(n.homeSeen.toList())
+            p[K.recentSearches] = gson.toJson(n.recentSearches)
+            p[K.keyboardLang] = n.keyboardLang
         }
     }
 
@@ -218,6 +226,17 @@ class Stores(private val context: Context) {
                 runCatching { gson.fromJson<Map<String, ProgressEntry>>(it, progressType) }.getOrNull()
             }?.toMutableMap() ?: return@edit
             map.remove(videoId)
+            p[K.progress] = gson.toJson(map)
+        }
+    }
+
+    /** Removes every saved position matching [which] (used by "Remove from Continue watching"). */
+    suspend fun clearProgressWhere(which: (ProgressEntry) -> Boolean) {
+        context.prefs.edit { p ->
+            val map = p[K.progress]?.let {
+                runCatching { gson.fromJson<Map<String, ProgressEntry>>(it, progressType) }.getOrNull()
+            }?.toMutableMap() ?: return@edit
+            map.values.filter(which).forEach { map.remove(it.videoId) }
             p[K.progress] = gson.toJson(map)
         }
     }

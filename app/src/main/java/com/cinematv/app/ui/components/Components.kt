@@ -13,11 +13,13 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
@@ -42,17 +47,22 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.ui.theme.C
+import com.cinematv.app.ui.theme.Txt
+import com.cinematv.app.ui.theme.Ui
 
 /** Focus-aware clickable: scales up and draws a white outline when focused with the D-pad. */
 @Composable
 fun Modifier.tvFocusable(
-    shape: RoundedCornerShape = RoundedCornerShape(10.dp),
+    shape: RoundedCornerShape = Ui.ShapeM,
     focusedScale: Float = 1.08f,
     onFocus: (() -> Unit)? = null,
+    onMenu: (() -> Unit)? = null,
     onClick: () -> Unit,
 ): Modifier {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
+    val self = remember { FocusRequester() }
+    var longFired by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         if (focused) focusedScale else 1f,
         androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 380f),
@@ -60,9 +70,29 @@ fun Modifier.tvFocusable(
     )
     LaunchedEffect(focused) { if (focused) onFocus?.invoke() }
     return this
-        .graphicsLayer { scaleX = scale; scaleY = scale }
+        .graphicsLayer {
+            scaleX = scale; scaleY = scale
+            // the highlighted card lifts slightly off the page
+            shadowElevation = if (focused) 22f else 0f
+            this.shape = shape
+        }
         .border(if (focused) 3.dp else 0.dp, if (focused) C.Focus else Color.Transparent, shape)
         .clip(shape)
+        .then(
+            // ☰ (Menu) or holding OK opens the quick options for this card
+            if (onMenu == null) Modifier else Modifier.focusRequester(self).onPreviewKeyEvent { e ->
+                val code = e.nativeKeyEvent.keyCode
+                val ok = code == android.view.KeyEvent.KEYCODE_DPAD_CENTER || code == android.view.KeyEvent.KEYCODE_ENTER
+                when {
+                    e.type == KeyEventType.KeyDown && code == android.view.KeyEvent.KEYCODE_MENU -> { PanelFocus.opener = self; onMenu(); true }
+                    e.type == KeyEventType.KeyDown && ok && e.nativeKeyEvent.repeatCount == 0 -> { longFired = false; false }
+                    e.type == KeyEventType.KeyDown && ok && e.nativeKeyEvent.repeatCount == 3 -> { longFired = true; QuickOptions.holdingOk = true; PanelFocus.opener = self; onMenu(); true }
+                    e.type == KeyEventType.KeyDown && ok && longFired -> true
+                    e.type == KeyEventType.KeyUp && ok && longFired -> { longFired = false; true }
+                    else -> false
+                }
+            }
+        )
         .clickable(interactionSource = source, indication = null, onClick = onClick)
 }
 
@@ -85,7 +115,11 @@ fun PosterCard(
                 .width(width)
                 .aspectRatio(2f / 3f)
                 .restoreFocus(focusKey)
-                .tvFocusable(onFocus = { Prefetch.onFocus(video); onFocus() }, onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() })
+                .tvFocusable(
+                    onFocus = { Prefetch.onFocus(video); onFocus() },
+                    onMenu = { QuickOptions.forVideo(video, preferArabic) },
+                    onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() },
+                )
                 .background(C.Surface)
         ) {
             var failed by remember(video.thumb) { mutableStateOf(false) }
@@ -98,29 +132,17 @@ fun PosterCard(
                 modifier = Modifier.fillMaxSize(),
             )
             video.stars?.toDoubleOrNull()?.takeIf { it > 0 }?.let { stars ->
-                Text(
-                    "★ ${"%.1f".format(stars)}",
-                    color = C.Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                )
+                CardBadge("★ ${"%.1f".format(stars)}", Modifier.align(Alignment.TopEnd).padding(8.dp), light = false, color = C.Gold)
             }
             if (progress != null && progress > 0f) ProgressStrip(progress, Modifier.align(Alignment.BottomStart))
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            video.title(preferArabic).ifBlank { " " },
-            style = MaterialTheme.typography.labelMedium.copy(color = C.TextDim),
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+        Spacer(Modifier.height(9.dp))
+        Text(video.title(preferArabic).ifBlank { " " }, style = Txt.cardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (showEpisode) {
             // always reserve the line so every card in the row has the same height
             Text(
                 if (video.episodeNo > 0) "$episodePrefix" + "S${video.seasonNo} · E${video.episodeNo}" else " ",
-                color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                style = Txt.cardMeta, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -137,6 +159,7 @@ fun WideCard(
     badge: String? = null,
     focusKey: String? = null,
     onFocus: () -> Unit = {},
+    onMenu: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     Column(modifier.width(260.dp)) {
@@ -145,7 +168,7 @@ fun WideCard(
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
                 .restoreFocus(focusKey)
-                .tvFocusable(onFocus = onFocus, onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() })
+                .tvFocusable(onFocus = onFocus, onMenu = onMenu, onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() })
                 .background(C.Surface)
         ) {
             var failed by remember(image) { mutableStateOf(false) }
@@ -155,14 +178,7 @@ fun WideCard(
                 onError = { failed = true }, modifier = Modifier.fillMaxSize(),
             )
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))))
-            if (badge != null) {
-                Text(
-                    badge, color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
-                        .background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                )
-            }
+            if (badge != null) CardBadge(badge, Modifier.align(Alignment.TopStart).padding(10.dp))
             if (progress > 0f && progress < 0.999f) {
                 Icon(
                     Icons.Default.PlayArrow, null, tint = Color.White,
@@ -173,10 +189,10 @@ fun WideCard(
             }
             if (progress >= 0.999f) ProgressStrip(1f, Modifier.align(Alignment.BottomStart))
         }
-        Spacer(Modifier.height(8.dp))
-        Text(title.ifBlank { " " }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(9.dp))
+        Text(title.ifBlank { " " }, style = Txt.cardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
         // always reserve the subtitle line (fixed card height → rows never change height while scrolling)
-        Text(subtitle?.takeIf { it.isNotBlank() } ?: " ", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        Text(subtitle?.takeIf { it.isNotBlank() } ?: " ", style = Txt.cardMeta, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -199,8 +215,12 @@ fun TitleArt(title: String) {
 
 @Composable
 fun ProgressStrip(progress: Float, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.25f))) {
-        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(C.Accent))
+    // Inset from the card edges so the white highlight outline never covers it.
+    Box(
+        modifier.padding(horizontal = 10.dp, vertical = 10.dp).fillMaxWidth().height(5.dp)
+            .clip(Ui.Pill).background(Color.Black.copy(alpha = 0.55f))
+    ) {
+        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().clip(Ui.Pill).background(C.Accent))
     }
 }
 
@@ -227,10 +247,10 @@ fun TvButton(
     Row(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(50))
+            .clip(Ui.Pill)
             .background(bg)
             .clickable(interactionSource = source, indication = null, onClick = onClick)
-            .padding(horizontal = 22.dp, vertical = 11.dp),
+            .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
@@ -245,12 +265,14 @@ fun TvButton(
 fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    val bg = when { focused -> Color.White; selected -> C.Accent; else -> C.SurfaceHi }
+    val bg by androidx.compose.animation.animateColorAsState(
+        when { focused -> Color.White; selected -> C.Accent; else -> C.SurfaceHi }, androidx.compose.animation.core.tween(140), label = "chip",
+    )
     val fg = if (focused) Color.Black else Color.White
     Text(
         text, color = fg, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false,
         modifier = modifier
-            .clip(RoundedCornerShape(50))
+            .clip(Ui.Pill)
             .background(bg)
             .clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -270,19 +292,28 @@ fun MediaRow(
     showEpisode: Boolean = false,
     focusKeyPrefix: String? = null,
 ) {
+    // Cards fade in one after another (a quick ripple) the first time the row appears.
+    val firstShow = remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(900); firstShow.value = false }
     Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
-        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 48.dp, bottom = 10.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = Ui.Edge, end = Ui.Edge, bottom = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
         ) {
-            items(items.distinctBy { it.id }, key = { it.id }) { v ->
+            itemsIndexed(items.distinctBy { it.id }, key = { _, v -> v.id }) { index, v ->
                 val key = focusKeyPrefix?.let { "$it/${v.id}" }
-                if (wide) WideCard(
-                    v.title(preferArabic), v.year, v.poster, progressOf(v.id) ?: 0f, focusKey = key,
-                    onFocus = { Prefetch.onFocus(v); onFocus(v) }, onClick = { onClick(v) },
-                )
-                else PosterCard(v, preferArabic, progress = progressOf(v.id), showEpisode = showEpisode, focusKey = key, onFocus = { onFocus(v) }, onClick = { onClick(v) })
+                val reveal = remember { androidx.compose.animation.core.Animatable(if (firstShow.value && index < 8) 0f else 1f) }
+                LaunchedEffect(Unit) {
+                    if (reveal.value < 1f) { kotlinx.coroutines.delay(index * 45L); reveal.animateTo(1f, androidx.compose.animation.core.tween(220)) }
+                }
+                Box(Modifier.graphicsLayer { alpha = reveal.value; translationX = (1f - reveal.value) * 24f }) {
+                    if (wide) WideCard(
+                        v.title(preferArabic), v.year, v.poster, progressOf(v.id) ?: 0f, focusKey = key,
+                        onFocus = { Prefetch.onFocus(v); onFocus(v) }, onMenu = { QuickOptions.forVideo(v, preferArabic) }, onClick = { onClick(v) },
+                    )
+                    else PosterCard(v, preferArabic, progress = progressOf(v.id), showEpisode = showEpisode, focusKey = key, onFocus = { onFocus(v) }, onClick = { onClick(v) })
+                }
             }
             if (trailing != null) item { trailing() }
         }
@@ -298,9 +329,8 @@ fun Loading(modifier: Modifier = Modifier) {
 
 @Composable
 fun ErrorState(message: String, onRetry: () -> Unit) {
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Text(message, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(24.dp))
-        TvButton(t("Try again"), onClick = onRetry)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        EmptyState(Icons.Default.CloudOff, message, t("Try again"), onAction = onRetry)
     }
 }
 
@@ -355,9 +385,16 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
                         .clip(RoundedCornerShape(12.dp))
                         .background(bg)
                         .clickable(interactionSource = source, indication = null) { onSelect(item.key) }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(start = 10.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // small red marker on the section you're in
+                    val marker by animateFloatAsState(if (isSel && !focused) 1f else 0f, androidx.compose.animation.core.tween(200), label = "mark")
+                    Box(
+                        Modifier.offset(x = (-10).dp).width(4.dp).height(20.dp)
+                            .graphicsLayer { alpha = marker; scaleY = 0.4f + 0.6f * marker }
+                            .background(C.Accent, Ui.Pill)
+                    )
                     Box(contentAlignment = Alignment.CenterStart) {
                         Icon(
                             item.icon, item.label,
@@ -421,7 +458,7 @@ fun PersonCard(person: com.cinematv.app.data.model.Person, focusKey: String? = n
             )
         }
         Spacer(Modifier.height(8.dp))
-        Text(person.name, style = MaterialTheme.typography.labelMedium.copy(color = C.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(person.name, style = Txt.cardTitle.copy(fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Text(person.role.takeIf { it.isNotBlank() }?.let { com.cinematv.app.ui.t(it) } ?: " ", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

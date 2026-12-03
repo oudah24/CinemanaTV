@@ -20,6 +20,9 @@ import kotlinx.coroutines.launch
 fun showWithHint(showId: String, lastEpisode: String?): String =
     if (lastEpisode.isNullOrBlank() || lastEpisode == showId) showId else "$showId?last=$lastEpisode"
 
+/** Details route that opens the show and starts the right episode by itself (banner "Play" on a series). */
+fun autoPlayRoute(showId: String): String = "$showId?play=1"
+
 sealed interface Load<out T> {
     data object Loading : Load<Nothing>
     data class Ok<T>(val data: T) : Load<T>

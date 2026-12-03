@@ -37,6 +37,7 @@ import com.cinematv.app.ui.screens.LoginScreen
 import com.cinematv.app.ui.screens.MainScreen
 import com.cinematv.app.ui.screens.PersonScreen
 import com.cinematv.app.ui.screens.UpdatePrompt
+import com.cinematv.app.ui.components.OverlayHost
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.CinemaTheme
 
@@ -73,6 +74,7 @@ class MainActivity : ComponentActivity() {
                             }
                     ) {
                         val nav = rememberNavController()
+                        com.cinematv.app.ui.components.AppNav.openDetails = { nav.navigate(Routes.details(it)) }
                         val openPerson: (String, String) -> Unit = { id, name -> nav.navigate(Routes.person(id, name)) }
                         NavHost(
                             nav, startDestination = if (app.auth.isLoggedIn) Routes.MAIN else Routes.LOGIN,
@@ -104,15 +106,17 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                             composable(
-                                "details/{id}?last={last}",
+                                "details/{id}?last={last}&play={play}",
                                 arguments = listOf(
                                     navArgument("id") { type = NavType.StringType },
                                     navArgument("last") { type = NavType.StringType; nullable = true; defaultValue = null },
+                                    navArgument("play") { type = NavType.StringType; nullable = true; defaultValue = null },
                                 ),
                             ) { e ->
                                 DetailsScreen(
                                     id = e.arguments?.getString("id").orEmpty(),
                                     lastHint = e.arguments?.getString("last"),
+                                    autoPlay = e.arguments?.getString("play") == "1",
                                     play = { id, start -> nav.navigate(Routes.player(id, start)) },
                                     openDetails = { nav.navigate(Routes.details(it)) },
                                     openPerson = openPerson,
@@ -163,6 +167,8 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         UpdatePrompt()
+                        // quick options (☰ / hold OK) and confirmations, above every screen
+                        OverlayHost()
                     }
                 }
             }

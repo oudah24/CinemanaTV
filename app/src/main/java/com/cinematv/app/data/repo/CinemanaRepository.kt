@@ -144,11 +144,18 @@ class CinemanaRepository(
                 add(async { safe { api.titleSearch("2", query) } })
             }
         }
-        val all = calls.flatMap { it.await() }.filter { !it.nb.isNullOrBlank() }.distinctBy { it.id }
+        // Arabic spelled with أ/إ/آ/ة/ى is also searched in its plain form (اسد finds أسد).
+        val plain = com.cinematv.app.ui.components.normalizeForSearch(query)
+        val extra = if (plain != query.trim().lowercase() && plain.isNotBlank()) buildList {
+            if (movies) add(async { safe { api.titleSearch("1", plain) } })
+            if (series) add(async { safe { api.titleSearch("2", plain) } })
+        } else emptyList()
+        val all = (calls + extra).flatMap { it.await() }.filter { !it.nb.isNullOrBlank() }.distinctBy { it.id }
             .filter { v -> when (type) { "movies" -> !v.isSeries; "series" -> v.isSeries || v.episodeNo > 0; else -> true } }
-        val q = query.trim().lowercase()
+        val q = plain
         fun score(v: Video): Int {
-            val titles = listOf(v.title(false), v.title(true), v.enTitle.orEmpty(), v.arTitle.orEmpty()).map { it.lowercase() }
+            val titles = listOf(v.title(false), v.title(true), v.enTitle.orEmpty(), v.arTitle.orEmpty())
+                .map { com.cinematv.app.ui.components.normalizeForSearch(it) }
             return when {
                 titles.any { it == q } -> 0
                 titles.any { it.startsWith(q) } -> 1

@@ -68,6 +68,8 @@ data class PlayerUi(
     val audioIndex: Int = 0,
     val stillWatching: Boolean = false,    // "Are you still watching?"
     val exit: Boolean = false,             // close the player (long pause / not watching)
+    val episodes: List<Video> = emptyList(),   // all episodes of the show (Episodes panel)
+    val currentId: String = "",
 )
 
 class PlayerViewModel(initialId: String, private val initialStartMs: Long) : ViewModel() {
@@ -182,7 +184,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         subtitleFallbackTried = false
         upNextSaved = false
         skippedRanges = HashSet()
-        _ui.value = PlayerUi(loading = true, speed = _ui.value.speed)
+        _ui.value = PlayerUi(loading = true, speed = _ui.value.speed, episodes = _ui.value.episodes, currentId = id)
         viewModelScope.launch {
             runCatching {
                 settings = app.stores.currentSettings()
@@ -228,6 +230,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                     subtitleLine = if (isEpisode) "S${video.seasonNo}:E${video.episodeNo}  ${video.title(ar).takeIf { it != showTitle }.orEmpty()}".trim() else listOfNotNull(video.year).joinToString(),
                     streams = streams, streamIndex = streamIdx,
                     subtitles = subs, subtitleIndex = subIdx, next = next, error = null,
+                    episodes = eps, currentId = id,
                 )
                 val saved = app.stores.progressFor(id)?.takeIf { it.isInProgress }?.positionMs
                 when {
@@ -420,6 +423,14 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         val next = _ui.value.next ?: return
         if (auto) autoPlayedInRow++ else interaction()
         load(next.id, Start.RESUME)
+    }
+
+    /** Episodes panel: play another episode of this show (resumes where you left it). */
+    fun playEpisode(id: String) {
+        if (id == currentId) return
+        interaction()
+        autoPlayedInRow = 0
+        load(id, Start.RESUME)
     }
 
     /** "Are you still watching?" → Continue. */

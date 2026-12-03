@@ -1,0 +1,7 @@
+- New look everywhere: one design, bigger text, cleaner cards
+- Player menus redesigned, plus a new Episodes panel
+- Search has a built-in keyboard (English and Arabic) with live results
+- ☰ button or hold OK on a poster: My List, Favourites, remove from Continue watching
+- Back jumps to the top first; banner Play starts series right away
+- Genre and Sort are now one tidy filter bar
+- Smoother animations and fixes (progress bar, banner details)

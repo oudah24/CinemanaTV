@@ -2,6 +2,7 @@
 
 package com.cinematv.app.ui.screens
 
+import com.cinematv.app.CinemaApp
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
@@ -57,6 +58,7 @@ import com.cinematv.app.data.model.Video
 import com.cinematv.app.data.repo.ProgressEntry
 import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.C
+import com.cinematv.app.ui.theme.Ui
 import com.cinematv.app.player.Start
 import com.cinematv.app.ui.t
 import kotlinx.coroutines.delay
@@ -113,10 +115,10 @@ fun MainScreen(
         }
         SideRail(railItems, section, onSelect = { section = it }) { expanded ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 10.dp)) {
-                Box(
-                    Modifier.size(34.dp).background(C.Accent, RoundedCornerShape(9.dp)),
-                    contentAlignment = Alignment.Center,
-                ) { Text("C", color = Color.White, fontWeight = FontWeight.Black, fontSize = 20.sp) }
+                androidx.compose.foundation.Image(
+                    androidx.compose.ui.res.painterResource(com.cinematv.app.R.mipmap.ic_launcher), contentDescription = "Cinemana",
+                    modifier = Modifier.size(40.dp),
+                )
                 if (expanded) {
                     Spacer(Modifier.width(12.dp))
                     Column {
@@ -133,32 +135,13 @@ fun MainScreen(
 @Composable
 private fun ExitDialog(onStay: () -> Unit) {
     val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
-    val stay = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(50); runCatching { stay.requestFocus() } }
-    Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            Modifier.width(420.dp).background(C.Surface, RoundedCornerShape(18.dp)).padding(28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(t("Exit Cinemana?"), style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(22.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                TvButton(
-                    t("Stay"), modifier = Modifier.focusRequester(stay).focusProperties {
-                        left = FocusRequester.Cancel; up = FocusRequester.Cancel; down = FocusRequester.Cancel
-                    }, primary = true, onClick = onStay,
-                )
-                TvButton(
-                    t("Exit"), modifier = Modifier.focusProperties {
-                        right = FocusRequester.Cancel; up = FocusRequester.Cancel; down = FocusRequester.Cancel
-                    },
-                ) { activity?.finish() }
-            }
-        }
-    }
+    AppDialog(
+        t("Exit Cinemana?"),
+        actions = listOf(
+            DialogAction(t("Stay"), Icons.Default.PlayArrow, onStay),
+            DialogAction(t("Exit"), Icons.Default.Close) { activity?.finish() },
+        ),
+    )
 }
 
 // ------------------------------------------------------------------ HOME
@@ -242,11 +225,20 @@ fun HomeSection(
                     runCatching { playFocus.requestFocus() }
                 }
             }
+            // Back while browsing the rows: back to the top (banner) first; the next Back asks to exit.
+            androidx.activity.compose.BackHandler(enabled = collapsed) { expandHero() }
 
             // (key, row) in the default order; the user's order and hidden rows (Settings → Home rows) apply on top.
             val allRows = buildList<Pair<String, @Composable () -> Unit>> {
                 if (continueWatching.isNotEmpty()) add(homeRow(HOME_CONTINUE) {
-                    ContinueRow(continueWatching, badges, onFocus = { e -> hero = videoFromProgress(e) }) {
+                    ContinueRow(continueWatching, badges, onFocus = { e ->
+                        // The banner shows the show's real details (series, rating, genres), not a bare title.
+                        val sid = e.seriesId ?: e.videoId
+                        hero = CinemaApp.instance.repo.cachedInfo(sid) ?: videoFromProgress(e)
+                        scope.launch {
+                            runCatching { CinemaApp.instance.repo.info(sid) }.getOrNull()?.let { full -> if (hero?.id == sid) hero = full }
+                        }
+                    }) {
                         playViaDetails(showWithHint(it.seriesId ?: it.videoId, it.videoId.takeIf { _ -> it.seriesId != null }), it.videoId)
                     }
                 })
@@ -285,6 +277,18 @@ fun HomeSection(
                 (ordered + visible.filter { it.first !in settings.homeOrder }).map { it.second }
             }
 
+            // What the banner's Play button does for the title shown: Resume / Play S1:E2 for a series.
+            val heroPlay: Pair<String, ProgressEntry?>? = remember(hero, progress) {
+                val h = hero ?: return@remember null
+                if (h.isSeries) {
+                    val e = progress.values.filter { it.seriesId == h.id && (it.isInProgress || it.upNext) }.maxByOrNull { it.updatedAt }
+                    when {
+                        e == null -> t("Play") to null
+                        e.upNext -> t("Play") + " S${e.season}:E${e.episode}" to e
+                        else -> t("Resume") + " S${e.season}:E${e.episode}" to e
+                    }
+                } else (if (progress[h.id]?.isInProgress == true) t("Resume") else t("Play")) to null
+            }
             Box(Modifier.fillMaxSize()) {
                 HeroBackdrop(hero, Modifier.graphicsLayer { alpha = backdropAlpha })
                 Column(Modifier.fillMaxSize()) {
@@ -296,10 +300,19 @@ fun HomeSection(
                         ) { isCollapsed ->
                             if (isCollapsed) CompactHeader(hero, ar, Modifier.height(compactH))
                             else HeroPanel(
-                                video = hero, ar = ar, progress = progress[hero?.id],
+                                video = hero, ar = ar,
+                                playLabel = heroPlay?.first ?: t("Play"),
                                 modifier = Modifier.height(heroH).onFocusChanged { if (it.hasFocus) { collapsed = false; focusedRow = -1 } },
                                 playFocus = playFocus,
-                                onPlay = { v -> if (v.isSeries) openDetails(v.id) else play(v.id, Start.ASK) },
+                                onPlay = { v ->
+                                    val entry = heroPlay?.second
+                                    when {
+                                        // a series plays straight away: the episode you're on, else the show page picks the next one and plays it
+                                        v.isSeries && entry != null -> playViaDetails(showWithHint(v.id, entry.videoId), entry.videoId)
+                                        v.isSeries -> openDetails(autoPlayRoute(v.id))
+                                        else -> play(v.id, Start.ASK)
+                                    }
+                                },
                                 onInfo = { v -> openDetails(v.id) },
                                 carousel = if (featured.size > 1) featured.size to featuredIndex else null,
                                 onPrev = { showFeatured(featuredIndex - 1) },
@@ -355,7 +368,8 @@ const val HOME_RECENT = "Recently watched"
 const val HOME_BYW1 = "Because you watched (1)"
 const val HOME_BYW2 = "Because you watched (2)"
 
-private fun videoFromProgress(e: ProgressEntry) = Video(nb = e.videoId, enTitle = e.title, imgObjUrl = e.image)
+private fun videoFromProgress(e: ProgressEntry) =
+    Video(nb = e.seriesId ?: e.videoId, enTitle = e.title, imgObjUrl = e.image, kind = if (e.seriesId != null) "2" else "1")
 
 /** Slim header shown above the rows while browsing them. Fixed height: nothing below it moves. */
 @Composable
@@ -377,8 +391,14 @@ fun CompactHeader(video: Video?, ar: Boolean, modifier: Modifier = Modifier) {
 fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize()) {
         Crossfade(video?.poster, animationSpec = tween(450), label = "hero",
-            modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.72f)) { url ->
-            AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.72f).clipToBounds()) { url ->
+            // a very slow zoom while you rest on a title (Prime-style); restarts for each title
+            val zoom = remember(url) { androidx.compose.animation.core.Animatable(1f) }
+            LaunchedEffect(url) { zoom.animateTo(1.06f, tween(9_000, easing = androidx.compose.animation.core.LinearEasing)) }
+            AsyncImage(
+                model = url, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = zoom.value; scaleY = zoom.value },
+            )
         }
         Box(
             Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.72f).background(
@@ -394,7 +414,7 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
 fun HeroPanel(
     video: Video?,
     ar: Boolean,
-    progress: ProgressEntry?,
+    playLabel: String,
     modifier: Modifier,
     playFocus: FocusRequester,
     onPlay: (Video) -> Unit,
@@ -424,21 +444,32 @@ fun HeroPanel(
             }
         }
         Spacer(Modifier.height(16.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            TvButton(
-                if (progress?.isInProgress == true) t("Resume") else t("Play"), Icons.Default.PlayArrow,
-                Modifier.focusRequester(playFocus), primary = true,
-            ) { onPlay(video) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            TvButton(playLabel, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus), primary = true) { onPlay(video) }
             TvButton(t("More info"), Icons.Outlined.Info) { onInfo(video) }
+            Spacer(Modifier.weight(1f))
+            // carousel controls stay inside the safe area on the right
             if (carousel != null) {
-                Spacer(Modifier.width(10.dp))
+                CarouselDots(carousel.first, carousel.second)
+                Spacer(Modifier.width(6.dp))
                 RoundIconButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, t("Previous"), onClick = onPrev)
                 RoundIconButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, t("Next"), onClick = onNext)
-                Text(
-                    "${carousel.second + 1} / ${carousel.first}",
-                    color = C.TextDim, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                )
             }
+        }
+    }
+}
+
+/** Which featured title is showing: a row of dots (the current one is a red pill). */
+@Composable
+private fun CarouselDots(count: Int, current: Int) {
+    if (count > 12) {
+        Text("${current + 1} / $count", color = C.TextDim, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        return
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        repeat(count) { i ->
+            val w by animateDpAsState(if (i == current) 20.dp else 7.dp, tween(260), label = "dot")
+            Box(Modifier.width(w).height(7.dp).background(if (i == current) C.Accent else Color.White.copy(alpha = 0.35f), Ui.Pill))
         }
     }
 }
@@ -469,10 +500,10 @@ fun ContinueRow(
     onClick: (ProgressEntry) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
-        Text(t("Continue watching"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 48.dp, bottom = 10.dp))
+        Text(t("Continue watching"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = Ui.Edge, bottom = 10.dp))
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
         ) {
             items(items, key = { it.videoId }) { e ->
                 val badge = badges[e.videoId]
@@ -486,7 +517,9 @@ fun ContinueRow(
                     e.title, sub, e.image, if (e.upNext) 0f else e.fraction,
                     badge = badge ?: if (e.upNext) t("NEXT") else null,
                     focusKey = "home|continue/${e.videoId}",
-                    onFocus = { Prefetch.onFocus(e.seriesId ?: e.videoId, e.seriesId != null); onFocus(e) }, onClick = { onClick(e) },
+                    onFocus = { Prefetch.onFocus(e.seriesId ?: e.videoId, e.seriesId != null); onFocus(e) },
+                    onMenu = { QuickOptions.forContinue(e) },
+                    onClick = { onClick(e) },
                 )
             }
         }

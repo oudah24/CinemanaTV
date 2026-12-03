@@ -7,7 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.cinematv.app.BuildConfig
 import com.cinematv.app.ui.components.TvButton
 import com.cinematv.app.ui.t
+import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.update.UpdateInfo
 import com.cinematv.app.update.Updater
@@ -60,8 +61,6 @@ fun UpdatePrompt() {
     var progress by remember { mutableStateOf<Float?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var needsPermission by remember { mutableStateOf(false) }
-    val first = remember { FocusRequester() }
-    LaunchedEffect(needsPermission, progress == null) { delay(80); runCatching { first.requestFocus() } }
     BackHandler { if (progress == null) UpdateUi.showing = false }
 
     fun start() {
@@ -74,48 +73,50 @@ fun UpdatePrompt() {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.75f)), contentAlignment = Alignment.Center) {
-        Column(
-            Modifier.width(480.dp).background(C.Surface, RoundedCornerShape(18.dp)).padding(30.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Text(t("Update available"), style = MaterialTheme.typography.headlineSmall)
-            Text(
-                t("A new version of Cinemana TV is ready") + " (${BuildConfig.VERSION_NAME} → 1.2.${info.build}).",
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            when {
-                progress != null -> {
-                    Text(t("Downloading…") + " ${((progress ?: 0f) * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
-                    LinearProgressIndicator(progress = { progress ?: 0f }, color = C.Accent, modifier = Modifier.fillMaxWidth())
-                }
-                needsPermission -> {
-                    Text(
+    // "What's new": the release notes, one short line per change.
+    val notes = remember(info) {
+        info.notes.lines().map { it.trim().removePrefix("-").removePrefix("*").removePrefix("•").trim() }
+            .filter { it.isNotBlank() && !it.startsWith("#") }.take(7)
+    }
+    val actions = when {
+        progress != null -> emptyList()
+        needsPermission -> listOf(
+            DialogAction(t("Open setting"), Icons.Default.Settings) { Updater.openInstallPermission(context) },
+            DialogAction(t("Install"), Icons.Default.SystemUpdate) { start() },
+        )
+        else -> listOf(
+            DialogAction(t("Install"), Icons.Default.SystemUpdate) { start() },
+            DialogAction(t("Later"), Icons.Default.Schedule) { UpdateUi.showing = false },
+        )
+    }
+    // the key forces fresh focus when the buttons change (permission step)
+    key(needsPermission, progress == null) {
+        AppDialog(
+            t("Update available"),
+            subtitle = "${BuildConfig.VERSION_NAME}  →  build ${info.build}",
+            actions = actions,
+            body = {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (notes.isNotEmpty() && progress == null && !needsPermission) {
+                        Text(t("What's new"), style = MaterialTheme.typography.titleMedium)
+                        notes.forEach { n ->
+                            Row {
+                                Text("•  ", color = C.Accent, style = MaterialTheme.typography.bodyMedium)
+                                Text(n, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+                            }
+                        }
+                    }
+                    if (needsPermission) Text(
                         t("First allow Cinemana TV to install updates: on the next screen turn it on, press Back, then choose Install again."),
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TvButton(t("Open setting"), modifier = Modifier.focusRequester(first).focusProperties { left = FocusRequester.Cancel }, primary = true) {
-                            Updater.openInstallPermission(context)
-                        }
-                        TvButton(t("Install"), Icons.Default.SystemUpdate, Modifier.focusProperties { right = FocusRequester.Cancel }) { start() }
+                    progress?.let { pr ->
+                        Text(t("Downloading…") + " ${(pr * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
+                        LinearProgressIndicator(progress = { pr }, color = C.Accent, trackColor = C.SurfaceHi, modifier = Modifier.fillMaxWidth())
                     }
-                }
-                else -> {
                     error?.let { Text(it, color = Color(0xFFFF6B6B), style = MaterialTheme.typography.bodyMedium) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TvButton(
-                            t("Install"), Icons.Default.SystemUpdate,
-                            Modifier.focusRequester(first).focusProperties { left = FocusRequester.Cancel; up = FocusRequester.Cancel; down = FocusRequester.Cancel },
-                            primary = true,
-                        ) { start() }
-                        TvButton(
-                            t("Later"),
-                            modifier = Modifier.focusProperties { right = FocusRequester.Cancel; up = FocusRequester.Cancel; down = FocusRequester.Cancel },
-                        ) { UpdateUi.showing = false }
-                    }
                 }
-            }
-        }
+            },
+        )
     }
 }

@@ -53,6 +53,10 @@ import com.cinematv.app.data.model.UserListKind
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.C
+import com.cinematv.app.ui.theme.Ui
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloat
 
 // ------------------------------------------------------------------ shared grid
 
@@ -78,28 +82,41 @@ fun VideoGrid(
     footer: (@Composable () -> Unit)? = null,
     episodePrefix: String = "",
     focusKeyPrefix: String? = null,
+    edgeStart: androidx.compose.ui.unit.Dp = Ui.Edge,
 ) {
     val state = rememberLazyGridState()
     val count by rememberUpdatedState(items.size)
     val nearEnd by rememberUpdatedState(onNearEnd)
+    val scope = rememberCoroutineScope()
+    val top = remember { FocusRequester() }
     LaunchedEffect(state) {
         snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
             .collect { last -> if (count > 0 && last >= count - 12) nearEnd() }
+    }
+    // Back while scrolled down: jump to the top first (the next Back goes Home).
+    val scrolled by remember { derivedStateOf { state.firstVisibleItemIndex > 2 } }
+    androidx.activity.compose.BackHandler(enabled = scrolled && items.isNotEmpty()) {
+        scope.launch {
+            runCatching { state.scrollToItem(0) }
+            kotlinx.coroutines.delay(60)
+            runCatching { top.requestFocus() }
+        }
     }
     CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides GridPivot) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(150.dp),
         state = state,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 12.dp, bottom = 48.dp),
+        contentPadding = PaddingValues(start = edgeStart, end = Ui.Edge, top = 12.dp, bottom = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(20.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
+        verticalArrangement = Arrangement.spacedBy(26.dp),
     ) {
         if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
         itemsIndexed(items, key = { _, v -> v.id }) { i, v ->
+            var m: Modifier = Modifier
+            if (i == 0) { m = m.focusRequester(top); if (firstFocus != null) m = m.focusRequester(firstFocus) }
             PosterCard(
-                v, ar,
-                modifier = if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier,
+                v, ar, modifier = m,
                 progress = progressOf(v.id), showEpisode = showEpisode, episodePrefix = episodePrefix,
                 focusKey = focusKeyPrefix?.let { "$it/${v.id}" }, onClick = { onClick(v) },
             )
@@ -111,17 +128,20 @@ fun VideoGrid(
 
 @Composable
 fun SectionTitle(text: String, sub: String? = null) {
-    Column(Modifier.padding(start = 48.dp, top = 32.dp, bottom = 8.dp)) {
+    Column(Modifier.padding(start = Ui.Edge, top = Ui.EdgeTop, bottom = 8.dp)) {
         Text(text, style = MaterialTheme.typography.headlineSmall)
         sub?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
     }
 }
 
+/** Page title + one bar of filter buttons ("Genre: All ▾", "Sort by: Newest ▾"). */
 @Composable
-private fun EmptyState(text: String, action: (@Composable () -> Unit)? = null) {
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(16.dp))
-        action?.invoke()
+private fun GridHeader(title: String, sub: String? = null, filters: @Composable RowScope.() -> Unit = {}) {
+    Column(Modifier.padding(top = 20.dp, bottom = 6.dp)) {
+        Text(title, style = MaterialTheme.typography.headlineSmall)
+        sub?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp)) }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically, content = filters)
     }
 }
 
@@ -145,16 +165,12 @@ fun PagedGrid(
     val shown = remember(items, sortLocal) { sortLocal?.local(items) ?: items }
     val s = st
     if (s is Load.Err && items.isEmpty()) {
-        Column { header?.invoke(); ErrorState(s.message) { vm.reload() } }
+        Column(Modifier.padding(start = Ui.Edge)) { header?.invoke(); ErrorState(s.message) { vm.reload() } }
         return
     }
-    // The grid (and its header with the chips) stays on screen while loading, so focus is never lost.
+    // The grid (and its header with the filters) stays on screen while loading, so focus is never lost.
     val loadingFooter: @Composable () -> Unit = { SkeletonGrid() }
-    val emptyFooter: @Composable () -> Unit = {
-        Box(Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
-            Text(emptyText, style = MaterialTheme.typography.bodyLarge)
-        }
-    }
+    val emptyFooter: @Composable () -> Unit = { EmptyState(Icons.Default.Movie, emptyText) }
     val footer: (@Composable () -> Unit)? =
         if (items.isNotEmpty()) null else if (s is Load.Loading) loadingFooter else emptyFooter
     VideoGrid(
@@ -164,42 +180,33 @@ fun PagedGrid(
     )
 }
 
-/** Row of sort chips. */
-@Composable
-fun SortRow(selected: com.cinematv.app.data.model.SortOption, allowServerOnly: Boolean, onPick: (com.cinematv.app.data.model.SortOption) -> Unit) {
-    val options = com.cinematv.app.data.model.SortOption.entries.filter { allowServerOnly || !it.serverOnly }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.AutoMirrored.Filled.Sort, null, tint = C.TextDim, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(10.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
-            items(options, key = { it.name }) { o -> Chip(t(o.label), o == selected) { onPick(o) } }
-        }
-    }
-}
+private fun sortPicker(selected: com.cinematv.app.data.model.SortOption, allowServerOnly: Boolean, onPick: (com.cinematv.app.data.model.SortOption) -> Unit) =
+    Picker(
+        t("Sort by"),
+        com.cinematv.app.data.model.SortOption.entries.filter { allowServerOnly || !it.serverOnly }.map { it.name to t(it.label) },
+        selected.name,
+    ) { v -> onPick(com.cinematv.app.data.model.SortOption.valueOf(v)) }
 
 // ------------------------------------------------------------------ SEARCH
 
-/** Looks like a search field; opens the keyboard only when OK is pressed on it. */
+/** The text you've typed, shown above the keyboard (right-to-left for Arabic). */
 @Composable
-private fun SearchBox(query: String, modifier: Modifier, onOpen: () -> Unit) {
-    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val focused by source.collectIsFocusedAsState()
+private fun QueryLine(query: String) {
+    val blink = androidx.compose.animation.core.rememberInfiniteTransition(label = "cursor")
+    val a by blink.animateFloat(1f, 0f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(600), androidx.compose.animation.core.RepeatMode.Reverse), label = "cursorA")
     Row(
-        modifier
-            .width(420.dp).height(56.dp)
-            .background(if (focused) C.SurfaceHi else C.Surface, RoundedCornerShape(6.dp))
-            .border(if (focused) 2.dp else 1.dp, if (focused) androidx.compose.ui.graphics.Color.White else C.TextFaint, RoundedCornerShape(6.dp))
-            .clickable(interactionSource = source, indication = null, onClick = onOpen)
-            .padding(horizontal = 14.dp),
+        Modifier.fillMaxWidth().height(56.dp).background(C.Surface, Ui.ShapeM).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Default.Search, null, tint = if (focused) androidx.compose.ui.graphics.Color.White else C.TextDim)
+        Icon(Icons.Default.Search, null, tint = C.TextDim)
         Spacer(Modifier.width(12.dp))
-        Text(
-            query.ifBlank { t("Search movies, series, actors…") },
-            color = if (query.isBlank()) C.TextDim else C.Text, maxLines = 1,
-            style = MaterialTheme.typography.bodyLarge,
+        if (query.isEmpty()) Text(t("Search movies, series, actors…"), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        else Text(
+            query, color = C.Text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
+            modifier = Modifier.weight(1f, fill = false),
         )
+        Box(Modifier.padding(start = 2.dp).width(2.dp).height(26.dp).graphicsLayer { alpha = a }.background(C.Accent))
     }
 }
 
@@ -211,46 +218,28 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     val results by vm.results.collectAsStateWithLifecycle()
     val settings by appState.settings.collectAsStateWithLifecycle()
     val progress by appState.progress.collectAsStateWithLifecycle()
+    val firstKey = remember { FocusRequester() }
     val fieldFocus = remember { FocusRequester() }
-    val firstResult = remember { FocusRequester() }
-    val typeFocus = remember { FocusRequester() }
-    var jumpToResults by remember { mutableStateOf(false) }
-    // The real text field (and the keyboard) only exists while editing: highlighting the box does nothing.
-    var editing by remember { mutableStateOf(false) }
-    val boxFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (!FocusRestore.pendingFor("search")) runCatching { boxFocus.requestFocus() } }
-    LaunchedEffect(editing) {
-        kotlinx.coroutines.delay(40)
-        if (editing) runCatching { fieldFocus.requestFocus() }
-        else if (jumpToResults) runCatching { boxFocus.requestFocus() }   // hold focus here until results arrive
-    }
+    // Keyboard layout: the one used last, else the app's language.
+    val arabic = when (settings.keyboardLang) { "ar" -> true; "en" -> false; else -> settings.arabicUi }
+    // Fallback: the Fire TV system keyboard (e.g. for voice typing).
+    var system by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
-
-    // Fire TV's keyboard shows "Next"/"Search"/"Done": all of them close it, search, and move to the results.
-    fun submit() {
-        keyboard?.hide()
-        editing = false
-        vm.submit()
-        jumpToResults = true
+    LaunchedEffect(Unit) { if (!FocusRestore.pendingFor("search")) { kotlinx.coroutines.delay(60); runCatching { firstKey.requestFocus() } } }
+    LaunchedEffect(system) {
+        kotlinx.coroutines.delay(60)
+        if (system) runCatching { fieldFocus.requestFocus() } else runCatching { firstKey.requestFocus() }
     }
-    // Once results arrive, put focus on the first one (or on the type filter if nothing was found).
-    LaunchedEffect(results, jumpToResults) {
-        if (!jumpToResults) return@LaunchedEffect
-        val r = results
-        if (r is Load.Ok && query.isNotBlank()) {
-            kotlinx.coroutines.delay(120)
-            val ok = runCatching { if (r.data.isNotEmpty()) firstResult.requestFocus() else typeFocus.requestFocus() }.isSuccess
-            if (ok) jumpToResults = false
-        } else if (r is Load.Err) jumpToResults = false
+    fun saveRecent(q: String) {
+        val clean = q.trim()
+        if (clean.length >= 2) appState.update { it.copy(recentSearches = (listOf(clean) + it.recentSearches.filter { r -> !r.equals(clean, true) }).take(8)) }
     }
+    val open: (String) -> Unit = { id -> saveRecent(query); openDetails(id) }
 
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.padding(start = 48.dp, top = 32.dp, end = 48.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (editing) {
-                var hadFocus by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxSize()) {
+        // ---------- left: what you typed + keyboard + type ----------
+        Column(Modifier.width(Ui.Edge + 300.dp).fillMaxHeight().padding(start = Ui.Edge, top = 28.dp)) {
+            if (system) {
                 OutlinedTextField(
                     value = query, onValueChange = vm::onQuery, singleLine = true,
                     placeholder = { Text(t("Search movies, series, actors…")) },
@@ -258,35 +247,50 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                     colors = tvTextFieldColors(),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(
-                        onSearch = { submit() }, onNext = { submit() },
-                        onDone = { submit() }, onGo = { submit() },
+                        onSearch = { keyboard?.hide(); system = false; vm.submit() }, onNext = { keyboard?.hide(); system = false; vm.submit() },
+                        onDone = { keyboard?.hide(); system = false; vm.submit() }, onGo = { keyboard?.hide(); system = false; vm.submit() },
                     ),
-                    modifier = Modifier.width(420.dp).height(56.dp).focusRequester(fieldFocus)
-                        .onFocusChanged {
-                            if (it.isFocused) hadFocus = true
-                            else if (hadFocus && editing) { editing = false; vm.submit() }   // left the field: keep the text, close the editor
-                        },
+                    modifier = Modifier.fillMaxWidth().height(56.dp).focusRequester(fieldFocus),
                 )
-            } else {
-                SearchBox(query, Modifier.focusRequester(boxFocus)) { editing = true }
-            }
-            Spacer(Modifier.width(18.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Chip(t("All"), type == "all", Modifier.focusRequester(typeFocus)) { vm.setType("all") }
+            } else QueryLine(query)
+            Spacer(Modifier.height(14.dp))
+            SearchKeyboard(
+                arabic = arabic,
+                onType = { k -> vm.onQuery(query + k) },
+                onBackspace = { if (query.isNotEmpty()) vm.onQuery(query.dropLast(1)) },
+                onClear = { vm.onQuery("") },
+                onToggleLanguage = { appState.update { it.copy(keyboardLang = if (arabic) "en" else "ar") } },
+                onSystemKeyboard = { system = true },
+                firstKey = firstKey,
+            )
+        }
+        // ---------- right: type filter + live results ----------
+        Column(Modifier.weight(1f).fillMaxHeight().padding(top = 28.dp)) {
+            Row(Modifier.padding(start = 28.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Chip(t("All"), type == "all") { vm.setType("all") }
                 Chip(t("Movies"), type == "movies") { vm.setType("movies") }
                 Chip(t("Series"), type == "series") { vm.setType("series") }
             }
-        }
-        when (val r = results) {
-            is Load.Loading -> Box(Modifier.padding(start = 48.dp)) { SkeletonGrid() }
-            is Load.Err -> ErrorState(r.message) { vm.submit() }
-            is Load.Ok -> when {
-                query.isBlank() -> EmptyState(t("Type a title to search Cinemana"))
-                r.data.isEmpty() -> EmptyState(t("No results for") + " “$query”")
-                else -> VideoGrid(
-                    r.data, settings.preferArabicTitles, { progress[it]?.fraction }, { openDetails(it.id) },
-                    firstFocus = firstResult, focusKeyPrefix = "search|grid",
-                )
+            when (val r = results) {
+                is Load.Loading -> Box(Modifier.padding(start = 28.dp)) { SkeletonGrid() }
+                is Load.Err -> ErrorState(r.message) { vm.submit() }
+                is Load.Ok -> when {
+                    query.isBlank() && settings.recentSearches.isNotEmpty() -> Column(
+                        Modifier.padding(start = 28.dp, end = Ui.Edge, top = 18.dp).widthIn(max = 520.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(t("Recent searches"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+                        settings.recentSearches.forEach { q ->
+                            OptionRow(q, icon = Icons.Default.History) { vm.onQuery(q); vm.submit() }
+                        }
+                    }
+                    query.isBlank() -> EmptyState(Icons.Default.Search, t("Type a title to search Cinemana"))
+                    r.data.isEmpty() -> EmptyState(Icons.Default.SearchOff, t("No results for") + " “$query”")
+                    else -> VideoGrid(
+                        r.data, settings.preferArabicTitles, { progress[it]?.fraction }, { open(it.id) },
+                        focusKeyPrefix = "search|grid", edgeStart = 28.dp,
+                    )
+                }
             }
         }
     }
@@ -302,20 +306,22 @@ fun BrowseSection(kind: String, title: String, appState: AppStateViewModel, open
     val sort by vm.sort.collectAsStateWithLifecycle()
     val settings by appState.settings.collectAsStateWithLifecycle()
     val ar = settings.preferArabicTitles
-    PagedGrid(vm.paged, appState, openDetails, focusKeyPrefix = (if (kind == "2") "series" else "movies") + "|grid", emptyText = if (selected == "0") t("Nothing here yet") else t("No titles in this genre yet"), header = {
-        Column {
-            Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, bottom = 12.dp))
-            if (cats.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
-                item { Chip(t("All"), selected == "0") { vm.select("0") } }
-                items(cats.filter { !it.nb.isNullOrBlank() }.distinctBy { it.nb }, key = { it.nb!! }) { c ->
-                    val name = (if (ar) c.arTitle ?: c.enTitle else c.enTitle ?: c.arTitle).orEmpty()
-                    Chip(name, selected == c.nb) { vm.select(c.nb!!) }
+    var picker by remember { mutableStateOf<Picker?>(null) }
+    val genres = remember(cats, ar) {
+        listOf("0" to t("All")) + cats.filter { !it.nb.isNullOrBlank() }.distinctBy { it.nb }
+            .map { c -> c.nb!! to (if (ar) c.arTitle ?: c.enTitle else c.enTitle ?: c.arTitle).orEmpty() }
+    }
+    Box(Modifier.fillMaxSize()) {
+        PagedGrid(vm.paged, appState, openDetails, focusKeyPrefix = (if (kind == "2") "series" else "movies") + "|grid", emptyText = if (selected == "0") t("Nothing here yet") else t("No titles in this genre yet"), header = {
+            GridHeader(title) {
+                FilterButton(t("Genre"), genres.firstOrNull { it.first == selected }?.second ?: t("All")) {
+                    picker = Picker(t("Genre"), genres, selected) { vm.select(it) }
                 }
+                FilterButton(t("Sort by"), t(sort.label)) { picker = sortPicker(sort, true) { vm.setSort(it) } }
             }
-            Spacer(Modifier.height(4.dp))
-            SortRow(sort, allowServerOnly = true) { vm.setSort(it) }
-        }
-    })
+        })
+        PickerOverlay(picker) { picker = null }
+    }
 }
 
 // ------------------------------------------------------------------ "See all" for a home row
@@ -327,9 +333,7 @@ fun GroupGridScreen(groupId: String, title: String, openDetails: (String) -> Uni
         PagedViewModel({ p -> CinemaApp.instance.repo.groupPage(groupId, p) }, firstPage = 0)
     }
     Box(Modifier.fillMaxSize().background(C.Bg)) {
-        PagedGrid(vm, appState, openDetails, focusKeyPrefix = "group/$groupId|grid", header = {
-            Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
-        })
+        PagedGrid(vm, appState, openDetails, focusKeyPrefix = "group/$groupId|grid", header = { GridHeader(title) })
     }
 }
 
@@ -339,7 +343,9 @@ fun GroupGridScreen(groupId: String, title: String, openDetails: (String) -> Uni
 fun UserListSection(kind: UserListKind, title: String, appState: AppStateViewModel, openDetails: (String) -> Unit, signIn: () -> Unit) {
     val session by appState.session.collectAsStateWithLifecycle()
     if (session == null) {
-        EmptyState(t("Sign in to see your") + " $title") { TvButton(t("Sign in"), Icons.AutoMirrored.Filled.Login, primary = true, onClick = signIn) }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            EmptyState(if (kind == UserListKind.WATCH_LATER) Icons.Default.Bookmark else Icons.Default.Favorite, t("Sign in to see your") + " $title", t("Sign in"), onAction = signIn)
+        }
         return
     }
     val vm: PagedViewModel = viewModel(key = "list_${kind.code}") {
@@ -347,12 +353,15 @@ fun UserListSection(kind: UserListKind, title: String, appState: AppStateViewMod
     }
     LaunchedEffect(Unit) { vm.reload() }
     var sort by rememberSaveable { mutableStateOf(com.cinematv.app.data.model.SortOption.ADDED) }
-    PagedGrid(vm, appState, openDetails, sortLocal = sort, focusKeyPrefix = (if (kind == UserListKind.WATCH_LATER) "mylist" else "favorites") + "|grid", emptyText = if (title == t("My List")) t("Your My List is empty") else t("Your Favourites is empty"), header = {
-        Column {
-            Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
-            SortRow(sort, allowServerOnly = false) { sort = it }
-        }
-    })
+    var picker by remember { mutableStateOf<Picker?>(null) }
+    Box(Modifier.fillMaxSize()) {
+        PagedGrid(vm, appState, openDetails, sortLocal = sort, focusKeyPrefix = (if (kind == UserListKind.WATCH_LATER) "mylist" else "favorites") + "|grid", emptyText = if (title == t("My List")) t("Your My List is empty") else t("Your Favourites is empty"), header = {
+            GridHeader(title) {
+                FilterButton(t("Sort by"), t(sort.label)) { picker = sortPicker(sort, false) { sort = it } }
+            }
+        })
+        PickerOverlay(picker) { picker = null }
+    }
 }
 
 @Composable
@@ -360,29 +369,29 @@ fun HistorySection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     val vm: HistoryViewModel = viewModel()
     val filter by vm.filter.collectAsStateWithLifecycle()
     val session by appState.session.collectAsStateWithLifecycle()
+    var picker by remember { mutableStateOf<Picker?>(null) }
+    val shows = listOf("all" to t("All"), "movies" to t("Movies"), "series" to t("Series"))
     LaunchedEffect(Unit) { vm.paged.reload() }
-    PagedGrid(
-        vm.paged, appState,
-        // A show opens its page already knowing the last episode watched (next one ready to play).
-        openDetails = { id -> openDetails(vm.detailsFor(id)) },
-        focusKeyPrefix = "history|grid",
-        emptyText = t("Nothing watched yet"),
-        showEpisode = true,
-        episodePrefix = if (filter != "movies") t("Last watched") + ": " else "",
-        header = {
-            Column {
-                Text(t("History"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-                    Chip(t("All"), filter == "all") { vm.setFilter("all") }
-                    Chip(t("Movies"), filter == "movies") { vm.setFilter("movies") }
-                    Chip(t("Series"), filter == "series") { vm.setFilter("series") }
+    Box(Modifier.fillMaxSize()) {
+        PagedGrid(
+            vm.paged, appState,
+            // A show opens its page already knowing the last episode watched (next one ready to play).
+            openDetails = { id -> openDetails(vm.detailsFor(id)) },
+            focusKeyPrefix = "history|grid",
+            emptyText = t("Nothing watched yet"),
+            showEpisode = true,
+            episodePrefix = if (filter != "movies") t("Last watched") + ": " else "",
+            header = {
+                GridHeader(
+                    t("History"),
+                    sub = if (session == null) t("Showing what was watched on this TV. Sign in to include the website and phone app.") else null,
+                ) {
+                    FilterButton(t("Show"), shows.first { it.first == filter }.second) {
+                        picker = Picker(t("Show"), shows, filter) { vm.setFilter(it) }
+                    }
                 }
-                if (session == null) Text(
-                    t("Showing what was watched on this TV. Sign in to include the website and phone app."),
-                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp),
-                )
-            }
-        },
-    )
+            },
+        )
+        PickerOverlay(picker) { picker = null }
+    }
 }
-

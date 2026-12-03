@@ -13,6 +13,14 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
   **Skip intro** (uses Cinemana's own intro timings), **Next episode** countdown + autoplay, media-remote keys.
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.4
+- One design system across the app (shared rows, panels, pop-ups, switches; larger TV-readable text; TV-safe margins).
+- Player: Settings-style side panels, live subtitle-style rows (◀ ▶), new Episodes panel, shared pop-ups.
+- Search: built-in on-screen keyboard (English / Arabic with ع / EN), live results, recent searches, Arabic-aware matching.
+- Quick options with ☰ or holding OK (My List, Favourites, Go to show, Remove from Continue watching).
+- Back jumps to the top first; banner Play starts a series directly; Genre / Sort filter bar.
+- Fixes: progress bar under the highlight, series shown as "Movie" in the banner, cut-off carousel counter.
+
 ## New in 1.3
 - Back returns the highlight to the exact poster you opened, on every screen.
 - Show pages open instantly (details load while a poster is highlighted) and open on the right episode from History / Recently watched. Play never points at the wrong episode.

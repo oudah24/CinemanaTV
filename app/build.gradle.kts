@@ -15,7 +15,7 @@ android {
         // GitHub builds pass -PbuildNumber=<run number>; every build gets a higher version (needed for updates).
         val build = (project.findProperty("buildNumber") as String?)?.toIntOrNull()
         versionCode = build?.plus(100) ?: 3
-        versionName = "1.3" + (build?.let { ".$it" } ?: "")
+        versionName = "1.4" + (build?.let { ".$it" } ?: "")
     }
 
     // One permanent key for every build, so new versions install over old ones (and the in-app updater works).
@@ -59,6 +59,8 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+    // Installs the libraries' precompiled screen profiles on sideloaded installs: faster first launch, less stutter.
+    implementation("androidx.profileinstaller:profileinstaller:1.3.1")
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
 

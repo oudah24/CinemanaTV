@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -50,6 +51,7 @@ import com.cinematv.app.ui.t
 fun DetailsScreen(
     id: String,
     lastHint: String? = null,
+    autoPlay: Boolean = false,
     play: (String, Long) -> Unit,
     openDetails: (String) -> Unit,
     openPerson: (String, String) -> Unit,
@@ -86,6 +88,11 @@ fun DetailsScreen(
             val season = if (pickedSeason >= 0) pickedSeason else target.seasonNo
             // open on the season of the episode we're pointing at
             LaunchedEffect(target.id, ready) { if (ready && (v.isSeries || d.episodes.isNotEmpty())) vm.selectedSeason.value = target.seasonNo }
+            // Opened from the banner's Play on a series: start the right episode as soon as it's known.
+            var autoPlayed by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(ready, target.id) {
+                if (autoPlay && ready && !autoPlayed) { autoPlayed = true; play(target.id, Start.RESUME) }
+            }
 
             // Netflix-style: the description collapses while you browse seasons/episodes, so nothing
             // ever scrolls off the top and nothing jumps around.

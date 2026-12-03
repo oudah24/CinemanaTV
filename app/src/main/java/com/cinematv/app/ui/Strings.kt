@@ -83,6 +83,16 @@ object Strings {
             "يمكن تغيير تباعد الأسطر والموضع أثناء المشاهدة (المزيد ← شكل الترجمة).",
         "OK: show / hide" to "OK: إظهار / إخفاء", "▲ ▼: move" to "▲ ▼: نقل",
         "Show every row in Cinemana's order" to "إظهار كل الصفوف بترتيب سينمانا", "New" to "جديد",
+        // v1.4
+        "Couldn't play this video" to "تعذّر تشغيل هذا الفيديو", "Episode" to "الحلقة", "◀ ▶ to change" to "◀ ▶ للتغيير",
+        "Go to show" to "الذهاب إلى المسلسل", "Add to My List" to "إضافة إلى قائمتي", "Remove from My List" to "إزالة من قائمتي",
+        "Added to My List" to "أضيف إلى قائمتي", "Removed from My List" to "أزيل من قائمتي",
+        "Add to Favourites" to "إضافة إلى المفضلة", "Remove from Favourites" to "إزالة من المفضلة",
+        "Added to Favourites" to "أضيف إلى المفضلة", "Removed from Favourites" to "أزيل من المفضلة",
+        "Remove from Continue watching" to "إزالة من متابعة المشاهدة", "Removed from Continue watching" to "أزيل من متابعة المشاهدة",
+        "Couldn't update, try again" to "تعذّر التحديث، حاول مجدداً", "Genre" to "التصنيف", "Sort by" to "الترتيب",
+        "Show" to "عرض", "Recent searches" to "عمليات البحث الأخيرة", "Space" to "مسافة", "Delete" to "حذف",
+        "Clear" to "مسح", "System keyboard" to "لوحة مفاتيح النظام", "What's new" to "ما الجديد",
         // login
         "for Android TV" to "لأجهزة أندرويد TV", "Sign in with your Shabakaty account." to "سجّل الدخول بحساب شبكتي.",
         "Username" to "اسم المستخدم", "Password" to "كلمة المرور", "Skip for now" to "تخطٍ الآن", "Signing in…" to "جارٍ تسجيل الدخول…",
