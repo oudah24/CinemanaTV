@@ -98,7 +98,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
     var lastMenu by remember { mutableStateOf<Menu?>(null) }
     if (menu != null) lastMenu = menu
     val progressMap by CinemaApp.instance.stores.progress.collectAsStateWithLifecycle(emptyMap())
-    val now = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var peeking by remember { mutableStateOf(false) }
 
     val rootFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
@@ -119,8 +119,11 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
 
     LaunchedEffect(ui.exit) { if (ui.exit) exit() }
 
-    // clock for the "peek" seek bar and the centre flash
-    LaunchedEffect(Unit) { while (true) { now.longValue = System.currentTimeMillis(); delay(200) } }
+    // the small seek bar shown for a moment after skipping with the controls hidden
+    LaunchedEffect(peekUntil) {
+        val left = peekUntil - System.currentTimeMillis()
+        if (left > 0) { peeking = true; delay(left); peeking = false }
+    }
 
     // auto-hide controls
     LaunchedEffect(controls, lastPoke, ui.isPlaying, menu) {
@@ -241,36 +244,12 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
             CircularProgressIndicator(color = Palette.Accent, modifier = Modifier.align(Alignment.Center).size(56.dp))
         }
 
-        // centre flash: every play/pause press gets visible feedback
-        flash?.let { (playing, at) ->
-            val age = now.longValue - at
-            if (age < 700) {
-                Box(
-                    Modifier.align(Alignment.Center).size(96.dp)
-                        .graphicsLayer { alpha = (1f - age / 700f).coerceIn(0f, 1f); scaleX = 1f + age / 2800f; scaleY = scaleX }
-                        .background(Color.Black.copy(alpha = 0.55f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(if (playing) Icons.Default.PlayArrow else Icons.Default.Pause, null, tint = Color.White, modifier = Modifier.size(56.dp))
-                }
-            }
-        }
+        // centre flash: every play/pause press gets visible feedback (a real 60fps animation)
+        flash?.let { (playing, at) -> CenterFlash(playing, at, Modifier.align(Alignment.Center)) }
 
         // ±10s ripple on the side you skipped to (controls hidden)
         seekFlash?.let { (dir, at) ->
-            val age = now.longValue - at
-            if (age < 650) {
-                val k = (age / 650f).coerceIn(0f, 1f)
-                Box(
-                    Modifier.align(if (dir < 0) Alignment.CenterStart else Alignment.CenterEnd)
-                        .padding(horizontal = 90.dp).size(110.dp)
-                        .graphicsLayer { alpha = 1f - k; scaleX = 0.85f + 0.3f * k; scaleY = scaleX }
-                        .background(Color.White.copy(alpha = 0.18f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(if (dir < 0) Icons.Default.FastRewind else Icons.Default.FastForward, null, tint = Color.White, modifier = Modifier.size(44.dp))
-                }
-            }
+            SeekRipple(dir, at, Modifier.align(if (dir < 0) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 90.dp))
         }
 
         ui.error?.let { err ->
@@ -290,17 +269,20 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
             exit = fadeOut(tween(180)) + slideOutVertically(tween(220)) { it / 10 },
         ) {
             Box(Modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) lastPoke = System.currentTimeMillis() }) {
-                // top
-                Box(Modifier.fillMaxWidth().height(160.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent))))
-                Column(Modifier.padding(start = 56.dp, top = 36.dp)) {
-                    Text(ui.title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (ui.subtitleLine.isNotBlank()) Text(ui.subtitleLine, style = MaterialTheme.typography.bodyLarge)
+                // top: a thin fade and a small title, so most of the picture stays visible
+                Box(Modifier.fillMaxWidth().height(120.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent))))
+                Column(Modifier.padding(start = Ui.Edge, end = Ui.Edge, top = 26.dp)) {
+                    Text(ui.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (ui.subtitleLine.isNotBlank()) Text(
+                        ui.subtitleLine, style = MaterialTheme.typography.bodyMedium, color = Palette.TextDim,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                // bottom
+                // bottom: one compact band – timeline with the times beside it, then the buttons
                 Column(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
-                        .padding(start = 56.dp, end = 56.dp, top = 60.dp, bottom = 32.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))))
+                        .padding(start = Ui.Edge, end = Ui.Edge, top = 48.dp, bottom = 18.dp)
                 ) {
                     SeekBar(
                         positionMs = ui.positionMs, durationMs = ui.durationMs, bufferedMs = ui.bufferedMs,
@@ -308,36 +290,42 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                         onClick = { toggle(); lastPoke = System.currentTimeMillis() },
                         onUp = { controls = false },
                     )
-                    Spacer(Modifier.height(18.dp))
-                    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        // The icon shows what you asked for; a small spinner while it loads after Play.
-                        ControlButton(
-                            if (ui.wantPlay) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            if (ui.wantPlay) t("Pause") else t("Play"), Modifier.focusRequester(playFocus),
-                            busy = ui.wantPlay && !ui.isPlaying && !ui.ended,
-                        ) { toggle(); lastPoke = System.currentTimeMillis() }
-                        ControlButton(Icons.Default.Replay10, t("Back 10s")) { vm.seekBy(-10_000); lastPoke = System.currentTimeMillis() }
-                        ControlButton(Icons.Default.Forward10, t("Forward 10s")) { vm.seekBy(10_000); lastPoke = System.currentTimeMillis() }
-                        if (ui.subtitles.isNotEmpty())
-                            ControlButton(if (ui.subtitleIndex >= 0) Icons.Default.ClosedCaption else Icons.Default.ClosedCaptionDisabled, t("Subtitles")) { menu = Menu.SUBTITLES }
-                        if (ui.streams.size > 1)
-                            ControlButton(Icons.Default.HighQuality, t("Quality") + " · ${ui.streams.getOrNull(ui.streamIndex)?.label.orEmpty()}") { menu = Menu.QUALITY }
-                        ControlButton(Icons.Default.Tune, t("More")) { menu = Menu.MORE }
-                        if (ui.episodes.size > 1)
-                            ControlButton(Icons.Default.VideoLibrary, t("Episodes")) { menu = Menu.EPISODES }
-                        if (ui.next != null)
-                            ControlButton(Icons.Default.SkipNext, t("Next episode")) { vm.playNext() }
+                    Spacer(Modifier.height(10.dp))
+                    Box(Modifier.fillMaxWidth()) {
+                        // playback in the middle
+                        Row(Modifier.align(Alignment.TopCenter), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ControlButton(Icons.Default.Replay10, t("Back 10s")) { vm.seekBy(-10_000); lastPoke = System.currentTimeMillis() }
+                            // The icon shows what you asked for; a small spinner while it loads after Play.
+                            ControlButton(
+                                if (ui.wantPlay) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                if (ui.wantPlay) t("Pause") else t("Play"), Modifier.focusRequester(playFocus),
+                                busy = ui.wantPlay && !ui.isPlaying && !ui.ended, big = true,
+                            ) { toggle(); lastPoke = System.currentTimeMillis() }
+                            ControlButton(Icons.Default.Forward10, t("Forward 10s")) { vm.seekBy(10_000); lastPoke = System.currentTimeMillis() }
+                        }
+                        // everything else at the end
+                        Row(Modifier.align(Alignment.TopEnd), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (ui.subtitles.isNotEmpty())
+                                ControlButton(if (ui.subtitleIndex >= 0) Icons.Default.ClosedCaption else Icons.Default.ClosedCaptionDisabled, t("Subtitles")) { menu = Menu.SUBTITLES }
+                            if (ui.streams.size > 1)
+                                ControlButton(Icons.Default.HighQuality, t("Quality") + " · ${ui.streams.getOrNull(ui.streamIndex)?.label.orEmpty()}") { menu = Menu.QUALITY }
+                            if (ui.episodes.size > 1)
+                                ControlButton(Icons.Default.VideoLibrary, t("Episodes")) { menu = Menu.EPISODES }
+                            if (ui.next != null)
+                                ControlButton(Icons.Default.SkipNext, t("Next episode")) { vm.playNext() }
+                            ControlButton(Icons.Default.Tune, t("More")) { menu = Menu.MORE }
+                        }
                     }
                 }
             }
         }
 
         // ---------- seek "peek" when controls are hidden ----------
-        if (!controls && (now.longValue < peekUntil || ui.scrubMs != null) && ui.durationMs > 0) {
+        if (!controls && (peeking || ui.scrubMs != null) && ui.durationMs > 0) {
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))))
-                    .padding(horizontal = 56.dp, vertical = 32.dp)
+                    .padding(start = Ui.Edge, end = Ui.Edge, top = 40.dp, bottom = 24.dp)
             ) {
                 SeekBar(ui.positionMs, ui.durationMs, ui.bufferedMs, focusable = false, onSeek = {}, onClick = {})
             }
@@ -348,7 +336,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
             showSkip,
             enter = slideInHorizontally(tween(260)) { it } + fadeIn(tween(200)),
             exit = slideOutHorizontally(tween(200)) { it } + fadeOut(tween(160)),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 56.dp, bottom = if (controls) 190.dp else 56.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 56.dp, bottom = if (controls) 150.dp else 48.dp),
         ) {
             TvButton(t("Skip intro"), Icons.Default.FastForward, Modifier.focusRequester(skipFocus), primary = true) { vm.skipIntro() }
         }
@@ -358,7 +346,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
             showNext,
             enter = slideInHorizontally(tween(260)) { it } + fadeIn(tween(200)),
             exit = slideOutHorizontally(tween(200)) { it } + fadeOut(tween(160)),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 56.dp, bottom = if (controls) 190.dp else 56.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 56.dp, bottom = if (controls) 150.dp else 48.dp),
         ) {
             val secs = (remainingMs / 1000).coerceAtLeast(0)
             Column(
@@ -366,7 +354,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
             ) {
                 Text(t("Up next"), style = MaterialTheme.typography.labelMedium)
                 Text(
-                    ui.next?.let { "S${it.seasonNo}:E${it.episodeNo}" }.orEmpty(),
+                    ui.next?.let { "\u2066S${it.seasonNo}:E${it.episodeNo}\u2069" }.orEmpty(),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Spacer(Modifier.height(10.dp))
@@ -379,7 +367,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
 
         // ---------- side panels (the same style as Settings; controls are hidden while one is open) ----------
         AnimatedVisibility(menu != null, enter = fadeIn(tween(180)), exit = fadeOut(tween(150))) {
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))))
+            Box(Modifier.fillMaxSize().background(startToEndGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))))
         }
         AnimatedVisibility(
             visible = menu != null,
@@ -433,7 +421,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                 Menu.SUB_STYLE -> SubtitleStylePanel(settings) { t ->
                     CinemaApp.instance.appScope.launch { CinemaApp.instance.stores.updateSettings(t) }
                 }
-                Menu.EPISODES -> EpisodesPanel(ui.episodes, ui.currentId, progressMap, settings.preferArabicTitles) { id ->
+                Menu.EPISODES -> EpisodesPanel(ui.episodes, ui.currentId, progressMap, settings.preferArabicTitles, ui.title, ui.video?.showId.orEmpty()) { id ->
                     menu = null
                     vm.playEpisode(id)
                 }
@@ -493,64 +481,113 @@ private fun SeekBar(
     val focused by source.collectIsFocusedAsState()
     val frac = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val buf = if (durationMs > 0) (bufferedMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-    Column {
-        var m = Modifier.fillMaxWidth().height(28.dp)
-        if (focusable) m = m
-            .onKeyEvent { e ->
-                if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
-                when (e.nativeKeyEvent.keyCode) {
-                    AndroidKeyEvent.KEYCODE_DPAD_LEFT -> { onSeek(-seekStep(e.nativeKeyEvent.repeatCount)); true }
-                    AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> { onSeek(seekStep(e.nativeKeyEvent.repeatCount)); true }
-                    AndroidKeyEvent.KEYCODE_DPAD_UP -> { onUp(); true }   // Up from the timeline hides the controls
-                    else -> false
+    val h by androidx.compose.animation.core.animateDpAsState(if (focused) 7.dp else 4.dp, tween(160), label = "seekH")
+    // elapsed ━━━━━━ -remaining, on one line (times stay left-to-right in Arabic too)
+    CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(fmt(positionMs), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.widthIn(min = 52.dp))
+            Spacer(Modifier.width(12.dp))
+            var m = Modifier.weight(1f).height(26.dp)
+            if (focusable) m = m
+                .onKeyEvent { e ->
+                    if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                    when (e.nativeKeyEvent.keyCode) {
+                        AndroidKeyEvent.KEYCODE_DPAD_LEFT -> { onSeek(-seekStep(e.nativeKeyEvent.repeatCount)); true }
+                        AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> { onSeek(seekStep(e.nativeKeyEvent.repeatCount)); true }
+                        AndroidKeyEvent.KEYCODE_DPAD_UP -> { onUp(); true }   // Up from the timeline hides the controls
+                        else -> false
+                    }
                 }
-            }
-            .clickable(interactionSource = source, indication = null, onClick = onClick)
-        Box(m, contentAlignment = Alignment.CenterStart) {
-            val h = if (focused) 8.dp else 5.dp
-            Box(Modifier.fillMaxWidth().height(h).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.25f)))
-            Box(Modifier.fillMaxWidth(buf).height(h).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.4f)))
-            Box(Modifier.fillMaxWidth(frac).height(h).clip(RoundedCornerShape(4.dp)).background(Palette.Accent))
-            if (focused) {
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                .clickable(interactionSource = source, indication = null, onClick = onClick)
+            BoxWithConstraints(m, contentAlignment = Alignment.CenterStart) {
+                Box(Modifier.fillMaxWidth().height(h).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.22f)))
+                Box(Modifier.fillMaxWidth(buf).height(h).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.38f)))
+                Box(Modifier.fillMaxWidth(frac).height(h).clip(RoundedCornerShape(4.dp)).background(Palette.Accent))
+                if (focused) {
                     Box(
-                        Modifier.offset(x = (maxWidth * frac) - 10.dp).size(20.dp)
+                        Modifier.offset(x = (maxWidth * frac) - 8.dp).size(16.dp)
                             .background(Color.White, CircleShape).border(2.dp, Palette.Accent, CircleShape)
+                    )
+                    // time bubble above the thumb while seeking
+                    Text(
+                        fmt(positionMs), color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .offset(x = ((maxWidth * frac) - 30.dp).coerceIn(0.dp, (maxWidth - 60.dp).coerceAtLeast(0.dp)), y = (-28).dp)
+                            .width(60.dp).background(Color.White, RoundedCornerShape(6.dp)).padding(vertical = 2.dp),
+                        textAlign = TextAlign.Center,
                     )
                 }
             }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            Text(fmt(positionMs), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.weight(1f))
-            Text("-" + fmt((durationMs - positionMs).coerceAtLeast(0)), color = Palette.TextDim, fontSize = 14.sp)
+            Spacer(Modifier.width(12.dp))
+            Text(
+                "-" + fmt((durationMs - positionMs).coerceAtLeast(0)), color = Palette.TextDim, fontSize = 14.sp,
+                textAlign = TextAlign.End, modifier = Modifier.widthIn(min = 58.dp),
+            )
         }
     }
 }
 
+/** Round icon button; its name appears under it only while it is highlighted (takes no extra room). */
 @Composable
-private fun ControlButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, busy: Boolean = false, onClick: () -> Unit) {
+private fun ControlButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, busy: Boolean = false, big: Boolean = false, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(84.dp)) {
+    val scale by androidx.compose.animation.core.animateFloatAsState(if (focused) 1.08f else 1f, tween(140), label = "cbS")
+    val size = if (big) 48.dp else 40.dp
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(size + 16.dp)) {
         Box(
             modifier
-                .size(44.dp)
+                .size(size)
+                .graphicsLayer { scaleX = scale; scaleY = scale }
                 .clip(CircleShape)
                 .background(if (focused) Color.White else Color.White.copy(alpha = 0.12f))
                 .clickable(interactionSource = source, indication = null, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, label, tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(24.dp))
+            Icon(icon, label, tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(if (big) 28.dp else 22.dp))
             if (busy) CircularProgressIndicator(
                 color = if (focused) Palette.Accent else Color.White, strokeWidth = 2.dp, modifier = Modifier.fillMaxSize(),
             )
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
-            if (focused) label else "", color = Color.White, fontSize = 12.sp,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            if (focused) label else "", color = Color.White, fontSize = 12.sp, maxLines = 1, softWrap = false,
+            modifier = Modifier.wrapContentWidth(unbounded = true).height(16.dp),
         )
+    }
+}
+
+@Composable
+private fun CenterFlash(playing: Boolean, at: Long, modifier: Modifier) {
+    val k = remember(at) { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(at) { k.animateTo(1f, tween(480, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+    if (k.value >= 1f) return
+    Box(
+        modifier.size(96.dp)
+            .graphicsLayer {
+                val v = k.value
+                alpha = if (v < 0.12f) v / 0.12f else (1f - (v - 0.12f) / 0.88f)
+                scaleX = 0.85f + 0.3f * v; scaleY = scaleX
+            }
+            .background(Color.Black.copy(alpha = 0.55f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(if (playing) Icons.Default.PlayArrow else Icons.Default.Pause, null, tint = Color.White, modifier = Modifier.size(56.dp))
+    }
+}
+
+@Composable
+private fun SeekRipple(dir: Int, at: Long, modifier: Modifier) {
+    val k = remember(at) { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(at) { k.animateTo(1f, tween(520, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) }
+    if (k.value >= 1f) return
+    Box(
+        modifier.size(110.dp)
+            .graphicsLayer { val v = k.value; alpha = 1f - v; scaleX = 0.85f + 0.3f * v; scaleY = scaleX }
+            .background(Color.White.copy(alpha = 0.18f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(if (dir < 0) Icons.Default.FastRewind else Icons.Default.FastForward, null, tint = Color.White, modifier = Modifier.size(44.dp))
     }
 }
 
@@ -558,7 +595,7 @@ private fun ControlButton(icon: ImageVector, label: String, modifier: Modifier =
 private fun SubtitleOverlay(text: String, s: AppSettings, controls: Boolean, endPad: androidx.compose.ui.unit.Dp, modifier: Modifier) {
     if (text.isBlank()) return
     val screenH = LocalConfiguration.current.screenHeightDp.dp
-    val bottom = ((if (controls) 190.dp else 40.dp) + screenH * s.subLift).coerceAtLeast(6.dp)
+    val bottom = ((if (controls) 150.dp else 40.dp) + screenH * s.subLift).coerceAtLeast(6.dp)
     val size = (24f * s.subtitleScale).sp
     Box(
         modifier.fillMaxWidth().padding(start = 80.dp, end = endPad, bottom = bottom),
@@ -617,66 +654,115 @@ private fun SubtitleStylePanel(s: AppSettings, update: ((AppSettings) -> AppSett
 }
 
 /** Seasons on top, then every episode of that season; the highlight starts on the one playing. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun EpisodesPanel(
     episodes: List<com.cinematv.app.data.model.Video>,
     currentId: String,
     progress: Map<String, com.cinematv.app.data.repo.ProgressEntry>,
     ar: Boolean,
+    showName: String,
+    showId: String,
     onPick: (String) -> Unit,
 ) {
+    val app = CinemaApp.instance
     val current = episodes.firstOrNull { it.id == currentId }
     val seasons = remember(episodes) { episodes.map { it.seasonNo }.distinct().sorted() }
     var season by remember { mutableIntStateOf(current?.seasonNo ?: seasons.firstOrNull() ?: 1) }
     val list = remember(episodes, season) { episodes.filter { it.seasonNo == season } }
-    val start = list.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = start)
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(80); runCatching { first.requestFocus() } }
-    SidePanel(t("Episodes"), width = 560.dp, subtitle = current?.let { "S${it.seasonNo}:E${it.episodeNo}" }) {
+    val log by app.stores.historyLog.collectAsStateWithLifecycle(emptyMap())
+    // Same "watched" rule as the show page, so both always agree.
+    val watched = remember(episodes, progress, log) {
+        val showTitle = current?.title(false).orEmpty()
+        runCatching { app.repo.watchedEpisodeIds(showId, showTitle, episodes, log.keys, progress) }.getOrDefault(emptySet())
+    }
+    // Most episodes just carry the show's name; that name is never repeated on each row.
+    val commonTitle = remember(episodes, ar) { episodes.groupingBy { it.title(ar) }.eachCount().maxByOrNull { it.value }?.key }
+    val start = list.indexOfFirst { it.id == currentId }.let { if (it >= 0) it else list.indexOfFirst { e -> e.id !in watched }.coerceAtLeast(0) }
+    val listState = remember(season) { androidx.compose.foundation.lazy.LazyListState(firstVisibleItemIndex = (start - 2).coerceAtLeast(0)) }
+    val first = remember(season) { FocusRequester() }
+    LaunchedEffect(season) { delay(60); runCatching { first.requestFocus() } }
+    fun switchSeason(d: Int) {
+        val i = seasons.indexOf(season) + d
+        if (i in seasons.indices) season = seasons[i]
+    }
+    fun seasonName(n: Int) = if (n == 0) t("Specials") else t("Season") + " $n"
+    val panelW = (LocalConfiguration.current.screenWidthDp / 3).coerceIn(360, 460).dp
+    SidePanel(t("Episodes"), width = panelW, subtitle = showName.takeIf { it.isNotBlank() }) {
         if (seasons.size > 1) {
-            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
-                items(seasons.size) { i ->
-                    val sNo = seasons[i]
-                    com.cinematv.app.ui.components.Chip(if (sNo == 0) t("Specials") else t("Season") + " $sNo", sNo == season,
-                        Modifier.focusProperties { up = FocusRequester.Cancel }) { season = sNo }
+            // ‹ Season N ›  – Left / Right on any episode switches season
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                Row(Modifier.padding(start = 2.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val canPrev = seasons.indexOf(season) > 0
+                    val canNext = seasons.indexOf(season) < seasons.lastIndex
+                    Icon(Icons.Default.ChevronLeft, null, tint = if (canPrev) Color.White else Color.White.copy(alpha = 0.25f), modifier = Modifier.size(22.dp))
+                    androidx.compose.animation.AnimatedContent(season, label = "season") { n ->
+                        Text(seasonName(n), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 6.dp))
+                    }
+                    Icon(Icons.Default.ChevronRight, null, tint = if (canNext) Color.White else Color.White.copy(alpha = 0.25f), modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("${seasons.indexOf(season) + 1}/${seasons.size}", color = Palette.TextDim, fontSize = 13.sp)
                 }
             }
         }
-        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-            itemsIndexed(list, key = { _, e -> e.id }) { i, ep ->
-                val p = progress[ep.id]
-                val source = remember { MutableInteractionSource() }
-                val focused by source.collectIsFocusedAsState()
-                val playing = ep.id == currentId
-                Row(
-                    Modifier.fillMaxWidth()
-                        .then(if (i == start) Modifier.focusRequester(first) else Modifier)
-                        .focusProperties {
-                            left = FocusRequester.Cancel; right = FocusRequester.Cancel
-                            if (i == list.lastIndex) down = FocusRequester.Cancel
-                            if (i == 0 && seasons.size <= 1) up = FocusRequester.Cancel
+        CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides CenterPivot) {
+            LazyColumn(
+                state = listState, verticalArrangement = Arrangement.spacedBy(4.dp),
+                contentPadding = PaddingValues(vertical = 14.dp), modifier = Modifier.fadeEdges(),
+            ) {
+                itemsIndexed(list, key = { _, e -> e.id }) { i, ep ->
+                    val p = progress[ep.id]
+                    val source = remember { MutableInteractionSource() }
+                    val focused by source.collectIsFocusedAsState()
+                    val playing = ep.id == currentId
+                    val done = ep.id in watched
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .then(if (i == start) Modifier.focusRequester(first) else Modifier)
+                            .focusProperties {
+                                left = FocusRequester.Cancel; right = FocusRequester.Cancel
+                                if (i == list.lastIndex) down = FocusRequester.Cancel
+                                if (i == 0) up = FocusRequester.Cancel
+                            }
+                            .onKeyEvent { e ->
+                                if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                                when (e.nativeKeyEvent.keyCode) {
+                                    AndroidKeyEvent.KEYCODE_DPAD_LEFT -> { switchSeason(-1); true }
+                                    AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> { switchSeason(1); true }
+                                    else -> false
+                                }
+                            }
+                            .clip(Ui.ShapeM).background(if (focused) Color.White else if (playing) Palette.SurfaceHi else Color.Transparent)
+                            .clickable(interactionSource = source, indication = null) { onPick(ep.id) }
+                            .padding(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.width(112.dp).aspectRatio(16f / 9f).clip(Ui.ShapeS).background(Palette.Surface)) {
+                            coil.compose.AsyncImage(ep.thumb ?: ep.poster, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            if (playing) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.GraphicEq, null, tint = Color.White, modifier = Modifier.size(24.dp))
+                            }
+                            if (p != null && p.isInProgress) ProgressStrip(p.fraction, Modifier.align(Alignment.BottomStart))
                         }
-                        .clip(Ui.ShapeM).background(if (focused) Color.White else if (playing) Palette.SurfaceHi else Color.Transparent)
-                        .clickable(interactionSource = source, indication = null) { onPick(ep.id) }
-                        .padding(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.width(150.dp).aspectRatio(16f / 9f).clip(Ui.ShapeS).background(Palette.Surface)) {
-                        coil.compose.AsyncImage(ep.thumb ?: ep.poster, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                        if (playing) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.GraphicEq, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            val fg = if (focused) Color.Black else Color.White
+                            val dim = if (focused) Color.Black.copy(alpha = 0.6f) else Palette.TextDim
+                            // Only the episode's own name – never the show's name again.
+                            val own = ep.title(ar).takeIf { it.isNotBlank() && !it.equals(showName, true) && it != commonTitle }
+                            Text("\u2066E${ep.episodeNo}\u2069" + (own?.let { "  ·  $it" } ?: ""), color = fg, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val line = when {
+                                playing -> t("Playing now")
+                                p != null && p.isInProgress -> "${((p.durationMs - p.positionMs).coerceAtLeast(0) / 60_000).coerceAtLeast(1)}${t("m left")}"
+                                done -> t("Watched")
+                                ep.durationSeconds > 0 -> "${(ep.durationSeconds / 60).coerceAtLeast(1)} ${t("min")}"
+                                else -> null
+                            }
+                            line?.let { Text(it, color = dim, fontSize = 13.sp, maxLines = 1) }
                         }
-                        if (p != null && p.isInProgress) com.cinematv.app.ui.components.ProgressStrip(p.fraction, Modifier.align(Alignment.BottomStart))
+                        if (done && !playing)
+                            Icon(Icons.Default.CheckCircle, t("Watched"), tint = if (focused) Color.Black else Palette.Accent, modifier = Modifier.padding(start = 6.dp).size(20.dp))
                     }
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        val fg = if (focused) Color.Black else Color.White
-                        Text("${t("Episode")} ${ep.episodeNo}", color = if (focused) Color.Black.copy(alpha = 0.6f) else Palette.TextDim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text(ep.title(ar), color = fg, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (p != null && p.fraction >= 0.93f)
-                        Icon(Icons.Default.CheckCircle, t("Watched"), tint = if (focused) Color.Black else Palette.Accent, modifier = Modifier.padding(start = 8.dp).size(22.dp))
                 }
             }
         }

@@ -106,7 +106,7 @@ fun DetailsScreen(
                     modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f),
                 )
                 Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f)
-                    .background(Brush.horizontalGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.5f), Color.Transparent))))
+                    .background(startToEndGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.5f), Color.Transparent))))
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.40f to Color.Transparent, 0.80f to C.Bg)))
 
                 Column(Modifier.fillMaxSize().padding(top = 36.dp, bottom = 16.dp)) {
@@ -150,7 +150,7 @@ fun DetailsScreen(
                     val scope = rememberCoroutineScope()
                     // ---------- buttons (always present, never wrap) ----------
                     val isEp = d.episodes.isNotEmpty() && target.id != v.id
-                    val epLabel = "S${target.seasonNo}:E${target.episodeNo}"
+                    val epLabel = "\u2066S${target.seasonNo}:E${target.episodeNo}\u2069"
                     val playLabel = when {
                         !ready -> t("Loading…")
                         targetProgress?.isInProgress == true && isEp -> t("Resume") + " $epLabel"
@@ -183,21 +183,23 @@ fun DetailsScreen(
 
                     // ---------- lower area: episodes, cast, more like this ----------
                     val cast = remember(v) { v.cast.filter { !it.id.isNullOrBlank() }.take(15) }
-                    // Each section snaps to the top of this area when it gets the highlight, so rows are
-                    // either fully visible or fully scrolled away (nothing slides under the buttons).
-                    val sectionModifier: (Int) -> Modifier = { index ->
-                        Modifier.onFocusChanged { f ->
-                            if (f.hasFocus) scope.launch { runCatching { lowerState.animateScrollToItem(index) } }
-                        }
-                    }
                     val defaultSpec = androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current
                     Spacer(Modifier.height(16.dp))
                     CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides NoNudge) {
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    // Each section is (at least) almost a whole "page" tall: the highlighted one is always fully
+                    // visible and only the title of the next one peeks in at the bottom.
+                    val pageH = (maxHeight - 46.dp).coerceAtLeast(0.dp)
+                    val sectionModifier: (Int) -> Modifier = { index ->
+                        Modifier.heightIn(min = pageH).onFocusChanged { f ->
+                            if (f.hasFocus) scope.launch { runCatching { lowerState.animateScrollToItem(index) } }
+                        }
+                    }
                     LazyColumn(
                         state = lowerState,
-                        modifier = Modifier.weight(1f).clipToBounds().onFocusChanged { if (it.hasFocus) lower = true },
-                        contentPadding = PaddingValues(bottom = 420.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxSize().clipToBounds().onFocusChanged { if (it.hasFocus) lower = true },
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
                         var section = if (d.complete) 0 else 1
                         if (!d.complete) item(key = "skeleton") {
@@ -238,7 +240,8 @@ fun DetailsScreen(
                                 ) {
                                     items(eps, key = { it.id }) { ep ->
                                         val p = progress[ep.id]?.takeIf { !it.upNext }
-                                        val watched = (p != null && p.fraction >= 0.93f) || (d.isWatchedOnServer(ep) && (p == null || !p.isInProgress))
+                                        // same rule everywhere: in progress → not watched; finished → watched; else history
+                                        val watched = p?.isFinished == true || (p?.isInProgress != true && d.isWatchedOnServer(ep))
                                         val epTitle = ep.title(ar).takeIf { t -> t != v.title(ar) }.orEmpty()
                                         WideCard(
                                             title = "E${ep.episodeNo}  $epTitle".trim(),
@@ -255,6 +258,7 @@ fun DetailsScreen(
                                             },
                                             focusKey = "$screen|ep/${ep.id}",
                                             badge = when {
+                                                ready && ep.id == target.id && p?.isInProgress == true -> t("CONTINUE WATCHING")
                                                 ready && ep.id == target.id && !watched -> t("UP NEXT")
                                                 watched -> "✓ " + t("WATCHED")
                                                 else -> null
@@ -286,12 +290,13 @@ fun DetailsScreen(
                             CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec) {
                             Box(sectionModifier(idx)) {
                                 MediaRow(
-                                    t("More like this"), similar, ar, { progress[it]?.fraction },
+                                    t("More like this"), similar, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
                                     onFocus = {}, onClick = { openDetails(it.id) }, focusKeyPrefix = "$screen|similar",
                                 )
                             }
                             }
                         } }
+                    }
                     }
                     }
                 }

@@ -81,7 +81,9 @@ data class ProgressEntry(
     val season: Int = 0,
     val episode: Int = 0,
     val upNext: Boolean = false,      // placeholder for "next episode" shown in Continue watching
+    val session: Long = 0,            // which playback session wrote it (a finished episode stays finished in that session)
 ) {
+    val isFinished: Boolean get() = !upNext && durationMs > 0 && fraction >= 0.93f
     val fraction: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val isInProgress: Boolean get() = durationMs > 0 && positionMs > 30_000 && fraction < 0.93f
 }
@@ -208,12 +210,26 @@ class Stores(private val context: Context) {
 
     suspend fun progressFor(videoId: String): ProgressEntry? = progress.first()[videoId]
 
-    suspend fun saveProgress(entry: ProgressEntry) {
+    /**
+     * Saves playback positions (several in one step, e.g. "E19 finished" + "E20 is next").
+     * An older save never replaces a newer one, and an episode finished during a playback session
+     * stays finished for the rest of that session (a late background save can't undo it).
+     */
+    suspend fun saveProgress(vararg entries: ProgressEntry) {
         context.prefs.edit { p ->
             val map = p[K.progress]?.let {
                 runCatching { gson.fromJson<Map<String, ProgressEntry>>(it, progressType) }.getOrNull()
             }?.toMutableMap() ?: mutableMapOf()
-            map[entry.videoId] = entry
+            for (entry in entries) {
+                val old = map[entry.videoId]
+                if (old != null) {
+                    if (old.updatedAt > entry.updatedAt) continue
+                    if (old.isFinished && !entry.isFinished && !entry.upNext && old.session != 0L && old.session == entry.session) continue
+                    // an "up next" placeholder never replaces a real position
+                    if (entry.upNext && old.isInProgress) continue
+                }
+                map[entry.videoId] = entry
+            }
             // keep the 300 most recent entries
             val trimmed = map.values.sortedByDescending { it.updatedAt }.take(300).associateBy { it.videoId }
             p[K.progress] = gson.toJson(trimmed)

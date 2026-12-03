@@ -106,6 +106,7 @@ fun PosterCard(
     showEpisode: Boolean = false,
     episodePrefix: String = "",
     focusKey: String? = null,
+    subtitle: String? = null,
     onFocus: () -> Unit = {},
     onClick: () -> Unit,
 ) {
@@ -122,15 +123,11 @@ fun PosterCard(
                 )
                 .background(C.Surface)
         ) {
-            var failed by remember(video.thumb) { mutableStateOf(false) }
-            if (video.thumb == null || failed) TitleArt(video.title(preferArabic))
-            if (video.thumb != null) AsyncImage(
-                model = video.thumb,
-                contentDescription = video.title(preferArabic),
-                contentScale = ContentScale.Crop,
-                onError = { failed = true },
-                modifier = Modifier.fillMaxSize(),
-            )
+            // medium → full → small version; the title card only if Cinemana has no working image at all
+            FallbackImage(
+                listOf(video.imgMediumThumbObjUrl, video.imgObjUrl, video.imgThumbObjUrl),
+                video.title(preferArabic), Modifier.fillMaxSize(),
+            ) { TitleArt(video.title(preferArabic)) }
             video.stars?.toDoubleOrNull()?.takeIf { it > 0 }?.let { stars ->
                 CardBadge("★ ${"%.1f".format(stars)}", Modifier.align(Alignment.TopEnd).padding(8.dp), light = false, color = C.Gold)
             }
@@ -141,7 +138,7 @@ fun PosterCard(
         if (showEpisode) {
             // always reserve the line so every card in the row has the same height
             Text(
-                if (video.episodeNo > 0) "$episodePrefix" + "S${video.seasonNo} · E${video.episodeNo}" else " ",
+                subtitle ?: if (video.episodeNo > 0) "$episodePrefix" + "\u2066S${video.seasonNo} · E${video.episodeNo}\u2069" else " ",
                 style = Txt.cardMeta, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -160,6 +157,7 @@ fun WideCard(
     focusKey: String? = null,
     onFocus: () -> Unit = {},
     onMenu: (() -> Unit)? = null,
+    fallbackImages: List<String?> = emptyList(),
     onClick: () -> Unit,
 ) {
     Column(modifier.width(260.dp)) {
@@ -171,12 +169,7 @@ fun WideCard(
                 .tvFocusable(onFocus = onFocus, onMenu = onMenu, onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() })
                 .background(C.Surface)
         ) {
-            var failed by remember(image) { mutableStateOf(false) }
-            if (image.isNullOrBlank() || failed) TitleArt(title)
-            if (!image.isNullOrBlank()) AsyncImage(
-                model = image, contentDescription = title, contentScale = ContentScale.Crop,
-                onError = { failed = true }, modifier = Modifier.fillMaxSize(),
-            )
+            FallbackImage(listOf(image) + fallbackImages, title, Modifier.fillMaxSize()) { TitleArt(title) }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))))
             if (badge != null) CardBadge(badge, Modifier.align(Alignment.TopStart).padding(10.dp))
             if (progress > 0f && progress < 0.999f) {
@@ -194,6 +187,29 @@ fun WideCard(
         // always reserve the subtitle line (fixed card height → rows never change height while scrolling)
         Text(subtitle?.takeIf { it.isNotBlank() } ?: " ", style = Txt.cardMeta, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/** Image addresses that failed this session (never retried while scrolling). */
+object BrokenImages {
+    val urls: MutableSet<String> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
+}
+
+/**
+ * Shows the first working image of [urls]: when one fails to load, the next version is tried
+ * (Cinemana sometimes lists a medium image that doesn't exist). [fallback] only if none work.
+ */
+@Composable
+fun FallbackImage(urls: List<String?>, contentDescription: String?, modifier: Modifier, fallback: @Composable () -> Unit) {
+    val list = remember(urls) { urls.mapNotNull { it?.takeIf { u -> u.isNotBlank() } }.distinct() }
+    fun firstFrom(i: Int): Int { var k = i; while (k < list.size && list[k] in BrokenImages.urls) k++; return k }
+    var index by remember(list) { mutableIntStateOf(firstFrom(0)) }
+    if (index >= list.size) { fallback(); return }
+    val url = list[index]
+    AsyncImage(
+        model = url, contentDescription = contentDescription, contentScale = ContentScale.Crop,
+        onError = { BrokenImages.urls += url; index = firstFrom(index + 1) },
+        modifier = modifier,
+    )
 }
 
 /** Stand-in for a missing poster: the title on a styled background. */
@@ -303,13 +319,15 @@ fun MediaRow(
         ) {
             itemsIndexed(items.distinctBy { it.id }, key = { _, v -> v.id }) { index, v ->
                 val key = focusKeyPrefix?.let { "$it/${v.id}" }
-                val reveal = remember { androidx.compose.animation.core.Animatable(if (firstShow.value && index < 8) 0f else 1f) }
+                val returning = key != null && FocusRestore.isTarget(key)
+                val reveal = remember { androidx.compose.animation.core.Animatable(if (firstShow.value && index < 8 && !returning) 0f else 1f) }
                 LaunchedEffect(Unit) {
                     if (reveal.value < 1f) { kotlinx.coroutines.delay(index * 45L); reveal.animateTo(1f, androidx.compose.animation.core.tween(220)) }
                 }
                 Box(Modifier.graphicsLayer { alpha = reveal.value; translationX = (1f - reveal.value) * 24f }) {
                     if (wide) WideCard(
                         v.title(preferArabic), v.year, v.poster, progressOf(v.id) ?: 0f, focusKey = key,
+                        fallbackImages = listOf(v.imgMediumThumbObjUrl, v.imgThumbObjUrl),
                         onFocus = { Prefetch.onFocus(v); onFocus(v) }, onMenu = { QuickOptions.forVideo(v, preferArabic) }, onClick = { onClick(v) },
                     )
                     else PosterCard(v, preferArabic, progress = progressOf(v.id), showEpisode = showEpisode, focusKey = key, onFocus = { onFocus(v) }, onClick = { onClick(v) })
@@ -343,7 +361,7 @@ val RAIL_COLLAPSED = 84.dp
 fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit, header: @Composable (Boolean) -> Unit) {
     var railFocus by remember { mutableStateOf(false) }
     // While Back is putting the highlight back on a card, the menu doesn't open (no flash).
-    val hasFocus = railFocus && !FocusRestore.restoring
+    val hasFocus = railFocus && !FocusRestore.restoring && !StartupGuard.active
     val ease = androidx.compose.animation.core.FastOutSlowInEasing
     val width by animateDpAsState(if (hasFocus) 236.dp else RAIL_COLLAPSED, androidx.compose.animation.core.tween(260, easing = ease), label = "rail")
     val open by animateFloatAsState(if (hasFocus) 1f else 0f, androidx.compose.animation.core.tween(260, easing = ease), label = "railOpen")
@@ -358,7 +376,7 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
         // soft shadow that fades in over the content while the menu is open
         if (open > 0.01f) Box(
             Modifier.fillMaxHeight().width(width + 260.dp).background(
-                Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.85f * open), Color.Black.copy(alpha = 0.45f * open), Color.Transparent))
+                startToEndGradient(listOf(Color.Black.copy(alpha = 0.85f * open), Color.Black.copy(alpha = 0.45f * open), Color.Transparent))
             )
         )
         Column(

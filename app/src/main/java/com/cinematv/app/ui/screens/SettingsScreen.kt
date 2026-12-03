@@ -90,7 +90,7 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
                         modifier = Modifier.focusRequester(requesters.getValue(c.key)).focusProperties {
                             if (i == 0) up = FocusRequester.Cancel
                             if (i == categories.lastIndex) down = FocusRequester.Cancel
-                            right = panelFirst
+                            end = panelFirst   // start/end, so it also works right-to-left in Arabic
                         },
                         onFocus = { cat = c.key },
                     ) { runCatching { panelFirst.requestFocus() } }
@@ -100,7 +100,7 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
             // ---------- options of the selected category ----------
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 val back = requesters.getValue(cat)
-                val rowMod = Modifier.focusProperties { left = back }
+                val rowMod = Modifier.focusProperties { start = back }
                 val open: (Picker) -> Unit = { picker = it }
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 56.dp, bottom = 48.dp),
@@ -172,56 +172,84 @@ private fun PlaybackPane(s: AppSettings, first: FocusRequester, rowMod: Modifier
     ) { app.update { it.copy(autoSkipIntro = !it.autoSkipIntro) } }
 }
 
+private fun stepF(v: Float, delta: Float, min: Float, max: Float): Float =
+    (Math.round((v + delta) * 100f) / 100f).coerceIn(min, max)
+
 @Composable
 private fun SubtitlesPane(s: AppSettings, first: FocusRequester, rowMod: Modifier, app: AppStateViewModel, open: (Picker) -> Unit) {
-    SubtitlePreview(s)
-    Spacer(Modifier.height(8.dp))
+    // Every value changes right here with ◀ ▶, and the preview beside it shows the result at once.
+    Row(verticalAlignment = Alignment.Top) {
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
     OptionRow(t("Subtitles"), rowMod.focusRequester(first), switch = s.subtitlesEnabled, sub = t("On by default")) {
         app.update { it.copy(subtitlesEnabled = !it.subtitlesEnabled) }
     }
-    val sizes = listOf(50, 60, 70, 80, 90, 100, 110, 120, 130, 140)
-    val curSize = Math.round(s.subtitleScale * 100)
-    OptionRow(t("Text size"), rowMod, value = "$curSize%", chevron = true) {
-        open(Picker(t("Text size"), sizes.map { "$it" to "$it%" }, sizes.minBy { kotlin.math.abs(it - curSize) }.toString()) { v ->
-            app.update { it.copy(subtitleScale = v.toInt() / 100f) }
+    OptionRow(t("Text size"), rowMod, value = "\u2066${Math.round(s.subtitleScale * 100)}%\u2069",
+        onAdjust = { d -> app.update { it.copy(subtitleScale = stepF(it.subtitleScale, 0.05f * d, 0.5f, 1.4f)) } })
+    OptionRow(t("Background"), rowMod, value = if (s.subBgOpacity <= 0f) t("Off") else "\u2066${Math.round(s.subBgOpacity * 100)}%\u2069",
+        onAdjust = { d -> app.update { it.copy(subBgOpacity = stepF(it.subBgOpacity, 0.1f * d, 0f, 1f)) } })
+    val colors = listOf("white", "yellow", "cyan")
+    val colorLabel = mapOf("white" to t("White"), "yellow" to t("Yellow"), "cyan" to t("Cyan"))
+    OptionRow(t("Colour"), rowMod, value = colorLabel[s.subColor] ?: t("White"),
+        onAdjust = { d ->
+            app.update {
+                val i = (colors.indexOf(it.subColor).coerceAtLeast(0) + d + colors.size) % colors.size
+                it.copy(subColor = colors[i])
+            }
         })
+    OptionRow(t("Line spacing"), rowMod, value = "\u2066×%.2f\u2069".format(s.subLineSpacing),
+        onAdjust = { d -> app.update { it.copy(subLineSpacing = stepF(it.subLineSpacing, 0.05f * d, 0.9f, 2.0f)) } })
+    val liftPct = Math.round(s.subLift * 100)
+    OptionRow(t("Position"), rowMod, value = when { liftPct == 0 -> t("Default"); liftPct > 0 -> "\u2066↑ $liftPct%\u2069"; else -> "\u2066↓ ${-liftPct}%\u2069" },
+        onAdjust = { d -> app.update { it.copy(subLift = stepF(it.subLift, 0.01f * d, -0.06f, 0.5f)) } })
+    OptionRow(t("Reset to default"), rowMod, icon = Icons.Default.RestartAlt) {
+        app.update { it.copy(subtitleScale = 1f, subBgOpacity = 0f, subLineSpacing = 1.25f, subColor = "white", subLift = 0f) }
     }
-    val bgs = listOf(0, 25, 50, 75, 100)
-    val curBg = Math.round(s.subBgOpacity * 100)
-    OptionRow(t("Background"), rowMod, value = if (curBg <= 0) t("Off") else "$curBg%", chevron = true) {
-        open(Picker(t("Background"), bgs.map { "$it" to if (it == 0) t("Off") else "$it%" }, bgs.minBy { kotlin.math.abs(it - curBg) }.toString()) { v ->
-            app.update { it.copy(subBgOpacity = v.toInt() / 100f) }
-        })
     }
-    val colours = listOf("white" to t("White"), "yellow" to t("Yellow"), "cyan" to t("Cyan"))
-    OptionRow(t("Colour"), rowMod, value = colours.firstOrNull { it.first == s.subColor }?.second ?: t("White"), chevron = true) {
-        open(Picker(t("Colour"), colours, s.subColor) { v -> app.update { it.copy(subColor = v) } })
+    Spacer(Modifier.width(20.dp))
+    Column(Modifier.width(300.dp)) {
+        SubtitlePreview(s, app)
+        Text(
+            t("Shown at the real size on a TV screen"), style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+        )
     }
-    Text(
-        t("Line spacing and position can be changed while watching (More → Subtitle style)."),
-        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp, top = 8.dp),
-    )
+    }
 }
 
-/** Live preview: the same size, colour and background the player will use. */
+/**
+ * Live preview: a 16:9 "TV screen" with a real scene from what you watched, the subtitles drawn
+ * exactly as the player draws them, scaled down to this frame (size, position, spacing, colour, box).
+ */
 @Composable
-private fun SubtitlePreview(s: AppSettings) {
-    Box(
-        Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(12.dp))
+private fun SubtitlePreview(s: AppSettings, app: AppStateViewModel) {
+    val progress by app.progress.collectAsStateWithLifecycle()
+    val scene = remember(progress.isEmpty()) { progress.values.filter { !it.image.isNullOrBlank() }.maxByOrNull { it.updatedAt }?.image }
+    val screen = androidx.compose.ui.platform.LocalConfiguration.current
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))
             .background(Brush.linearGradient(listOf(Color(0xFF2B3A55), Color(0xFF6B4E3D), Color(0xFF1C2230)))),
-        contentAlignment = Alignment.BottomCenter,
     ) {
-        Text(
-            t("This is how subtitles will look"),
-            color = when (s.subColor) { "yellow" -> Color(0xFFFFE14D); "cyan" -> Color(0xFF7FE7FF); else -> Color.White },
-            fontSize = (22f * s.subtitleScale).sp, textAlign = TextAlign.Center, fontWeight = FontWeight.Medium,
-            style = androidx.compose.ui.text.TextStyle(
-                shadow = androidx.compose.ui.graphics.Shadow(Color.Black, androidx.compose.ui.geometry.Offset(0f, 2f), if (s.subBgOpacity < 0.3f) 10f else 2f),
-            ),
-            modifier = Modifier.padding(bottom = 18.dp)
-                .background(Color.Black.copy(alpha = s.subBgOpacity), RoundedCornerShape(6.dp))
-                .padding(horizontal = 10.dp, vertical = 3.dp),
+        val k = maxWidth.value / screen.screenWidthDp.coerceAtLeast(1)   // preview / real screen
+        if (scene != null) coil.compose.AsyncImage(
+            scene, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.9f },
         )
+        val size = (24f * s.subtitleScale * k).sp
+        val bottom = ((40f + screen.screenHeightDp * s.subLift) * k).coerceAtLeast(2f).dp
+        Box(Modifier.fillMaxSize().padding(bottom = bottom, start = 12.dp, end = 12.dp), contentAlignment = Alignment.BottomCenter) {
+            if (s.subtitlesEnabled) Text(
+                "Where were you last night?\nأين كنت الليلة الماضية؟",
+                color = when (s.subColor) { "yellow" -> Color(0xFFFFE14D); "cyan" -> Color(0xFF7FE7FF); else -> Color.White },
+                fontSize = size, lineHeight = size * s.subLineSpacing, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
+                style = androidx.compose.ui.text.TextStyle(
+                    shadow = androidx.compose.ui.graphics.Shadow(Color.Black, androidx.compose.ui.geometry.Offset(0f, 1f), if (s.subBgOpacity < 0.3f) 6f else 1f),
+                ),
+                modifier = Modifier
+                    .background(Color.Black.copy(alpha = s.subBgOpacity), RoundedCornerShape((6 * k).coerceAtLeast(2f).dp))
+                    .padding(horizontal = (14 * k).dp, vertical = (6 * k).dp),
+            )
+            else Text(t("Subtitles are off"), color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+        }
     }
 }
 

@@ -93,6 +93,18 @@ data class Video(
             return parts.fold(0L) { acc, p -> acc * 60 + p }
         }
 
+    /** Genre names in the app's language (Arabic names when the app is in Arabic). */
+    val displayGenres: List<String>
+        get() = runCatching {
+            val ar = com.cinematv.app.ui.Strings.arabic
+            categories?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { el ->
+                val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                val en = o.get("en_title")?.takeIf { !it.isJsonNull }?.asString
+                val arT = o.get("ar_title")?.takeIf { !it.isJsonNull }?.asString
+                if (ar) arT?.takeIf { it.isNotBlank() } ?: en else en ?: arT
+            }
+        }.getOrNull().orEmpty()
+
     val genres: List<String>
         get() = runCatching {
             categories?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { el ->

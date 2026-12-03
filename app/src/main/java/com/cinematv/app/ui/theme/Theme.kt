@@ -31,6 +31,9 @@ object Ui {
     val Edge = 48.dp          // TV-safe side margin: nothing is placed closer to the screen edge
     val EdgeTop = 32.dp
     val Gap = 18.dp           // between cards
+    val RowGap = 24.dp        // between rows of posters in grids
+    val Poster = 150.dp       // poster card width everywhere (Home rows, grids, search)
+    val Wide = 260.dp         // wide card width
     val RadiusS = 8.dp        // badges, small chips
     val RadiusM = 12.dp       // cards, rows, buttons in lists
     val RadiusL = 18.dp       // dialogs, panels

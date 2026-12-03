@@ -86,10 +86,11 @@ fun MainScreen(
 ) {
     var section by rememberSaveable { mutableStateOf("home") }
     var askExit by remember { mutableStateOf(false) }
-    // Back: other sections → Home; Home → "Exit Cinemana?"
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // Back: other sections → Home; Home → "Exit Cinemana?"; Back again → the app closes.
     androidx.activity.compose.BackHandler {
         when {
-            askExit -> askExit = false
+            askExit -> exitApp(ctx)
             section != "home" -> section = "home"
             else -> askExit = true
         }
@@ -134,14 +135,21 @@ fun MainScreen(
 
 @Composable
 private fun ExitDialog(onStay: () -> Unit) {
-    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+    val context = androidx.compose.ui.platform.LocalContext.current
     AppDialog(
         t("Exit Cinemana?"),
         actions = listOf(
             DialogAction(t("Stay"), Icons.Default.PlayArrow, onStay),
-            DialogAction(t("Exit"), Icons.Default.Close) { activity?.finish() },
+            DialogAction(t("Exit"), Icons.Default.Close) { exitApp(context) },
         ),
     )
+}
+
+/** Closes the whole app at once (not just the page underneath). */
+fun exitApp(context: android.content.Context) {
+    var c: android.content.Context? = context
+    while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+    (c as? android.app.Activity)?.finishAndRemoveTask()
 }
 
 // ------------------------------------------------------------------ HOME
@@ -206,7 +214,10 @@ fun HomeSection(
 
             // initial focus
             // (unless Back is returning to a card: then that card gets the highlight)
-            LaunchedEffect(Unit) { if (!FocusRestore.pendingFor("home")) { delay(80); runCatching { playFocus.requestFocus() } } }
+            LaunchedEffect(Unit) {
+                if (!FocusRestore.pendingFor("home")) { delay(80); runCatching { playFocus.requestFocus() } }
+                delay(120); StartupGuard.done()
+            }
 
             // carousel: auto-advance every 8s while the big hero is showing; any manual move restarts the timer
             LaunchedEffect(collapsed, featuredIndex, featured) {
@@ -244,7 +255,7 @@ fun HomeSection(
                 })
                 if (history.isNotEmpty()) add(homeRow(HOME_RECENT) {
                     MediaRow(
-                        t("Recently watched"), history.map { it.video }, ar, { progress[it]?.fraction },
+                        t("Recently watched"), history.map { it.video }, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
                         onFocus = { hero = it },
                         // a show opens its page already knowing the last episode watched
                         onClick = { openDetails(showWithHint(it.showId, it.id)) }, showEpisode = true,
@@ -254,7 +265,7 @@ fun HomeSection(
                 because.forEachIndexed { i, (show, recs) ->
                     add(homeRow(if (i == 0) HOME_BYW1 else HOME_BYW2) {
                         MediaRow(
-                            t("Because you watched") + " " + show.title(ar), recs, ar, { progress[it]?.fraction },
+                            t("Because you watched") + " " + show.title(ar), recs, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
                             onFocus = { hero = it }, onClick = { openDetails(it.id) }, focusKeyPrefix = "home|byw$i",
                         )
                     })
@@ -264,7 +275,7 @@ fun HomeSection(
                         val seeAll: (@Composable () -> Unit)? =
                             if (row.pageable && row.id.isNotBlank()) ({ SeeAllCard("home|seeall:${row.title}") { openGroup(row.id, row.title) } }) else null
                         MediaRow(
-                            if (row.wide) t("Featured") else row.title, row.items, ar, { progress[it]?.fraction },
+                            if (row.wide) t("Featured") else row.title, row.items, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
                             onFocus = { hero = it }, onClick = { openDetails(it.id) },
                             trailing = seeAll, wide = row.wide, focusKeyPrefix = "home|row:${row.title}",
                         )
@@ -402,7 +413,7 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
         }
         Box(
             Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.72f).background(
-                Brush.horizontalGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.6f), Color.Transparent))
+                startToEndGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.6f), Color.Transparent))
             )
         )
         Box(Modifier.fillMaxWidth().fillMaxHeight(0.72f).background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to C.Bg)))
@@ -481,7 +492,7 @@ fun MetaLine(video: Video) {
         if (video.isSeries) add(t("Series")) else add(t("Movie"))
         video.durationSeconds.takeIf { it > 0 }?.let { s -> add(if (s >= 3600) "${s / 3600}h ${(s % 3600) / 60}m" else "${s / 60}m") }
         video.rating?.takeIf { r -> r.any { it.isLetter() } }?.let { add(it) }
-        addAll(video.genres.take(3))
+        addAll(video.displayGenres.take(3))
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         video.stars?.toDoubleOrNull()?.takeIf { it > 0 }?.let {
@@ -508,14 +519,14 @@ fun ContinueRow(
             items(items, key = { it.videoId }) { e ->
                 val badge = badges[e.videoId]
                 val sub = when {
-                    badge != null -> "S${e.season} · E${e.episode}"
+                    badge != null -> "\u2066S${e.season} · E${e.episode}\u2069"
                     e.upNext -> t("Next episode") + " · S${e.season} · E${e.episode}"
-                    e.seriesId != null && e.season > 0 -> "S${e.season} · E${e.episode}  ·  ${remaining(e)}"
+                    e.seriesId != null && e.season > 0 -> "\u2066S${e.season} · E${e.episode}\u2069  ·  ${remaining(e)}"
                     else -> remaining(e)
                 }
                 WideCard(
                     e.title, sub, e.image, if (e.upNext) 0f else e.fraction,
-                    badge = badge ?: if (e.upNext) t("NEXT") else null,
+                    badge = badge ?: if (e.upNext) t("UP NEXT") else null,
                     focusKey = "home|continue/${e.videoId}",
                     onFocus = { Prefetch.onFocus(e.seriesId ?: e.videoId, e.seriesId != null); onFocus(e) },
                     onMenu = { QuickOptions.forContinue(e) },

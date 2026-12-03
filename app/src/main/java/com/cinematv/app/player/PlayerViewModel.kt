@@ -178,6 +178,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
 
     fun load(id: String, startMs: Long) {
         saveProgress(force = true)
+        session = System.currentTimeMillis()
+        finishSaved = false
         currentId = id
         logged = false
         finishedHandled = false
@@ -227,7 +229,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
 
                 _ui.value = _ui.value.copy(
                     video = video, title = showTitle,
-                    subtitleLine = if (isEpisode) "S${video.seasonNo}:E${video.episodeNo}  ${video.title(ar).takeIf { it != showTitle }.orEmpty()}".trim() else listOfNotNull(video.year).joinToString(),
+                    subtitleLine = if (isEpisode) "\u2066S${video.seasonNo}:E${video.episodeNo}\u2069  ${video.title(ar).takeIf { it != showTitle }.orEmpty()}".trim() else listOfNotNull(video.year).joinToString(),
                     streams = streams, streamIndex = streamIdx,
                     subtitles = subs, subtitleIndex = subIdx, next = next, error = null,
                     episodes = eps, currentId = id,
@@ -441,8 +443,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     }
 
     private fun onEnded() {
-        saveProgress(force = true, finished = true)
-        saveUpNext()
+        saveFinished()
         viewModelScope.launch {
             if (_ui.value.next != null && settings.autoplayNext) {
                 delay(800)
@@ -477,7 +478,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             seekTo((range.last + 1) * 1000)
         }
         if (dur > 0 && pos.toFloat() / dur >= 0.93f) {
-            saveUpNext()          // credits: queue the next episode in Continue watching
+            saveFinished()        // credits: this episode is done, the next one goes to Continue watching
             onFinishedOnce()
         }
         if (player.isPlaying) {
@@ -511,6 +512,47 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         app.appScope.launch { repo.rememberFinishedShow(root.id, title, root.thumb ?: v.thumb, v.id, count) }
     }
 
+    private var session = 0L
+    private var finishSaved = false
+
+    /** "Finished" and "next episode" are written together, in one step, so one can't land without the other. */
+    private fun saveFinished() {
+        if (finishSaved) return
+        finishSaved = true
+        val done = progressEntry(finished = true) ?: return
+        val next = upNextEntry()
+        upNextSaved = true
+        app.appScope.launch {
+            val existing = next?.let { app.stores.progressFor(it.videoId) }
+            if (next != null && existing?.isInProgress != true) app.stores.saveProgress(done, next)
+            else app.stores.saveProgress(done)
+        }
+    }
+
+    private fun upNextEntry(): ProgressEntry? {
+        val next = _ui.value.next ?: return null
+        return ProgressEntry(
+            videoId = next.id, positionMs = 0, durationMs = 0,
+            updatedAt = System.currentTimeMillis() + 1,
+            title = _ui.value.title, image = seriesRoot?.thumb ?: next.thumb ?: _ui.value.video?.thumb,
+            seriesId = seriesRoot?.id, season = next.seasonNo, episode = next.episodeNo, upNext = true,
+        )
+    }
+
+    private fun progressEntry(finished: Boolean = false): ProgressEntry? {
+        val video = _ui.value.video ?: return null
+        val dur = player.duration.takeIf { it > 0 } ?: return null
+        val pos = if (finished) dur else player.currentPosition
+        return ProgressEntry(
+            videoId = video.id, positionMs = pos, durationMs = dur,
+            updatedAt = System.currentTimeMillis(),
+            title = _ui.value.title.ifBlank { video.title() },
+            image = seriesRoot?.thumb ?: video.thumb,
+            seriesId = seriesRoot?.id, season = video.seasonNo, episode = video.episodeNo,
+            session = session,
+        )
+    }
+
     private fun saveProgress(force: Boolean = false, finished: Boolean = false) {
         val video = _ui.value.video ?: return
         val dur = player.duration.takeIf { it > 0 } ?: return
@@ -527,6 +569,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             seriesId = seriesRoot?.id,
             season = video.seasonNo,
             episode = video.episodeNo,
+            session = session,
         )
         // appScope (not viewModelScope) so the final save in onCleared still runs.
         app.appScope.launch { app.stores.saveProgress(entry) }

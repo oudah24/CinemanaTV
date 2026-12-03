@@ -97,7 +97,7 @@ object QuickOptions {
         if (loggedIn()) {
             actions += listToggle(UserListKind.WATCH_LATER, showId, t("Add to My List"), t("Remove from My List"), t("Added to My List"), t("Removed from My List"), Icons.Default.BookmarkAdd, Icons.Default.BookmarkRemove)
         }
-        request = QuickRequest(e.title, if (e.season > 0) "S${e.season} · E${e.episode}" else null, actions)
+        request = QuickRequest(e.title, if (e.season > 0) "\u2066S${e.season} · E${e.episode}\u2069" else null, actions)
     }
 
     private fun listToggle(

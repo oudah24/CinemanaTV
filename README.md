@@ -13,6 +13,16 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
   **Skip intro** (uses Cinemana's own intro timings), **Next episode** countdown + autoplay, media-remote keys.
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.5
+- Search redesigned: slim search bar (OK opens the TV keyboard, highlighting it doesn't), compact 8-column keyboard with an always-visible digits row and ع / EN, suggestions with posters, Top results / Movies / Series rows, progressive and cached results (no reload when switching type).
+- Player: compact bottom controls (timeline with times beside it, seek-time bubble, grouped buttons with a label only on the highlighted one), 60 fps play/pause and seek animations, Episodes panel at a third of the screen with ◀ ▶ season switching and short rows.
+- One watched rule everywhere (show page, Episodes panel, History, Home); finished episodes can no longer be overwritten by an older save; "CONTINUE WATCHING" vs "UP NEXT" badges.
+- Show page: each lower section fills the view, only the next title peeks in.
+- Settings → Subtitles: inline ◀ ▶ values, Reset to default, real-proportion 16:9 preview with a scene from your history.
+- Right-to-left: start/end navigation in Settings, mirrored fades, left-to-right episode labels and values.
+- Grids use fixed card sizes matching Home; skeletons match the grid; History loads in parallel and is cached on the TV.
+- Image fallback for missing posters, no first-card glitch on return, no side-menu flash at launch, Back twice exits.
+
 ## New in 1.4
 - One design system across the app (shared rows, panels, pop-ups, switches; larger TV-readable text; TV-safe margins).
 - Player: Settings-style side panels, live subtitle-style rows (◀ ▶), new Episodes panel, shared pop-ups.

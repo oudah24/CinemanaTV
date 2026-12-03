@@ -13,6 +13,7 @@ import com.cinematv.app.data.repo.Row
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -57,7 +58,10 @@ class HomeViewModel : ViewModel() {
     val because = MutableStateFlow<List<Pair<Video, List<Video>>>>(emptyList())
     private var becauseFor: String? = null
 
-    init { load() }
+    init {
+        load()
+        viewModelScope.launch { app.repo.historyVersion.drop(1).collect { refreshHistory() } }
+    }
 
     /**
      * Shows the saved copy of Home straight away, then swaps in the fresh one from Cinemana
@@ -207,6 +211,13 @@ class HistoryViewModel : ViewModel() {
 
     fun showIdOf(videoId: String): String = shows[videoId] ?: videoId
 
+    init {
+        // A fresh copy of the history arrived in the background: update quietly (what's on screen stays).
+        viewModelScope.launch {
+            app.repo.historyVersion.drop(1).collect { paged.reload() }
+        }
+    }
+
     /** Page to open for a History card: the show, already knowing the last episode watched. */
     fun detailsFor(videoId: String): String = showWithHint(showIdOf(videoId), videoId)
 
@@ -218,43 +229,49 @@ class HistoryViewModel : ViewModel() {
 }
 
 class SearchViewModel : ViewModel() {
+    /** What the results area shows; the previous results stay on screen while new ones load. */
+    data class Results(val items: List<Video> = emptyList(), val loading: Boolean = false, val error: String? = null)
+
     val query = MutableStateFlow("")
-    val type = MutableStateFlow("all")   // all | movies | series
-    private val _results = MutableStateFlow<Load<List<Video>>>(Load.Ok(emptyList()))
-    val results: StateFlow<Load<List<Video>>> = _results
+    private val _results = MutableStateFlow(Results())
+    val results: StateFlow<Results> = _results
     private var job: Job? = null
     private var lastRun = ""
+    // Every query is searched once (all types); Movies / Series are split locally, so nothing reloads.
+    private val cache = object : LinkedHashMap<String, List<Video>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Video>>?) = size > 40
+    }
 
     fun onQuery(q: String) {
         query.value = q
         run(debounce = true)
     }
 
-    fun setType(t: String) {
-        if (t == type.value) return
-        type.value = t
-        run(debounce = false, force = true)
-    }
-
-    /** Called from the keyboard's Search/Next/Done key: search right away. */
+    /** Search right away (keyboard's Search key, a recent search). */
     fun submit() = run(debounce = false)
 
-    private fun run(debounce: Boolean, force: Boolean = false) {
+    private fun run(debounce: Boolean) {
         val q = query.value.trim()
-        val key = q + "|" + type.value
-        if (q.isBlank()) { job?.cancel(); lastRun = ""; _results.value = Load.Ok(emptyList()); return }
-        if (!force && key == lastRun && _results.value !is Load.Err) return
+        if (q.isBlank()) { job?.cancel(); lastRun = ""; _results.value = Results(); return }
+        val key = com.cinematv.app.ui.components.normalizeForSearch(q)
+        if (key == lastRun && _results.value.error == null) return
+        cache[key]?.let { hit -> job?.cancel(); lastRun = key; _results.value = Results(hit); return }
         job?.cancel()
         job = viewModelScope.launch {
-            if (debounce) delay(550)
+            if (debounce) delay(300)
             lastRun = key
-            _results.value = Load.Loading
+            _results.value = _results.value.copy(loading = true, error = null)
             try {
-                _results.value = Load.Ok(app.repo.search(q, type.value).distinctBy { v -> v.id })
+                val all = app.repo.search(q, "all") { partial ->
+                    if (partial.isNotEmpty()) _results.value = Results(partial, loading = true)
+                }.distinctBy { v -> v.id }
+                cache[key] = all
+                _results.value = Results(all)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _results.value = Load.Err(e.friendly())
+                lastRun = ""
+                _results.value = Results(_results.value.items, error = e.friendly())
             }
         }
     }

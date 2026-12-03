@@ -32,6 +32,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -117,9 +119,14 @@ fun OptionRow(
             sub?.let { Text(it, color = dim, style = MaterialTheme.typography.bodyMedium, maxLines = 2) }
         }
         if (onAdjust != null) {
-            Icon(Icons.Default.ChevronLeft, null, tint = if (focused) Color.Black else C.TextFaint, modifier = Modifier.size(22.dp))
-            Text(value.orEmpty(), color = fg, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.widthIn(min = 70.dp))
-            Icon(Icons.Default.ChevronRight, null, tint = if (focused) Color.Black else C.TextFaint, modifier = Modifier.size(22.dp))
+            // ◀ value ▶ always reads left-to-right, matching the ◀ ▶ keys (also in Arabic)
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.ChevronLeft, null, tint = if (focused) Color.Black else C.TextFaint, modifier = Modifier.size(22.dp))
+                    Text(value.orEmpty(), color = fg, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.widthIn(min = 70.dp))
+                    Icon(Icons.Default.ChevronRight, null, tint = if (focused) Color.Black else C.TextFaint, modifier = Modifier.size(22.dp))
+                }
+            }
         } else if (value != null) {
             Text(value, color = dim, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp))
         }
@@ -158,9 +165,38 @@ fun SidePanel(title: String, modifier: Modifier = Modifier, width: Dp = 420.dp, 
 }
 
 /**
- * Choices with a ✓ on the current one. The highlight starts on the current choice and stays inside
- * the list (Back closes the panel). [extra] rows (e.g. "Subtitle style ›") follow the choices.
+ * Keeps the highlighted row near the middle of a panel list (the list moves under it, like Fire TV's
+ * own settings), quickly enough to keep up when a button is held. Lists stop exactly at their ends.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+object CenterPivot : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    @Suppress("DEPRECATION")
+    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> =
+        androidx.compose.animation.core.spring(stiffness = 900f)
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        offset - (containerSize - size) / 2f
+}
+
+/** Soft fade at the top and bottom of a scrolling list instead of rows being cut in half. */
+fun Modifier.fadeEdges(edge: Dp = 26.dp): Modifier = this
+    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val f = (edge.toPx() / size.height).coerceIn(0f, 0.3f)
+        drawRect(
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                0f to Color.Transparent, f to Color.Black, (1f - f) to Color.Black, 1f to Color.Transparent,
+            ),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+    }
+
+/**
+ * Choices with a ✓ on the current one. The highlight starts on the current choice, stays near the
+ * middle while scrolling, and stays inside the list (Back closes the panel). [extra] rows
+ * (e.g. "Subtitle style ›") follow the choices.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ChoiceList(
     options: List<Pair<String, String>>,
@@ -169,24 +205,36 @@ fun ChoiceList(
     extra: List<Pair<String, () -> Unit>> = emptyList(),
 ) {
     val first = remember { FocusRequester() }
-    LaunchedEffect(options, selected) { delay(50); runCatching { first.requestFocus() } }
     val total = options.size + extra.size
     val start = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
-    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        fun trap(i: Int) = Modifier.focusProperties {
-            left = FocusRequester.Cancel; right = FocusRequester.Cancel
-            if (i == 0) up = FocusRequester.Cancel
-            if (i == total - 1) down = FocusRequester.Cancel
-        }
-        options.forEachIndexed { i, (value, label) ->
-            OptionRow(
-                label, (if (i == start) Modifier.focusRequester(first) else Modifier).then(trap(i)),
-                checked = value == selected, background = Color.Transparent,
-            ) { onPick(value) }
-        }
-        extra.forEachIndexed { j, (label, action) ->
-            if (j == 0 && options.isNotEmpty()) Spacer(Modifier.height(8.dp))
-            OptionRow(label, trap(options.size + j), chevron = true, background = C.SurfaceHi, onClick = action)
+    val state = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (start - 3).coerceAtLeast(0))
+    LaunchedEffect(options, selected) { delay(50); runCatching { first.requestFocus() } }
+    fun trap(i: Int) = Modifier.focusProperties {
+        left = FocusRequester.Cancel; right = FocusRequester.Cancel
+        if (i == 0) up = FocusRequester.Cancel
+        if (i == total - 1) down = FocusRequester.Cancel
+    }
+    CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides CenterPivot) {
+        androidx.compose.foundation.lazy.LazyColumn(
+            state = state,
+            modifier = Modifier.fadeEdges(),
+            contentPadding = PaddingValues(vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            items(options.size, key = { "o" + options[it].first }) { i ->
+                val (value, label) = options[i]
+                OptionRow(
+                    label, (if (i == start) Modifier.focusRequester(first) else Modifier).then(trap(i)),
+                    checked = value == selected, background = Color.Transparent,
+                ) { onPick(value) }
+            }
+            items(extra.size, key = { "x$it" }) { j ->
+                val (label, action) = extra[j]
+                Column {
+                    if (j == 0 && options.isNotEmpty()) Spacer(Modifier.height(8.dp))
+                    OptionRow(label, trap(options.size + j), chevron = true, background = C.SurfaceHi, onClick = action)
+                }
+            }
         }
     }
 }
@@ -316,4 +364,11 @@ fun CardBadge(text: String, modifier: Modifier = Modifier, light: Boolean = true
         modifier = modifier.background(if (light) Color.White.copy(alpha = 0.93f) else Color.Black.copy(alpha = 0.7f), Ui.ShapeS)
             .padding(horizontal = 7.dp, vertical = 2.dp),
     )
+}
+
+/** A left→right gradient written for left-to-right layouts; mirrored automatically in Arabic (right-to-left). */
+@Composable
+fun startToEndGradient(colors: List<Color>): androidx.compose.ui.graphics.Brush {
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    return androidx.compose.ui.graphics.Brush.horizontalGradient(if (rtl) colors.reversed() else colors)
 }

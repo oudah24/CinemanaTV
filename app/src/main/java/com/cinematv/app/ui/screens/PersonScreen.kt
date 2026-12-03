@@ -63,7 +63,7 @@ fun PersonScreen(personId: String, name: String, openDetails: (String) -> Unit) 
                 }
                 val items = remember(p) { p.items.orEmpty().filter { !it.nb.isNullOrBlank() }.distinctBy { it.id }.sortedByDescending { it.year?.toIntOrNull() ?: 0 } }
                 VideoGrid(
-                    items, settings.preferArabicTitles, { progress[it]?.fraction }, { openDetails(it.id) },
+                    items, settings.preferArabicTitles, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction }, { openDetails(it.id) },
                     header = {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 24.dp, bottom = 12.dp)) {
                             val img = p.imgMediumThumbObjUrl?.takeIf { it.isNotBlank() } ?: p.imgObjUrl?.takeIf { it.isNotBlank() }

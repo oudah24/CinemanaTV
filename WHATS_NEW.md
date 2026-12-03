@@ -1,7 +1,7 @@
-- New look everywhere: one design, bigger text, cleaner cards
-- Player menus redesigned, plus a new Episodes panel
-- Search has a built-in keyboard (English and Arabic) with live results
-- ☰ button or hold OK on a poster: My List, Favourites, remove from Continue watching
-- Back jumps to the top first; banner Play starts series right away
-- Genre and Sort are now one tidy filter bar
-- Smoother animations and fixes (progress bar, banner details)
+- New Search: small keyboard with a digits row, ع / EN switch, quicker results that appear as they load, Top results / Movies / Series rows
+- Player: slimmer controls at the bottom, smooth play/pause animation, compact Episodes panel (◀ ▶ changes season)
+- Watched, Continue watching and Up next now always agree (finished episodes stay finished)
+- Subtitles settings: change everything with ◀ ▶ and see a real-size preview
+- Arabic layout fixes: menus, arrows and fades now follow right-to-left
+- Same card sizes and spacing on every page; faster History
+- Missing posters fixed; Back twice now closes the app; no menu flash at startup

@@ -117,8 +117,8 @@ fun SkeletonRows(rows: Int = 3, modifier: Modifier = Modifier, wideFirst: Boolea
                 Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                     val wide = wideFirst && r == 0
                     repeat(if (wide) 5 else 8) {
-                        if (wide) Skeleton(Modifier.width(260.dp).aspectRatio(16f / 9f))
-                        else Skeleton(Modifier.width(150.dp).aspectRatio(2f / 3f))
+                        if (wide) Skeleton(Modifier.width(com.cinematv.app.ui.theme.Ui.Wide).aspectRatio(16f / 9f))
+                        else Skeleton(Modifier.width(com.cinematv.app.ui.theme.Ui.Poster).aspectRatio(2f / 3f))
                     }
                 }
             }
@@ -129,11 +129,30 @@ fun SkeletonRows(rows: Int = 3, modifier: Modifier = Modifier, wideFirst: Boolea
 /** Placeholder grid of posters (Movies, Series, History, lists). */
 @Composable
 fun SkeletonGrid(rows: Int = 2) {
-    Column(Modifier.fillMaxWidth().clipToBounds().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+    // Exactly the grid's card size, gaps and title lines, so posters appear where the placeholders were.
+    Column(Modifier.fillMaxWidth().clipToBounds(), verticalArrangement = Arrangement.spacedBy(com.cinematv.app.ui.theme.Ui.RowGap)) {
         repeat(rows) {
-            Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                repeat(7) { Skeleton(Modifier.width(150.dp).aspectRatio(2f / 3f)) }
+            Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(com.cinematv.app.ui.theme.Ui.Gap)) {
+                repeat(8) {
+                    Column(Modifier.width(com.cinematv.app.ui.theme.Ui.Poster)) {
+                        Skeleton(Modifier.fillMaxWidth().aspectRatio(2f / 3f))
+                        Spacer(Modifier.height(9.dp))
+                        Skeleton(Modifier.width(110.dp).height(14.dp), 4.dp)
+                        Spacer(Modifier.height(5.dp))
+                        Skeleton(Modifier.width(70.dp).height(12.dp), 4.dp)
+                    }
+                }
             }
         }
     }
+}
+
+/**
+ * True for the first moments after launch, until Home has put the highlight on Play: the side menu
+ * ignores the highlight meanwhile, so it doesn't flash open and shut at startup.
+ */
+object StartupGuard {
+    var active by mutableStateOf(true)
+        private set
+    fun done() { active = false }
 }

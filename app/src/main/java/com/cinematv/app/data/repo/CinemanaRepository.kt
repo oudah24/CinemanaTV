@@ -4,6 +4,7 @@ import com.cinematv.app.data.model.*
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -128,7 +129,8 @@ class CinemanaRepository(
      * endpoint in parallel, then merges: exact/starts-with title matches first.
      */
     /** type: "all" | "movies" | "series" */
-    suspend fun search(query: String, type: String = "all"): List<Video> = coroutineScope {
+    /** [onPartial] gets the results found so far as each request returns (results appear progressively). */
+    suspend fun search(query: String, type: String = "all", onPartial: (List<Video>) -> Unit = {}): List<Video> = coroutineScope {
         val lvl = level()
         val years = "1900," + (java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) + 1)
         val movies = type != "series"
@@ -150,8 +152,6 @@ class CinemanaRepository(
             if (movies) add(async { safe { api.titleSearch("1", plain) } })
             if (series) add(async { safe { api.titleSearch("2", plain) } })
         } else emptyList()
-        val all = (calls + extra).flatMap { it.await() }.filter { !it.nb.isNullOrBlank() }.distinctBy { it.id }
-            .filter { v -> when (type) { "movies" -> !v.isSeries; "series" -> v.isSeries || v.episodeNo > 0; else -> true } }
         val q = plain
         fun score(v: Video): Int {
             val titles = listOf(v.title(false), v.title(true), v.enTitle.orEmpty(), v.arTitle.orEmpty())
@@ -163,6 +163,17 @@ class CinemanaRepository(
                 else -> 3
             }
         }
+        fun clean(list: List<Video>) = list.filter { !it.nb.isNullOrBlank() }.distinctBy { it.id }
+            .filter { v -> when (type) { "movies" -> !v.isSeries; "series" -> v.isSeries || v.episodeNo > 0; else -> true } }
+        val found = java.util.Collections.synchronizedList(ArrayList<Video>())
+        (calls + extra).map { d ->
+            launch {
+                val r = d.await()
+                val snapshot = synchronized(found) { found.addAll(r); ArrayList(found) }
+                onPartial(clean(snapshot).sortedBy { score(it) })
+            }
+        }.forEach { it.join() }
+        val all = clean(synchronized(found) { ArrayList(found) })
         all.sortedBy { score(it) }
     }
 
@@ -215,8 +226,75 @@ class CinemanaRepository(
         }
     }
 
-    /** The server's watch history (25 pages), cached. */
-    suspend fun watchedServer(): List<Video> = userListCached(UserListKind.WATCHED, 25)
+    /** Bumped whenever a fresh copy of the watch history arrives (History refreshes itself quietly). */
+    val historyVersion = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    @Volatile private var watchedRefreshing = false
+    private val historyListType = object : com.google.gson.reflect.TypeToken<List<Video>>() {}.type
+    private fun watchedFile(uid: String) = cacheDir?.resolve("watched_$uid.json")
+
+    /**
+     * The server's watch history. Served instantly from memory, else from the copy saved on the TV
+     * (refreshed in the background), else downloaded.
+     */
+    suspend fun watchedServer(): List<Video> {
+        val uid = userId() ?: return emptyList()
+        val key = uid + ":" + UserListKind.WATCHED.code
+        listCache[key]?.let { c ->
+            if (watchedRefreshing || System.currentTimeMillis() - c.at < 3 * 60_000L) return c.items
+            refreshWatched(uid)                      // stale: show it, refresh behind the scenes
+            return c.items
+        }
+        val disk = runCatching {
+            watchedFile(uid)?.takeIf { it.exists() }?.let { gson.fromJson<List<Video>>(it.readText(), historyListType) }
+        }.getOrNull()
+        if (!disk.isNullOrEmpty()) {
+            listCache[key] = Cached(disk, 0L, 25)
+            refreshWatched(uid)
+            return disk
+        }
+        return userListCached(UserListKind.WATCHED, 25).also { list ->
+            runCatching { watchedFile(uid)?.writeText(gson.toJson(list)) }
+        }
+    }
+
+    private fun refreshWatched(uid: String) {
+        if (watchedRefreshing) return
+        watchedRefreshing = true
+        com.cinematv.app.CinemaApp.instance.appScope.launch {
+            try {
+                val fresh = userList(UserListKind.WATCHED, 25)
+                if (fresh.isNotEmpty()) {
+                    listCache[uid + ":" + UserListKind.WATCHED.code] = Cached(fresh, System.currentTimeMillis(), 25)
+                    runCatching { watchedFile(uid)?.writeText(gson.toJson(fresh)) }
+                    historyVersion.value = System.currentTimeMillis()
+                }
+            } catch (_: Exception) {
+            } finally { watchedRefreshing = false }
+        }
+    }
+
+    /**
+     * The one rule for "watched / continue / up next" (show page, Episodes panel, History, Home):
+     * ids of this show's episodes that count as watched — on Cinemana (any device), in this TV's log,
+     * or finished here — matching copies listed separately by season + episode number.
+     * An episode stopped part-way is "continue", not watched.
+     */
+    fun watchedEpisodeIds(showId: String, showTitle: String, episodes: List<Video>, localLog: Set<String>, progress: Map<String, ProgressEntry>): Set<String> {
+        val server = cachedList(UserListKind.WATCHED).orEmpty()
+        val serverIds = server.map { it.id }.toHashSet()
+        val keys = server.filter { h ->
+            val hRoot = h.rootSeries?.takeIf { it.isNotBlank() && it != "0" }
+            h.episodeNo > 0 && (hRoot == showId || (showTitle.isNotBlank() && h.title(false) == showTitle))
+        }.map { "${it.seasonNo}:${it.episodeNo}" }.toHashSet()
+        return episodes.filter { e ->
+            val p = progress[e.id]
+            when {
+                p?.isInProgress == true -> false
+                p?.isFinished == true -> true
+                else -> e.id in serverIds || e.id in localLog || "${e.seasonNo}:${e.episodeNo}" in keys
+            }
+        }.map { it.id }.toSet()
+    }
 
     fun cachedList(kind: UserListKind): List<Video>? =
         userId()?.let { listCache[it + ":" + kind.code]?.items }
@@ -227,11 +305,22 @@ class CinemanaRepository(
         val uid = userId() ?: return emptyList()
         auth.ensureFresh()
         val out = LinkedHashMap<String, Video>()
-        for (page in 0 until maxPages) {
-            val items = safe { api.userList(page.toString(), uid, kind.code).data.orEmpty() }
-            val before = out.size
-            items.forEach { v -> v.nb?.let { out.putIfAbsent(it, v) } }
-            if (items.isEmpty() || out.size == before) break
+        // Pages are requested a few at a time instead of one after another (much faster for History).
+        var page = 0
+        val batch = 5
+        while (page < maxPages) {
+            val pages = (page until minOf(page + batch, maxPages)).toList()
+            val results = coroutineScope {
+                pages.map { pg -> async { safe { api.userList(pg.toString(), uid, kind.code).data.orEmpty() } } }.map { it.await() }
+            }
+            var done = false
+            for (items in results) {
+                val before = out.size
+                items.forEach { v -> v.nb?.let { out.putIfAbsent(it, v) } }
+                if (items.isEmpty() || out.size == before) { done = true; break }
+            }
+            if (done) break
+            page += batch
         }
         return out.values.toList()
     }

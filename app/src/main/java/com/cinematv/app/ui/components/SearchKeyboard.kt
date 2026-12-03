@@ -9,7 +9,6 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
-import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.SpaceBar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -19,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
@@ -34,29 +34,21 @@ import com.cinematv.app.ui.t
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.Ui
 
-private val EN_KEYS = listOf(
-    "abcdef", "ghijkl", "mnopqr", "stuvwx", "yz1234", "567890",
-).map { row -> row.map { it.toString() } }
-
-// 28 letters + the forms used in titles, then Arabic-Indic digits.
+// Compact 8-column grids. Digits sit in their own row that is always visible (no page switching).
+private val EN_KEYS = listOf("abcdefgh", "ijklmnop", "qrstuvwx", "yz-'&:.!").map { row -> row.map { it.toString() } }
 private val AR_KEYS = listOf(
-    listOf("ا", "ب", "ت", "ث", "ج", "ح"),
-    listOf("خ", "د", "ذ", "ر", "ز", "س"),
-    listOf("ش", "ص", "ض", "ط", "ظ", "ع"),
-    listOf("غ", "ف", "ق", "ك", "ل", "م"),
-    listOf("ن", "ه", "و", "ي", "ة", "ى"),
-    listOf("أ", "إ", "آ", "ء", "ؤ", "ئ"),
+    listOf("ا", "ب", "ت", "ث", "ج", "ح", "خ", "د"),
+    listOf("ذ", "ر", "ز", "س", "ش", "ص", "ض", "ط"),
+    listOf("ظ", "ع", "غ", "ف", "ق", "ك", "ل", "م"),
+    listOf("ن", "ه", "و", "ي", "ة", "ى", "أ", "إ"),
+    listOf("آ", "ء", "ؤ", "ئ", "-", ":", "'", "&"),
 )
-private val AR_DIGITS = listOf(
-    listOf("١", "٢", "٣", "٤", "٥", "٦"),
-    listOf("٧", "٨", "٩", "٠", "-", ":"),
-    listOf("1", "2", "3", "4", "5", "6"),
-    listOf("7", "8", "9", "0", "&", "'"),
-)
+private val DIGITS = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+private const val COLS = 8
 
 /**
- * On-screen keyboard for the remote (Netflix style): a grid of letters on the left of Search.
- * "ع / EN" switches between the Arabic and English layouts. Holding OK on ⌫ clears everything.
+ * Small on-screen keyboard for the remote: plain letters on a dark panel, a white pill on the
+ * highlighted key. "ع / EN" switches Arabic / English; holding OK on ⌫ clears everything.
  */
 @Composable
 fun SearchKeyboard(
@@ -65,31 +57,41 @@ fun SearchKeyboard(
     onBackspace: () -> Unit,
     onClear: () -> Unit,
     onToggleLanguage: () -> Unit,
-    onSystemKeyboard: () -> Unit,
     firstKey: FocusRequester,
-    keySize: Dp = 44.dp,
+    upTarget: FocusRequester? = null,
+    key: Dp = 38.dp,
 ) {
-    var digits by remember(arabic) { mutableStateOf(false) }
+    val gap = 4.dp
+    val total = key * COLS + gap * (COLS - 1)
     // Letters are laid out left→right in both languages, so the grid never flips under you.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val rows = if (arabic) (if (digits) AR_DIGITS else AR_KEYS) else EN_KEYS
+        Column(
+            Modifier.background(C.Surface.copy(alpha = 0.55f), Ui.ShapeL).padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(gap),
+        ) {
+            val rows = if (arabic) AR_KEYS else EN_KEYS
             rows.forEachIndexed { r, row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    row.forEachIndexed { c, key ->
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEachIndexed { c, k ->
                         KeyCap(
-                            key, Modifier.size(keySize).then(if (r == 0 && c == 0) Modifier.focusRequester(firstKey) else Modifier),
+                            k, Modifier.size(key)
+                                .then(if (r == 0 && c == 0) Modifier.focusRequester(firstKey) else Modifier)
+                                // Up from the top row highlights the search bar (it never opens the TV keyboard by itself)
+                                .then(if (r == 0 && upTarget != null) Modifier.focusProperties { up = upTarget } else Modifier),
                             big = arabic,
-                        ) { onType(key) }
+                        ) { onType(k) }
                     }
                 }
             }
-            Spacer(Modifier.height(2.dp))
-            val wide = keySize * 2 + 6.dp
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                KeyCap(null, Modifier.width(wide).height(keySize), icon = Icons.Default.SpaceBar, description = t("Space")) { onType(" ") }
+            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                val w = (total - gap * (DIGITS.size - 1)) / DIGITS.size
+                DIGITS.forEach { d -> KeyCap(d, Modifier.width(w).height(key)) { onType(d) } }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                KeyCap(if (arabic) "EN" else "ع", Modifier.size(key), accent = true) { onToggleLanguage() }
+                KeyCap(null, Modifier.width(key * 3 + gap * 2).height(key), icon = Icons.Default.SpaceBar, description = t("Space")) { onType(" ") }
                 KeyCap(
-                    null, Modifier.width(wide).height(keySize)
+                    null, Modifier.width(key * 2 + gap).height(key)
                         // holding OK on delete clears the whole search
                         .onPreviewKeyEvent { e ->
                             if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 4 &&
@@ -99,13 +101,7 @@ fun SearchKeyboard(
                         },
                     icon = Icons.AutoMirrored.Filled.Backspace, description = t("Delete"),
                 ) { onBackspace() }
-                KeyCap(if (arabic) "EN" else "ع", Modifier.size(keySize), accent = true) { onToggleLanguage() }
-                if (arabic) KeyCap(if (digits) "أب" else "١٢", Modifier.size(keySize)) { digits = !digits }
-                else KeyCap("-", Modifier.size(keySize)) { onType("-") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                KeyCap(t("Clear"), Modifier.width(wide).height(keySize)) { onClear() }
-                KeyCap(null, Modifier.width(keySize * 4 + 18.dp).height(keySize), icon = Icons.Default.Keyboard, description = t("System keyboard"), label = t("System keyboard")) { onSystemKeyboard() }
+                KeyCap(t("Clear"), Modifier.width(key * 2 + gap).height(key)) { onClear() }
             }
         }
     }
@@ -119,26 +115,22 @@ private fun KeyCap(
     accent: Boolean = false,
     icon: ImageVector? = null,
     description: String? = null,
-    label: String? = null,
     onClick: () -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val bg by animateColorAsState(
-        when { focused -> Color.White; accent -> C.Accent.copy(alpha = 0.85f); else -> C.Surface }, tween(110), label = "key",
+        when { focused -> Color.White; accent -> C.Accent.copy(alpha = 0.8f); else -> Color.Transparent }, tween(90), label = "key",
     )
     val fg = if (focused) Color.Black else Color.White
     Box(
-        modifier.clip(Ui.ShapeS).background(bg).clickable(interactionSource = source, indication = null, onClick = onClick),
+        modifier.clip(Ui.Pill).background(bg).clickable(interactionSource = source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (icon != null) Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, description, tint = fg, modifier = Modifier.size(24.dp))
-            if (label != null) { Spacer(Modifier.width(8.dp)); Text(label, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
-        }
+        if (icon != null) Icon(icon, description, tint = fg, modifier = Modifier.size(20.dp))
         else if (text != null) Text(
-            if (text.length == 1 && text[0].isLetter() && !big) text.uppercase() else text,
-            color = fg, fontSize = if (big) 22.sp else if (text.length > 2) 14.sp else 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            text, color = fg, fontSize = if (big) 19.sp else if (text.length > 2) 13.sp else 17.sp,
+            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium, maxLines = 1,
         )
     }
 }

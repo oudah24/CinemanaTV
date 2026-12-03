@@ -21,6 +21,10 @@ object Strings {
         "Play" to "تشغيل", "Resume" to "استئناف", "More info" to "المزيد", "See all" to "عرض الكل",
         "Featured" to "مميز", "Continue watching" to "متابعة المشاهدة", "Recently watched" to "شوهد مؤخراً",
         "Next episode" to "الحلقة التالية", "NEXT" to "التالي", "NEW SEASON" to "موسم جديد", "NEW EPISODE" to "حلقة جديدة",
+        "CONTINUE WATCHING" to "متابعة المشاهدة", "Continue" to "متابعة", "Playing now" to "يُعرض الآن",
+        "Reset to default" to "استعادة الإعدادات الافتراضية", "Searching…" to "جارٍ البحث…",
+        "Shown at the real size on a TV screen" to "بالحجم الحقيقي على شاشة التلفاز", "Subtitles are off" to "الترجمة متوقفة",
+        "Top results" to "أفضل النتائج",
         "m left" to " د متبقية", "Previous" to "السابق", "Next" to "التالي",
         "Exit Cinemana?" to "الخروج من سينمانا؟", "Stay" to "البقاء", "Exit" to "خروج",
         // details
