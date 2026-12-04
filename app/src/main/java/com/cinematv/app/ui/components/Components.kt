@@ -470,14 +470,17 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
     fun choose(key: String) {
         userOpened = false
         if (key == selected && FocusMemories.page.requestLast()) return
-        PageEntry.request()
+        PageEntry.request(key)
         if (key != selected) onSelect(key)
         handOver?.cancel()
         handOver = scope.launch {
             repeat(150) { i ->
                 kotlinx.coroutines.delay(100)
                 if (!railFocus || userOpened) return@launch
-                if (i >= 5 && i % 3 == 2) runCatching { controller?.page?.requestFocus() }
+                // A poster page waits up to 3 s for its first poster (it takes the highlight itself);
+                // other pages get offered their top after a moment.
+                val after = if (PageEntry.isGrid(key)) 30 else 5
+                if (i >= after && i % 3 == 2) runCatching { controller?.page?.requestFocus() }
             }
         }
     }

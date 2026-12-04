@@ -15,6 +15,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -190,18 +193,18 @@ fun DetailsScreen(
                     Spacer(Modifier.height(16.dp))
                     CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides NoNudge) {
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                    // Each section is (at least) almost a whole "page" tall: the highlighted one is always fully
-                    // visible and only the title of the next one peeks in at the bottom.
+                    // Each section is as tall as its content, with the same gap as rows on Home; the
+                    // highlighted one slides to the top of this area (room at the end lets the last one too).
                     val pageH = (maxHeight - 46.dp).coerceAtLeast(0.dp)
                     val sectionModifier: (Int) -> Modifier = { index ->
-                        Modifier.heightIn(min = pageH).onFocusChanged { f ->
+                        Modifier.padding(bottom = Ui.RowSpace).onFocusChanged { f ->
                             if (f.hasFocus) scope.launch { runCatching { lowerState.animateScrollToItem(index) } }
                         }
                     }
                     LazyColumn(
                         state = lowerState,
                         modifier = Modifier.fillMaxSize().clipToBounds().onFocusChanged { if (it.hasFocus) lower = true },
-                        contentPadding = PaddingValues(bottom = 24.dp),
+                        contentPadding = PaddingValues(bottom = pageH * 0.6f),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
                         var section = if (d.complete) 0 else 1
@@ -213,46 +216,55 @@ fun DetailsScreen(
                         if (d.episodes.isNotEmpty()) { val idx = section++; item(key = "episodes") {
                             CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec) {
                             Column(sectionModifier(idx)) {
-                                if (seasons.size > 1) {
-                                    val seasonMem = rememberFocusMemory("$screen|seasons")
-                                    LazyRow(
-                                        modifier = Modifier.enterRemembered(seasonMem) { season },
-                                        contentPadding = PaddingValues(horizontal = Ui.Edge),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        items(seasons) { s ->
-                                            Chip(
-                                                if (s == 0) t("Specials") else t("Season") + " \u2066$s\u2069", s == season,
-                                                Modifier.memorized(seasonMem, s),
-                                            ) { vm.selectedSeason.value = s }
-                                        }
-                                    }
-                                    Spacer(Modifier.height(6.dp))
-                                } else {
-                                    SectionLabel(t("Episodes"))
-                                }
+                                // which season this row shows (the season tabs are under the episodes)
+                                SectionLabel(if (seasons.size > 1) (if (season == 0) t("Specials") else t("Season") + " \u2066$season\u2069") else t("Episodes"))
                                 val eps = remember(d.episodes, season) { d.episodes.filter { it.seasonNo == season }.distinctBy { it.id } }
                                 // Pictures: the episode's TVmaze still, else its own Cinemana picture, else a numbered
                                 // tile (Cinemana often gives every episode the show's picture).
                                 val shared = remember(d.episodes, v) { com.cinematv.app.data.repo.sharedPictures(v, d.episodes) }
                                 val startIndex = eps.indexOfFirst { it.id == target.id }.coerceAtLeast(0)
                                 val rowState = rememberLazyListState(initialFirstVisibleItemIndex = startIndex)
+                                // ▶ on a season's last episode moves on to the next season's first one (◀ on the first
+                                // goes back to the previous season's last); the highlight follows.
+                                val epMem = rememberFocusMemory("$screen|eps")
+                                var crossTo by remember { mutableStateOf<String?>(null) }
+                                fun cross(dir: Int): Boolean {
+                                    val i = seasons.indexOf(season) + dir
+                                    if (i !in seasons.indices) return false
+                                    val next = seasons[i]
+                                    val list = d.episodes.filter { it.seasonNo == next }.distinctBy { it.id }
+                                    val to = (if (dir > 0) list.firstOrNull() else list.lastOrNull()) ?: return false
+                                    crossTo = to.id
+                                    vm.selectedSeason.value = next
+                                    return true
+                                }
+                                LaunchedEffect(crossTo, eps) {
+                                    val id = crossTo ?: return@LaunchedEffect
+                                    val idx = eps.indexOfFirst { it.id == id }
+                                    if (idx < 0) return@LaunchedEffect           // the new season isn't shown yet
+                                    runCatching { rowState.scrollToItem(idx) }
+                                    epMem.last = id
+                                    repeat(12) { delay(40); if (epMem.requestLast()) { crossTo = null; return@LaunchedEffect } }
+                                    crossTo = null
+                                }
+                                val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+                                val forwardKey = if (rtl) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+                                val backKey = if (rtl) android.view.KeyEvent.KEYCODE_DPAD_RIGHT else android.view.KeyEvent.KEYCODE_DPAD_LEFT
                                 // once we know which episode is next, bring it into view
                                 LaunchedEffect(ready, target.id, season) {
-                                    if (ready && !FocusRestore.pendingFor(screen)) {
+                                    if (crossTo == null && ready && !FocusRestore.pendingFor(screen)) {
                                         val i = eps.indexOfFirst { it.id == target.id }
                                         if (i >= 0) runCatching { rowState.scrollToItem(i) }
                                     }
                                 }
                                 // Entering the row lands on the card you left, else on the episode "Play" points at.
-                                val epMem = rememberFocusMemory("$screen|eps")
                                 LazyRow(
                                     state = rowState,
                                     modifier = Modifier.enterRemembered(epMem) { target.id },
                                     contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 14.dp),
                                     horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
                                 ) {
-                                    items(eps, key = { it.id }) { ep ->
+                                    itemsIndexed(eps, key = { _, e -> e.id }) { epIndex, ep ->
                                         val p = progress[ep.id]?.takeIf { !it.upNext }
                                         // same rule everywhere: in progress → not watched; finished → watched; else history
                                         val watched = d.isWatched(ep, progress)
@@ -272,7 +284,14 @@ fun DetailsScreen(
                                                 else -> ep.durationSeconds.takeIf { it > 0 }?.let { "${it / 60} " + t("min") } ?: " "
                                             },
                                             image = picture,
-                                            modifier = Modifier.memorized(epMem, ep.id),
+                                            modifier = Modifier.memorized(epMem, ep.id).onPreviewKeyEvent { e ->
+                                                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                                when {
+                                                    e.nativeKeyEvent.keyCode == forwardKey && epIndex == eps.lastIndex -> { cross(1); true }
+                                                    e.nativeKeyEvent.keyCode == backKey && epIndex == 0 -> { cross(-1); true }
+                                                    else -> false
+                                                }
+                                            },
                                             progress = when {
                                                 inProgress -> p!!.fraction
                                                 watched -> 1f
@@ -288,6 +307,23 @@ fun DetailsScreen(
                                             // started episodes ask "Resume or start over?"
                                             onClick = { play(ep.id, Start.ASK) },
                                         )
+                                    }
+                                }
+                                // season tabs, one step down from the episodes
+                                if (seasons.size > 1) {
+                                    val seasonMem = rememberFocusMemory("$screen|seasons")
+                                    LaunchedEffect(season) { seasonMem.last = season }   // entering lands on the season shown
+                                    LazyRow(
+                                        modifier = Modifier.enterRemembered(seasonMem) { season },
+                                        contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        items(seasons) { s ->
+                                            Chip(
+                                                if (s == 0) t("Specials") else t("Season") + " \u2066$s\u2069", s == season,
+                                                Modifier.memorized(seasonMem, s),
+                                            ) { vm.selectedSeason.value = s }
+                                        }
                                     }
                                 }
                             }

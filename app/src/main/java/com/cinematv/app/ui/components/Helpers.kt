@@ -200,7 +200,10 @@ object KeyLog {
  * app, which is what the toolkit's own "focus restorer" could do when a page came back scrolled.)
  * Memories with an [id] live as long as the app, so a row still knows its card after a title is closed.
  */
-class FocusMemory {
+class FocusMemory(
+    /** Only places you moved to yourself (with the arrows) count, never one the app picked. */
+    val userOnly: Boolean = false,
+) {
     private val live = HashMap<Any, FocusRequester>()
     var last: Any? = null
 
@@ -222,7 +225,7 @@ object FocusMemories {
     private val all = HashMap<String, FocusMemory>()
     fun get(id: String): FocusMemory = all.getOrPut(id) { FocusMemory() }
     /** The item highlighted last anywhere on the main pages (leaving the side menu returns to it). */
-    val page = FocusMemory()
+    val page = FocusMemory(userOnly = true)
 }
 
 @Composable
@@ -234,7 +237,7 @@ fun Modifier.memorized(mem: FocusMemory, key: Any): Modifier {
     val r = remember(mem, key) { FocusRequester() }
     return this.focusRequester(r)
         .then(OnScreenElement(mem, key, r))
-        .onFocusChanged { if (it.hasFocus) mem.last = key }
+        .onFocusChanged { if (it.hasFocus && (!mem.userOnly || KeyLog.navigating())) mem.last = key }
 }
 
 /**
@@ -305,7 +308,17 @@ private class AttachCountNode(var s: SafeRequester) : Modifier.Node() {
 object PageEntry {
     var stamp by mutableLongStateOf(0L)
         private set
-    fun request() { stamp = System.currentTimeMillis() }
+    /** The section that was chosen: only that page reacts (the page fading out must not). */
+    var target: String? = null
+        private set
+    /** Sections whose page is a grid of posters (they wait for their first poster). */
+    internal val grids = HashSet<String>()
+    fun request(section: String) { target = section; stamp = System.currentTimeMillis() }
     fun done() { stamp = 0L }
     fun pending(): Boolean = stamp > 0L && System.currentTimeMillis() - stamp < 15_000
+    fun pendingFor(section: String?): Boolean = pending() && section != null && section == target
+    fun isGrid(section: String): Boolean = section in grids
 }
+
+/** The main-menu section a page belongs to (provided by the main screen around each page). */
+val LocalSection = androidx.compose.runtime.staticCompositionLocalOf<String?> { null }

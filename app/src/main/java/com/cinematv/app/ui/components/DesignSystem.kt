@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -170,10 +171,33 @@ class Picker(
     val onPick: (String) -> Unit,
 )
 
-/** Side panel shell: slides in from the right edge, dark, title on top. */
+/**
+ * Side panel shell: slides in from the right edge (left in Arabic), dark, title on top.
+ * [onDismiss]: ◀ (▶ in Arabic), away from the panel, closes it like Back.
+ */
 @Composable
-fun SidePanel(title: String, modifier: Modifier = Modifier, width: Dp = 420.dp, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.width(width).fillMaxHeight().background(Ui.PanelBg).padding(horizontal = 24.dp, vertical = 36.dp)) {
+fun SidePanel(
+    title: String,
+    modifier: Modifier = Modifier,
+    width: Dp = 420.dp,
+    subtitle: String? = null,
+    onDismiss: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val away = if (rtl) android.view.KeyEvent.KEYCODE_DPAD_RIGHT else android.view.KeyEvent.KEYCODE_DPAD_LEFT
+    val dismiss by rememberUpdatedState(onDismiss)
+    Column(
+        modifier
+            .onPreviewKeyEvent { e ->
+                val close = dismiss
+                if (close != null && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == away) {
+                    if (e.nativeKeyEvent.repeatCount == 0) close()
+                    true
+                } else false
+            }
+            .width(width).fillMaxHeight().background(Ui.PanelBg).padding(horizontal = 24.dp, vertical = 36.dp)
+    ) {
         Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 6.dp, top = 2.dp)) }
         Spacer(Modifier.height(18.dp))
@@ -286,7 +310,7 @@ fun BoxScope.PickerOverlay(picker: Picker?, onClose: () -> Unit) {
         var last by remember { mutableStateOf<Picker?>(null) }
         if (picker != null && picker !== last) last = picker
         last?.let { p ->
-            SidePanel(p.title) { ChoiceList(p.options, p.selected, onPick = { v -> p.onPick(v); onClose() }) }
+            SidePanel(p.title, onDismiss = onClose) { ChoiceList(p.options, p.selected, onPick = { v -> p.onPick(v); onClose() }) }
         }
     }
 }

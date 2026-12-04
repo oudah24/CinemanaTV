@@ -107,7 +107,6 @@ fun MainScreen(
     val session by appState.session.collectAsStateWithLifecycle()
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
-        // Content keeps its last-focused item, so leaving the menu returns exactly where you were.
         // [rail.page] highlights the page's top when a page has nothing of its own to highlight.
         // (Leaving the menu with ▶ or Back returns to the last item through FocusMemories.page.)
         Box(
@@ -115,6 +114,7 @@ fun MainScreen(
                 .focusRequester(rail.page).focusGroup()
         ) {
             Crossfade(section, animationSpec = tween(220), label = "section") { s ->
+                CompositionLocalProvider(LocalSection provides s) {
                 when (s) {
                     "home" -> HomeSection(appState, openDetails, play, playViaDetails, openGroup)
                     "search" -> SearchSection(appState, openDetails)
@@ -124,6 +124,7 @@ fun MainScreen(
                     "favorites" -> UserListSection(UserListKind.FAVORITES, t("Favourites"), appState, openDetails, signIn)
                     "history" -> HistorySection(appState, openDetails)
                     "settings" -> SettingsSection(appState, signIn, signedOut)
+                }
                 }
             }
         }
@@ -345,7 +346,8 @@ fun HomeSection(
                                     }
                                 } else (if (progress[h.id]?.isInProgress == true) t("Resume") else t("Play")) to null
                             }
-                            if (isCollapsed) CompactHeader(hero, ar, Modifier.height(compactH))
+                            // the header's text follows the highlighted card at once (only the big picture waits)
+                            if (isCollapsed) CompactHeader(heroWanted ?: hero, ar, Modifier.height(compactH))
                             else HeroPanel(
                                 video = hero, ar = ar,
                                 playLabel = heroPlay?.first ?: t("Play"),

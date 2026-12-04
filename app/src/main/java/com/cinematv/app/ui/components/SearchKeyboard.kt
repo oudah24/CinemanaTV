@@ -70,7 +70,7 @@ fun SearchKeyboard(
     firstKey: FocusRequester,
     systemKey: FocusRequester,
     resultsOnLeft: Boolean,
-    tabs: FocusRequester? = null,
+    tabs: SafeRequester? = null,
     memory: FocusMemory? = null,          // remembers the last key used (the results go back to it)
     key: Dp = 34.dp,
 ) {
@@ -131,7 +131,7 @@ private fun KeyRow(
     wrap: Boolean,
     rtl: Boolean = false,
     top: Boolean = false,
-    exitToResults: FocusRequester? = null,
+    exitToResults: SafeRequester? = null,
     resultsOnLeft: Boolean = false,
     content: @Composable (Int, Modifier) -> Unit,
 ) {
@@ -150,8 +150,9 @@ private fun KeyRow(
                     if (top) up = FocusRequester.Cancel
                     if (wrap && c == leftIndex) left = rightmost
                     if (wrap && c == rightIndex) right = leftmost
-                    if (exitToResults != null && !resultsOnLeft && c == rightIndex) right = exitToResults
-                    if (exitToResults != null && resultsOnLeft && c == leftIndex) left = exitToResults
+                    // only when the tabs are on screen (a move to a missing item would close the app)
+                    if (exitToResults != null && !resultsOnLeft && c == rightIndex) right = exitToResults.orDefault()
+                    if (exitToResults != null && resultsOnLeft && c == leftIndex) left = exitToResults.orDefault()
                 }
                 content(c, m)
             }

@@ -121,12 +121,18 @@ fun VideoGrid(
     val scope = rememberCoroutineScope()
     val top = remember { FocusRequester() }
     // Chosen in the side menu: the highlight goes to the first card (as soon as the page has one).
+    // Only the page that was chosen reacts (never the one fading out).
     val entry = PageEntry.stamp
+    val section = LocalSection.current
+    if (section != null) DisposableEffect(section) {
+        PageEntry.grids += section
+        onDispose { }
+    }
     LaunchedEffect(entry, items.isNotEmpty()) {
-        if (!PageEntry.pending() || items.isEmpty()) return@LaunchedEffect
+        if (!PageEntry.pendingFor(section) || items.isEmpty()) return@LaunchedEffect
         repeat(20) { i ->
             kotlinx.coroutines.delay(if (i == 0) 60 else 100)
-            if (!PageEntry.pending()) return@LaunchedEffect      // you went back to the menu meanwhile
+            if (!PageEntry.pendingFor(section)) return@LaunchedEffect      // you went back to the menu meanwhile
             if (gridHasFocus) { PageEntry.done(); return@LaunchedEffect }
             runCatching { state.scrollToItem(0) }
             runCatching { top.requestFocus() }
@@ -355,7 +361,7 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     val firstKey = remember { FocusRequester() }
     val systemKey = remember { FocusRequester() }
     val fieldFocus = remember { FocusRequester() }
-    val tabsFocus = remember { FocusRequester() }
+    val tabsFocus = remember { SafeRequester() }
     // the key used last (only keys on screen; the first letter when none is known)
     val kbMemory = remember { FocusMemory() }
     // Keyboard layout: the one used last, else the app's language.
@@ -462,7 +468,7 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                         // a fixed minimum width, so the tabs don't jump while the counts change
                         Chip(
                             "$label \u2066$count\u2069", tab == k,
-                            (if (tab == k) Modifier.focusRequester(tabsFocus) else Modifier).widthIn(min = 116.dp),
+                            (if (tab == k) Modifier.safeRequester(tabsFocus) else Modifier).widthIn(min = 116.dp),
                         ) { tab = k }
                     }
                     if (results.loading) androidx.compose.material3.CircularProgressIndicator(color = C.Accent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))

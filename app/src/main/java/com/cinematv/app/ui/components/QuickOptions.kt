@@ -155,6 +155,7 @@ fun BoxScope.OverlayHost() {
             LaunchedEffect(r) { delay(60); runCatching { first.requestFocus() } }
             SidePanel(
                 r.title, subtitle = r.subtitle,
+                onDismiss = { QuickOptions.request = null },
                 modifier = Modifier.onPreviewKeyEvent { e ->
                     val code = e.nativeKeyEvent.keyCode
                     val ok = code == android.view.KeyEvent.KEYCODE_DPAD_CENTER || code == android.view.KeyEvent.KEYCODE_ENTER

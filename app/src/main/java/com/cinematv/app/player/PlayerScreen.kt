@@ -471,7 +471,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
             modifier = Modifier.align(Alignment.CenterEnd),
         ) {
             when (menu ?: lastMenu) {
-                Menu.SUBTITLES -> SidePanel(t("Subtitles")) {
+                Menu.SUBTITLES -> SidePanel(t("Subtitles"), onDismiss = { menu = null }) {
                     ChoiceList(
                         listOf("-1" to t("Off")) + ui.subtitles.mapIndexed { i, sub -> i.toString() to sub.label },
                         ui.subtitleIndex.toString(),
@@ -479,12 +479,12 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                         extra = listOf(t("Subtitle style") to { menu = Menu.SUB_STYLE }),
                     )
                 }
-                Menu.QUALITY -> SidePanel(t("Quality")) {
+                Menu.QUALITY -> SidePanel(t("Quality"), onDismiss = { menu = null }) {
                     ChoiceList(ui.streams.mapIndexed { i, st -> i.toString() to st.label }, ui.streamIndex.toString(), onPick = { v ->
                         vm.switchStream(v.toInt()); menu = null; poke()
                     })
                 }
-                Menu.MORE -> SidePanel(t("Playback")) {
+                Menu.MORE -> SidePanel(t("Playback"), onDismiss = { menu = null }) {
                     val first = remember { FocusRequester() }
                     LaunchedEffect(Unit) { delay(60); runCatching { first.requestFocus() } }
                     val hasAudio = ui.audioTracks.isNotEmpty()
@@ -508,12 +508,12 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                         ) { vm.setAutoSkip(!ui.autoSkip) }   // stays open so you see it flip
                     }
                 }
-                Menu.SPEED -> SidePanel(t("Speed")) {
+                Menu.SPEED -> SidePanel(t("Speed"), onDismiss = { menu = Menu.MORE }) {
                     ChoiceList(SPEEDS.map { it.toString() to speedLabel(it) }, ui.speed.toString(), onPick = { v ->
                         vm.setSpeed(v.toFloat()); menu = null; poke()
                     })
                 }
-                Menu.AUDIO -> SidePanel(t("Audio")) {
+                Menu.AUDIO -> SidePanel(t("Audio"), onDismiss = { menu = Menu.MORE }) {
                     ChoiceList(ui.audioTracks.mapIndexed { i, a -> i.toString() to a }, ui.audioIndex.toString(), onPick = { v ->
                         vm.selectAudio(v.toInt()); menu = null; poke()
                     })

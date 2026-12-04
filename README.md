@@ -13,6 +13,13 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
   **Skip intro** (uses Cinemana's own intro timings), **Next episode** countdown + autoplay, media-remote keys.
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.11
+- Home: the small header above the rows shows the highlighted card's title at once (only the big background picture waits), so moving down from the banner no longer flashes the previous title.
+- Choosing a page from the side menu: the request names the page (`PageEntry.request(section)`, `LocalSection`), so the page fading out no longer pulls the highlight back (Settings no longer flickers on "Account"); poster pages wait up to 3 s for their first poster before the top of the page is offered; "where you were" (`FocusMemories.page`) only remembers places you moved to with the arrows, never one the app chose.
+- ◀ (▶ in Arabic), away from a side panel, closes it like Back: ☰ quick options, Sort / Genre / Show pickers, the player's Subtitles, Quality, More, Speed and Audio panels (Subtitle style and Episodes keep ◀ ▶ for their values / seasons).
+- Show page: episodes first with the season named above them, season tabs under the episodes; ▶ on a season's last episode goes to the next season's first (◀ on the first goes back to the previous season's last), the tab follows; sections are as tall as their content (Home's row gap), the highlighted one still slides to the top.
+- Search: the keyboard's shortcut to the tabs only applies while the tabs are on screen (`SafeRequester`).
+
 ## New in 1.10
 - Crash fix: the toolkit's experimental `focusRestorer` is gone from every row and page. It could fall back to an item that was no longer on screen (a row reopening scrolled, after closing a title), which closes the app. Rows, the show page's seasons / episodes / cast, the search keyboard and the side menu now use `FocusMemory`: it remembers the last item but only ever points at items attached to the screen (tracked by the item's own modifier node), and redirects only arrow-key moves, never the app's own focus requests.
 - Side menu: choosing a page never redirects its first item (Settings opens on its first category, not Sign out); choosing the page you're on returns to where you were; a loading page receives the highlight as soon as it has something (up to 15 s) unless you reopen the menu; ▶ or Back out of the menu returns to the last item (`FocusMemories.page`), else the page's top; nothing imitates a key press any more.

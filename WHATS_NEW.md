@@ -1,6 +1,5 @@
-- Fixed the app closing when going back from a title
-- Choosing Settings opens on its first category; no more getting stuck after reopening the side menu
-- Leaving the side menu returns to where you were
-- Continue watching keeps a show when you only peek at its next episode
-- While watching, the first ◀ / ▶ shows the timeline; press again or hold to move
-- Episode pictures on Home, and episode names / pictures load faster
+- Show page: seasons under the episodes; ▶ on a season's last episode goes straight to the next season
+- Show page sections sit closer together (no more big gaps)
+- ◀ closes side panels (☰ options, Sort / Genre, player panels)
+- Choosing Settings no longer flickers; choosing a page again lands on its first poster
+- The header above Home's rows switches to the highlighted title instantly
