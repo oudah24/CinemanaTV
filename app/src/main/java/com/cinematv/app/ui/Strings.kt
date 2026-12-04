@@ -129,6 +129,16 @@ object Strings {
         "Sharp posters" to "ملصقات واضحة",
         "Clear posters on the cards (TMDB). Off: Cinemana's own posters." to "ملصقات واضحة على البطاقات (TMDB). عند الإيقاف: ملصقات سينمانا نفسها.",
         "Episode names and show pictures: TVmaze (tvmaze.com), CC BY-SA." to "أسماء الحلقات وصور المسلسلات: TVmaze (tvmaze.com)، CC BY-SA.",
+        // v1.15
+        "One picture, a different one each time" to "صورة واحدة، مختلفة في كل مرة",
+        "TMDB pictures" to "صور TMDB", "Working" to "يعمل",
+        "No key in this version" to "لا يوجد مفتاح في هذا الإصدار", "Key not accepted" to "المفتاح غير مقبول",
+        "Pictures blocked" to "الصور محجوبة", "Can't reach TMDB" to "تعذّر الوصول إلى TMDB",
+        "Sharp posters and movie backgrounds come from here" to "الملصقات الواضحة وخلفيات الأفلام تأتي من هنا",
+        "The TMDB_API_KEY secret didn't reach the build (check build.yml on GitHub)" to "المفتاح TMDB_API_KEY لم يصل إلى البناء (تحقق من build.yml على GitHub)",
+        "Check the TMDB_API_KEY secret on GitHub" to "تحقق من المفتاح TMDB_API_KEY على GitHub",
+        "TMDB answers, but its pictures can't be downloaded on this network" to "TMDB يستجيب، لكن لا يمكن تنزيل صوره على هذه الشبكة",
+        "OK: check again" to "OK: إعادة الفحص",
         // login
         "for Android TV" to "لأجهزة أندرويد TV", "Sign in with your Shabakaty account." to "سجّل الدخول بحساب شبكتي.",
         "Username" to "اسم المستخدم", "Password" to "كلمة المرور", "Skip for now" to "تخطٍ الآن", "Signing in…" to "جارٍ تسجيل الدخول…",

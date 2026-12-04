@@ -21,7 +21,6 @@ import java.util.concurrent.ConcurrentHashMap
 data class EpisodeExtras(
     val names: Map<String, String> = emptyMap(),
     val images: Map<String, String> = emptyMap(),
-    val backdrops: List<String> = emptyList(),   // the show's background pictures at full size (TVmaze)
 ) {
     fun isEmpty() = names.isEmpty() && images.isEmpty()
 }
@@ -37,12 +36,16 @@ data class EpisodeExtras(
  *    counts agree.
  * Anything else keeps Cinemana's own label and picture. Results are kept on the TV for a week.
  */
+/** A background picture and its width in pixels (0 = not known). */
+data class Pic(val url: String, val width: Int)
+
 class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
     private val dir = cacheDir?.resolve("episode_info")?.apply { mkdirs() }
     /** show id -> its TVmaze episodes ("season:number" -> name / still) */
     private val memory = ConcurrentHashMap<String, ShowEpisodes>()
     /** One lookup per show at a time; different shows are looked up side by side. */
     private val inflight = ConcurrentHashMap<String, Deferred<ShowEpisodes?>>()
+    private val refreshing = ConcurrentHashMap<String, Deferred<ShowEpisodes?>>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val gate = Semaphore(4)          // TVmaze allows ~20 requests per 10 s
     /** The lookup by IMDb id answers with a redirect; its target (the TVmaze number) is read, not followed. */
@@ -52,7 +55,9 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
         val names: Map<String, String>,
         val images: Map<String, String>,
         val tvId: Int = 0,
-        val backdrops: List<String> = emptyList(),
+        val backdrops: List<Pic> = emptyList(),
+        /** false for copies saved before background pictures were looked up this way */
+        val picsChecked: Boolean = true,
     ) {
         val keys: Set<String> get() = names.keys + images.keys
     }
@@ -77,25 +82,23 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
     fun cached(show: Video, episodes: List<Video>): EpisodeExtras =
         memory[show.id]?.let { extras(it, episodes) } ?: EpisodeExtras()
 
-    /** The show's full-size background pictures if already known (no network); null = not known yet. */
-    fun cachedBackdrops(showId: String): List<String>? = memory[showId]?.backdrops
-
-    /** The show's full-size background pictures (looked up once, then kept like the episodes). */
-    suspend fun backdrops(show: Video): List<String> = byNumber(show)?.backdrops.orEmpty()
-
-    /** Known from an earlier visit (on the TV), without waiting: loads the saved copy if needed. */
-    suspend fun savedBackdrops(show: Video): List<String>? =
-        memory[show.id]?.backdrops ?: kotlinx.coroutines.withContext(Dispatchers.IO) {
-            readFile(dir?.resolve("${show.id}.json"))?.first?.backdrops?.takeIf { it.isNotEmpty() }
-        }
+    /**
+     * The show's own background pictures on TVmaze (no episode stills), sharpest first.
+     * Empty = none; null = TVmaze couldn't be asked right now.
+     */
+    suspend fun backdrops(show: Video): List<Pic>? {
+        val d = byNumber(show) ?: return null
+        if (d.picsChecked) return d.backdrops
+        // a copy saved before the pictures were looked up this way: wait for the fresh one
+        return refreshAsync(show, dir?.resolve("${show.id}.json"), d.tvId).await()?.takeIf { it.picsChecked }?.backdrops
+    }
 
     private fun extras(data: ShowEpisodes, episodes: List<Video>): EpisodeExtras {
-        if (data.keys.isEmpty()) return EpisodeExtras(backdrops = data.backdrops)
+        if (data.keys.isEmpty()) return EpisodeExtras()
         val keyOf = match(data.keys, episodes)
         return EpisodeExtras(
             names = keyOf.mapNotNull { (id, k) -> data.names[k]?.let { id to it } }.toMap(),
             images = keyOf.mapNotNull { (id, k) -> data.images[k]?.let { id to it } }.toMap(),
-            backdrops = data.backdrops,
         )
     }
 
@@ -142,10 +145,18 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
         val saved = readFile(file)
         if (saved != null) {
             memory[show.id] = saved.first
-            if (saved.second) scope.launch { refresh(show, file, saved.first.tvId) }   // old: refresh quietly
+            if (saved.second) refreshAsync(show, file, saved.first.tvId)   // old: refresh quietly
             return saved.first
         }
         return refresh(show, file, 0)
+    }
+
+    /** One refresh per show at a time (a quiet refresh and someone waiting for it share it). */
+    private fun refreshAsync(show: Video, file: File?, knownTvId: Int): Deferred<ShowEpisodes?> {
+        val job = refreshing.getOrPut(show.id) { scope.async(start = CoroutineStart.LAZY) { refresh(show, file, knownTvId) } }
+        job.start()
+        job.invokeOnCompletion { refreshing.remove(show.id, job) }
+        return job
     }
 
     private suspend fun refresh(show: Video, file: File?, knownTvId: Int): ShowEpisodes? {
@@ -167,10 +178,14 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
         val images = (j.optJSONObject("images") ?: JSONObject()).toStringMap()
         // found: refreshed after a week; "nothing found": asked again after 3 days (TVmaze may add it)
         val found = names.isNotEmpty() || images.isNotEmpty()
-        // copies saved before background pictures were looked up are refreshed (quietly) once
-        val old = age > (if (found) 7 else 3) * 24 * 3600_000L || (found && !j.has("bgs"))
-        val bgs = j.optJSONArray("bgs")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf { u -> u.startsWith("http") } } }.orEmpty()
-        ShowEpisodes(names, images, j.optInt("tv"), bgs) to old
+        // copies saved before background pictures were looked up this way are refreshed once
+        val picsChecked = !found || j.has("bg2")
+        val old = age > (if (found) 7 else 3) * 24 * 3600_000L || !picsChecked
+        val bgs = j.optJSONArray("bg2")?.let { a ->
+            (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+                .mapNotNull { o -> o.optString("u").takeIf { it.startsWith("http") }?.let { Pic(it, o.optInt("w")) } }
+        }.orEmpty()
+        ShowEpisodes(names, images, j.optInt("tv"), bgs, picsChecked) to old
     }.getOrNull()
 
     private fun writeFile(file: File?, data: ShowEpisodes) {
@@ -179,9 +194,9 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
             val j = JSONObject()
                 .put("at", System.currentTimeMillis())
                 .put("tv", data.tvId)
-                .put("bgs", JSONArray(data.backdrops))
                 .put("names", JSONObject(data.names as Map<*, *>))
                 .put("images", JSONObject(data.images as Map<*, *>))
+            if (data.picsChecked) j.put("bg2", JSONArray(data.backdrops.map { JSONObject().put("u", it.url).put("w", it.width) }))
             file.writeText(j.toString())
         }
     }
@@ -207,26 +222,29 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
                     ?.let { images[key] = it.replace("http://", "https://") }
             }
         }
-        // background pictures; a show with few of them gets a few episode stills spread over its run too
-        val backgrounds = runCatching { findBackdrops(tvId) }.getOrDefault(emptyList())
-        val stills = if (backgrounds.size >= 3 || images.isEmpty()) emptyList()
-            else images.values.toList().let { all -> (0 until 4).map { all[(it * all.size) / 4] }.distinct() }
-        return ShowEpisodes(names, images, tvId, (backgrounds + stills).distinct().take(8))
+        // only the show's own background pictures: however few there are, nothing else is added
+        val backgrounds = runCatching { findBackdrops(tvId) }        // failed: asked again next time
+        return ShowEpisodes(names, images, tvId, backgrounds.getOrDefault(emptyList()), picsChecked = backgrounds.isSuccess)
     }
 
-    /** The show's background pictures, full size (TVmaze keeps them at TV resolution), main one first. */
-    private fun findBackdrops(tvId: Int): List<String> {
+    /**
+     * The show's background pictures at their original size, sharpest first; ones smaller than
+     * 1280 pixels wide (blurry on a TV) are left out.
+     */
+    private fun findBackdrops(tvId: Int): List<Pic> {
         val arr = JSONArray(get("https://api.tvmaze.com/shows/$tvId/images") ?: return emptyList())
         return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
             .filter { it.optString("type") == "background" }
-            .sortedByDescending { it.optBoolean("main") }
             .mapNotNull { img ->
-                val res = img.optJSONObject("resolutions") ?: return@mapNotNull null
-                (res.optJSONObject("original")?.optString("url")?.takeIf { it.startsWith("http") }
-                    ?: res.optJSONObject("medium")?.optString("url")?.takeIf { it.startsWith("http") })
-                    ?.replace("http://", "https://")
+                val o = img.optJSONObject("resolutions")?.optJSONObject("original") ?: return@mapNotNull null
+                val url = o.optString("url").takeIf { it.startsWith("http") }?.replace("http://", "https://") ?: return@mapNotNull null
+                Triple(url, o.optInt("width"), img.optBoolean("main"))
             }
-            .distinct().take(8)
+            .filter { it.second == 0 || it.second >= 1280 }          // 0 = size not given
+            .sortedWith(compareByDescending<Triple<String, Int, Boolean>> { it.second }.thenByDescending { it.third })
+            .distinctBy { it.first }
+            .take(10)
+            .map { Pic(it.first, it.second) }
     }
 
     private fun findShow(show: Video): Int? {

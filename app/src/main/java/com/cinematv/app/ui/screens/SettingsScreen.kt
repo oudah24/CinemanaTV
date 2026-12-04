@@ -224,7 +224,7 @@ private fun PicturesPane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
     ) { app.update { it.copy(hdBackdrops = !it.hdBackdrops) } }
     OptionRow(
         t("Change background pictures"), rowMod, switch = s.backdropTurns && s.hdBackdrops,
-        sub = if (!s.hdBackdrops) t("Needs sharp backgrounds") else if (s.backdropTurns) t("Several pictures take turns") else t("One picture stays"),
+        sub = if (!s.hdBackdrops) t("Needs sharp backgrounds") else if (s.backdropTurns) t("Several pictures take turns") else t("One picture, a different one each time"),
     ) { if (s.hdBackdrops) app.update { it.copy(backdropTurns = !it.backdropTurns) } }
     OptionRow(
         t("Change every"), rowMod, value = "\u2066${s.backdropSeconds}\u2069 " + t("seconds"),
@@ -235,6 +235,29 @@ private fun PicturesPane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
         t("Sharp posters"), rowMod, switch = s.hdPosters,
         sub = t("Clear posters on the cards (TMDB). Off: Cinemana's own posters."),
     ) { app.update { it.copy(hdPosters = !it.hdPosters) } }
+    // is TMDB working on this TV? Checked when this page opens; OK checks again.
+    val repo = com.cinematv.app.CinemaApp.instance.repo
+    var nonce by remember { mutableIntStateOf(0) }
+    val status by produceState<String?>(null, nonce) {
+        value = null
+        value = runCatching { repo.backdrops.check() }.getOrElse { "net:" + it.javaClass.simpleName }
+    }
+    val st = status
+    OptionRow(
+        t("TMDB pictures"), rowMod,
+        value = when (st) {
+            null -> t("Checking…"); "ok" -> t("Working"); "nokey" -> t("No key in this version")
+            "badkey" -> t("Key not accepted"); "images" -> t("Pictures blocked"); else -> t("Can't reach TMDB")
+        },
+        sub = when (st) {
+            null -> null
+            "ok" -> t("Sharp posters and movie backgrounds come from here")
+            "nokey" -> t("The TMDB_API_KEY secret didn't reach the build (check build.yml on GitHub)")
+            "badkey" -> t("Check the TMDB_API_KEY secret on GitHub")
+            "images" -> t("TMDB answers, but its pictures can't be downloaded on this network")
+            else -> st.removePrefix("net:") + " · " + t("OK: check again")
+        },
+    ) { nonce++ }
 }
 
 private val SECONDS = listOf(5, 7, 9, 12, 15, 20, 30, 45, 60)

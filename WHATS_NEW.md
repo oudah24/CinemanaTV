@@ -1,4 +1,3 @@
-- Sharp background pictures for movies too (from TMDB), taking turns like the show pictures
-- Sharp posters on the cards
-- New Settings → Pictures: turn sharp backgrounds and posters on or off, one picture or several taking turns, and how often they change
-- Settings → About: credits for TMDB and TVmaze
+- Background pictures start with a different picture every time, in a new order
+- Only real background pictures, the sharpest ones (no more episode stills mixed in)
+- Settings → Pictures shows whether TMDB is working on this TV (for sharp posters and movie backgrounds)

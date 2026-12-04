@@ -13,6 +13,12 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
   **Skip intro** (uses Cinemana's own intro timings), **Next episode** countdown + autoplay, media-remote keys.
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.15
+- Background pictures: only a title's own background pictures (TVmaze's and TMDB's), never padded with episode stills however few there are; picked by size, sharpest first (TMDB at its original size, TVmaze's original files, nothing under 1280 px wide; TMDB pictures with writing on them only when there are no others), up to 10. Old copies (`backdrops/`, smaller sizes) are dropped; a result missing one of the two sources (no key, offline) is asked again on the next visit instead of being kept for two weeks, and nothing is remembered when neither could be asked.
+- Every visit shows a title's pictures in a new order, never starting with the picture it started with last time (remembered on the TV, `_first.json`); a picture already downloaded is preferred for the first one so it appears at once. With "one picture", the next one is fetched quietly so the next visit can start with it.
+- Sharp posters at w780; for cards without an IMDb id the other kind (show/movie) is tried by name too.
+- Settings → Pictures → "TMDB pictures": checks TMDB on the TV (key in this build, key accepted, server reachable, pictures downloadable) and says which part fails; OK checks again.
+
 ## New in 1.14
 - Sharp backgrounds for movies too: TMDB pictures (found by IMDb id, else by English title + year), up to 8 per title, best rated and without writing first, at 1280 px; for shows they join TVmaze's (TVmaze's main picture first). Kept on the TV for two weeks (`Backdrops`), looked up while a card is highlighted, and taking turns like the show pictures. Cinemana's own picture is only used when a title has none.
 - The TMDB key comes from the repository secret `TMDB_API_KEY` (passed to the build in `.github/workflows/build.yml`, written into `BuildConfig`, never into the code). Without it TMDB is skipped. Either the short API key or the long read-access token works.

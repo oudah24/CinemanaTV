@@ -491,31 +491,48 @@ fun ShowBackdrop(fallback: String?, titleId: String?, isShow: Boolean, modifier:
         val list = pics
         if (checked && (!knownBefore || list.isNullOrEmpty()) && fallback != null)
             AsyncImage(model = fallback, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        if (!list.isNullOrEmpty()) Slideshow(list, Modifier.fillMaxSize())
+        if (!list.isNullOrEmpty() && titleId != null) Slideshow(titleId, list, Modifier.fillMaxSize())
     }
 }
 
-/** Pictures taking turns every few seconds; the next one is loaded before it fades in. */
+/**
+ * The title's pictures: in a new order every visit, never starting with the picture it started
+ * with last time (one already on the TV is preferred, so it appears at once); with Settings →
+ * Pictures they take turns every few seconds, the next one loaded before it fades in.
+ */
+@OptIn(coil.annotation.ExperimentalCoilApi::class)
 @Composable
-private fun Slideshow(list: List<String>, modifier: Modifier) {
+private fun Slideshow(titleId: String, list: List<String>, modifier: Modifier) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    var index by remember(list) { mutableIntStateOf(0) }
+    val loader = remember(ctx) { coil.Coil.imageLoader(ctx) }
+    val order by produceState<List<String>?>(null, titleId, list) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            CinemaApp.instance.repo.backdrops.startOrder(titleId, list) { url ->
+                runCatching { loader.diskCache?.openSnapshot(url)?.use { true } ?: false }.getOrDefault(false)
+            }
+        }
+    }
+    val pics = order ?: return
+    var index by remember(pics) { mutableIntStateOf(0) }
     // Settings → Pictures: one picture, or several taking turns every N seconds
     val turns = PictureSettings.backdropTurns
     val seconds = PictureSettings.backdropSeconds
-    LaunchedEffect(list, turns, seconds) {
-        if (list.size < 2 || !turns) return@LaunchedEffect
-        val loader = coil.Coil.imageLoader(ctx)
+    LaunchedEffect(pics, turns, seconds) {
+        if (pics.size < 2) return@LaunchedEffect
+        suspend fun ready(url: String) = runCatching {
+            loader.execute(coil.request.ImageRequest.Builder(ctx).data(url).build()) is coil.request.SuccessResult
+        }.getOrDefault(false)
+        if (!turns) {
+            // one picture: the next one is fetched quietly, so the next visit can start with it at once
+            delay(3_000); ready(pics[1]); return@LaunchedEffect
+        }
         while (true) {
             delay(seconds * 1_000L)
-            val next = (index + 1) % list.size
-            val ok = runCatching {
-                loader.execute(coil.request.ImageRequest.Builder(ctx).data(list[next]).build()) is coil.request.SuccessResult
-            }.getOrDefault(false)
-            if (ok) index = next
+            val next = (index + 1) % pics.size
+            if (ready(pics[next])) index = next
         }
     }
-    Crossfade(list[index.coerceIn(0, list.lastIndex)], animationSpec = tween(1_200), label = "backdrop", modifier = modifier) { url ->
+    Crossfade(pics[index.coerceIn(0, pics.lastIndex)], animationSpec = tween(1_200), label = "backdrop", modifier = modifier) { url ->
         AsyncImage(
             model = remember(url) { coil.request.ImageRequest.Builder(ctx).data(url).crossfade(700).build() },
             contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
