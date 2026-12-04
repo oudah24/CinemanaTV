@@ -228,6 +228,8 @@ class CinemanaRepository(
 
     /** Bumped whenever a fresh copy of the watch history arrives (History refreshes itself quietly). */
     val historyVersion = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    /** The server history as last loaded (null = not known yet); every "watched" mark reads this. */
+    val watchedList = kotlinx.coroutines.flow.MutableStateFlow<List<Video>?>(null)
     @Volatile private var watchedRefreshing = false
     private val historyListType = object : com.google.gson.reflect.TypeToken<List<Video>>() {}.type
     private fun watchedFile(uid: String) = cacheDir?.resolve("watched_$uid.json")
@@ -240,6 +242,7 @@ class CinemanaRepository(
         val uid = userId() ?: return emptyList()
         val key = uid + ":" + UserListKind.WATCHED.code
         listCache[key]?.let { c ->
+            if (watchedList.value == null) watchedList.value = c.items
             if (watchedRefreshing || System.currentTimeMillis() - c.at < 3 * 60_000L) return c.items
             refreshWatched(uid)                      // stale: show it, refresh behind the scenes
             return c.items
@@ -249,10 +252,12 @@ class CinemanaRepository(
         }.getOrNull()
         if (!disk.isNullOrEmpty()) {
             listCache[key] = Cached(disk, 0L, 25)
+            watchedList.value = disk
             refreshWatched(uid)
             return disk
         }
         return userListCached(UserListKind.WATCHED, 25).also { list ->
+            watchedList.value = list
             runCatching { watchedFile(uid)?.writeText(gson.toJson(list)) }
         }
     }
@@ -266,6 +271,7 @@ class CinemanaRepository(
                 if (fresh.isNotEmpty()) {
                     listCache[uid + ":" + UserListKind.WATCHED.code] = Cached(fresh, System.currentTimeMillis(), 25)
                     runCatching { watchedFile(uid)?.writeText(gson.toJson(fresh)) }
+                    watchedList.value = fresh
                     historyVersion.value = System.currentTimeMillis()
                 }
             } catch (_: Exception) {
@@ -273,27 +279,10 @@ class CinemanaRepository(
         }
     }
 
-    /**
-     * The one rule for "watched / continue / up next" (show page, Episodes panel, History, Home):
-     * ids of this show's episodes that count as watched — on Cinemana (any device), in this TV's log,
-     * or finished here — matching copies listed separately by season + episode number.
-     * An episode stopped part-way is "continue", not watched.
-     */
-    fun watchedEpisodeIds(showId: String, showTitle: String, episodes: List<Video>, localLog: Set<String>, progress: Map<String, ProgressEntry>): Set<String> {
-        val server = cachedList(UserListKind.WATCHED).orEmpty()
-        val serverIds = server.map { it.id }.toHashSet()
-        val keys = server.filter { h ->
-            val hRoot = h.rootSeries?.takeIf { it.isNotBlank() && it != "0" }
-            h.episodeNo > 0 && (hRoot == showId || (showTitle.isNotBlank() && h.title(false) == showTitle))
-        }.map { "${it.seasonNo}:${it.episodeNo}" }.toHashSet()
-        return episodes.filter { e ->
-            val p = progress[e.id]
-            when {
-                p?.isInProgress == true -> false
-                p?.isFinished == true -> true
-                else -> e.id in serverIds || e.id in localLog || "${e.seasonNo}:${e.episodeNo}" in keys
-            }
-        }.map { it.id }.toSet()
+    /** Ids of this show's episodes that count as watched (see [WatchedRule]). */
+    fun watchedEpisodeIds(showId: String, showTitle: String, episodes: List<Video>, progress: Map<String, ProgressEntry>, server: List<Video>? = watchedList.value): Set<String> {
+        val onServer = WatchedRule.serverMatcher(showId, showTitle, server.orEmpty())
+        return episodes.filter { WatchedRule.isWatched(progress[it.id], onServer(it)) }.map { it.id }.toSet()
     }
 
     fun cachedList(kind: UserListKind): List<Video>? =
@@ -346,7 +335,8 @@ class CinemanaRepository(
     suspend fun watchHistory(): List<WatchedItem> {
         val server = if (userId() != null) watchedServer() else emptyList()
         val log = stores.historyLog.first()
-        val progress = stores.progress.first().filterValues { !it.upNext && it.durationMs > 0 }
+        // a few seconds opened by mistake doesn't count as watching
+        val progress = stores.progress.first().filterValues { !it.upNext && it.durationMs > 0 && (it.positionMs >= 30_000 || it.isFinished) }
         val byId = server.associateBy { it.id }
         val localTimes = HashMap<String, Long>()
         log.forEach { (id, t) -> localTimes[id] = maxOf(localTimes[id] ?: 0, t) }

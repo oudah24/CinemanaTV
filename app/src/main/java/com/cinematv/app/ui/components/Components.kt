@@ -34,6 +34,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -72,8 +73,8 @@ fun Modifier.tvFocusable(
     return this
         .graphicsLayer {
             scaleX = scale; scaleY = scale
-            // the highlighted card lifts slightly off the page
-            shadowElevation = if (focused) 22f else 0f
+            // the highlighted card lifts slightly off the page (a light shadow: cheaper to draw on Fire TV)
+            shadowElevation = if (focused) 14f else 0f
             this.shape = shape
         }
         .border(if (focused) 3.dp else 0.dp, if (focused) C.Focus else Color.Transparent, shape)
@@ -101,7 +102,7 @@ fun PosterCard(
     video: Video,
     preferArabic: Boolean,
     modifier: Modifier = Modifier,
-    width: Dp = 150.dp,
+    width: Dp? = Ui.Poster,          // null = fill the grid cell
     progress: Float? = null,
     showEpisode: Boolean = false,
     episodePrefix: String = "",
@@ -110,10 +111,11 @@ fun PosterCard(
     onFocus: () -> Unit = {},
     onClick: () -> Unit,
 ) {
-    Column(modifier.width(width)) {
+    val size = if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()
+    Column(modifier.then(size)) {
         Box(
             Modifier
-                .width(width)
+                .fillMaxWidth()
                 .aspectRatio(2f / 3f)
                 .restoreFocus(focusKey)
                 .tvFocusable(
@@ -160,7 +162,7 @@ fun WideCard(
     fallbackImages: List<String?> = emptyList(),
     onClick: () -> Unit,
 ) {
-    Column(modifier.width(260.dp)) {
+    Column(modifier.width(Ui.Wide)) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -311,20 +313,27 @@ fun MediaRow(
     // Cards fade in one after another (a quick ripple) the first time the row appears.
     val firstShow = remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(900); firstShow.value = false }
-    Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
-        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = Ui.Edge, end = Ui.Edge, bottom = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val unique = remember(items) { items.distinctBy { it.id } }
+    // Entering the row returns to the card you left here; the first time, to its first card.
+    val first = remember { FocusRequester() }
+    Column(Modifier.fillMaxWidth().padding(bottom = Ui.RowSpace)) {
+        RowTitle(title)
         LazyRow(
+            modifier = Modifier.focusRestorer { first },
             contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
         ) {
-            itemsIndexed(items.distinctBy { it.id }, key = { _, v -> v.id }) { index, v ->
+            itemsIndexed(unique, key = { _, v -> v.id }) { index, v ->
                 val key = focusKeyPrefix?.let { "$it/${v.id}" }
                 val returning = key != null && FocusRestore.isTarget(key)
                 val reveal = remember { androidx.compose.animation.core.Animatable(if (firstShow.value && index < 8 && !returning) 0f else 1f) }
                 LaunchedEffect(Unit) {
                     if (reveal.value < 1f) { kotlinx.coroutines.delay(index * 45L); reveal.animateTo(1f, androidx.compose.animation.core.tween(220)) }
                 }
-                Box(Modifier.graphicsLayer { alpha = reveal.value; translationX = (1f - reveal.value) * 24f }) {
+                Box(
+                    Modifier.graphicsLayer { alpha = reveal.value; translationX = (1f - reveal.value) * 24f }
+                        .then(if (index == 0) Modifier.focusRequester(first) else Modifier)
+                ) {
                     if (wide) WideCard(
                         v.title(preferArabic), v.year, v.poster, progressOf(v.id) ?: 0f, focusKey = key,
                         fallbackImages = listOf(v.imgMediumThumbObjUrl, v.imgThumbObjUrl),
@@ -338,11 +347,13 @@ fun MediaRow(
     }
 }
 
+/** Title above a row of cards: same size, margin and gap on every page. */
 @Composable
-fun Loading(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(color = C.Accent)
-    }
+fun RowTitle(title: String, modifier: Modifier = Modifier) {
+    Text(
+        title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = modifier.padding(start = Ui.Edge, end = Ui.Edge, bottom = 10.dp),
+    )
 }
 
 @Composable
@@ -357,8 +368,16 @@ data class RailItem(val key: String, val label: String, val icon: ImageVector)
 
 val RAIL_COLLAPSED = 84.dp
 
+/** Lets a screen move the highlight to the side menu (Back) and know whether it is there. */
+class RailController {
+    internal var requester: FocusRequester? = null
+    var hasFocus by mutableStateOf(false)
+        internal set
+    fun focus(): Boolean = runCatching { requester?.requestFocus() }.isSuccess
+}
+
 @Composable
-fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit, header: @Composable (Boolean) -> Unit) {
+fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit, controller: RailController? = null, header: @Composable (Boolean) -> Unit) {
     var railFocus by remember { mutableStateOf(false) }
     // While Back is putting the highlight back on a card, the menu doesn't open (no flash).
     val hasFocus = railFocus && !FocusRestore.restoring && !StartupGuard.active
@@ -368,6 +387,10 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
     val requesters = remember(items) { items.associate { it.key to FocusRequester() } }
     // Entering the menu always lands on the section you're in (plain focus request, no experimental APIs).
     val currentSelected by rememberUpdatedState(selected)
+    SideEffect {
+        controller?.requester = requesters[selected]
+        controller?.hasFocus = railFocus
+    }
     LaunchedEffect(hasFocus) {
         if (hasFocus) runCatching { requesters[currentSelected]?.requestFocus() }
     }
@@ -458,8 +481,8 @@ fun RoundIconButton(icon: ImageVector, description: String, modifier: Modifier =
 
 /** Round photo + name + role, used in t("Cast & crew"). */
 @Composable
-fun PersonCard(person: com.cinematv.app.data.model.Person, focusKey: String? = null, onClick: () -> Unit) {
-    Column(Modifier.width(112.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+fun PersonCard(person: com.cinematv.app.data.model.Person, focusKey: String? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(modifier.width(112.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(96.dp)
                 .restoreFocus(focusKey)

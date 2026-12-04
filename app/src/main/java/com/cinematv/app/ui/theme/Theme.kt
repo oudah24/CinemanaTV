@@ -28,10 +28,13 @@ object C {
  * text styles for cards. Sizes are chosen to be read comfortably from the sofa.
  */
 object Ui {
-    val Edge = 48.dp          // TV-safe side margin: nothing is placed closer to the screen edge
-    val EdgeTop = 32.dp
+    // TV safe area: Fire TV / Android TV ask to keep everything out of the outer 5% (48 x 27 dp).
+    val Edge = 48.dp          // side margin of every page, row, grid and the player
+    val EdgeTop = 32.dp       // where page titles start
+    val EdgeBottom = 28.dp    // nothing lower than this (player buttons, last rows)
     val Gap = 18.dp           // between cards
     val RowGap = 24.dp        // between rows of posters in grids
+    val RowSpace = 18.dp      // below each row of cards (Home, show page, person page)
     val Poster = 150.dp       // poster card width everywhere (Home rows, grids, search)
     val Wide = 260.dp         // wide card width
     val RadiusS = 8.dp        // badges, small chips

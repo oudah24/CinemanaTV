@@ -8,7 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -55,8 +54,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as CinemaApp
+        // Read the settings once before the first frame, so an Arabic app is right-to-left from the
+        // start (no first frame in English layout that is then drawn all over again).
+        val initial = kotlinx.coroutines.runBlocking { runCatching { app.stores.currentSettings() }.getOrDefault(AppSettings()) }
+        Strings.arabic = initial.arabicUi
         setContent {
-            val settings by app.stores.settings.collectAsStateWithLifecycle(AppSettings())
+            val settings by app.stores.settings.collectAsStateWithLifecycle(initial)
             SideEffect { Strings.arabic = settings.arabicUi }
             CompositionLocalProvider(LocalLayoutDirection provides if (settings.arabicUi) LayoutDirection.Rtl else LayoutDirection.Ltr) {
                 CinemaTheme {
@@ -78,11 +81,12 @@ class MainActivity : ComponentActivity() {
                         val openPerson: (String, String) -> Unit = { id, name -> nav.navigate(Routes.person(id, name)) }
                         NavHost(
                             nav, startDestination = if (app.auth.isLoggedIn) Routes.MAIN else Routes.LOGIN,
-                            // Pages open with a gentle zoom + fade, and close the same way in reverse.
-                            enterTransition = { fadeIn(tween(240)) + scaleIn(tween(260), initialScale = 0.96f) },
-                            exitTransition = { fadeOut(tween(180)) },
-                            popEnterTransition = { fadeIn(tween(220)) },
-                            popExitTransition = { fadeOut(tween(180)) + scaleOut(tween(220), targetScale = 0.97f) },
+                            // Pages open with a gentle zoom + fade and close with a fade (one moving layer at a time:
+                            // light enough for Fire TV sticks).
+                            enterTransition = { fadeIn(tween(220)) + scaleIn(tween(240), initialScale = 0.97f) },
+                            exitTransition = { fadeOut(tween(160)) },
+                            popEnterTransition = { fadeIn(tween(200)) },
+                            popExitTransition = { fadeOut(tween(180)) },
                         ) {
                             composable(Routes.LOGIN) {
                                 LoginScreen(onDone = {

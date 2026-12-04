@@ -128,24 +128,6 @@ interface AccountApi {
         @Field("grant_type") grantType: String = "refresh_token",
     ): retrofit2.Response<TokenResponse>
 
-    /** OAuth device flow – the TV shows user_code, the Cinemana phone app approves it ("QR Login"). */
-    @FormUrlEncoded
-    @POST("core/connect/deviceauthorization")
-    suspend fun deviceAuthorization(
-        @Field("client_id") clientId: String,
-        @Field("client_secret") secret: String,
-        @Field("scope") scope: String,
-    ): retrofit2.Response<DeviceAuthResponse>
-
-    @FormUrlEncoded
-    @POST("core/connect/token")
-    suspend fun deviceToken(
-        @Field("client_id") clientId: String,
-        @Field("client_secret") secret: String,
-        @Field("device_code") deviceCode: String,
-        @Field("grant_type") grantType: String = "urn:ietf:params:oauth:grant-type:device_code",
-    ): retrofit2.Response<TokenResponse>
-
     @GET("core/connect/userinfo")
     suspend fun userInfo(@Header("Authorization") bearer: String): UserInfo
 }

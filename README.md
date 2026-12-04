@@ -13,6 +13,17 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
   **Skip intro** (uses Cinemana's own intro timings), **Next episode** countdown + autoplay, media-remote keys.
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.6
+- One watched rule (`WatchedRule`): this TV's own record decides (finished = watched, anything less = not), the Cinemana history only for episodes never played here. The history log is sent only after ~2 minutes of real playback. The Episodes panel loads the same history as the show page.
+- Focus: every row remembers its last card and starts at the first card on the first visit (`focusRestorer`); the show page's episode row starts at the episode Play points at.
+- One Back rule: panel/picker → top of the page → side menu → Home → exit (Settings and Search return to their own menu/keyboard first).
+- Search: keyboard + word suggestions / recent searches on the left (rows wrap around on the side away from the results, ⌨ key for the TV keyboard), results grid on the right (Top results, Movies, Series).
+- Layout: shared margins (TV safe area 48 × 28 dp), one row-title style, show page aligned to the same margin, grids fill the width at about the Home card size (`PosterCells`), skeletons match.
+- Player: settings left / playback centre / Episodes + Next right, top and bottom animate separately with fade-only shadows, one loading ring, controls inside the safe area, numbered tiles when episodes have no pictures of their own.
+- Settings → Subtitles: full-width labelled ◀ ▶ rows under a sticky neutral preview strip at TV proportions; Back/Up return to the category list.
+- Performance: baseline profile shipped (`baseline-prof.txt`), warm-up at launch, banner waits until you rest on a card, 16-bit posters, panel fades without off-screen layers, lighter shadows and page transitions, Arabic layout from the first frame.
+- Clean-up: unused QR sign-in code and the zxing library removed.
+
 ## New in 1.5
 - Search redesigned: slim search bar (OK opens the TV keyboard, highlighting it doesn't), compact 8-column keyboard with an always-visible digits row and ع / EN, suggestions with posters, Top results / Movies / Series rows, progressive and cached results (no reload when switching type).
 - Player: compact bottom controls (timeline with times beside it, seek-time bubble, grouped buttons with a label only on the highlighted one), 60 fps play/pause and seek animations, Episodes panel at a third of the screen with ◀ ▶ season switching and short rows.

@@ -25,6 +25,7 @@ object Strings {
         "Reset to default" to "استعادة الإعدادات الافتراضية", "Searching…" to "جارٍ البحث…",
         "Shown at the real size on a TV screen" to "بالحجم الحقيقي على شاشة التلفاز", "Subtitles are off" to "الترجمة متوقفة",
         "Top results" to "أفضل النتائج",
+        "Preview at TV proportions" to "معاينة بنسب شاشة التلفاز",
         "m left" to " د متبقية", "Previous" to "السابق", "Next" to "التالي",
         "Exit Cinemana?" to "الخروج من سينمانا؟", "Stay" to "البقاء", "Exit" to "خروج",
         // details

@@ -49,6 +49,9 @@ import com.cinematv.app.data.repo.AppSettings
 import com.cinematv.app.ui.t
 import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.C
+import com.cinematv.app.ui.theme.Ui
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -79,11 +82,16 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
 
     // Always opens with the highlight on the first category.
     LaunchedEffect(Unit) { delay(60); runCatching { requesters.getValue(cat).requestFocus() } }
+    // Back (or Up from the top option) on the right side returns to the category list; the next Back
+    // goes to the side menu (handled by the main screen).
+    var paneFocused by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = paneFocused) { runCatching { requesters.getValue(cat).requestFocus() } }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     Box(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxSize().padding(top = 32.dp)) {
+        Row(Modifier.fillMaxSize().padding(top = Ui.EdgeTop)) {
             // ---------- categories ----------
-            Column(Modifier.width(320.dp).fillMaxHeight().padding(start = 40.dp, end = 16.dp)) {
-                Text(t("Settings"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 12.dp, bottom = 18.dp))
+            Column(Modifier.width(320.dp).fillMaxHeight().padding(start = Ui.Edge - 14.dp, end = 16.dp)) {
+                Text(t("Settings"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 14.dp, bottom = 18.dp))
                 categories.forEachIndexed { i, c ->
                     CategoryItem(
                         c, selected = c.key == cat,
@@ -98,22 +106,35 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
             }
             Box(Modifier.width(1.dp).fillMaxHeight().padding(vertical = 8.dp).background(C.SurfaceHi))
             // ---------- options of the selected category ----------
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                val back = requesters.getValue(cat)
+            val back = requesters.getValue(cat)
+            Column(
+                Modifier.weight(1f).fillMaxHeight().padding(start = 32.dp, end = Ui.Edge)
+                    .onFocusChanged { paneFocused = it.hasFocus }
+                    .onKeyEvent { e ->
+                        if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
+                            e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP
+                        ) {
+                            if (!focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Up)) runCatching { back.requestFocus() }
+                            true
+                        } else false
+                    },
+            ) {
+                Text(
+                    t(categories.first { it.key == cat }.label), style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 14.dp),
+                )
+                // the subtitle preview stays in view while the options below it scroll
+                if (cat == "subtitles") { SubtitlePreview(s); Spacer(Modifier.height(12.dp)) }
                 val rowMod = Modifier.focusProperties { start = back }
                 val open: (Picker) -> Unit = { picker = it }
                 Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 56.dp, bottom = 48.dp),
+                    Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(bottom = Ui.Edge),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(
-                        t(categories.first { it.key == cat }.label), style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 14.dp),
-                    )
                     when (cat) {
                         "account" -> AccountPane(session?.displayName, panelFirst, rowMod, signIn) { appState.logout(signedOut) }
                         "playback" -> PlaybackPane(s, panelFirst, rowMod, appState)
-                        "subtitles" -> SubtitlesPane(s, panelFirst, rowMod, appState, open)
+                        "subtitles" -> SubtitlesPane(s, panelFirst, rowMod, appState)
                         "home" -> HomeRowsPane(s, panelFirst, rowMod, appState)
                         "language" -> LanguagePane(s, panelFirst, rowMod, appState, open)
                         "about" -> AboutPane(panelFirst, rowMod)
@@ -176,10 +197,8 @@ private fun stepF(v: Float, delta: Float, min: Float, max: Float): Float =
     (Math.round((v + delta) * 100f) / 100f).coerceIn(min, max)
 
 @Composable
-private fun SubtitlesPane(s: AppSettings, first: FocusRequester, rowMod: Modifier, app: AppStateViewModel, open: (Picker) -> Unit) {
-    // Every value changes right here with ◀ ▶, and the preview beside it shows the result at once.
-    Row(verticalAlignment = Alignment.Top) {
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+private fun SubtitlesPane(s: AppSettings, first: FocusRequester, rowMod: Modifier, app: AppStateViewModel) {
+    // Every value changes right here with ◀ ▶; the preview above shows the result at once.
     OptionRow(t("Subtitles"), rowMod.focusRequester(first), switch = s.subtitlesEnabled, sub = t("On by default")) {
         app.update { it.copy(subtitlesEnabled = !it.subtitlesEnabled) }
     }
@@ -204,51 +223,46 @@ private fun SubtitlesPane(s: AppSettings, first: FocusRequester, rowMod: Modifie
     OptionRow(t("Reset to default"), rowMod, icon = Icons.Default.RestartAlt) {
         app.update { it.copy(subtitleScale = 1f, subBgOpacity = 0f, subLineSpacing = 1.25f, subColor = "white", subLift = 0f) }
     }
-    }
-    Spacer(Modifier.width(20.dp))
-    Column(Modifier.width(300.dp)) {
-        SubtitlePreview(s, app)
-        Text(
-            t("Shown at the real size on a TV screen"), style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(start = 4.dp, top = 8.dp),
-        )
-    }
-    }
 }
 
 /**
- * Live preview: a 16:9 "TV screen" with a real scene from what you watched, the subtitles drawn
- * exactly as the player draws them, scaled down to this frame (size, position, spacing, colour, box).
+ * Live preview: the lower part of a 16:9 "TV screen" (where subtitles appear), on a plain neutral
+ * scene, with the subtitles drawn exactly as the player draws them at this frame's scale.
  */
 @Composable
-private fun SubtitlePreview(s: AppSettings, app: AppStateViewModel) {
-    val progress by app.progress.collectAsStateWithLifecycle()
-    val scene = remember(progress.isEmpty()) { progress.values.filter { !it.image.isNullOrBlank() }.maxByOrNull { it.updatedAt }?.image }
+private fun SubtitlePreview(s: AppSettings) {
     val screen = androidx.compose.ui.platform.LocalConfiguration.current
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF2B3A55), Color(0xFF6B4E3D), Color(0xFF1C2230)))),
-    ) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
         val k = maxWidth.value / screen.screenWidthDp.coerceAtLeast(1)   // preview / real screen
-        if (scene != null) coil.compose.AsyncImage(
-            scene, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.9f },
-        )
-        val size = (24f * s.subtitleScale * k).sp
-        val bottom = ((40f + screen.screenHeightDp * s.subLift) * k).coerceAtLeast(2f).dp
-        Box(Modifier.fillMaxSize().padding(bottom = bottom, start = 12.dp, end = 12.dp), contentAlignment = Alignment.BottomCenter) {
-            if (s.subtitlesEnabled) Text(
-                "Where were you last night?\nأين كنت الليلة الماضية؟",
-                color = when (s.subColor) { "yellow" -> Color(0xFFFFE14D); "cyan" -> Color(0xFF7FE7FF); else -> Color.White },
-                fontSize = size, lineHeight = size * s.subLineSpacing, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
-                style = androidx.compose.ui.text.TextStyle(
-                    shadow = androidx.compose.ui.graphics.Shadow(Color.Black, androidx.compose.ui.geometry.Offset(0f, 1f), if (s.subBgOpacity < 0.3f) 6f else 1f),
-                ),
-                modifier = Modifier
-                    .background(Color.Black.copy(alpha = s.subBgOpacity), RoundedCornerShape((6 * k).coerceAtLeast(2f).dp))
-                    .padding(horizontal = (14 * k).dp, vertical = (6 * k).dp),
+        // the lower part of the screen only, so the options below stay in view
+        val h = 150.dp
+        Box(
+            Modifier.fillMaxWidth().height(h).clip(Ui.ShapeM)
+                // dark at the top, lighter where the subtitles sit (shows why the background box helps)
+                .background(Brush.verticalGradient(listOf(Color(0xFF1B2230), Color(0xFF3B4658), Color(0xFF8C8478)))),
+        ) {
+            val size = (24f * s.subtitleScale * k).sp
+            val textH = 24f * s.subtitleScale * k * s.subLineSpacing * 2f + 12f * k
+            // a very high position is shown at the top of this strip
+            val bottom = ((40f + screen.screenHeightDp * s.subLift) * k).coerceAtMost(h.value - textH - 6f).coerceAtLeast(2f).dp
+            Box(Modifier.fillMaxSize().padding(bottom = bottom, start = 12.dp, end = 12.dp), contentAlignment = Alignment.BottomCenter) {
+                if (s.subtitlesEnabled) Text(
+                    "Where were you last night?\nأين كنت الليلة الماضية؟",
+                    color = when (s.subColor) { "yellow" -> Color(0xFFFFE14D); "cyan" -> Color(0xFF7FE7FF); else -> Color.White },
+                    fontSize = size, lineHeight = size * s.subLineSpacing, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
+                    style = androidx.compose.ui.text.TextStyle(
+                        shadow = androidx.compose.ui.graphics.Shadow(Color.Black, androidx.compose.ui.geometry.Offset(0f, 1f), if (s.subBgOpacity < 0.3f) 6f else 1f),
+                    ),
+                    modifier = Modifier
+                        .background(Color.Black.copy(alpha = s.subBgOpacity), RoundedCornerShape((6 * k).coerceAtLeast(2f).dp))
+                        .padding(horizontal = (14 * k).dp, vertical = (6 * k).dp),
+                )
+                else Text(t("Subtitles are off"), color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+            }
+            Text(
+                t("Preview at TV proportions"), color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp,
+                modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
             )
-            else Text(t("Subtitles are off"), color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
         }
     }
 }

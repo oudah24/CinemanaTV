@@ -313,6 +313,10 @@ data class DetailsState(
 ) {
     fun isWatchedOnServer(ep: Video): Boolean =
         ep.id in watchedIds || (ep.episodeNo > 0 && "${ep.seasonNo}:${ep.episodeNo}" in watchedEpisodes)
+
+    /** The shared rule: this TV's own record first, the Cinemana history otherwise. */
+    fun isWatched(ep: Video, progress: Map<String, com.cinematv.app.data.repo.ProgressEntry>): Boolean =
+        com.cinematv.app.data.repo.WatchedRule.isWatched(progress[ep.id], isWatchedOnServer(ep))
 }
 
 class DetailsViewModel(private val id: String, private val lastHint: String? = null) : ViewModel() {
@@ -368,8 +372,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
                 Triple(myList.await(), fav.await(), watched.await())
             }
             (_state.value as? Load.Ok<DetailsState>)?.let { cur ->
-                val log = runCatching { app.stores.historyLog.first().keys }.getOrDefault(emptySet())
-                _state.value = Load.Ok(withLists(cur.data, rootId, lists.third, lists.first, lists.second, log))
+                _state.value = Load.Ok(withLists(cur.data, rootId, lists.third, lists.first, lists.second))
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -381,12 +384,10 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
     /** Adds My List / Favourite / watched information (any of them may still be unknown = null). */
     private fun withLists(
         d: DetailsState, rootId: String?, watchedServer: List<Video>?, myList: List<Video>?, fav: List<Video>?,
-        localLog: Set<String> = emptySet(),
     ): DetailsState {
         val show = d.video
         val showId = show.id
-        val local = localLog.mapNotNull { lid -> d.episodes.firstOrNull { it.id == lid } }
-        val watched = watchedServer.orEmpty() + local
+        val watched = watchedServer.orEmpty()
         return d.copy(
             inMyList = myList?.any { it.id == showId } ?: d.inMyList,
             favorite = fav?.any { it.id == showId } ?: d.favorite,
@@ -415,18 +416,9 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
     }
 }
 
-sealed interface DeviceUi {
-    data object Idle : DeviceUi
-    data object Starting : DeviceUi
-    data class Code(val code: String, val expiresAt: Long, val message: String? = null) : DeviceUi
-    data class Unavailable(val message: String, val unsupported: Boolean) : DeviceUi
-}
-
 class LoginViewModel : ViewModel() {
     val busy = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
-    val device = MutableStateFlow<DeviceUi>(DeviceUi.Idle)
-    private var pollJob: Job? = null
 
     fun login(user: String, pass: String, onDone: () -> Unit) {
         if (user.isBlank() || pass.isBlank()) { error.value = "Enter your Shabakaty username and password"; return }
@@ -439,34 +431,4 @@ class LoginViewModel : ViewModel() {
         }
     }
 
-    /** Starts the phone ("QR Login") sign-in and polls until the phone approves it. */
-    fun startDevice(onDone: () -> Unit) {
-        pollJob?.cancel()
-        pollJob = viewModelScope.launch {
-            device.value = DeviceUi.Starting
-            val dc = app.auth.startDeviceLogin().getOrElse { e ->
-                device.value = DeviceUi.Unavailable(
-                    if (e is com.cinematv.app.data.repo.DeviceLoginUnsupported) e.message.orEmpty() else e.friendly(),
-                    unsupported = e is com.cinematv.app.data.repo.DeviceLoginUnsupported,
-                )
-                return@launch
-            }
-            device.value = DeviceUi.Code(dc.userCode, dc.expiresAt)
-            var interval = dc.intervalMs
-            while (System.currentTimeMillis() < dc.expiresAt) {
-                delay(interval)
-                when (val r = app.auth.pollDevice(dc)) {
-                    com.cinematv.app.data.repo.DevicePoll.Pending -> Unit
-                    com.cinematv.app.data.repo.DevicePoll.SlowDown -> interval += 5_000
-                    com.cinematv.app.data.repo.DevicePoll.Done -> { onDone(); return@launch }
-                    is com.cinematv.app.data.repo.DevicePoll.Failed -> {
-                        device.value = DeviceUi.Code(dc.userCode, dc.expiresAt, r.message); return@launch
-                    }
-                }
-            }
-            device.value = DeviceUi.Code(dc.userCode, dc.expiresAt, "The code expired. Get a new one.")
-        }
-    }
-
-    fun stopDevice() { pollJob?.cancel(); device.value = DeviceUi.Idle }
 }

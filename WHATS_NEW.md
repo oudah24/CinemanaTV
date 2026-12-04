@@ -1,7 +1,9 @@
-- New Search: small keyboard with a digits row, ع / EN switch, quicker results that appear as they load, Top results / Movies / Series rows
-- Player: slimmer controls at the bottom, smooth play/pause animation, compact Episodes panel (◀ ▶ changes season)
-- Watched, Continue watching and Up next now always agree (finished episodes stay finished)
-- Subtitles settings: change everything with ◀ ▶ and see a real-size preview
-- Arabic layout fixes: menus, arrows and fades now follow right-to-left
-- Same card sizes and spacing on every page; faster History
-- Missing posters fixed; Back twice now closes the app; no menu flash at startup
+- Watched marks fixed: opening an episode for a few seconds no longer marks it as watched
+- Show page, Episodes panel and History now always agree on what you've watched
+- Rows remember your place; going down into a new row starts at its first card
+- Back works the same everywhere: close panel → top of page → side menu → Home → exit
+- New Search: keyboard on the left (wraps around), word suggestions, results fill the screen
+- Player: settings left, playback centre, Episodes/Next right; smoother controls; one loading ring
+- Grids fill the full width; margins and headings line up on every page
+- Subtitle settings: clear labelled rows and a neutral preview
+- Faster and smoother on Fire TV, especially right after installing

@@ -1,0 +1,34 @@
+# Startup / first-use profile for Cinemana TV.
+# Android prepares (compiles ahead of time) everything listed here when the app is installed, so the
+# first session is as smooth as later ones instead of running in the slow "first time" mode.
+# H = hot, S = used at startup, P = used after startup. ** = everything in that package.
+
+# The app itself: every screen, row, card, panel and the player.
+HSPLcom/cinematv/app/**->**(**)**
+Lcom/cinematv/app/**;
+
+# Compose: layout, drawing, focus, lazy lists/grids, animations, Material.
+HSPLandroidx/compose/runtime/**->**(**)**
+HSPLandroidx/compose/ui/**->**(**)**
+HSPLandroidx/compose/foundation/**->**(**)**
+HSPLandroidx/compose/animation/**->**(**)**
+HSPLandroidx/compose/material3/**->**(**)**
+HSPLandroidx/navigation/**->**(**)**
+HSPLandroidx/lifecycle/**->**(**)**
+HSPLandroidx/activity/**->**(**)**
+HSPLandroidx/datastore/**->**(**)**
+
+# Images, network, JSON.
+HSPLcoil/**->**(**)**
+HSPLokhttp3/**->**(**)**
+HSPLokio/**->**(**)**
+HSPLretrofit2/**->**(**)**
+HSPLcom/google/gson/**->**(**)**
+HSPLkotlinx/coroutines/**->**(**)**
+
+# Player.
+HSPLandroidx/media3/exoplayer/**->**(**)**
+HSPLandroidx/media3/common/**->**(**)**
+HSPLandroidx/media3/ui/**->**(**)**
+HSPLandroidx/media3/datasource/**->**(**)**
+HSPLandroidx/media3/extractor/**->**(**)**

@@ -126,15 +126,36 @@ fun SkeletonRows(rows: Int = 3, modifier: Modifier = Modifier, wideFirst: Boolea
     }
 }
 
+/**
+ * Poster grids fill the whole width: as many columns as fit at (about) the Home card size, every
+ * card stretched or shrunk a little so the row ends exactly at the right margin.
+ */
+object PosterCells : androidx.compose.foundation.lazy.grid.GridCells {
+    fun columns(available: Int, spacing: Int, target: Int): Int =
+        Math.round((available + spacing).toFloat() / (target + spacing)).coerceAtLeast(1)
+
+    override fun androidx.compose.ui.unit.Density.calculateCrossAxisCellSizes(availableSize: Int, spacing: Int): List<Int> {
+        val n = columns(availableSize, spacing, com.cinematv.app.ui.theme.Ui.Poster.roundToPx())
+        val total = availableSize - spacing * (n - 1)
+        val cell = total / n
+        val extra = total % n
+        return List(n) { i -> cell + if (i < extra) 1 else 0 }
+    }
+}
+
 /** Placeholder grid of posters (Movies, Series, History, lists). */
 @Composable
 fun SkeletonGrid(rows: Int = 2) {
-    // Exactly the grid's card size, gaps and title lines, so posters appear where the placeholders were.
+    // Exactly the grid's columns, gaps and title lines, so posters appear where the placeholders were.
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gap = com.cinematv.app.ui.theme.Ui.Gap
+        val n = PosterCells.columns(maxWidth.value.toInt(), gap.value.toInt(), com.cinematv.app.ui.theme.Ui.Poster.value.toInt())
+        val cardW = (maxWidth - gap * (n - 1)) / n
     Column(Modifier.fillMaxWidth().clipToBounds(), verticalArrangement = Arrangement.spacedBy(com.cinematv.app.ui.theme.Ui.RowGap)) {
         repeat(rows) {
-            Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(com.cinematv.app.ui.theme.Ui.Gap)) {
-                repeat(8) {
-                    Column(Modifier.width(com.cinematv.app.ui.theme.Ui.Poster)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                repeat(n) {
+                    Column(Modifier.width(cardW)) {
                         Skeleton(Modifier.fillMaxWidth().aspectRatio(2f / 3f))
                         Spacer(Modifier.height(9.dp))
                         Skeleton(Modifier.width(110.dp).height(14.dp), 4.dp)
@@ -144,6 +165,7 @@ fun SkeletonGrid(rows: Int = 2) {
                 }
             }
         }
+    }
     }
 }
 

@@ -12,6 +12,7 @@ import com.cinematv.app.data.repo.Stores
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /** Tiny service locator – keeps the project free of a DI framework. */
 class CinemaApp : Application(), ImageLoaderFactory {
@@ -29,13 +30,33 @@ class CinemaApp : Application(), ImageLoaderFactory {
         network = Network(stores) { auth.refresh() }
         auth.network = network
         repo = CinemanaRepository(network, stores, auth, cacheDir)
+        warmUp()
+    }
+
+    /**
+     * Quietly gets things ready while the app starts (Home loads its own rows): the watch history and
+     * the classes used by the player, so the first moves around the app don't stutter.
+     */
+    private fun warmUp() {
+        appScope.launch {
+            runCatching { if (stores.cachedSession != null) repo.watchedServer() }
+        }
+        appScope.launch {
+            runCatching {
+                Class.forName("androidx.media3.exoplayer.ExoPlayer")
+                Class.forName("androidx.media3.ui.PlayerView")
+                Class.forName("com.cinematv.app.player.PlayerViewModel")
+            }
+        }
     }
 
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
         .okHttpClient { network.mediaHttp }
         .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.25).build() }
         .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(300L * 1024 * 1024).build() }
-        .crossfade(220)
+        .crossfade(180)
+        // Posters in the lighter 16-bit format where it looks the same: half the memory, faster to decode.
+        .allowRgb565(true)
         // Cinemana's image server sends no-cache headers; images never change, so keep them anyway.
         .respectCacheHeaders(false)
         .build()

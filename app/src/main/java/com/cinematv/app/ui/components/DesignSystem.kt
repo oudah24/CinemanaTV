@@ -177,17 +177,22 @@ object CenterPivot : androidx.compose.foundation.gestures.BringIntoViewSpec {
         offset - (containerSize - size) / 2f
 }
 
-/** Soft fade at the top and bottom of a scrolling list instead of rows being cut in half. */
-fun Modifier.fadeEdges(edge: Dp = 26.dp): Modifier = this
-    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+/**
+ * Soft fade at the top and bottom of a scrolling list instead of rows being cut in half. Drawn as
+ * a gradient in the panel's own colour on top of the list (no extra off-screen layer: cheap on Fire TV).
+ */
+fun Modifier.fadeEdges(edge: Dp = 26.dp, color: Color = Ui.PanelBg): Modifier = this
     .drawWithContent {
         drawContent()
-        val f = (edge.toPx() / size.height).coerceIn(0f, 0.3f)
+        val h = edge.toPx().coerceAtMost(size.height * 0.3f)
         drawRect(
-            androidx.compose.ui.graphics.Brush.verticalGradient(
-                0f to Color.Transparent, f to Color.Black, (1f - f) to Color.Black, 1f to Color.Transparent,
-            ),
-            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+            androidx.compose.ui.graphics.Brush.verticalGradient(listOf(color, Color.Transparent), startY = 0f, endY = h),
+            size = androidx.compose.ui.geometry.Size(size.width, h),
+        )
+        drawRect(
+            androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, color), startY = size.height - h, endY = size.height),
+            topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - h),
+            size = androidx.compose.ui.geometry.Size(size.width, h),
         )
     }
 

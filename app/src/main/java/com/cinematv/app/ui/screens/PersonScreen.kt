@@ -52,7 +52,7 @@ fun PersonScreen(personId: String, name: String, openDetails: (String) -> Unit) 
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         when (val s = st) {
-            is Load.Loading -> Box(Modifier.padding(start = 48.dp, top = 120.dp)) { com.cinematv.app.ui.components.SkeletonGrid() }
+            is Load.Loading -> Box(Modifier.padding(start = com.cinematv.app.ui.theme.Ui.Edge, end = com.cinematv.app.ui.theme.Ui.Edge, top = 120.dp)) { com.cinematv.app.ui.components.SkeletonGrid() }
             is Load.Err -> ErrorState(s.message) { vm.load() }
             is Load.Ok -> {
                 val p = s.data
@@ -65,7 +65,7 @@ fun PersonScreen(personId: String, name: String, openDetails: (String) -> Unit) 
                 VideoGrid(
                     items, settings.preferArabicTitles, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction }, { openDetails(it.id) },
                     header = {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 24.dp, bottom = 12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 20.dp, bottom = 12.dp)) {
                             val img = p.imgMediumThumbObjUrl?.takeIf { it.isNotBlank() } ?: p.imgObjUrl?.takeIf { it.isNotBlank() }
                             val shownName = p.title?.takeIf { it.isNotBlank() } ?: name
                             // The initial shows when there's no photo (or while it loads / if it fails).

@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
@@ -87,10 +88,13 @@ fun MainScreen(
     var section by rememberSaveable { mutableStateOf("home") }
     var askExit by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    // Back: other sections → Home; Home → "Exit Cinemana?"; Back again → the app closes.
+    val rail = remember { RailController() }
+    // The same Back everywhere (pages handle their own first: close a panel, back to the top):
+    // content → side menu → Home → "Exit Cinemana?" → the app closes.
     androidx.activity.compose.BackHandler {
         when {
             askExit -> exitApp(ctx)
+            !rail.hasFocus && rail.focus() -> Unit
             section != "home" -> section = "home"
             else -> askExit = true
         }
@@ -114,7 +118,7 @@ fun MainScreen(
                 }
             }
         }
-        SideRail(railItems, section, onSelect = { section = it }) { expanded ->
+        SideRail(railItems, section, onSelect = { section = it }, controller = rail) { expanded ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 10.dp)) {
                 androidx.compose.foundation.Image(
                     androidx.compose.ui.res.painterResource(com.cinematv.app.R.mipmap.ic_launcher), contentDescription = "Cinemana",
@@ -179,6 +183,10 @@ fun HomeSection(
             val featured = remember(r.data) { r.data.firstOrNull { it.wide }?.items.orEmpty().distinctBy { it.id } }
             var featuredIndex by rememberSaveable { mutableIntStateOf(0) }
             var hero by remember { mutableStateOf(featured.getOrNull(0) ?: r.data.firstOrNull()?.items?.firstOrNull()) }
+            // The banner follows the highlighted card only once you rest on it for a moment: moving fast
+            // along a row no longer loads and cross-fades a big picture for every card you pass.
+            var heroWanted by remember { mutableStateOf<Video?>(null) }
+            LaunchedEffect(heroWanted) { heroWanted?.let { delay(260); hero = it } }
             var collapsed by rememberSaveable { mutableStateOf(false) }
             var focusedRow by remember { mutableIntStateOf(-1) }
             val playFocus = remember { FocusRequester() }
@@ -209,6 +217,7 @@ fun HomeSection(
             fun showFeatured(i: Int) {
                 if (featured.isEmpty()) return
                 featuredIndex = ((i % featured.size) + featured.size) % featured.size
+                heroWanted = null
                 hero = featured[featuredIndex]
             }
 
@@ -245,9 +254,9 @@ fun HomeSection(
                     ContinueRow(continueWatching, badges, onFocus = { e ->
                         // The banner shows the show's real details (series, rating, genres), not a bare title.
                         val sid = e.seriesId ?: e.videoId
-                        hero = CinemaApp.instance.repo.cachedInfo(sid) ?: videoFromProgress(e)
+                        heroWanted = CinemaApp.instance.repo.cachedInfo(sid) ?: videoFromProgress(e)
                         scope.launch {
-                            runCatching { CinemaApp.instance.repo.info(sid) }.getOrNull()?.let { full -> if (hero?.id == sid) hero = full }
+                            runCatching { CinemaApp.instance.repo.info(sid) }.getOrNull()?.let { full -> if (heroWanted?.id == sid) heroWanted = full }
                         }
                     }) {
                         playViaDetails(showWithHint(it.seriesId ?: it.videoId, it.videoId.takeIf { _ -> it.seriesId != null }), it.videoId)
@@ -256,7 +265,7 @@ fun HomeSection(
                 if (history.isNotEmpty()) add(homeRow(HOME_RECENT) {
                     MediaRow(
                         t("Recently watched"), history.map { it.video }, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
-                        onFocus = { hero = it },
+                        onFocus = { heroWanted = it },
                         // a show opens its page already knowing the last episode watched
                         onClick = { openDetails(showWithHint(it.showId, it.id)) }, showEpisode = true,
                         focusKeyPrefix = "home|recent",
@@ -266,7 +275,7 @@ fun HomeSection(
                     add(homeRow(if (i == 0) HOME_BYW1 else HOME_BYW2) {
                         MediaRow(
                             t("Because you watched") + " " + show.title(ar), recs, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
-                            onFocus = { hero = it }, onClick = { openDetails(it.id) }, focusKeyPrefix = "home|byw$i",
+                            onFocus = { heroWanted = it }, onClick = { openDetails(it.id) }, focusKeyPrefix = "home|byw$i",
                         )
                     })
                 }
@@ -276,7 +285,7 @@ fun HomeSection(
                             if (row.pageable && row.id.isNotBlank()) ({ SeeAllCard("home|seeall:${row.title}") { openGroup(row.id, row.title) } }) else null
                         MediaRow(
                             if (row.wide) t("Featured") else row.title, row.items, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
-                            onFocus = { hero = it }, onClick = { openDetails(it.id) },
+                            onFocus = { heroWanted = it }, onClick = { openDetails(it.id) },
                             trailing = seeAll, wide = row.wide, focusKeyPrefix = "home|row:${row.title}",
                         )
                     })
@@ -285,7 +294,12 @@ fun HomeSection(
             val rowEntries = run {
                 val visible = allRows.filter { it.first !in settings.homeHidden }
                 val ordered = settings.homeOrder.mapNotNull { k -> visible.firstOrNull { it.first == k } }
-                (ordered + visible.filter { it.first !in settings.homeOrder }).map { it.second }
+                // unique keys even if two rows share a title, so each row keeps its own place
+                val seen = HashMap<String, Int>()
+                (ordered + visible.filter { it.first !in settings.homeOrder }).map { (k, c) ->
+                    val n = (seen[k] ?: 0) + 1; seen[k] = n
+                    (if (n == 1) k else "$k#$n") to c
+                }
             }
 
             // What the banner's Play button does for the title shown: Resume / Play S1:E2 for a series.
@@ -295,8 +309,8 @@ fun HomeSection(
                     val e = progress.values.filter { it.seriesId == h.id && (it.isInProgress || it.upNext) }.maxByOrNull { it.updatedAt }
                     when {
                         e == null -> t("Play") to null
-                        e.upNext -> t("Play") + " S${e.season}:E${e.episode}" to e
-                        else -> t("Resume") + " S${e.season}:E${e.episode}" to e
+                        e.upNext -> t("Play") + " \u2066S${e.season}:E${e.episode}\u2069" to e
+                        else -> t("Resume") + " \u2066S${e.season}:E${e.episode}\u2069" to e
                     }
                 } else (if (progress[h.id]?.isInProgress == true) t("Resume") else t("Play")) to null
             }
@@ -347,7 +361,7 @@ fun HomeSection(
                             },
                         contentPadding = PaddingValues(top = 6.dp, bottom = 300.dp),
                     ) {
-                        itemsIndexed(rowEntries) { i, content ->
+                        itemsIndexed(rowEntries, key = { _, row -> row.first }) { i, (_, content) ->
                             Box(Modifier.onFocusChanged {
                                 if (it.hasFocus) {
                                     focusedRow = i
@@ -385,7 +399,7 @@ private fun videoFromProgress(e: ProgressEntry) =
 /** Slim header shown above the rows while browsing them. Fixed height: nothing below it moves. */
 @Composable
 fun CompactHeader(video: Video?, ar: Boolean, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 18.dp), verticalArrangement = Arrangement.Top) {
+    Column(modifier.fillMaxWidth().padding(start = Ui.Edge, end = Ui.Edge, top = 18.dp), verticalArrangement = Arrangement.Top) {
         if (video == null) return@Column
         Text(video.title(ar), style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(4.dp))
@@ -435,7 +449,7 @@ fun HeroPanel(
     onNext: () -> Unit,
 ) {
     Column(
-        modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, bottom = 14.dp),
+        modifier.fillMaxWidth().padding(start = Ui.Edge, end = Ui.Edge, bottom = 14.dp),
         verticalArrangement = Arrangement.Bottom,
     ) {
         if (video == null) return@Column
@@ -510,22 +524,24 @@ fun ContinueRow(
     onFocus: (ProgressEntry) -> Unit = {},
     onClick: (ProgressEntry) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
-        Text(t("Continue watching"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = Ui.Edge, bottom = 10.dp))
+    val first = remember { FocusRequester() }
+    Column(Modifier.fillMaxWidth().padding(bottom = Ui.RowSpace)) {
+        RowTitle(t("Continue watching"))
         LazyRow(
+            modifier = Modifier.focusRestorer { first },
             contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
         ) {
-            items(items, key = { it.videoId }) { e ->
+            itemsIndexed(items, key = { _, e -> e.videoId }) { i, e ->
                 val badge = badges[e.videoId]
                 val sub = when {
-                    badge != null -> "\u2066S${e.season} · E${e.episode}\u2069"
-                    e.upNext -> t("Next episode") + " · S${e.season} · E${e.episode}"
+                    badge != null || e.upNext -> "\u2066S${e.season} · E${e.episode}\u2069"
                     e.seriesId != null && e.season > 0 -> "\u2066S${e.season} · E${e.episode}\u2069  ·  ${remaining(e)}"
                     else -> remaining(e)
                 }
                 WideCard(
                     e.title, sub, e.image, if (e.upNext) 0f else e.fraction,
+                    modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
                     badge = badge ?: if (e.upNext) t("UP NEXT") else null,
                     focusKey = "home|continue/${e.videoId}",
                     onFocus = { Prefetch.onFocus(e.seriesId ?: e.videoId, e.seriesId != null); onFocus(e) },
@@ -545,7 +561,7 @@ private fun remaining(e: ProgressEntry): String {
 @Composable
 fun SeeAllCard(focusKey: String? = null, onClick: () -> Unit) {
     Box(
-        Modifier.width(150.dp).aspectRatio(2f / 3f).restoreFocus(focusKey)
+        Modifier.width(Ui.Poster).aspectRatio(2f / 3f).restoreFocus(focusKey)
             .tvFocusable(onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() }).background(C.SurfaceHi),
         contentAlignment = Alignment.Center,
     ) {

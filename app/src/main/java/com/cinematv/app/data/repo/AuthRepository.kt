@@ -6,23 +6,6 @@ import com.google.gson.Gson
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-data class DeviceCode(
-    val client: OAuthClient,
-    val deviceCode: String,
-    val userCode: String,
-    val expiresAt: Long,
-    val intervalMs: Long,
-)
-
-sealed interface DevicePoll {
-    data object Pending : DevicePoll
-    data object SlowDown : DevicePoll
-    data object Done : DevicePoll
-    data class Failed(val message: String) : DevicePoll
-}
-
-class DeviceLoginUnsupported : Exception("QR sign-in isn't enabled for this app on Shabakaty's servers")
-
 class AuthRepository(private val stores: Stores) {
     lateinit var network: Network
     private val mutex = Mutex()
@@ -70,52 +53,6 @@ class AuthRepository(private val stores: Stores) {
             }
         }
         throw IllegalStateException(lastError)
-    }
-
-    // ------------------------------------------------------------ QR / phone sign-in (device flow)
-    private var workingDeviceClient: OAuthClient? = null
-
-    suspend fun startDeviceLogin(): Result<DeviceCode> = runCatching {
-        val scopes = listOf(Endpoints.SCOPE, "openid offline_access earthlink.profile", "openid offline_access")
-        val candidates = listOfNotNull(workingDeviceClient) + Endpoints.DEVICE_CLIENTS
-        for (client in candidates.distinct()) {
-            for (scope in scopes) {
-                val r = network.account.deviceAuthorization(client.id, client.secret, scope)
-                val b = r.body()
-                if (r.isSuccessful && b?.deviceCode != null && b.userCode != null) {
-                    workingDeviceClient = client
-                    return@runCatching DeviceCode(
-                        client = client,
-                        deviceCode = b.deviceCode,
-                        userCode = b.userCode,
-                        expiresAt = System.currentTimeMillis() + (b.expiresIn ?: 300) * 1000,
-                        intervalMs = ((b.interval ?: 5).coerceAtLeast(2)) * 1000,
-                    )
-                }
-                val err = r.errorBody()?.string().orEmpty()
-                if (!err.contains("invalid_scope")) break   // client unknown / not allowed → try next client
-            }
-        }
-        throw DeviceLoginUnsupported()
-    }
-
-    suspend fun pollDevice(dc: DeviceCode): DevicePoll {
-        val r = runCatching { network.account.deviceToken(dc.client.id, dc.client.secret, dc.deviceCode) }.getOrNull()
-            ?: return DevicePoll.Pending
-        val b = r.body()
-        if (r.isSuccessful && b?.accessToken != null) {
-            persist(b, fallbackName = "Shabakaty user", clientId = dc.client.id)
-            registerDevice()
-            return DevicePoll.Done
-        }
-        val err = r.errorBody()?.string().orEmpty()
-        return when {
-            err.contains("authorization_pending") -> DevicePoll.Pending
-            err.contains("slow_down") -> DevicePoll.SlowDown
-            err.contains("expired_token") -> DevicePoll.Failed("The code expired. Get a new one.")
-            err.contains("access_denied") -> DevicePoll.Failed("Sign-in was declined on the phone.")
-            else -> DevicePoll.Failed("Sign-in failed (HTTP ${r.code()})")
-        }
     }
 
     // ------------------------------------------------------------ tokens

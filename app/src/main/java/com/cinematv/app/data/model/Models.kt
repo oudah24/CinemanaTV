@@ -261,15 +261,6 @@ enum class UserListKind(val code: String) {
     FAVORITES("3"),
 }
 
-data class DeviceAuthResponse(
-    @SerializedName("device_code") val deviceCode: String? = null,
-    @SerializedName("user_code") val userCode: String? = null,
-    @SerializedName("verification_uri") val verificationUri: String? = null,
-    @SerializedName("verification_uri_complete") val verificationUriComplete: String? = null,
-    @SerializedName("expires_in") val expiresIn: Long? = null,
-    @SerializedName("interval") val interval: Long? = null,
-)
-
 data class Person(val id: String?, val name: String, val role: String, val image: String?)
 
 /**

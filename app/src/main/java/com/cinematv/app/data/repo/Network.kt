@@ -22,16 +22,6 @@ object Endpoints {
     /** OAuth clients used by Cinemana's own apps (password sign-in). */
     val PASSWORD_CLIENTS = listOf(OAuthClient("Cinemana.Mobile.Id"), OAuthClient("Shabakaty.Mobile"))
 
-    /**
-     * Candidates for the TV "QR login" (OAuth device flow). Shabakaty's own TV apps
-     * (Cinemana Leanback / shstore.com/CTV) use it; their exact client id isn't public,
-     * so these are tried in order until the identity server accepts one.
-     */
-    val DEVICE_CLIENTS = listOf(
-        "Cinemana.Leanback.Id", "Cinemana.Leanback", "Cinemana.TV.Id", "Cinemana.Tv.Id", "Cinemana.TV",
-        "Cinemana.CTV.Id", "Cinemana.CTV", "Cinemana.SmartTV.Id", "Cinemana.SmartTv.Id", "Shabakaty.TV",
-        "Shabakaty.Tv", "Cinemana.Web.Id", "Cinemana.Mobile.Id", "Shabakaty.Mobile",
-    ).map { OAuthClient(it) }
     const val SCOPE = "openid email offline_access earthlink.profile"
 
     /** Same User-Agent shape as the official app so the backend treats us like it. */

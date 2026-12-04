@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 
 package com.cinematv.app.ui.screens
 
@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -44,6 +45,8 @@ import com.cinematv.app.data.model.Video
 import com.cinematv.app.data.repo.ProgressEntry
 import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.C
+import com.cinematv.app.ui.theme.Ui
+import androidx.compose.ui.focus.focusRestorer
 import com.cinematv.app.player.Start
 import com.cinematv.app.ui.t
 
@@ -77,7 +80,7 @@ fun DetailsScreen(
 
             val hintId = d.lastHint
             val target: Video = remember(d, progress) {
-                nextUp(v, d.episodes, progress, { it.id == hintId || d.isWatchedOnServer(it) }, d.focusEpisodeId)
+                nextUp(v, d.episodes, progress, { it.id == hintId || d.isWatched(it, progress) }, d.focusEpisodeId)
             }
             // "Play" only points at an episode once we know what was watched (never the wrong one).
             val ready = d.complete && (d.episodes.isEmpty() || d.watchedLoaded || d.focusEpisodeId != null ||
@@ -109,12 +112,12 @@ fun DetailsScreen(
                     .background(startToEndGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.5f), Color.Transparent))))
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.40f to Color.Transparent, 0.80f to C.Bg)))
 
-                Column(Modifier.fillMaxSize().padding(top = 36.dp, bottom = 16.dp)) {
+                Column(Modifier.fillMaxSize().padding(top = Ui.EdgeTop, bottom = 16.dp)) {
                     // ---------- text (animates between full and compact) ----------
                     AnimatedContent(
                         targetState = lower,
                         transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(160)) },
-                        modifier = Modifier.padding(horizontal = 64.dp),
+                        modifier = Modifier.padding(horizontal = Ui.Edge),
                         label = "detailsHeader",
                     ) { compact ->
                         Column(Modifier.fillMaxWidth(0.58f)) {
@@ -161,7 +164,7 @@ fun DetailsScreen(
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 64.dp).onFocusChanged {
+                        modifier = Modifier.padding(horizontal = Ui.Edge).onFocusChanged {
                             if (it.hasFocus) { lower = false; scope.launch { runCatching { lowerState.scrollToItem(0) } } }
                         },
                     ) {
@@ -203,7 +206,7 @@ fun DetailsScreen(
                     ) {
                         var section = if (d.complete) 0 else 1
                         if (!d.complete) item(key = "skeleton") {
-                            Row(Modifier.padding(start = 64.dp, top = 14.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                            Row(Modifier.padding(start = Ui.Edge, top = 14.dp), horizontalArrangement = Arrangement.spacedBy(Ui.Gap)) {
                                 repeat(5) { Skeleton(Modifier.width(260.dp).aspectRatio(16f / 9f)) }
                             }
                         }
@@ -211,12 +214,17 @@ fun DetailsScreen(
                             CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec) {
                             Column(sectionModifier(idx)) {
                                 if (seasons.size > 1) {
+                                    val seasonFocus = remember { FocusRequester() }
                                     LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 64.dp),
+                                        modifier = Modifier.focusRestorer { seasonFocus },
+                                        contentPadding = PaddingValues(horizontal = Ui.Edge),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
                                         items(seasons) { s ->
-                                            Chip(if (s == 0) t("Specials") else t("Season") + " $s", s == season) { vm.selectedSeason.value = s }
+                                            Chip(
+                                                if (s == 0) t("Specials") else t("Season") + " \u2066$s\u2069", s == season,
+                                                if (s == season) Modifier.focusRequester(seasonFocus) else Modifier,
+                                            ) { vm.selectedSeason.value = s }
                                         }
                                     }
                                     Spacer(Modifier.height(6.dp))
@@ -233,32 +241,37 @@ fun DetailsScreen(
                                         if (i >= 0) runCatching { rowState.scrollToItem(i) }
                                     }
                                 }
+                                // Entering the row lands on the card you left, else on the episode "Play" points at.
+                                val epFocus = remember { FocusRequester() }
                                 LazyRow(
                                     state = rowState,
-                                    contentPadding = PaddingValues(horizontal = 64.dp, vertical = 14.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                                    modifier = Modifier.focusRestorer { epFocus },
+                                    contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 14.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
                                 ) {
                                     items(eps, key = { it.id }) { ep ->
                                         val p = progress[ep.id]?.takeIf { !it.upNext }
                                         // same rule everywhere: in progress → not watched; finished → watched; else history
-                                        val watched = p?.isFinished == true || (p?.isInProgress != true && d.isWatchedOnServer(ep))
+                                        val watched = d.isWatched(ep, progress)
                                         val epTitle = ep.title(ar).takeIf { t -> t != v.title(ar) }.orEmpty()
+                                        val inProgress = p?.isInProgress == true
                                         WideCard(
-                                            title = "E${ep.episodeNo}  $epTitle".trim(),
+                                            title = ("\u2066E${ep.episodeNo}\u2069  $epTitle").trim(),
+                                            // watched shows once: the ✓ badge and a full bar (no third "Watched" line)
                                             subtitle = when {
-                                                p?.isInProgress == true -> "${((p.durationMs - p.positionMs) / 60_000).coerceAtLeast(1)}" + t("m left")
-                                                watched -> t("Watched")
+                                                inProgress -> "${((p!!.durationMs - p.positionMs) / 60_000).coerceAtLeast(1)}" + t("m left")
                                                 else -> ep.durationSeconds.takeIf { it > 0 }?.let { "${it / 60} " + t("min") } ?: " "
                                             },
                                             image = ep.thumb ?: v.thumb,
+                                            modifier = if (ep.id == target.id) Modifier.focusRequester(epFocus) else Modifier,
                                             progress = when {
-                                                p?.isInProgress == true -> p.fraction
+                                                inProgress -> p!!.fraction
                                                 watched -> 1f
                                                 else -> 0f
                                             },
                                             focusKey = "$screen|ep/${ep.id}",
                                             badge = when {
-                                                ready && ep.id == target.id && p?.isInProgress == true -> t("CONTINUE WATCHING")
+                                                ready && ep.id == target.id && inProgress -> t("CONTINUE WATCHING")
                                                 ready && ep.id == target.id && !watched -> t("UP NEXT")
                                                 watched -> "✓ " + t("WATCHED")
                                                 else -> null
@@ -275,12 +288,17 @@ fun DetailsScreen(
                             CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec) {
                             Column(sectionModifier(idx)) {
                                 SectionLabel(t("Cast & crew"))
+                                val castFocus = remember { FocusRequester() }
                                 LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 64.dp, vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                                    modifier = Modifier.focusRestorer { castFocus },
+                                    contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
                                 ) {
-                                    items(cast, key = { (it.id ?: "") + it.name + it.role }) { person ->
-                                        PersonCard(person, focusKey = "$screen|cast/${person.id}") { openPerson(person.id!!, person.name) }
+                                    itemsIndexed(cast, key = { _, it -> (it.id ?: "") + it.name + it.role }) { i, person ->
+                                        PersonCard(
+                                            person, focusKey = "$screen|cast/${person.id}",
+                                            modifier = if (i == 0) Modifier.focusRequester(castFocus) else Modifier,
+                                        ) { openPerson(person.id!!, person.name) }
                                     }
                                 }
                             }
@@ -312,7 +330,7 @@ private object NoNudge : androidx.compose.foundation.gestures.BringIntoViewSpec 
 /** Placeholder while a show page loads for the first time. */
 @Composable
 private fun DetailsSkeleton() {
-    Column(Modifier.fillMaxSize().background(C.Bg).padding(start = 64.dp, top = 48.dp)) {
+    Column(Modifier.fillMaxSize().background(C.Bg).padding(start = Ui.Edge, top = 48.dp)) {
         Skeleton(Modifier.width(420.dp).height(44.dp), 8.dp)
         Spacer(Modifier.height(16.dp))
         Skeleton(Modifier.width(300.dp).height(18.dp), 6.dp)
@@ -332,9 +350,7 @@ private fun DetailsSkeleton() {
 }
 
 @Composable
-private fun SectionLabel(text: String) {
-    Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 64.dp, bottom = 2.dp))
-}
+private fun SectionLabel(text: String) = RowTitle(text)
 
 /**
  * Picks the episode "Play" should start (Netflix-style next-up logic):
@@ -345,16 +361,14 @@ fun nextUp(
     show: Video,
     episodes: List<Video>,
     progress: Map<String, ProgressEntry>,
-    watchedOnServer: (Video) -> Boolean = { false },
+    isWatched: (Video) -> Boolean = { false },
     focusEpisodeId: String? = null,
 ): Video {
     if (episodes.isEmpty()) return show
     focusEpisodeId?.let { f -> episodes.firstOrNull { it.id == f }?.let { return it } }
     val local = episodes.mapNotNull { e -> progress[e.id]?.let { e to it } }
     local.filter { it.second.isInProgress }.maxByOrNull { it.second.updatedAt }?.let { return it.first }
-    val lastWatchedIndex = episodes.indexOfLast { e ->
-        watchedOnServer(e) || (progress[e.id]?.fraction ?: 0f) >= 0.93f
-    }
+    val lastWatchedIndex = episodes.indexOfLast { e -> isWatched(e) }
     if (lastWatchedIndex >= 0) return episodes.getOrNull(lastWatchedIndex + 1) ?: episodes[lastWatchedIndex]
     return episodes.first()
 }
