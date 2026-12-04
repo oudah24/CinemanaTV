@@ -49,7 +49,9 @@ data class Video(
     val id: String get() = nb.orEmpty()
     val isSeries: Boolean get() = kind == "2"
     /** In Arabic: an Arabic film or show, or the Arabic-dubbed copy of a foreign one (listed as a title of its own). */
-    val isArabicAudio: Boolean get() = languageNb?.trim() == "9"
+    val isArabicAudio: Boolean get() = languageNb?.trim() == "9" ||
+        // some dubbed copies keep the original's language number but say so in their name ("Steps DUBBED")
+        listOf(enTitle, arTitle).any { t -> t != null && (t.contains("dubbed", ignoreCase = true) || t.contains("مدبلج") || t.contains("دبلجة")) }
 
     /**
      * The item's own title. "custom_*_title" is NOT used: in collection rows the server puts the

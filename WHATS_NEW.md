@@ -1,1 +1,1 @@
-- Arabic-dubbed copies (like Coco or The Lion King) now show their Arabic poster instead of the English one
+- Dubbed copies named "DUBBED" also show their Arabic poster
