@@ -1,9 +1,6 @@
-- Search: All / Movies / Series tabs at the top, smarter suggestions (your recent searches first), a better Arabic keyboard
-- The side menu no longer flashes open, and Back never opens it
-- Removing a title from My List / Favourites disappears at once, everywhere
-- Player: subtitles switch instantly; changing quality keeps the picture; the controls always respond after a panel
-- Skip intros automatically per show (More → "Skip this show's intros"), with ◀ to undo
-- Sort / Genre keeps the grid on screen while loading and returns the highlight to the button
-- Missing posters are found from the title's own page; numbered episode tiles on show pages
-- Stays signed in reliably; safer, cancellable updates
-- Smoother Home page and faster overall
+- Episode names on the show page, in the Episodes panel and in the player (when the numbering matches)
+- Better search: real matches first, short searches work, cleaner suggestions
+- Arabic keyboard now has 8 columns like English; every row wraps around
+- Side menu opens on the page you're in and closes after you choose a page
+- Player controls always respond after changing subtitles or quality
+- Player button labels are no longer cut off

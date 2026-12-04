@@ -181,3 +181,15 @@ object KeyLog {
     fun record(code: Int) { lastCode = code; at = System.currentTimeMillis() }
     fun recent(code: Int, withinMs: Long = 700): Boolean = lastCode == code && System.currentTimeMillis() - at < withinMs
 }
+
+/**
+ * Set when a section is chosen in the side menu: the new page puts the highlight on its first card
+ * (for a few seconds after the choice, while the page loads).
+ */
+object PageEntry {
+    var stamp by mutableLongStateOf(0L)
+        private set
+    fun request() { stamp = System.currentTimeMillis() }
+    fun done() { stamp = 0L }
+    fun pending(): Boolean = stamp > 0L && System.currentTimeMillis() - stamp < 4_000
+}

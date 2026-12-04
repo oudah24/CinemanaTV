@@ -117,6 +117,17 @@ fun VideoGrid(
     val nearEnd by rememberUpdatedState(onNearEnd)
     val scope = rememberCoroutineScope()
     val top = remember { FocusRequester() }
+    // Chosen in the side menu: the highlight goes to the first card (as soon as the page has one).
+    val entry = PageEntry.stamp
+    LaunchedEffect(entry, items.isNotEmpty()) {
+        if (!PageEntry.pending() || items.isEmpty()) return@LaunchedEffect
+        repeat(20) { i ->
+            kotlinx.coroutines.delay(if (i == 0) 60 else 100)
+            if (gridHasFocus) { PageEntry.done(); return@LaunchedEffect }
+            runCatching { state.scrollToItem(0) }
+            runCatching { top.requestFocus() }
+        }
+    }
     LaunchedEffect(state) {
         snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
             .collect { last -> if (count > 0 && last >= count - 12) nearEnd() }
@@ -320,8 +331,13 @@ private fun completionsFor(query: String, items: List<Video>): List<String> {
     val out = LinkedHashSet<String>()
     words.entries.sortedByDescending { it.value }.take(2).forEach { out += it.key }
     phrases.entries.sortedBy { it.value }.forEach { out += it.key }
-    return out.filter { it != q }.take(6)
+    // Nothing completes the word (e.g. it only appears inside titles): suggest the best titles found.
+    if (out.isEmpty()) items.take(4).forEach { v -> suggestionWords(v.title(false)).take(4).joinToString(" ").takeIf { it.isNotBlank() }?.let { out += it } }
+    return out.filter { it != q && !oddWords(it) }.take(5)
 }
+
+/** Transliterations with accents ("ja õigus") look like typos as suggestions: left out. */
+private fun oddWords(phrase: String): Boolean = phrase.any { it in '\u00C0'..'\u024F' }
 
 @Composable
 fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
@@ -358,7 +374,10 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
         if (typed.isBlank()) settings.recentSearches.take(6)
         else settings.recentSearches.filter { it.startsWith(typed, ignoreCase = true) && !it.equals(typed, true) }.take(2)
     }
-    val completions = remember(items, typed) { completionsFor(typed, items).filter { c -> recentMatches.none { it.equals(c, true) } } }
+    val completions = remember(items, typed, recentMatches) {
+        if (typed.length < 2) emptyList()
+        else completionsFor(typed, items).filter { c -> recentMatches.none { it.equals(c, true) } }.take(5 - recentMatches.size)
+    }
     val movies = remember(items) { items.filter { !(it.isSeries || it.isEpisode) } }
     val series = remember(items) { items.filter { it.isSeries || it.isEpisode } }
     val shown = when (tab) { "movies" -> movies; "series" -> series; else -> items }
@@ -420,9 +439,10 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                 ) {
                     listOf("all" to t("All"), "movies" to t("Movies"), "series" to t("Series")).forEach { (k, label) ->
                         val count = when (k) { "movies" -> movies.size; "series" -> series.size; else -> items.size }
+                        // a fixed minimum width, so the tabs don't jump while the counts change
                         Chip(
                             "$label \u2066$count\u2069", tab == k,
-                            if (tab == k) Modifier.focusRequester(tabsFocus) else Modifier,
+                            (if (tab == k) Modifier.focusRequester(tabsFocus) else Modifier).widthIn(min = 116.dp),
                         ) { tab = k }
                     }
                     if (results.loading) androidx.compose.material3.CircularProgressIndicator(color = C.Accent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
@@ -432,6 +452,8 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                 when {
                     typed.isBlank() -> EmptyState(Icons.Default.Search, t("Type a title to search Cinemana"))
                     items.isEmpty() && results.loading -> Column(Modifier.padding(end = Ui.Edge)) { SkeletonGrid() }
+                    // one letter: too little to search well; the suggestions and recent searches help instead
+                    items.isEmpty() && typed.length < 2 -> EmptyState(Icons.Default.Search, t("Keep typing to search"))
                     items.isEmpty() && results.error != null -> EmptyState(Icons.Default.CloudOff, results.error.orEmpty())
                     items.isEmpty() -> EmptyState(Icons.Default.SearchOff, t("No results for") + " “$typed”")
                     // the chosen tab has nothing while the others do: say so (the tabs above show the counts)

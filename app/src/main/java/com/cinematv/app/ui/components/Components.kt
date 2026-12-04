@@ -35,6 +35,9 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.foundation.focusGroup
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -329,6 +332,7 @@ fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick
     val fg = if (focused) Color.Black else Color.White
     Text(
         text, color = fg, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         modifier = modifier
             .clip(Ui.Pill)
             .background(bg)
@@ -439,6 +443,25 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
         }
     }
     val hasFocus = railFocus && userOpened && !FocusRestore.restoring
+    val scope = rememberCoroutineScope()
+    /**
+     * A section was chosen: the menu closes at once and the highlight goes to the new page (its first
+     * card; pages with their own first spot, like Home or Search, take it themselves). If the page
+     * has nothing to highlight yet, the highlight is handed over as soon as it has.
+     */
+    fun choose(key: String) {
+        userOpened = false
+        PageEntry.request()
+        onSelect(key)
+        scope.launch {
+            kotlinx.coroutines.delay(1_200)
+            repeat(12) {
+                if (!railFocus) return@launch
+                focusManager.moveFocus(toPage)
+                kotlinx.coroutines.delay(150)
+            }
+        }
+    }
     val ease = androidx.compose.animation.core.FastOutSlowInEasing
     val width by animateDpAsState(if (hasFocus) 236.dp else RAIL_COLLAPSED, androidx.compose.animation.core.tween(260, easing = ease), label = "rail")
     val open by animateFloatAsState(if (hasFocus) 1f else 0f, androidx.compose.animation.core.tween(260, easing = ease), label = "railOpen")
@@ -466,6 +489,9 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
                 .width(width)
                 .background(androidx.compose.ui.graphics.lerp(C.Bg, Color(0xFF050507), open))
                 .onFocusChanged { railFocus = it.hasFocus }
+                // Entering the menu lands straight on the section you're in (no other item lights up first).
+                .focusProperties { enter = { requesters[currentSelected] ?: FocusRequester.Default } }
+                .focusGroup()
                 // If the highlight is stuck on the closed menu (the page had nothing to take it back),
                 // any press other than "toward the page" opens the menu instead of moving an invisible highlight.
                 .onPreviewKeyEvent { e ->
@@ -493,7 +519,7 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
                         .focusRequester(requesters.getValue(item.key))
                         .clip(RoundedCornerShape(12.dp))
                         .background(bg)
-                        .clickable(interactionSource = source, indication = null) { onSelect(item.key) }
+                        .clickable(interactionSource = source, indication = null) { choose(item.key) }
                         .padding(start = 10.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

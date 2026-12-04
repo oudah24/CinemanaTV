@@ -74,6 +74,7 @@ data class PlayerUi(
     val autoSkip: Boolean = false,         // this show skips its intros by itself (chosen per show)
     val canAutoSkip: Boolean = false,      // a series (the choice is remembered per show)
     val introSkippedAt: Long = 0L,         // when an intro was just skipped automatically (◀ undoes it)
+    val episodeTitles: Map<String, String> = emptyMap(),   // episode id -> name (TVmaze)
 )
 
 class PlayerViewModel(initialId: String, private val initialStartMs: Long) : ViewModel() {
@@ -237,14 +238,25 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                     ?.let { h -> streams.indexOfFirst { it.height == h }.takeIf { it >= 0 } }
                     ?: streams.indexOfFirst { it.height in 1..1080 }.takeIf { it >= 0 } ?: 0
 
+                val root = seriesRoot
+                fun line(names: Map<String, String>) =
+                    if (isEpisode) ("\u2066S${video.seasonNo}:E${video.episodeNo}\u2069  " +
+                        com.cinematv.app.data.repo.episodeName(video.title(ar).takeIf { it != showTitle }, names[id], ar).orEmpty()).trim()
+                    else listOfNotNull(video.year).joinToString()
+                val known = if (root != null && isEpisode) repo.episodeTitles.cached(root, eps) else emptyMap()
                 _ui.value = _ui.value.copy(
-                    video = video, title = showTitle,
-                    subtitleLine = if (isEpisode) "\u2066S${video.seasonNo}:E${video.episodeNo}\u2069  ${video.title(ar).takeIf { it != showTitle }.orEmpty()}".trim() else listOfNotNull(video.year).joinToString(),
+                    video = video, title = showTitle, episodeTitles = known,
+                    subtitleLine = line(known),
                     streams = streams, streamIndex = streamIdx,
                     subtitles = subs, subtitleIndex = subIdx, next = next, error = null,
                     episodes = eps, currentId = id,
                     autoSkip = prefs?.autoSkipIntro == true, canAutoSkip = seriesRoot != null,
                 )
+                // episode names arrive in the background (looked up once per show)
+                if (root != null && isEpisode && known.isEmpty()) launch {
+                    val names = runCatching { repo.episodeTitles.forShow(root, eps) }.getOrDefault(emptyMap())
+                    if (names.isNotEmpty() && currentId == id) _ui.value = _ui.value.copy(episodeTitles = names, subtitleLine = line(names))
+                }
                 val saved = app.stores.progressFor(id)?.takeIf { it.isInProgress }?.positionMs
                 when {
                     startMs >= 0 -> begin(startMs)

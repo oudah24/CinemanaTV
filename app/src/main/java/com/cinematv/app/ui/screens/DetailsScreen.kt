@@ -255,7 +255,9 @@ fun DetailsScreen(
                                         val p = progress[ep.id]?.takeIf { !it.upNext }
                                         // same rule everywhere: in progress → not watched; finished → watched; else history
                                         val watched = d.isWatched(ep, progress)
-                                        val epTitle = ep.title(ar).takeIf { t -> t != v.title(ar) }.orEmpty()
+                                        val epTitle = com.cinematv.app.data.repo.episodeName(
+                                            ep.title(ar).takeIf { t -> t != v.title(ar) }, d.episodeTitles[ep.id], ar,
+                                        ).orEmpty()
                                         val inProgress = p?.isInProgress == true
                                         WideCard(
                                             art = if (ownPictures) null else ({ EpisodeTile(ep.episodeNo, dimmed = watched, big = true) }),

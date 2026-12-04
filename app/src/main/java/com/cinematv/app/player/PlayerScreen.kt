@@ -111,6 +111,12 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
     var focusedControl by remember { mutableStateOf<String?>(null) }
     var returnTo by remember { mutableStateOf<String?>(null) }
     var anyFocus by remember { mutableStateOf(false) }
+    var rootSelf by remember { mutableStateOf(false) }      // the screen itself (not a button) has the highlight
+    // Which button really has the highlight right now (cleared when it loses it, so a panel closing
+    // can't be mistaken for "the highlight is back on its button").
+    fun Modifier.trackFocus(key: String) = onFocusChanged {
+        if (it.isFocused) focusedControl = key else if (focusedControl == key) focusedControl = null
+    }
     val skipFocus = remember { FocusRequester() }
     val nextFocus = remember { FocusRequester() }
 
@@ -160,6 +166,16 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
         if (anyFocus) return@LaunchedEffect
         delay(200)
         if (!anyFocus) runCatching { if (controls && menu == null && !dialog) playFocus.requestFocus() else rootFocus.requestFocus() }
+    }
+    // The highlight sits on the screen itself while the controls show (it would ignore the arrows):
+    // put it on the buttons.
+    LaunchedEffect(rootSelf, controls, menu, ui.loading) {
+        if (!rootSelf || !controls || menu != null || dialog || ui.loading) return@LaunchedEffect
+        repeat(10) {
+            delay(150)
+            if (!rootSelf || !controls || menu != null) return@LaunchedEffect
+            runCatching { playFocus.requestFocus() }
+        }
     }
     // An intro was skipped automatically: say so (◀ within a few seconds undoes it).
     LaunchedEffect(ui.introSkippedAt) {
@@ -212,7 +228,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                 if (e.type == KeyEventType.KeyDown) vm.interaction()
                 false
             }
-            .onFocusChanged { anyFocus = it.hasFocus }
+            .onFocusChanged { anyFocus = it.hasFocus; rootSelf = it.isFocused }
             .focusRequester(rootFocus)
             .focusable()
             .onKeyEvent { e ->
@@ -226,7 +242,16 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                     AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { vm.seekBy(30_000); peekUntil = System.currentTimeMillis() + 2500; true }
                     AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> { vm.seekBy(-30_000); peekUntil = System.currentTimeMillis() + 2500; true }
                     AndroidKeyEvent.KEYCODE_MEDIA_NEXT -> { vm.playNext(); true }
-                    else -> if (!controls && menu == null) when (code) {
+                    else -> if (controls && menu == null && rootSelf && code in NAV_KEYS) {
+                        // controls showing but no button highlighted: the press brings the highlight back
+                        val target = when (focusedControl ?: returnTo) {
+                            "subs" -> subsFocus; "quality" -> qualityFocus; "more" -> moreFocus; "episodes" -> episodesFocus; else -> playFocus
+                        }
+                        poke()
+                        runCatching { target.requestFocus() }.onFailure { runCatching { playFocus.requestFocus() } }
+                        swallowUp = code
+                        true
+                    } else if (!controls && menu == null) when (code) {
                         AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER, AndroidKeyEvent.KEYCODE_NUMPAD_ENTER -> {
                             if (repeat == 0) { vm.pause(); flash = false to System.currentTimeMillis(); poke() }
                             swallowUp = code; true
@@ -340,16 +365,16 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                             if (ui.subtitles.isNotEmpty())
                                 ControlButton(
                                     if (ui.subtitleIndex >= 0) Icons.Default.ClosedCaption else Icons.Default.ClosedCaptionDisabled, t("Subtitles"),
-                                    Modifier.focusRequester(subsFocus).onFocusChanged { if (it.isFocused) focusedControl = "subs" },
+                                    Modifier.focusRequester(subsFocus).trackFocus("subs"),
                                 ) { returnTo = "subs"; menu = Menu.SUBTITLES }
                             if (ui.streams.size > 1)
                                 ControlButton(
                                     Icons.Default.HighQuality, t("Quality") + " · ${ui.streams.getOrNull(ui.streamIndex)?.label.orEmpty()}",
-                                    Modifier.focusRequester(qualityFocus).onFocusChanged { if (it.isFocused) focusedControl = "quality" },
+                                    Modifier.focusRequester(qualityFocus).trackFocus("quality"),
                                 ) { returnTo = "quality"; menu = Menu.QUALITY }
                             ControlButton(
                                 Icons.Default.Tune, t("More"),
-                                Modifier.focusRequester(moreFocus).onFocusChanged { if (it.isFocused) focusedControl = "more" },
+                                Modifier.focusRequester(moreFocus).trackFocus("more"),
                             ) { returnTo = "more"; menu = Menu.MORE }
                         }
                         // playback in the middle
@@ -359,7 +384,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                             ControlButton(
                                 if (ui.wantPlay) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 if (ui.wantPlay) t("Pause") else t("Play"),
-                                Modifier.focusRequester(playFocus).onFocusChanged { if (it.isFocused) focusedControl = "play" },
+                                Modifier.focusRequester(playFocus).trackFocus("play"),
                                 busy = (ui.wantPlay && !ui.isPlaying && !ui.ended) || ui.buffering, big = true,
                             ) { toggle(); lastPoke = System.currentTimeMillis() }
                             ControlButton(Icons.Default.Forward10, t("Forward 10s")) { vm.seekBy(10_000); lastPoke = System.currentTimeMillis() }
@@ -369,7 +394,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                             if (ui.episodes.size > 1)
                                 ControlButton(
                                     Icons.Default.VideoLibrary, t("Episodes"),
-                                    Modifier.focusRequester(episodesFocus).onFocusChanged { if (it.isFocused) focusedControl = "episodes" },
+                                    Modifier.focusRequester(episodesFocus).trackFocus("episodes"),
                                 ) { returnTo = "episodes"; menu = Menu.EPISODES }
                             if (ui.next != null)
                                 ControlButton(Icons.Default.SkipNext, t("Next episode")) { vm.playNext() }
@@ -416,6 +441,9 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                     ui.next?.let { "\u2066S${it.seasonNo}:E${it.episodeNo}\u2069" }.orEmpty(),
                     style = MaterialTheme.typography.titleMedium,
                 )
+                ui.next?.let { ui.episodeTitles[it.id] }?.let { name ->
+                    Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 320.dp))
+                }
                 Spacer(Modifier.height(10.dp))
                 TvButton(
                     if (settings.autoplayNext && !ui.ended) t("Next episode in") + " ${secs}s" else t("Play next episode"),
@@ -485,7 +513,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                 Menu.SUB_STYLE -> SubtitleStylePanel(settings) { t ->
                     CinemaApp.instance.appScope.launch { CinemaApp.instance.stores.updateSettings(t) }
                 }
-                Menu.EPISODES -> EpisodesPanel(ui.episodes, ui.currentId, progressMap, settings.preferArabicTitles, ui.title, ui.video?.showId.orEmpty()) { id ->
+                Menu.EPISODES -> EpisodesPanel(ui.episodes, ui.currentId, progressMap, settings.preferArabicTitles, ui.title, ui.video?.showId.orEmpty(), ui.episodeTitles) { id ->
                     menu = null
                     vm.playEpisode(id)
                 }
@@ -516,6 +544,13 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
         }
     }
 }
+
+/** Arrows and OK (the keys that move or press the highlight). */
+private val NAV_KEYS = setOf(
+    AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN, AndroidKeyEvent.KEYCODE_DPAD_LEFT,
+    AndroidKeyEvent.KEYCODE_DPAD_RIGHT, AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER,
+    AndroidKeyEvent.KEYCODE_NUMPAD_ENTER,
+)
 
 /** Holding left/right accelerates seeking: 10s → 20s → 30s → 60s. */
 private fun seekStep(repeat: Int): Long = when {
@@ -615,9 +650,12 @@ private fun ControlButton(icon: ImageVector, label: String, modifier: Modifier =
                 Icon(icon, label, tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(if (big) 28.dp else 22.dp))
             }
         }
+        // Room for the whole line (letters like p, y, g hang below it), sized with the TV's text size,
+        // reserved even when empty so the buttons never move.
+        val labelH = with(androidx.compose.ui.platform.LocalDensity.current) { (13.sp * 1.7f).toDp() }
         Text(
-            if (focused) label else "", color = Color.White, fontSize = 12.sp, maxLines = 1, softWrap = false,
-            modifier = Modifier.wrapContentWidth(unbounded = true).height(16.dp),
+            if (focused) label else "", color = Color.White, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, softWrap = false,
+            modifier = Modifier.wrapContentWidth(unbounded = true).padding(top = 2.dp).height(labelH),
         )
     }
 }
@@ -728,6 +766,7 @@ private fun EpisodesPanel(
     ar: Boolean,
     showName: String,
     showId: String,
+    titles: Map<String, String>,
     onPick: (String) -> Unit,
 ) {
     val app = CinemaApp.instance
@@ -822,7 +861,9 @@ private fun EpisodesPanel(
                             val fg = if (focused) Color.Black else Color.White
                             val dim = if (focused) Color.Black.copy(alpha = 0.6f) else Palette.TextDim
                             // Only the episode's own name – never the show's name again.
-                            val own = ep.title(ar).takeIf { it.isNotBlank() && !it.equals(showName, true) && it != commonTitle }
+                            val own = com.cinematv.app.data.repo.episodeName(
+                                ep.title(ar).takeIf { it.isNotBlank() && !it.equals(showName, true) && it != commonTitle }, titles[ep.id], ar,
+                            )
                             Text("\u2066E${ep.episodeNo}\u2069" + (own?.let { "  ·  $it" } ?: ""), color = fg, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val line = when {
                                 playing -> t("Playing now")

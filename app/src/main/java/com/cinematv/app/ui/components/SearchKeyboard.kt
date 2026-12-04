@@ -39,14 +39,13 @@ import com.cinematv.app.ui.theme.Ui
 
 // English: 8 columns, a–z plus a few symbols used in titles.
 private val EN_KEYS = listOf("abcdefgh", "ijklmnop", "qrstuvwx", "yz-'&:.!").map { row -> row.map { it.toString() } }
-// Arabic: 7 columns read right to left, the 28 letters in alphabetical order, then the extra forms
-// together on one row (no symbols: Arabic titles practically never need them).
+// Arabic: the same 8 columns as English, read right to left: the 28 letters in alphabetical order,
+// then ء ة ى أ. (إ ؤ ئ aren't needed: search treats them as ا و ي.)
 private val AR_KEYS = listOf(
-    listOf("ا", "ب", "ت", "ث", "ج", "ح", "خ"),
-    listOf("د", "ذ", "ر", "ز", "س", "ش", "ص"),
-    listOf("ض", "ط", "ظ", "ع", "غ", "ف", "ق"),
-    listOf("ك", "ل", "م", "ن", "ه", "و", "ي"),
-    listOf("ة", "ى", "ء", "أ", "إ", "ؤ", "ئ"),
+    listOf("ا", "ب", "ت", "ث", "ج", "ح", "خ", "د"),
+    listOf("ذ", "ر", "ز", "س", "ش", "ص", "ض", "ط"),
+    listOf("ظ", "ع", "غ", "ف", "ق", "ك", "ل", "م"),
+    listOf("ن", "ه", "و", "ي", "ء", "ة", "ى", "أ"),
 )
 private val DIGITS = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
 private const val COLS = 8
@@ -56,9 +55,9 @@ private const val COLS = 8
  * highlighted key. "ع / EN" switches Arabic / English, ⌨ opens the TV's own keyboard (voice typing),
  * holding OK on ⌫ clears everything.
  *
- * Letter rows wrap around both ways (◀ on the first key → the last one, ▶ on the last → the first).
- * The digits row, the bottom row and the suggestions lead on to the results; ▶ (◀ in Arabic) from
- * the digits row goes straight to the All / Movies / Series tabs.
+ * Letter and digit rows wrap around both ways (◀ on the first key → the last one, ▶ on the last →
+ * the first). The bottom row and the suggestions lead on to the results: ▶ (◀ in Arabic) from the
+ * bottom row goes straight to the All / Movies / Series tabs.
  */
 @Composable
 fun SearchKeyboard(
@@ -83,8 +82,7 @@ fun SearchKeyboard(
             verticalArrangement = Arrangement.spacedBy(gap),
         ) {
             val rows = if (arabic) AR_KEYS else EN_KEYS
-            val cols = if (arabic) 7 else COLS
-            val letter = (total - gap * (cols - 1)) / cols
+            val letter = (total - gap * (COLS - 1)) / COLS
             rows.forEachIndexed { r, row ->
                 KeyRow(row.size, wrap = true, rtl = arabic, top = r == 0) { c, m ->
                     KeyCap(
@@ -94,10 +92,10 @@ fun SearchKeyboard(
                 }
             }
             val w = (total - gap * (DIGITS.size - 1)) / DIGITS.size
-            KeyRow(DIGITS.size, wrap = false, exitToResults = tabs, resultsOnLeft = resultsOnLeft) { c, m ->
+            KeyRow(DIGITS.size, wrap = true) { c, m ->
                 KeyCap(DIGITS[c], Modifier.width(w).height(key).then(m)) { onType(DIGITS[c]) }
             }
-            KeyRow(5, wrap = false) { c, m ->
+            KeyRow(5, wrap = false, exitToResults = tabs, resultsOnLeft = resultsOnLeft) { c, m ->
                 when (c) {
                     0 -> KeyCap(if (arabic) "EN" else "ع", Modifier.size(key).then(m), accent = true) { onToggleLanguage() }
                     1 -> KeyCap(null, Modifier.size(key).then(m).focusRequester(systemKey), icon = Icons.Default.Keyboard, description = t("System keyboard")) { onSystemKeyboard() }

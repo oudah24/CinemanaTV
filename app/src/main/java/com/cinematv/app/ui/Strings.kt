@@ -110,6 +110,8 @@ object Strings {
         "None. While watching a show, turn it on in More → “Skip this show's intros”." to
             "لا يوجد. أثناء مشاهدة مسلسل، فعّله من المزيد ← «تخطي مقدمات هذا المسلسل».",
         "Untitled show" to "مسلسل",
+        // v1.8
+        "Keep typing to search" to "تابع الكتابة للبحث",
         // login
         "for Android TV" to "لأجهزة أندرويد TV", "Sign in with your Shabakaty account." to "سجّل الدخول بحساب شبكتي.",
         "Username" to "اسم المستخدم", "Password" to "كلمة المرور", "Skip for now" to "تخطٍ الآن", "Signing in…" to "جارٍ تسجيل الدخول…",

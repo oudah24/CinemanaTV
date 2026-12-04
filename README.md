@@ -13,6 +13,13 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
   **Skip intro** (uses Cinemana's own intro timings), **Next episode** countdown + autoplay, media-remote keys.
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.8
+- Episode names: looked up on TVmaze through the show's IMDb id (or by name when the year agrees), used only where the season / episode numbering lines up (season by season, or in order for a show Cinemana lists as one long season); kept on the TV for a week (`EpisodeTitles`). Shown on the show page, in the Episodes panel, under the player title and in "Up next".
+- Search: results ranked by how well the title matches (whole title → start → start of a word → anywhere), then by popularity; loosely related server results are left out while real matches exist; titles already known on the TV are searched instantly; short searches also read the next pages of the server's list; "Keep typing" for one letter; suggestions only from real matches (best known first, no accented transliterations, at most 5).
+- Search keyboard: Arabic uses the same 8 columns as English (28 letters + ء ة ى أ); every letter and digit row wraps both ways; ▶ from the bottom row (◀ in Arabic) goes to the tabs; tabs keep a fixed width.
+- Side menu: entering it lands straight on the current section (no other item lights up); choosing a section closes it and puts the highlight on the page's first card.
+- Player: after a panel the highlight returns for real (the last-highlighted button is no longer mistaken for the current one); if the screen itself holds the highlight while the controls show, the first press moves it to the buttons; button labels have room for letters below the line and follow the TV's text size.
+
 ## New in 1.7
 - Search: All / Movies / Series tabs above the results (with counts, instant), search-engine style completions with your own recent searches first (the completed part in bold), Arabic keyboard in alphabetical order read right to left with the extra letter forms on their own row, every letter row wraps both ways, ▶ from the digits row goes to the tabs.
 - Side menu opens only when you press ◀ into it (▶ in Arabic); a highlight that lands there by accident is handed back to the page. Back never opens it: Home rows → banner → "Exit Cinemana?"; other pages: panel → top → Home.

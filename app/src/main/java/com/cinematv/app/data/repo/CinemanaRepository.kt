@@ -26,6 +26,8 @@ class CinemanaRepository(
     private suspend fun level() = stores.currentSettings().parentalLevel
 
     private val infoCache = java.util.concurrent.ConcurrentHashMap<String, Video>()
+    /** Episode names from TVmaze (see [EpisodeTitles]). */
+    val episodeTitles by lazy { EpisodeTitles(net.mediaHttp, cacheDir) }
     /** Episodes per show, with when they were loaded (refreshed after a while so new episodes show up). */
     private val episodesCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Video>>>()
     private val episodesMaxAge = 20 * 60_000L
@@ -127,56 +129,93 @@ class CinemanaRepository(
             .sortedByDescending { c -> c.langs.sumOf { it.langFreq?.toLongOrNull() ?: 0L } }
 
     /**
-     * Runs the official AdvancedSearch for movies and series plus the title-search
-     * endpoint in parallel, then merges: exact/starts-with title matches first.
+     * Runs the official AdvancedSearch for movies and series, the title-search endpoint and a search
+     * by actor / director in parallel, plus the titles this TV already knows (instant, and they cover
+     * one- and two-letter searches the server answers poorly).
+     *
+     * What's shown: titles whose name really contains what was typed (whole title, then the start of
+     * a word, then anywhere), the best known first. Results the server returns loosely (nothing in the
+     * name matches) are left out while there are real matches; people searches ("tom hanks") keep the
+     * actor / director results.
+     * [onPartial] gets the results found so far as each request returns (results appear progressively).
+     * type: "all" | "movies" | "series"
      */
-    /** type: "all" | "movies" | "series" */
-    /** [onPartial] gets the results found so far as each request returns (results appear progressively). */
     suspend fun search(query: String, type: String = "all", onPartial: (List<Video>) -> Unit = {}): List<Video> = coroutineScope {
         val lvl = level()
         val years = "1900," + (java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) + 1)
         val movies = type != "series"
         val series = type != "movies"
-        val calls = buildList {
+        val q = com.cinematv.app.ui.components.normalizeForSearch(query)
+        val short = q.length <= 3
+        val titleCalls = buildList {
             if (movies) {
                 add(async { safe { api.search(query, null, "movies", years, 0, lvl) } })
                 add(async { safe { api.titleSearch("1", query) } })
-                add(async { safe { api.search(null, query, "movies", years, 0, lvl) } })   // by actor / director
+                // short searches: the real matches are often further down the server's list
+                if (short && q.length >= 2) for (p in 1..2) add(async { safe { api.search(query, null, "movies", years, p, lvl) } })
             }
             if (series) {
                 add(async { safe { api.search(query, null, "series", years, 0, lvl) } })
                 add(async { safe { api.titleSearch("2", query) } })
+                if (short && q.length >= 2) for (p in 1..2) add(async { safe { api.search(query, null, "series", years, p, lvl) } })
+            }
+            // Arabic spelled with أ/إ/آ/ة/ى is also searched in its plain form (اسد finds أسد).
+            if (q != query.trim().lowercase() && q.isNotBlank()) {
+                if (movies) add(async { safe { api.titleSearch("1", q) } })
+                if (series) add(async { safe { api.titleSearch("2", q) } })
             }
         }
-        // Arabic spelled with أ/إ/آ/ة/ى is also searched in its plain form (اسد finds أسد).
-        val plain = com.cinematv.app.ui.components.normalizeForSearch(query)
-        val extra = if (plain != query.trim().lowercase() && plain.isNotBlank()) buildList {
-            if (movies) add(async { safe { api.titleSearch("1", plain) } })
-            if (series) add(async { safe { api.titleSearch("2", plain) } })
-        } else emptyList()
-        val q = plain
-        fun score(v: Video): Int {
+        val personCall = if (movies && q.length >= 3) async { safe { api.search(null, query, "movies", years, 0, lvl) } } else null
+
+        fun matchScore(v: Video): Int {
             val titles = listOf(v.title(false), v.title(true), v.enTitle.orEmpty(), v.arTitle.orEmpty())
-                .map { com.cinematv.app.ui.components.normalizeForSearch(it) }
+                .filter { it.isNotBlank() }.map { com.cinematv.app.ui.components.normalizeForSearch(it) }
             return when {
                 titles.any { it == q } -> 0
                 titles.any { it.startsWith(q) } -> 1
-                titles.any { it.contains(q) } -> 2
-                else -> 3
+                titles.any { t -> t.split(' ', '-', ':', '.', '\'', '(').any { w -> w.startsWith(q) } } -> 2
+                !short && titles.any { it.contains(q) } -> 3
+                else -> 9
             }
         }
-        fun clean(list: List<Video>) = list.filter { !it.nb.isNullOrBlank() }.distinctBy { it.id }
-            .filter { v -> when (type) { "movies" -> !v.isSeries; "series" -> v.isSeries || v.episodeNo > 0; else -> true } }
-        val found = java.util.Collections.synchronizedList(ArrayList<Video>())
-        (calls + extra).map { d ->
-            launch {
-                val r = d.await()
-                val snapshot = synchronized(found) { found.addAll(r); ArrayList(found) }
-                onPartial(clean(snapshot).sortedBy { score(it) })
+        fun popularity(v: Video): Long = v.views?.toLongOrNull() ?: 0L
+        fun typeOk(v: Video) = when (type) { "movies" -> !v.isSeries && !v.isEpisode; "series" -> v.isSeries || v.isEpisode; else -> true }
+
+        val titleFound = java.util.Collections.synchronizedList(ArrayList<Video>())
+        val personFound = java.util.Collections.synchronizedList(ArrayList<Video>())
+        val local = knownTitles().filter { typeOk(it) && matchScore(it) <= 2 }
+
+        fun merged(): List<Video> {
+            val titles = synchronized(titleFound) { ArrayList(titleFound) }
+            val people = synchronized(personFound) { ArrayList(personFound) }
+            val all = (local + titles).filter { !it.nb.isNullOrBlank() && typeOk(it) }.distinctBy { it.id }
+            val real = all.map { it to matchScore(it) }.filter { it.second < 9 }
+                .sortedWith(compareBy<Pair<Video, Int>> { it.second }.thenByDescending { popularity(it.first) })
+                .map { it.first }
+            val byPerson = people.filter { !it.nb.isNullOrBlank() && typeOk(it) && real.none { r -> r.id == it.id } }.distinctBy { it.id }
+            return when {
+                real.isNotEmpty() -> real + (if (q.length >= 4) byPerson else emptyList())
+                byPerson.isNotEmpty() -> byPerson
+                else -> all          // nothing really matches: show what the server suggests rather than nothing
             }
-        }.forEach { it.join() }
-        val all = clean(synchronized(found) { ArrayList(found) })
-        all.sortedBy { score(it) }
+        }
+        if (local.isNotEmpty()) onPartial(merged())
+        val jobs = titleCalls.map { d -> launch { titleFound.addAll(d.await()); onPartial(merged()) } } +
+            listOfNotNull(personCall?.let { d -> launch { personFound.addAll(d.await()); onPartial(merged()) } })
+        jobs.forEach { it.join() }
+        merged()
+    }
+
+    /** Titles this TV already has details of (Home rows, lists, history, opened pages): searched instantly. */
+    private fun knownTitles(): List<Video> {
+        val out = LinkedHashMap<String, Video>()
+        fun add(v: Video) { if (!v.nb.isNullOrBlank() && !v.isEpisode) out.putIfAbsent(v.id, v) }
+        infoCache.values.forEach(::add)
+        rowItems.values.forEach { it.forEach(::add) }
+        similarCache.values.forEach { it.forEach(::add) }
+        liveLists.values.forEach { f -> f.value?.forEach(::add) }
+        listCache.values.forEach { c -> c.items.forEach(::add) }
+        return out.values.toList()
     }
 
     suspend fun info(id: String, force: Boolean = false): Video {
