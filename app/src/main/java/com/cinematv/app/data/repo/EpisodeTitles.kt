@@ -21,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
 data class EpisodeExtras(
     val names: Map<String, String> = emptyMap(),
     val images: Map<String, String> = emptyMap(),
+    val backdrop: String? = null,          // the show's background picture at full size (TVmaze)
 ) {
     fun isEmpty() = names.isEmpty() && images.isEmpty()
 }
@@ -47,7 +48,12 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
     /** The lookup by IMDb id answers with a redirect; its target (the TVmaze number) is read, not followed. */
     private val noRedirect: OkHttpClient by lazy { http.newBuilder().followRedirects(false).followSslRedirects(false).build() }
 
-    private data class ShowEpisodes(val names: Map<String, String>, val images: Map<String, String>, val tvId: Int = 0) {
+    private data class ShowEpisodes(
+        val names: Map<String, String>,
+        val images: Map<String, String>,
+        val tvId: Int = 0,
+        val backdrop: String? = null,
+    ) {
         val keys: Set<String> get() = names.keys + images.keys
     }
 
@@ -71,12 +77,19 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
     fun cached(show: Video, episodes: List<Video>): EpisodeExtras =
         memory[show.id]?.let { extras(it, episodes) } ?: EpisodeExtras()
 
+    /** The show's full-size background picture if already known (no network). */
+    fun cachedBackdrop(showId: String): String? = memory[showId]?.backdrop
+
+    /** The show's full-size background picture (looked up once, then kept like the episodes). */
+    suspend fun backdrop(show: Video): String? = byNumber(show)?.backdrop
+
     private fun extras(data: ShowEpisodes, episodes: List<Video>): EpisodeExtras {
-        if (data.keys.isEmpty()) return EpisodeExtras()
+        if (data.keys.isEmpty()) return EpisodeExtras(backdrop = data.backdrop)
         val keyOf = match(data.keys, episodes)
         return EpisodeExtras(
             names = keyOf.mapNotNull { (id, k) -> data.names[k]?.let { id to it } }.toMap(),
             images = keyOf.mapNotNull { (id, k) -> data.images[k]?.let { id to it } }.toMap(),
+            backdrop = data.backdrop,
         )
     }
 
@@ -148,8 +161,10 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
         val images = (j.optJSONObject("images") ?: JSONObject()).toStringMap()
         // found: refreshed after a week; "nothing found": asked again after 3 days (TVmaze may add it)
         val found = names.isNotEmpty() || images.isNotEmpty()
-        val old = age > (if (found) 7 else 3) * 24 * 3600_000L
-        ShowEpisodes(names, images, j.optInt("tv")) to old
+        // copies saved before background pictures were looked up are refreshed (quietly) once
+        val old = age > (if (found) 7 else 3) * 24 * 3600_000L || (found && !j.has("bg"))
+        val bg = j.optString("bg").takeIf { it.startsWith("http") }
+        ShowEpisodes(names, images, j.optInt("tv"), bg) to old
     }.getOrNull()
 
     private fun writeFile(file: File?, data: ShowEpisodes) {
@@ -158,6 +173,7 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
             val j = JSONObject()
                 .put("at", System.currentTimeMillis())
                 .put("tv", data.tvId)
+                .put("bg", data.backdrop ?: "")
                 .put("names", JSONObject(data.names as Map<*, *>))
                 .put("images", JSONObject(data.images as Map<*, *>))
             file.writeText(j.toString())
@@ -185,7 +201,18 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
                     ?.let { images[key] = it.replace("http://", "https://") }
             }
         }
-        return ShowEpisodes(names, images, tvId)
+        return ShowEpisodes(names, images, tvId, runCatching { findBackdrop(tvId) }.getOrNull())
+    }
+
+    /** The show's main background picture, full size (TVmaze keeps them at TV resolution). */
+    private fun findBackdrop(tvId: Int): String? {
+        val arr = JSONArray(get("https://api.tvmaze.com/shows/$tvId/images") ?: return null)
+        val backgrounds = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.filter { it.optString("type") == "background" }
+        val best = backgrounds.firstOrNull { it.optBoolean("main") } ?: backgrounds.firstOrNull() ?: return null
+        val res = best.optJSONObject("resolutions") ?: return null
+        val url = res.optJSONObject("original")?.optString("url")?.takeIf { it.startsWith("http") }
+            ?: res.optJSONObject("medium")?.optString("url")?.takeIf { it.startsWith("http") }
+        return url?.replace("http://", "https://")
     }
 
     private fun findShow(show: Video): Int? {

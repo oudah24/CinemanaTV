@@ -111,6 +111,8 @@ fun DetailsScreen(
                     model = v.poster, contentDescription = null, contentScale = ContentScale.Crop,
                     modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f),
                 )
+                // sharp full-size picture fading in over the small one (shows)
+                HdBackdrop(v.id, v.isSeries || d.episodes.isNotEmpty(), Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f))
                 Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f)
                     .background(startToEndGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.5f), Color.Transparent))))
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.40f to Color.Transparent, 0.80f to C.Bg)))
@@ -216,43 +218,21 @@ fun DetailsScreen(
                         if (d.episodes.isNotEmpty()) { val idx = section++; item(key = "episodes") {
                             CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec) {
                             Column(sectionModifier(idx)) {
-                                // which season this row shows (the season tabs are under the episodes)
+                                // which season the highlighted episode is in (the season tabs are under the episodes)
                                 SectionLabel(if (seasons.size > 1) (if (season == 0) t("Specials") else t("Season") + " \u2066$season\u2069") else t("Episodes"))
-                                val eps = remember(d.episodes, season) { d.episodes.filter { it.seasonNo == season }.distinctBy { it.id } }
+                                // Every season in one row: ▶ past a season's last episode simply continues with the
+                                // next season (nothing is swapped under the highlight, so nothing jumps); the season
+                                // shown follows the highlighted episode.
+                                val eps = remember(d.episodes) { d.episodes.distinctBy { it.id } }
                                 // Pictures: the episode's TVmaze still, else its own Cinemana picture, else a numbered
                                 // tile (Cinemana often gives every episode the show's picture).
                                 val shared = remember(d.episodes, v) { com.cinematv.app.data.repo.sharedPictures(v, d.episodes) }
                                 val startIndex = eps.indexOfFirst { it.id == target.id }.coerceAtLeast(0)
                                 val rowState = rememberLazyListState(initialFirstVisibleItemIndex = startIndex)
-                                // ▶ on a season's last episode moves on to the next season's first one (◀ on the first
-                                // goes back to the previous season's last); the highlight follows.
                                 val epMem = rememberFocusMemory("$screen|eps")
-                                var crossTo by remember { mutableStateOf<String?>(null) }
-                                fun cross(dir: Int): Boolean {
-                                    val i = seasons.indexOf(season) + dir
-                                    if (i !in seasons.indices) return false
-                                    val next = seasons[i]
-                                    val list = d.episodes.filter { it.seasonNo == next }.distinctBy { it.id }
-                                    val to = (if (dir > 0) list.firstOrNull() else list.lastOrNull()) ?: return false
-                                    crossTo = to.id
-                                    vm.selectedSeason.value = next
-                                    return true
-                                }
-                                LaunchedEffect(crossTo, eps) {
-                                    val id = crossTo ?: return@LaunchedEffect
-                                    val idx = eps.indexOfFirst { it.id == id }
-                                    if (idx < 0) return@LaunchedEffect           // the new season isn't shown yet
-                                    runCatching { rowState.scrollToItem(idx) }
-                                    epMem.last = id
-                                    repeat(12) { delay(40); if (epMem.requestLast()) { crossTo = null; return@LaunchedEffect } }
-                                    crossTo = null
-                                }
-                                val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-                                val forwardKey = if (rtl) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
-                                val backKey = if (rtl) android.view.KeyEvent.KEYCODE_DPAD_RIGHT else android.view.KeyEvent.KEYCODE_DPAD_LEFT
                                 // once we know which episode is next, bring it into view
-                                LaunchedEffect(ready, target.id, season) {
-                                    if (crossTo == null && ready && !FocusRestore.pendingFor(screen)) {
+                                LaunchedEffect(ready, target.id) {
+                                    if (ready && !FocusRestore.pendingFor(screen)) {
                                         val i = eps.indexOfFirst { it.id == target.id }
                                         if (i >= 0) runCatching { rowState.scrollToItem(i) }
                                     }
@@ -264,7 +244,7 @@ fun DetailsScreen(
                                     contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 14.dp),
                                     horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
                                 ) {
-                                    itemsIndexed(eps, key = { _, e -> e.id }) { epIndex, ep ->
+                                    items(eps, key = { it.id }) { ep ->
                                         val p = progress[ep.id]?.takeIf { !it.upNext }
                                         // same rule everywhere: in progress → not watched; finished → watched; else history
                                         val watched = d.isWatched(ep, progress)
@@ -284,13 +264,8 @@ fun DetailsScreen(
                                                 else -> ep.durationSeconds.takeIf { it > 0 }?.let { "${it / 60} " + t("min") } ?: " "
                                             },
                                             image = picture,
-                                            modifier = Modifier.memorized(epMem, ep.id).onPreviewKeyEvent { e ->
-                                                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                                when {
-                                                    e.nativeKeyEvent.keyCode == forwardKey && epIndex == eps.lastIndex -> { cross(1); true }
-                                                    e.nativeKeyEvent.keyCode == backKey && epIndex == 0 -> { cross(-1); true }
-                                                    else -> false
-                                                }
+                                            modifier = Modifier.memorized(epMem, ep.id).onFocusChanged {
+                                                if (it.hasFocus && vm.selectedSeason.value != ep.seasonNo) vm.selectedSeason.value = ep.seasonNo
                                             },
                                             progress = when {
                                                 inProgress -> p!!.fraction
@@ -322,7 +297,15 @@ fun DetailsScreen(
                                             Chip(
                                                 if (s == 0) t("Specials") else t("Season") + " \u2066$s\u2069", s == season,
                                                 Modifier.memorized(seasonMem, s),
-                                            ) { vm.selectedSeason.value = s }
+                                            ) {
+                                                // the row moves to that season's first episode (▲ lands on it)
+                                                vm.selectedSeason.value = s
+                                                val i = eps.indexOfFirst { it.seasonNo == s }
+                                                if (i >= 0) {
+                                                    epMem.last = eps[i].id
+                                                    scope.launch { runCatching { rowState.animateScrollToItem(i) } }
+                                                }
+                                            }
                                         }
                                     }
                                 }

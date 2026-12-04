@@ -443,15 +443,17 @@ private fun HeroBackdropOf(state: State<Video?>, modifier: Modifier) = HeroBackd
 @Composable
 fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize()) {
-        Crossfade(video?.poster, animationSpec = tween(450), label = "hero",
-            modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.72f).clipToBounds()) { url ->
+        Crossfade(video?.let { Triple(it.poster, it.id, it.isSeries || it.isEpisode) }, animationSpec = tween(450), label = "hero",
+            modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.72f).clipToBounds()) { shown ->
+            val url = shown?.first
             // a very slow zoom while you rest on a title (Prime-style); restarts for each title
             val zoom = remember(url) { androidx.compose.animation.core.Animatable(1f) }
             LaunchedEffect(url) { zoom.animateTo(1.06f, tween(9_000, easing = androidx.compose.animation.core.LinearEasing)) }
-            AsyncImage(
-                model = url, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = zoom.value; scaleY = zoom.value },
-            )
+            Box(Modifier.fillMaxSize().graphicsLayer { scaleX = zoom.value; scaleY = zoom.value }) {
+                AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                // a sharp full-size picture of the show fades in over it once loaded (shows only)
+                HdBackdrop(shown?.second, shown?.third == true, Modifier.fillMaxSize())
+            }
         }
         Box(
             Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.72f).background(
@@ -460,6 +462,29 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
         )
         Box(Modifier.fillMaxWidth().fillMaxHeight(0.72f).background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to C.Bg)))
     }
+}
+
+/**
+ * The show's full-size background picture (TVmaze), faded in over the smaller one Cinemana has.
+ * Nothing is drawn until it has loaded, and nothing at all if there is none, so the small picture
+ * underneath always shows meanwhile.
+ */
+@Composable
+fun HdBackdrop(showId: String?, isShow: Boolean, modifier: Modifier) {
+    if (showId == null || !isShow) return
+    val repo = CinemaApp.instance.repo
+    val url by produceState(repo.episodeInfo.cachedBackdrop(showId), showId) {
+        if (value == null) value = runCatching {
+            val show = repo.cachedInfo(showId) ?: repo.info(showId)
+            repo.episodeInfo.backdrop(show)
+        }.getOrNull()
+    }
+    val hd = url ?: return
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    AsyncImage(
+        model = remember(hd) { coil.request.ImageRequest.Builder(ctx).data(hd).crossfade(700).build() },
+        contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier,
+    )
 }
 
 /** The big featured area. Content is bottom-anchored so the buttons never move between titles. */

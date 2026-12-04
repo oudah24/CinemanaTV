@@ -13,6 +13,10 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
   **Skip intro** (uses Cinemana's own intro timings), **Next episode** countdown + autoplay, media-remote keys.
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.12
+- Show page: every season's episodes sit in one row, so ▶ past a season's last episode simply continues into the next season (nothing is swapped under the highlight, so the page no longer jumps); the season named above the row and the season tab follow the highlighted episode; choosing a season tab slides the row to that season's first episode.
+- Sharper backgrounds for shows: the full-size background picture from TVmaze (looked up with the episode names, kept a week) fades in over Cinemana's small one on the show page and the Home banner (`HdBackdrop`); the small one stays if there is none.
+
 ## New in 1.11
 - Home: the small header above the rows shows the highlighted card's title at once (only the big background picture waits), so moving down from the banner no longer flashes the previous title.
 - Choosing a page from the side menu: the request names the page (`PageEntry.request(section)`, `LocalSection`), so the page fading out no longer pulls the highlight back (Settings no longer flickers on "Account"); poster pages wait up to 3 s for their first poster before the top of the page is offered; "where you were" (`FocusMemories.page`) only remembers places you moved to with the arrows, never one the app chose.

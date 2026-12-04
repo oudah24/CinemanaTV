@@ -15,7 +15,7 @@ android {
         // GitHub builds pass -PbuildNumber=<run number>; every build gets a higher version (needed for updates).
         val build = (project.findProperty("buildNumber") as String?)?.toIntOrNull()
         versionCode = build?.plus(100) ?: 3
-        versionName = "1.11" + (build?.let { ".$it" } ?: "")
+        versionName = "1.12" + (build?.let { ".$it" } ?: "")
     }
 
     // One permanent key for every build, so new versions install over old ones (and the in-app updater works).

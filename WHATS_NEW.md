@@ -1,5 +1,2 @@
-- Show page: seasons under the episodes; ▶ on a season's last episode goes straight to the next season
-- Show page sections sit closer together (no more big gaps)
-- ◀ closes side panels (☰ options, Sort / Genre, player panels)
-- Choosing Settings no longer flickers; choosing a page again lands on its first poster
-- The header above Home's rows switches to the highlighted title instantly
+- Show page: moving past a season's last episode continues smoothly into the next season (no more jump)
+- Sharper background pictures for shows on the show page and the Home banner
