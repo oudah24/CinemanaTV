@@ -11,9 +11,15 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.runBlocking
 
 private val Context.prefs: DataStore<Preferences> by preferencesDataStore(name = "cinema_tv")
@@ -41,7 +47,7 @@ data class AppSettings(
     val subColor: String = "white",      // white | yellow
     val subLift: Float = 0f,             // extra distance from the bottom, as a fraction of screen height
     val subFont: String = "default",     // kept for compatibility (font picker was removed)
-    val autoSkipIntro: Boolean = false,  // off by default
+    val autoSkipIntro: Boolean = false,  // no longer used: auto-skip is chosen per show (ShowPrefs)
     val arabicUi: Boolean = false,       // interface language
     val homeHidden: Set<String> = emptySet(),   // home row titles the user hid
     val homeOrder: List<String> = emptyList(),  // home row titles in the user's order (others follow)
@@ -54,6 +60,8 @@ data class AppSettings(
 data class ShowPrefs(
     val subtitle: String? = null,   // subtitle label, "off", or null = default
     val qualityHeight: Int = 0,     // 0 = default
+    val autoSkipIntro: Boolean = false,   // skip this show's intros automatically (off unless chosen for this show)
+    val title: String? = null,      // the show's name, for the list in Settings
 )
 
 /** What we knew about a finished series, to detect new episodes later. */
@@ -90,6 +98,13 @@ data class ProgressEntry(
 
 class Stores(private val context: Context) {
     private val gson = Gson()
+    /**
+     * Every saved value lives in one file, so any save (the player stores its position every few
+     * seconds) wakes every reader. Each value below is therefore read once, shared by all screens,
+     * and only re-parsed when its own part of the file actually changed.
+     */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private fun <T> Flow<T>.shared(): Flow<T> = distinctUntilChanged().shareIn(scope, SharingStarted.Eagerly, replay = 1)
 
     private object K {
         val access = stringPreferencesKey("access")
@@ -131,7 +146,7 @@ class Stores(private val context: Context) {
     val session: Flow<Session?> = context.prefs.data.map { p ->
         val a = p[K.access] ?: return@map null
         Session(a, p[K.refresh].orEmpty(), p[K.expires] ?: 0, p[K.userId].orEmpty(), p[K.name].orEmpty(), p[K.client] ?: "Cinemana.Mobile.Id")
-    }
+    }.shared()
 
     /** Cached copy for the OkHttp interceptor (which cannot suspend). */
     @Volatile var cachedSession: Session? = runBlocking { session.first() }
@@ -180,7 +195,7 @@ class Stores(private val context: Context) {
             recentSearches = strList(p[K.recentSearches]),
             keyboardLang = p[K.keyboardLang] ?: "",
         )
-    }
+    }.shared()
 
     suspend fun currentSettings(): AppSettings = settings.first()
 
@@ -203,10 +218,9 @@ class Stores(private val context: Context) {
     // ---------- playback progress (kept on-device; the API has no resume-point endpoint) ----------
     private val progressType = object : TypeToken<Map<String, ProgressEntry>>() {}.type
 
-    val progress: Flow<Map<String, ProgressEntry>> = context.prefs.data.map { p ->
-        p[K.progress]?.let { runCatching { gson.fromJson<Map<String, ProgressEntry>>(it, progressType) }.getOrNull() }
-            ?: emptyMap()
-    }
+    val progress: Flow<Map<String, ProgressEntry>> = context.prefs.data.map { it[K.progress] }.distinctUntilChanged().map { json ->
+        json?.let { runCatching { gson.fromJson<Map<String, ProgressEntry>>(it, progressType) }.getOrNull() } ?: emptyMap()
+    }.shared()
 
     suspend fun progressFor(videoId: String): ProgressEntry? = progress.first()[videoId]
 
@@ -260,26 +274,33 @@ class Stores(private val context: Context) {
     // ---------- per-show player choices ----------
     private val showPrefsType = object : TypeToken<Map<String, ShowPrefs>>() {}.type
 
-    suspend fun showPrefs(seriesId: String): ShowPrefs? =
-        context.prefs.data.first()[K.showPrefs]
-            ?.let { runCatching { gson.fromJson<Map<String, ShowPrefs>>(it, showPrefsType) }.getOrNull() }
-            ?.get(seriesId)
+    /** Every show's player choices (Settings lists the shows that skip intros). */
+    val allShowPrefs: Flow<Map<String, ShowPrefs>> = context.prefs.data.map { it[K.showPrefs] }.distinctUntilChanged().map { json ->
+        json?.let { runCatching { gson.fromJson<Map<String, ShowPrefs>>(it, showPrefsType) }.getOrNull() } ?: emptyMap()
+    }.shared()
+
+    suspend fun showPrefs(seriesId: String): ShowPrefs? = allShowPrefs.first()[seriesId]
 
     suspend fun saveShowPrefs(seriesId: String, transform: (ShowPrefs) -> ShowPrefs) {
         context.prefs.edit { p ->
             val map = p[K.showPrefs]?.let { runCatching { gson.fromJson<Map<String, ShowPrefs>>(it, showPrefsType) }.getOrNull() }
                 ?.toMutableMap() ?: mutableMapOf()
-            map[seriesId] = transform(map[seriesId] ?: ShowPrefs())
-            p[K.showPrefs] = gson.toJson(map.entries.toList().takeLast(200).associate { it.key to it.value })
+            // the show just changed moves to the end (newest); old entries are dropped first, but a show
+            // that skips intros is never forgotten
+            map[seriesId] = transform(map.remove(seriesId) ?: ShowPrefs())
+            val entries = map.entries.toList()
+            val kept = if (entries.size <= 200) entries
+                else entries.filter { it.value.autoSkipIntro } + entries.filterNot { it.value.autoSkipIntro }.takeLast(200)
+            p[K.showPrefs] = gson.toJson(kept.associate { it.key to it.value })
         }
     }
 
     // ---------- finished series (for "new season / new episode" alerts) ----------
     private val seriesWatchType = object : TypeToken<Map<String, SeriesWatch>>() {}.type
 
-    val seriesWatch: Flow<Map<String, SeriesWatch>> = context.prefs.data.map { p ->
-        p[K.seriesWatch]?.let { runCatching { gson.fromJson<Map<String, SeriesWatch>>(it, seriesWatchType) }.getOrNull() } ?: emptyMap()
-    }
+    val seriesWatch: Flow<Map<String, SeriesWatch>> = context.prefs.data.map { it[K.seriesWatch] }.distinctUntilChanged().map { json ->
+        json?.let { runCatching { gson.fromJson<Map<String, SeriesWatch>>(it, seriesWatchType) }.getOrNull() } ?: emptyMap()
+    }.shared()
 
     suspend fun updateSeriesWatch(seriesId: String, transform: (SeriesWatch?) -> SeriesWatch?) {
         context.prefs.edit { p ->
@@ -295,9 +316,9 @@ class Stores(private val context: Context) {
     /** videoId -> last time it was played on this TV. Survives even if the server log fails. */
     private val logType = object : TypeToken<Map<String, Long>>() {}.type
 
-    val historyLog: Flow<Map<String, Long>> = context.prefs.data.map { p ->
-        p[K.historyLog]?.let { runCatching { gson.fromJson<Map<String, Long>>(it, logType) }.getOrNull() } ?: emptyMap()
-    }
+    val historyLog: Flow<Map<String, Long>> = context.prefs.data.map { it[K.historyLog] }.distinctUntilChanged().map { json ->
+        json?.let { runCatching { gson.fromJson<Map<String, Long>>(it, logType) }.getOrNull() } ?: emptyMap()
+    }.shared()
 
     suspend fun logWatched(videoId: String) {
         context.prefs.edit { p ->

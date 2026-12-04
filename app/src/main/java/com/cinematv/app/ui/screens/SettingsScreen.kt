@@ -187,10 +187,29 @@ private fun PlaybackPane(s: AppSettings, first: FocusRequester, rowMod: Modifier
         t("Autoplay next episode"), rowMod.focusRequester(first), switch = s.autoplayNext,
         sub = t("Starts the next episode when one ends"),
     ) { app.update { it.copy(autoplayNext = !it.autoplayNext) } }
-    OptionRow(
-        t("Skip intros automatically"), rowMod, switch = s.autoSkipIntro,
-        sub = t("When off, a Skip intro button appears instead"),
-    ) { app.update { it.copy(autoSkipIntro = !it.autoSkipIntro) } }
+    // Intros are skipped automatically only for shows you chose (in the player: More → "Skip this
+    // show's intros"), so it never quietly applies to everything.
+    val stores = com.cinematv.app.CinemaApp.instance.stores
+    val prefs by stores.allShowPrefs.collectAsStateWithLifecycle(emptyMap())
+    // a show switched off here stays listed (switched off) until you leave, so the highlight never jumps
+    var listed by remember { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(prefs) { listed = listed + prefs.filterValues { it.autoSkipIntro }.keys.filter { it !in listed } }
+    val scope = rememberCoroutineScope()
+    Text(
+        t("Shows that skip intros"), style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 2.dp),
+    )
+    if (listed.isEmpty()) Text(
+        t("None. While watching a show, turn it on in More → “Skip this show's intros”."),
+        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
+    )
+    listed.forEach { id ->
+        val p = prefs[id]
+        OptionRow(p?.title?.takeIf { it.isNotBlank() } ?: t("Untitled show"), rowMod, switch = p?.autoSkipIntro == true) {
+            val on = p?.autoSkipIntro != true
+            scope.launch { stores.saveShowPrefs(id) { it.copy(autoSkipIntro = on) } }
+        }
+    }
 }
 
 private fun stepF(v: Float, delta: Float, min: Float, max: Float): Float =

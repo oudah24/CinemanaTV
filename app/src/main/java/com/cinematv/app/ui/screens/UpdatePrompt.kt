@@ -20,6 +20,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.cinematv.app.BuildConfig
 import com.cinematv.app.ui.components.TvButton
 import com.cinematv.app.ui.t
@@ -27,6 +28,8 @@ import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.update.UpdateInfo
 import com.cinematv.app.update.Updater
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -42,11 +45,15 @@ object UpdateUi {
         if (!manual && checkedOnLaunch) return
         checkedOnLaunch = true
         checking = true
-        val found = Updater.check()
+        val result = runCatching { Updater.check() }
         checking = false
-        info = found
-        if (found != null) showing = true
-        lastResult = if (found != null) null else t("You have the latest version")
+        val found = result.getOrNull()
+        if (found != null) { info = found; showing = true }
+        lastResult = when {
+            found != null -> null
+            result.isFailure -> t("Couldn't check for updates. Check the connection and try again.")
+            else -> t("You have the latest version")
+        }
     }
 }
 
@@ -61,16 +68,40 @@ fun UpdatePrompt() {
     var progress by remember { mutableStateOf<Float?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var needsPermission by remember { mutableStateOf(false) }
-    BackHandler { if (progress == null) UpdateUi.showing = false }
+    var job by remember { mutableStateOf<Job?>(null) }
+    // Back closes the dialog, or stops a download that is running.
+    BackHandler {
+        if (job != null) { job?.cancel(); job = null; progress = null }
+        else UpdateUi.showing = false
+    }
 
     fun start() {
         if (Updater.needsInstallPermission(context)) { needsPermission = true; return }
+        if (job != null) return
         needsPermission = false; error = null; progress = 0f
-        scope.launch {
-            runCatching { Updater.download(info) { progress = it } }
-                .onSuccess { apk -> progress = null; UpdateUi.showing = false; Updater.install(context, apk) }
-                .onFailure { progress = null; error = it.message ?: t("Download failed") }
+        job = scope.launch {
+            try {
+                val apk = Updater.download(info) { progress = it }
+                progress = null
+                runCatching { Updater.install(context, apk) }
+                    .onSuccess { UpdateUi.showing = false }
+                    .onFailure { error = t("Couldn't open the installer") }
+            } catch (e: CancellationException) {
+                progress = null
+                throw e
+            } catch (e: Throwable) {
+                progress = null
+                error = e.message?.let { t(it) } ?: t("Download failed")
+            } finally {
+                job = null
+            }
         }
+    }
+
+    // Coming back from the "Install unknown apps" setting: if it was turned on, carry on by itself.
+    LifecycleResumeEffect(needsPermission) {
+        if (needsPermission && !Updater.needsInstallPermission(context)) start()
+        onPauseOrDispose { }
     }
 
     // "What's new": the release notes, one short line per change.
@@ -111,7 +142,7 @@ fun UpdatePrompt() {
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     progress?.let { pr ->
-                        Text(t("Downloading…") + " ${(pr * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
+                        Text(t("Downloading…") + " ${(pr * 100).toInt()}%  ·  " + t("Back to cancel"), style = MaterialTheme.typography.bodyMedium)
                         LinearProgressIndicator(progress = { pr }, color = C.Accent, trackColor = C.SurfaceHi, modifier = Modifier.fillMaxWidth())
                     }
                     error?.let { Text(it, color = Color(0xFFFF6B6B), style = MaterialTheme.typography.bodyMedium) }

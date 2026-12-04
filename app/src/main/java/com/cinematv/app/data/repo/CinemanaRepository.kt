@@ -26,10 +26,12 @@ class CinemanaRepository(
     private suspend fun level() = stores.currentSettings().parentalLevel
 
     private val infoCache = java.util.concurrent.ConcurrentHashMap<String, Video>()
-    private val episodesCache = java.util.concurrent.ConcurrentHashMap<String, List<Video>>()
+    /** Episodes per show, with when they were loaded (refreshed after a while so new episodes show up). */
+    private val episodesCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Video>>>()
+    private val episodesMaxAge = 20 * 60_000L
     private val similarCache = java.util.concurrent.ConcurrentHashMap<String, List<Video>>()
     /** Items shown in each home row, so "See all" is never empty even if the server returns nothing. */
-    private val rowItems = HashMap<String, List<Video>>()
+    private val rowItems = java.util.concurrent.ConcurrentHashMap<String, List<Video>>()
 
     suspend fun home(): List<Row> = coroutineScope {
         auth.ensureFresh()
@@ -183,16 +185,24 @@ class CinemanaRepository(
     }
 
     fun cachedInfo(id: String): Video? = infoCache[id]
-    fun cachedEpisodes(rootId: String): List<Video>? = episodesCache[rootId]
+    fun cachedEpisodes(rootId: String): List<Video>? = episodesCache[rootId]?.second
 
-    /** All episodes of a series, sorted by season / episode (kept for a few minutes). */
+    /** All episodes of a series, sorted by season / episode (kept for a while, then reloaded). */
     suspend fun episodes(rootId: String, force: Boolean = false): List<Video> {
-        if (!force) episodesCache[rootId]?.let { return it }
+        if (!force) episodesCache[rootId]?.let { (at, list) -> if (System.currentTimeMillis() - at < episodesMaxAge) return list }
         return api.seasons(rootId)
             .filter { !it.nb.isNullOrBlank() }
             .sortedWith(compareBy({ it.seasonNo }, { it.episodeNo }))
-            .also { if (it.isNotEmpty()) episodesCache[rootId] = it }
+            .also { if (it.isNotEmpty()) episodesCache[rootId] = System.currentTimeMillis() to it }
     }
+
+    /**
+     * Other pictures of a title, from its full details: used when every picture a card was given
+     * fails (some rows list addresses that don't exist, while the title's own page has a working one).
+     */
+    suspend fun picturesOf(id: String): List<String> = runCatching { info(id) }.getOrNull()
+        ?.let { listOfNotNull(it.imgMediumThumbObjUrl, it.imgObjUrl, it.imgThumbObjUrl) }
+        ?.filter { it.isNotBlank() }.orEmpty()
 
     /** Warm everything a show page needs while its card is highlighted. */
     suspend fun prefetchDetails(id: String, isSeries: Boolean) = coroutineScope {
@@ -222,8 +232,56 @@ class CinemanaRepository(
         return lock.withLock {
             val c = listCache[key]
             if (c != null && c.pages >= maxPages && System.currentTimeMillis() - c.at < maxAgeMs) return@withLock c.items
-            userList(kind, maxPages).also { listCache[key] = Cached(it, System.currentTimeMillis(), maxPages) }
+            userList(kind, maxPages).also {
+                listCache[key] = Cached(it, System.currentTimeMillis(), maxPages)
+                // A short copy (a show page only reads the first pages) never replaces a longer one
+                // the My List page is showing; the full list does.
+                if (kind != UserListKind.WATCHED) {
+                    val cur = live(kind)
+                    if (maxPages >= (livePages[key] ?: 0) || it.size >= (cur.value?.size ?: 0)) {
+                        cur.value = it
+                        livePages[key] = maxPages
+                    }
+                }
+            }
         }
+    }
+
+    // ---------------- My List / Favourites: one live copy every screen reads ----------------
+    private val liveLists = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.flow.MutableStateFlow<List<Video>?>>()
+    private val livePages = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private fun live(kind: UserListKind) = liveLists.getOrPut((userId() ?: "-") + ":" + kind.code) { kotlinx.coroutines.flow.MutableStateFlow(null) }
+
+    /** My List / Favourites as currently known (null = not loaded yet). Changes show up everywhere at once. */
+    fun listFlow(kind: UserListKind): kotlinx.coroutines.flow.StateFlow<List<Video>?> = live(kind)
+
+    /** Is [id] in the list? null when the list hasn't been loaded yet. */
+    fun isInListNow(kind: UserListKind, id: String): Boolean? = live(kind).value?.any { it.id == id }
+
+    /**
+     * Adds or removes a title. The change is shown everywhere straight away and undone again
+     * (with false returned) if Cinemana refuses it.
+     */
+    suspend fun setInList(kind: UserListKind, video: Video, add: Boolean): Boolean {
+        val uid = userId() ?: return false
+        val id = video.showId
+        val flow = live(kind)
+        val before = flow.value
+        // the list holds shows, not episodes: an episode is stored as its show until the list reloads
+        val entry = if (video.id == id) video
+            else video.copy(nb = id, rootSeries = null, season = null, episodeNummer = null, kind = "2")
+        before?.let { cur -> flow.value = if (add) listOf(entry) + cur.filter { it.id != id } else cur.filter { it.id != id } }
+        val ok = runCatching { if (add) api.addToList(uid, id, kind.code) else api.removeFromList(uid, id, kind.code); true }.getOrDefault(false)
+        val key = uid + ":" + kind.code
+        if (ok) {
+            // keep the saved copy in step instead of throwing it away (screens keep knowing the answer)
+            val now = flow.value
+            if (now != null) listCache[key]?.let { c -> listCache[key] = c.copy(items = now) }
+            else listCache.remove(key)               // not loaded yet: the next load fetches it fresh
+        } else {
+            flow.value = before
+        }
+        return ok
     }
 
     /** Bumped whenever a fresh copy of the watch history arrives (History refreshes itself quietly). */
@@ -286,7 +344,7 @@ class CinemanaRepository(
     }
 
     fun cachedList(kind: UserListKind): List<Video>? =
-        userId()?.let { listCache[it + ":" + kind.code]?.items }
+        (if (kind != UserListKind.WATCHED) live(kind).value else null) ?: userId()?.let { listCache[it + ":" + kind.code]?.items }
 
     private fun invalidate(kind: UserListKind) { userId()?.let { listCache.remove(it + ":" + kind.code) } }
 
@@ -314,18 +372,6 @@ class CinemanaRepository(
         return out.values.toList()
     }
 
-    suspend fun addTo(kind: UserListKind, videoId: String): Boolean {
-        val uid = userId() ?: return false
-        return runCatching { api.addToList(uid, videoId, kind.code); true }.getOrDefault(false).also { if (it) invalidate(kind) }
-    }
-
-    suspend fun removeFrom(kind: UserListKind, videoId: String): Boolean {
-        val uid = userId() ?: return false
-        return runCatching { api.removeFromList(uid, videoId, kind.code); true }.getOrDefault(false).also { if (it) invalidate(kind) }
-    }
-
-    suspend fun isInList(kind: UserListKind, videoId: String): Boolean =
-        userList(kind, maxPages = 3).any { it.nb == videoId }
 
     // ---------------- history: server + this TV, newest first ----------------
     /**
@@ -504,7 +550,7 @@ class CinemanaRepository(
             .filter { it.newEpisodeId == null && now - it.checkedAt > 6 * 3600_000L }
             .sortedByDescending { it.checkedAt }.take(12)
         for (w in due) {
-            val eps = safe { episodes(w.seriesId) }
+            val eps = safe { episodes(w.seriesId, force = true) }
             if (eps.isEmpty()) continue
             val idx = eps.indexOfFirst { it.id == w.lastEpisodeId }
             val next = if (idx >= 0) eps.getOrNull(idx + 1) else null

@@ -24,6 +24,7 @@ import com.cinematv.app.data.repo.AppSettings
 import com.cinematv.app.data.repo.ProgressEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -70,6 +71,9 @@ data class PlayerUi(
     val exit: Boolean = false,             // close the player (long pause / not watching)
     val episodes: List<Video> = emptyList(),   // all episodes of the show (Episodes panel)
     val currentId: String = "",
+    val autoSkip: Boolean = false,         // this show skips its intros by itself (chosen per show)
+    val canAutoSkip: Boolean = false,      // a series (the choice is remembered per show)
+    val introSkippedAt: Long = 0L,         // when an intro was just skipped automatically (◀ undoes it)
 )
 
 class PlayerViewModel(initialId: String, private val initialStartMs: Long) : ViewModel() {
@@ -107,6 +111,12 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     private var lastSaved = 0L
     private var skippedRanges = HashSet<LongRange>()
     private var audioGroups: List<Tracks.Group> = emptyList()
+    /** Subtitle index → label of its track in the current video (every subtitle is attached at once). */
+    private var attachedSubs: Map<Int, String> = emptyMap()
+    private var lastAutoSkip: LongRange? = null
+    private var loadJob: Job? = null
+    /** Bumped by every [prepare]: a slower, older one (still fetching subtitles) then gives way. */
+    private var prepareGen = 0
 
     // "Still watching?" / sleep bookkeeping
     private var lastInteraction = System.currentTimeMillis()
@@ -141,6 +151,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             }
 
             override fun onTracksChanged(tracks: Tracks) {
+                applySubtitleChoice(tracks)
                 audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.length > 0 }
                 val labels = audioGroups.mapIndexed { i, g ->
                     val f = g.getTrackFormat(0)
@@ -181,7 +192,10 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         subtitleFallbackTried = false
         skippedRanges = HashSet()
         _ui.value = PlayerUi(loading = true, speed = _ui.value.speed, episodes = _ui.value.episodes, currentId = id)
-        viewModelScope.launch {
+        // Picking episodes quickly one after another: only the last one loads (an older, slower answer
+        // can never replace it).
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             runCatching {
                 settings = app.stores.currentSettings()
                 val video = repo.info(id)
@@ -198,6 +212,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 }
                 Triple(video, streams, episodes)
             }.onSuccess { (video, streams, eps) ->
+                if (!isActive) return@launch            // another episode was picked meanwhile
                 val ar = settings.preferArabicTitles
                 val idx = eps.indexOfFirst { it.id == id }
                 val next = if (idx >= 0) eps.getOrNull(idx + 1) else null
@@ -205,6 +220,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 val showTitle = seriesRoot?.title(ar)?.takeIf { isEpisode && it.isNotBlank() } ?: video.title(ar)
                 val subs = video.subtitles
                 val prefs = seriesRoot?.let { app.stores.showPrefs(it.id) }
+                lastAutoSkip = null
 
                 // Subtitles: this show's last choice, else Arabic by default.
                 var subIdx = if (!settings.subtitlesEnabled || subs.isEmpty()) -1
@@ -227,6 +243,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                     streams = streams, streamIndex = streamIdx,
                     subtitles = subs, subtitleIndex = subIdx, next = next, error = null,
                     episodes = eps, currentId = id,
+                    autoSkip = prefs?.autoSkipIntro == true, canAutoSkip = seriesRoot != null,
                 )
                 val saved = app.stores.progressFor(id)?.takeIf { it.isInProgress }?.positionMs
                 when {
@@ -235,6 +252,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                     else -> begin(saved ?: 0L)
                 }
             }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
                 _ui.value = _ui.value.copy(loading = false, error = it.message ?: "Couldn't load this video")
             }
         }
@@ -253,33 +271,77 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         startTicker()
     }
 
+    /**
+     * Loads the current file. Every subtitle of the video is attached at once (downloaded in
+     * parallel, cached), so switching subtitles later is instant: no reload, no buffering.
+     */
     private suspend fun prepare(positionMs: Long, playWhenReady: Boolean) {
+        val gen = ++prepareGen
         val s = _ui.value
         val stream = s.streams.getOrNull(s.streamIndex) ?: return
-        val sub = s.subtitles.getOrNull(s.subtitleIndex)
-        val subUri = sub?.let { localSubtitle(it) }
-        val builder = MediaItem.Builder().setUri(cleanUrl(stream.videoUrl.orEmpty()))
-        if (sub != null && subUri != null) {
-            builder.setSubtitleConfigurations(
-                listOf(
-                    MediaItem.SubtitleConfiguration.Builder(subUri)
-                        .setMimeType(mimeFor(sub.extension))
-                        .setLanguage("ar")
-                        .setLabel(sub.name)
-                        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED)
-                        .build()
-                )
-            )
+        val subs = s.subtitles
+        val local = kotlinx.coroutines.coroutineScope {
+            // the chosen one may take a while; the others never hold up the start for long (a slow one
+            // keeps downloading in the background and is ready next time)
+            subs.mapIndexed { i, sub ->
+                async { i to kotlinx.coroutines.withTimeoutOrNull(if (i == s.subtitleIndex) 10_000L else 3_000L) { localSubtitle(sub) } }
+            }.map { it.await() }
         }
+        if (gen != prepareGen) return           // a newer quality / subtitle choice took over meanwhile
+        val configs = ArrayList<MediaItem.SubtitleConfiguration>()
+        val attached = HashMap<Int, String>()
+        for ((i, uri) in local) {
+            val sub = subs[i]
+            // Files that downloaded fine are attached; one that didn't only if it's the one chosen (as
+            // before: if it then fails, the video carries on without subtitles).
+            if (uri == null || (uri.scheme != "file" && i != s.subtitleIndex)) continue
+            val label = "cinemana-sub-$i"
+            configs += MediaItem.SubtitleConfiguration.Builder(uri)
+                .setId(label)
+                .setMimeType(mimeFor(sub.extension))
+                .setLanguage(if (sub.isArabic) "ar" else "en")
+                .setLabel(label)
+                .build()
+            attached[i] = label
+        }
+        attachedSubs = attached
+        val builder = MediaItem.Builder().setUri(cleanUrl(stream.videoUrl.orEmpty()))
+        if (configs.isNotEmpty()) builder.setSubtitleConfigurations(configs)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, sub == null)
-            .setPreferredTextLanguage("ar")
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, s.subtitleIndex !in attached)
             .build()
         _cues.value = ""
         player.setMediaItem(builder.build(), positionMs)
         player.prepare()
         player.playWhenReady = playWhenReady
         _ui.value = _ui.value.copy(loading = false, wantPlay = playWhenReady)
+    }
+
+    /** Shows the chosen subtitle (or none) using the tracks already attached to the video. */
+    private fun applySubtitleChoice(tracks: Tracks = player.currentTracks): Boolean {
+        val index = _ui.value.subtitleIndex
+        val params = player.trackSelectionParameters.buildUpon()
+        if (index < 0) {
+            player.trackSelectionParameters = params.clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+            _cues.value = ""
+            return true
+        }
+        val label = attachedSubs[index] ?: return false
+        val text = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.length > 0 }
+        if (text.isEmpty()) return tracks.groups.isEmpty()   // tracks not known yet: applied when they arrive
+        val f = { g: Tracks.Group -> g.getTrackFormat(0) }
+        // by its label/id; else by position (attached files come after any built into the video, in order)
+        val group = text.firstOrNull { f(it).label == label || f(it).id?.endsWith(label) == true }
+            ?: attachedSubs.keys.sorted().indexOf(index).let { pos -> text.takeLast(attachedSubs.size).getOrNull(pos) }
+            ?: return false
+        if (group.isSelected && !player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)) return true
+        player.trackSelectionParameters = params
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
+            .build()
+        _cues.value = ""
+        return true
     }
 
     private fun mimeFor(ext: String) = when (ext.lowercase()) {
@@ -393,9 +455,12 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             app.appScope.launch { app.stores.saveShowPrefs(root) { it.copy(subtitle = label) } }
         }
         if (index == s.subtitleIndex) return
-        val pos = player.currentPosition
         _ui.value = s.copy(subtitleIndex = index)
-        viewModelScope.launch { prepare(pos, player.playWhenReady) }
+        // Already attached to the video: switch instantly. Otherwise (its file failed earlier) reload.
+        if (!applySubtitleChoice()) {
+            val pos = player.currentPosition
+            viewModelScope.launch { prepare(pos, player.playWhenReady) }
+        }
     }
 
     fun setSpeed(speed: Float) {
@@ -411,8 +476,22 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         _ui.value = _ui.value.copy(audioIndex = index)
     }
 
+    /** Skip this show's intros automatically (remembered for this show only). */
     fun setAutoSkip(on: Boolean) {
-        app.appScope.launch { app.stores.updateSettings { it.copy(autoSkipIntro = on) } }
+        val root = seriesRoot ?: return
+        _ui.value = _ui.value.copy(autoSkip = on)
+        val title = _ui.value.title
+        app.appScope.launch { app.stores.saveShowPrefs(root.id) { it.copy(autoSkipIntro = on, title = title) } }
+    }
+
+    /** ◀ right after an automatic skip: back to the start of the intro (it won't be skipped again). */
+    fun undoAutoSkip(): Boolean {
+        val r = lastAutoSkip ?: return false
+        if (System.currentTimeMillis() - _ui.value.introSkippedAt > 6_000) return false
+        lastAutoSkip = null
+        _ui.value = _ui.value.copy(introSkippedAt = 0L)
+        seekTo(r.first * 1000)
+        return true
     }
 
     fun playNext(auto: Boolean = false) {
@@ -466,9 +545,12 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             positionMs = _ui.value.scrubMs ?: pos, durationMs = dur,
             bufferedMs = player.bufferedPosition, skipRange = range,
         )
-        // Auto-skip intro (off by default; each range is skipped once, so seeking back into it works).
-        if (range != null && settings.autoSkipIntro && !scrubbing && player.isPlaying && range !in skippedRanges) {
+        // Auto-skip intro, only for shows where you turned it on (each range is skipped once, so
+        // seeking back into it works). A message says so, and ◀ undoes it.
+        if (range != null && _ui.value.autoSkip && !scrubbing && player.isPlaying && range !in skippedRanges) {
             skippedRanges += range
+            lastAutoSkip = range
+            _ui.value = _ui.value.copy(introSkippedAt = System.currentTimeMillis())
             seekTo((range.last + 1) * 1000)
         }
         if (dur > 0 && pos.toFloat() / dur >= 0.93f) {

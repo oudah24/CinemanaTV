@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
                             // One press of Back always means "back" (the toolkit otherwise spends the first
                             // press just clearing the highlight on TV remotes).
                             .onPreviewKeyEvent { e ->
+                                if (e.type == KeyEventType.KeyDown) com.cinematv.app.ui.components.KeyLog.record(e.nativeKeyEvent.keyCode)
                                 if (e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
                                     if (e.type == KeyEventType.KeyUp) onBackPressedDispatcher.onBackPressed()
                                     true

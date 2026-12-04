@@ -124,7 +124,7 @@ interface AccountApi {
     suspend fun refreshToken(
         @Header("Authorization") basic: String,
         @Field("refresh_token") refreshToken: String,
-        @Field("scope") scope: String,
+        @Field("scope") scope: String?,          // null = left out (the scope granted at sign-in)
         @Field("grant_type") grantType: String = "refresh_token",
     ): retrofit2.Response<TokenResponse>
 

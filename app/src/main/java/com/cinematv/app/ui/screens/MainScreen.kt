@@ -36,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRestorer
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
@@ -89,12 +91,13 @@ fun MainScreen(
     var askExit by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val rail = remember { RailController() }
-    // The same Back everywhere (pages handle their own first: close a panel, back to the top):
-    // content → side menu → Home → "Exit Cinemana?" → the app closes.
+    // Back (pages handle their own first: close a panel, back to the top, back to the keyboard…):
+    // an open side menu closes; another section goes to Home; Home asks "Exit Cinemana?"; Back again
+    // closes the app. Back never opens the side menu.
     androidx.activity.compose.BackHandler {
         when {
             askExit -> exitApp(ctx)
-            !rail.hasFocus && rail.focus() -> Unit
+            rail.isOpen -> rail.close()
             section != "home" -> section = "home"
             else -> askExit = true
         }
@@ -182,11 +185,16 @@ fun HomeSection(
             LaunchedEffect(Unit) { vm.refreshHistory() }
             val featured = remember(r.data) { r.data.firstOrNull { it.wide }?.items.orEmpty().distinctBy { it.id } }
             var featuredIndex by rememberSaveable { mutableIntStateOf(0) }
-            var hero by remember { mutableStateOf(featured.getOrNull(0) ?: r.data.firstOrNull()?.items?.firstOrNull()) }
+            // Performance: the banner's title and the collapse animation are read only by the parts that
+            // show them, so the rows below never redraw while you move around or the banner changes.
+            val heroState = remember { mutableStateOf(featured.getOrNull(0) ?: r.data.firstOrNull()?.items?.firstOrNull()) }
+            var hero by heroState
             // The banner follows the highlighted card only once you rest on it for a moment: moving fast
             // along a row no longer loads and cross-fades a big picture for every card you pass.
             var heroWanted by remember { mutableStateOf<Video?>(null) }
-            LaunchedEffect(heroWanted) { heroWanted?.let { delay(260); hero = it } }
+            LaunchedEffect(Unit) {
+                snapshotFlow { heroWanted }.collectLatest { w -> if (w != null) { delay(260); hero = w } }
+            }
             var collapsed by rememberSaveable { mutableStateOf(false) }
             var focusedRow by remember { mutableIntStateOf(-1) }
             val playFocus = remember { FocusRequester() }
@@ -211,8 +219,8 @@ fun HomeSection(
             val screenH = LocalConfiguration.current.screenHeightDp.dp
             val heroH = (screenH * 0.52f).coerceIn(240.dp, 420.dp)
             val compactH = 112.dp
-            val panelH by animateDpAsState(if (collapsed) compactH else heroH, tween(320), label = "heroH")
-            val backdropAlpha by animateFloatAsState(if (collapsed) 0.3f else 1f, tween(320), label = "backdrop")
+            val panelH = animateDpAsState(if (collapsed) compactH else heroH, tween(320), label = "heroH")
+            val backdropAlpha = animateFloatAsState(if (collapsed) 0.3f else 1f, tween(320), label = "backdrop")
 
             fun showFeatured(i: Int) {
                 if (featured.isEmpty()) return
@@ -225,7 +233,6 @@ fun HomeSection(
             // (unless Back is returning to a card: then that card gets the highlight)
             LaunchedEffect(Unit) {
                 if (!FocusRestore.pendingFor("home")) { delay(80); runCatching { playFocus.requestFocus() } }
-                delay(120); StartupGuard.done()
             }
 
             // carousel: auto-advance every 8s while the big hero is showing; any manual move restarts the timer
@@ -249,7 +256,7 @@ fun HomeSection(
             androidx.activity.compose.BackHandler(enabled = collapsed) { expandHero() }
 
             // (key, row) in the default order; the user's order and hidden rows (Settings → Home rows) apply on top.
-            val allRows = buildList<Pair<String, @Composable () -> Unit>> {
+            val allRows = remember(continueWatching, badges, history, because, r.data, progress, ar) { buildList<Pair<String, @Composable () -> Unit>> {
                 if (continueWatching.isNotEmpty()) add(homeRow(HOME_CONTINUE) {
                     ContinueRow(continueWatching, badges, onFocus = { e ->
                         // The banner shows the show's real details (series, rating, genres), not a bare title.
@@ -290,8 +297,8 @@ fun HomeSection(
                         )
                     })
                 }
-            }
-            val rowEntries = run {
+            } }
+            val rowEntries = remember(allRows, settings.homeHidden, settings.homeOrder) {
                 val visible = allRows.filter { it.first !in settings.homeHidden }
                 val ordered = settings.homeOrder.mapNotNull { k -> visible.firstOrNull { it.first == k } }
                 // unique keys even if two rows share a title, so each row keeps its own place
@@ -302,27 +309,36 @@ fun HomeSection(
                 }
             }
 
-            // What the banner's Play button does for the title shown: Resume / Play S1:E2 for a series.
-            val heroPlay: Pair<String, ProgressEntry?>? = remember(hero, progress) {
-                val h = hero ?: return@remember null
-                if (h.isSeries) {
-                    val e = progress.values.filter { it.seriesId == h.id && (it.isInProgress || it.upNext) }.maxByOrNull { it.updatedAt }
-                    when {
-                        e == null -> t("Play") to null
-                        e.upNext -> t("Play") + " \u2066S${e.season}:E${e.episode}\u2069" to e
-                        else -> t("Resume") + " \u2066S${e.season}:E${e.episode}\u2069" to e
-                    }
-                } else (if (progress[h.id]?.isInProgress == true) t("Resume") else t("Play")) to null
-            }
             Box(Modifier.fillMaxSize()) {
-                HeroBackdrop(hero, Modifier.graphicsLayer { alpha = backdropAlpha })
+                HeroBackdropOf(heroState, Modifier.graphicsLayer { alpha = backdropAlpha.value })
                 Column(Modifier.fillMaxSize()) {
-                    Box(Modifier.fillMaxWidth().height(panelH).clipToBounds()) {
+                    Box(
+                        Modifier.fillMaxWidth()
+                            // the height animates in the layout step only (no redraw of the page each frame)
+                            .layout { m, c ->
+                                val h = panelH.value.roundToPx()
+                                val p = m.measure(c.copy(minHeight = h, maxHeight = h))
+                                layout(p.width, h) { p.place(0, 0) }
+                            }
+                            .clipToBounds()
+                    ) {
                         AnimatedContent(
                             targetState = collapsed,
                             transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) },
                             label = "hero",
                         ) { isCollapsed ->
+                            // What the banner's Play button does for the title shown: Resume / Play S1:E2 for a series.
+                            val heroPlay: Pair<String, ProgressEntry?>? = remember(hero, progress) {
+                                val h = hero ?: return@remember null
+                                if (h.isSeries) {
+                                    val e = progress.values.filter { it.seriesId == h.id && (it.isInProgress || it.upNext) }.maxByOrNull { it.updatedAt }
+                                    when {
+                                        e == null -> t("Play") to null
+                                        e.upNext -> t("Play") + " \u2066S${e.season}:E${e.episode}\u2069" to e
+                                        else -> t("Resume") + " \u2066S${e.season}:E${e.episode}\u2069" to e
+                                    }
+                                } else (if (progress[h.id]?.isInProgress == true) t("Resume") else t("Play")) to null
+                            }
                             if (isCollapsed) CompactHeader(hero, ar, Modifier.height(compactH))
                             else HeroPanel(
                                 video = hero, ar = ar,
@@ -411,6 +427,10 @@ fun CompactHeader(video: Video?, ar: Boolean, modifier: Modifier = Modifier) {
         )
     }
 }
+
+/** Reads the banner's title itself, so changing it redraws only the backdrop. */
+@Composable
+private fun HeroBackdropOf(state: State<Video?>, modifier: Modifier) = HeroBackdrop(state.value, modifier)
 
 @Composable
 fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {

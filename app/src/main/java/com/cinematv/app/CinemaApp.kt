@@ -27,7 +27,7 @@ class CinemaApp : Application(), ImageLoaderFactory {
         instance = this
         stores = Stores(this)
         auth = AuthRepository(stores)
-        network = Network(stores) { auth.refresh() }
+        network = Network(stores) { failed -> auth.refresh(failed) }
         auth.network = network
         repo = CinemanaRepository(network, stores, auth, cacheDir)
         warmUp()

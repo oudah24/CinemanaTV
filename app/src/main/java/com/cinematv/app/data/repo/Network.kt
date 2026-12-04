@@ -34,7 +34,7 @@ data class OAuthClient(val id: String, val secret: String = "secret") {
         get() = "Basic " + android.util.Base64.encodeToString("$id:$secret".toByteArray(), android.util.Base64.NO_WRAP)
 }
 
-class Network(private val stores: Stores, private val refresher: suspend () -> Boolean) {
+class Network(private val stores: Stores, private val refresher: suspend (failedToken: String?) -> Boolean) {
 
     private val headers = Interceptor { chain ->
         val b = chain.request().newBuilder().header("User-Agent", Endpoints.USER_AGENT)
@@ -50,8 +50,9 @@ class Network(private val stores: Stores, private val refresher: suspend () -> B
     private val authenticator = Authenticator { _: Route?, response: Response ->
         if (!response.request.url.host.let { it.startsWith("cinemana.") || it.startsWith("recommend.") }) return@Authenticator null
         if (response.priorResponse != null) return@Authenticator null
-        val before = stores.cachedSession?.accessToken ?: return@Authenticator null
-        val ok = runBlocking { refresher() }
+        // the token this request actually went out with (another request may have refreshed since)
+        val before = response.request.header("authorization") ?: stores.cachedSession?.accessToken ?: return@Authenticator null
+        val ok = runBlocking { refresher(before) }
         val after = stores.cachedSession?.accessToken
         if (!ok || after == null || after == before) null
         else response.request.newBuilder().header("authorization", after).build()

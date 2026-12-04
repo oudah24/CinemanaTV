@@ -207,7 +207,7 @@ fun DetailsScreen(
                         var section = if (d.complete) 0 else 1
                         if (!d.complete) item(key = "skeleton") {
                             Row(Modifier.padding(start = Ui.Edge, top = 14.dp), horizontalArrangement = Arrangement.spacedBy(Ui.Gap)) {
-                                repeat(5) { Skeleton(Modifier.width(260.dp).aspectRatio(16f / 9f)) }
+                                repeat(5) { Skeleton(Modifier.width(Ui.Wide).aspectRatio(16f / 9f)) }
                             }
                         }
                         if (d.episodes.isNotEmpty()) { val idx = section++; item(key = "episodes") {
@@ -232,6 +232,8 @@ fun DetailsScreen(
                                     SectionLabel(t("Episodes"))
                                 }
                                 val eps = remember(d.episodes, season) { d.episodes.filter { it.seasonNo == season }.distinctBy { it.id } }
+                                // Cinemana often gives every episode the show's own picture: numbered tiles read better.
+                                val ownPictures = remember(d.episodes) { episodesHavePictures(d.episodes) }
                                 val startIndex = eps.indexOfFirst { it.id == target.id }.coerceAtLeast(0)
                                 val rowState = rememberLazyListState(initialFirstVisibleItemIndex = startIndex)
                                 // once we know which episode is next, bring it into view
@@ -256,6 +258,7 @@ fun DetailsScreen(
                                         val epTitle = ep.title(ar).takeIf { t -> t != v.title(ar) }.orEmpty()
                                         val inProgress = p?.isInProgress == true
                                         WideCard(
+                                            art = if (ownPictures) null else ({ EpisodeTile(ep.episodeNo, dimmed = watched, big = true) }),
                                             title = ("\u2066E${ep.episodeNo}\u2069  $epTitle").trim(),
                                             // watched shows once: the ✓ badge and a full bar (no third "Watched" line)
                                             subtitle = when {
@@ -344,7 +347,7 @@ private fun DetailsSkeleton() {
         }
         Spacer(Modifier.height(40.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            repeat(5) { Skeleton(Modifier.width(260.dp).aspectRatio(16f / 9f)) }
+            repeat(5) { Skeleton(Modifier.width(Ui.Wide).aspectRatio(16f / 9f)) }
         }
     }
 }

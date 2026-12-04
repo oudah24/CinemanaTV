@@ -37,14 +37,16 @@ import com.cinematv.app.ui.t
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.Ui
 
-// Compact 8-column grids. Digits sit in their own row that is always visible (no page switching).
+// English: 8 columns, a–z plus a few symbols used in titles.
 private val EN_KEYS = listOf("abcdefgh", "ijklmnop", "qrstuvwx", "yz-'&:.!").map { row -> row.map { it.toString() } }
+// Arabic: 7 columns read right to left, the 28 letters in alphabetical order, then the extra forms
+// together on one row (no symbols: Arabic titles practically never need them).
 private val AR_KEYS = listOf(
-    listOf("ا", "ب", "ت", "ث", "ج", "ح", "خ", "د"),
-    listOf("ذ", "ر", "ز", "س", "ش", "ص", "ض", "ط"),
-    listOf("ظ", "ع", "غ", "ف", "ق", "ك", "ل", "م"),
-    listOf("ن", "ه", "و", "ي", "ة", "ى", "أ", "إ"),
-    listOf("آ", "ء", "ؤ", "ئ", "-", ":", "'", "&"),
+    listOf("ا", "ب", "ت", "ث", "ج", "ح", "خ"),
+    listOf("د", "ذ", "ر", "ز", "س", "ش", "ص"),
+    listOf("ض", "ط", "ظ", "ع", "غ", "ف", "ق"),
+    listOf("ك", "ل", "م", "ن", "ه", "و", "ي"),
+    listOf("ة", "ى", "ء", "أ", "إ", "ؤ", "ئ"),
 )
 private val DIGITS = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
 private const val COLS = 8
@@ -54,8 +56,9 @@ private const val COLS = 8
  * highlighted key. "ع / EN" switches Arabic / English, ⌨ opens the TV's own keyboard (voice typing),
  * holding OK on ⌫ clears everything.
  *
- * Each row wraps around on the side away from the results: in English, Left on the first key jumps
- * to the last one (Right on the last key moves on to the results); in Arabic the other way round.
+ * Letter rows wrap around both ways (◀ on the first key → the last one, ▶ on the last → the first).
+ * The digits row, the bottom row and the suggestions lead on to the results; ▶ (◀ in Arabic) from
+ * the digits row goes straight to the All / Movies / Series tabs.
  */
 @Composable
 fun SearchKeyboard(
@@ -68,36 +71,39 @@ fun SearchKeyboard(
     firstKey: FocusRequester,
     systemKey: FocusRequester,
     resultsOnLeft: Boolean,
+    tabs: FocusRequester? = null,
     key: Dp = 34.dp,
 ) {
     val gap = 4.dp
     val total = key * COLS + gap * (COLS - 1)
-    // Letters are laid out left→right in both languages, so the grid never flips under you.
+    // The grid itself never flips with the app's language: Arabic rows run right to left inside it.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Column(
-            Modifier.background(C.Surface.copy(alpha = 0.55f), Ui.ShapeL).padding(10.dp),
+            Modifier.width(total + 20.dp).background(C.Surface.copy(alpha = 0.55f), Ui.ShapeL).padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(gap),
         ) {
             val rows = if (arabic) AR_KEYS else EN_KEYS
+            val cols = if (arabic) 7 else COLS
+            val letter = (total - gap * (cols - 1)) / cols
             rows.forEachIndexed { r, row ->
-                WrapRow(row.size, resultsOnLeft, top = r == 0) { c, wrap ->
+                KeyRow(row.size, wrap = true, rtl = arabic, top = r == 0) { c, m ->
                     KeyCap(
-                        row[c], Modifier.size(key).then(wrap).then(if (r == 0 && c == 0) Modifier.focusRequester(firstKey) else Modifier),
+                        row[c], Modifier.width(letter).height(key).then(m).then(if (r == 0 && c == 0) Modifier.focusRequester(firstKey) else Modifier),
                         big = arabic,
                     ) { onType(row[c]) }
                 }
             }
             val w = (total - gap * (DIGITS.size - 1)) / DIGITS.size
-            WrapRow(DIGITS.size, resultsOnLeft) { c, wrap ->
-                KeyCap(DIGITS[c], Modifier.width(w).height(key).then(wrap)) { onType(DIGITS[c]) }
+            KeyRow(DIGITS.size, wrap = false, exitToResults = tabs, resultsOnLeft = resultsOnLeft) { c, m ->
+                KeyCap(DIGITS[c], Modifier.width(w).height(key).then(m)) { onType(DIGITS[c]) }
             }
-            WrapRow(5, resultsOnLeft) { c, wrap ->
+            KeyRow(5, wrap = false) { c, m ->
                 when (c) {
-                    0 -> KeyCap(if (arabic) "EN" else "ع", Modifier.size(key).then(wrap), accent = true) { onToggleLanguage() }
-                    1 -> KeyCap(null, Modifier.size(key).then(wrap).focusRequester(systemKey), icon = Icons.Default.Keyboard, description = t("System keyboard")) { onSystemKeyboard() }
-                    2 -> KeyCap(null, Modifier.width(key * 2 + gap).height(key).then(wrap), icon = Icons.Default.SpaceBar, description = t("Space")) { onType(" ") }
+                    0 -> KeyCap(if (arabic) "EN" else "ع", Modifier.size(key).then(m), accent = true) { onToggleLanguage() }
+                    1 -> KeyCap(null, Modifier.size(key).then(m).focusRequester(systemKey), icon = Icons.Default.Keyboard, description = t("System keyboard")) { onSystemKeyboard() }
+                    2 -> KeyCap(null, Modifier.width(key * 2 + gap).height(key).then(m), icon = Icons.Default.SpaceBar, description = t("Space")) { onType(" ") }
                     3 -> KeyCap(
-                        null, Modifier.width(key * 2 + gap).height(key).then(wrap)
+                        null, Modifier.width(key * 2 + gap).height(key).then(m)
                             // holding OK on delete clears the whole search
                             .onPreviewKeyEvent { e ->
                                 if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 4 &&
@@ -107,29 +113,47 @@ fun SearchKeyboard(
                             },
                         icon = Icons.AutoMirrored.Filled.Backspace, description = t("Delete"),
                     ) { onBackspace() }
-                    else -> KeyCap(t("Clear"), Modifier.width(key * 2 + gap).height(key).then(wrap)) { onClear() }
+                    else -> KeyCap(t("Clear"), Modifier.width(key * 2 + gap).height(key).then(m)) { onClear() }
                 }
             }
         }
     }
 }
 
-/** One keyboard row whose end keys wrap around (see [SearchKeyboard]). Nothing above the top row. */
+/**
+ * One keyboard row. [wrap]: the two end keys lead to each other. [rtl]: the keys run right to left
+ * (Arabic letters). [exitToResults]: the end key on the results side goes straight there.
+ */
 @Composable
-private fun WrapRow(count: Int, resultsOnLeft: Boolean, top: Boolean = false, content: @Composable (Int, Modifier) -> Unit) {
-    val first = remember { FocusRequester() }
-    val last = remember { FocusRequester() }
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        for (c in 0 until count) {
-            var m: Modifier = Modifier
-            if (c == 0) m = m.focusRequester(first)
-            if (c == count - 1) m = m.focusRequester(last)
-            m = m.focusProperties {
-                if (top) up = FocusRequester.Cancel
-                if (c == 0 && !resultsOnLeft) left = last
-                if (c == count - 1 && resultsOnLeft) right = first
+private fun KeyRow(
+    count: Int,
+    wrap: Boolean,
+    rtl: Boolean = false,
+    top: Boolean = false,
+    exitToResults: FocusRequester? = null,
+    resultsOnLeft: Boolean = false,
+    content: @Composable (Int, Modifier) -> Unit,
+) {
+    val leftmost = remember { FocusRequester() }
+    val rightmost = remember { FocusRequester() }
+    // index of the key drawn at each end
+    val leftIndex = if (rtl) count - 1 else 0
+    val rightIndex = if (rtl) 0 else count - 1
+    CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (c in 0 until count) {
+                var m: Modifier = Modifier
+                if (c == leftIndex) m = m.focusRequester(leftmost)
+                if (c == rightIndex) m = m.focusRequester(rightmost)
+                m = m.focusProperties {
+                    if (top) up = FocusRequester.Cancel
+                    if (wrap && c == leftIndex) left = rightmost
+                    if (wrap && c == rightIndex) right = leftmost
+                    if (exitToResults != null && !resultsOnLeft && c == rightIndex) right = exitToResults
+                    if (exitToResults != null && resultsOnLeft && c == leftIndex) left = exitToResults
+                }
+                content(c, m)
             }
-            content(c, m)
         }
     }
 }

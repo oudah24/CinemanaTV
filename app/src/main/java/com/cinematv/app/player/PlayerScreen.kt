@@ -103,6 +103,14 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
 
     val rootFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
+    // buttons that open panels: the highlight returns to them when the panel closes
+    val subsFocus = remember { FocusRequester() }
+    val qualityFocus = remember { FocusRequester() }
+    val moreFocus = remember { FocusRequester() }
+    val episodesFocus = remember { FocusRequester() }
+    var focusedControl by remember { mutableStateOf<String?>(null) }
+    var returnTo by remember { mutableStateOf<String?>(null) }
+    var anyFocus by remember { mutableStateOf(false) }
     val skipFocus = remember { FocusRequester() }
     val nextFocus = remember { FocusRequester() }
 
@@ -116,7 +124,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
     val remainingMs = (ui.durationMs - ui.positionMs).coerceAtLeast(0)
     val showNext = ui.next != null && ui.durationMs > 0 && (remainingMs <= 25_000 || ui.ended) && !ui.loading && !dialog
     val showSkip = ui.skipRange != null && menu == null && !showNext && ui.error == null && !ui.loading && !dialog &&
-        !settings.autoSkipIntro
+        !ui.autoSkip
 
     LaunchedEffect(ui.exit) { if (ui.exit) exit() }
 
@@ -131,11 +139,31 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
         if (controls && ui.isPlaying && menu == null) { delay(5_000); controls = false }
     }
 
-    // ---- focus: only moved when the controls open / a menu closes, never while you are using them ----
+    // ---- focus: only moved when the controls open / a panel closes, never while you are using them ----
+    // After a panel, the highlight goes back to the button that opened it (Subtitles, Quality…); it
+    // keeps trying while the video reloads (new subtitles / quality), so the controls always respond.
     LaunchedEffect(controls, menu, ui.loading, ui.error) {
         if (menu != null || !controls || ui.loading || dialog) return@LaunchedEffect
-        delay(50)
+        val key = returnTo ?: "play"
+        val target = when (key) { "subs" -> subsFocus; "quality" -> qualityFocus; "more" -> moreFocus; "episodes" -> episodesFocus; else -> playFocus }
+        repeat(25) { i ->
+            delay(if (i == 0) 50 else 80)
+            runCatching { target.requestFocus() }
+            delay(16)
+            if (focusedControl == key) { returnTo = null; return@LaunchedEffect }
+        }
+        returnTo = null
         runCatching { playFocus.requestFocus() }.onFailure { runCatching { rootFocus.requestFocus() } }
+    }
+    // Safety net: if the highlight is ever lost (a panel vanished under it), give it back.
+    LaunchedEffect(anyFocus) {
+        if (anyFocus) return@LaunchedEffect
+        delay(200)
+        if (!anyFocus) runCatching { if (controls && menu == null && !dialog) playFocus.requestFocus() else rootFocus.requestFocus() }
+    }
+    // An intro was skipped automatically: say so (◀ within a few seconds undoes it).
+    LaunchedEffect(ui.introSkippedAt) {
+        if (ui.introSkippedAt > 0) com.cinematv.app.ui.components.Toaster.show(t("Intro skipped · press ◀ to undo"), 5_000)
     }
     // With the controls hidden, Skip intro / Next episode take focus so OK presses them.
     LaunchedEffect(controls, showSkip, showNext, menu, dialog) {
@@ -184,6 +212,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                 if (e.type == KeyEventType.KeyDown) vm.interaction()
                 false
             }
+            .onFocusChanged { anyFocus = it.hasFocus }
             .focusRequester(rootFocus)
             .focusable()
             .onKeyEvent { e ->
@@ -202,7 +231,10 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                             if (repeat == 0) { vm.pause(); flash = false to System.currentTimeMillis(); poke() }
                             swallowUp = code; true
                         }
-                        AndroidKeyEvent.KEYCODE_DPAD_LEFT -> { vm.seekBy(-seekStep(repeat)); seekFlash = -1 to System.currentTimeMillis(); peekUntil = System.currentTimeMillis() + 2500; true }
+                        AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
+                            if (repeat == 0 && vm.undoAutoSkip()) { com.cinematv.app.ui.components.Toaster.hide(); return@onKeyEvent true }
+                            vm.seekBy(-seekStep(repeat)); seekFlash = -1 to System.currentTimeMillis(); peekUntil = System.currentTimeMillis() + 2500; true
+                        }
                         AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> { vm.seekBy(seekStep(repeat)); seekFlash = 1 to System.currentTimeMillis(); peekUntil = System.currentTimeMillis() + 2500; true }
                         AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN -> { poke(); swallowUp = code; true }
                         else -> false
@@ -219,6 +251,8 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                     isFocusable = false
                     descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
+                    // changing quality / reloading keeps the last picture on screen instead of going black
+                    setKeepContentOnPlayerReset(true)
                     player = vm.player
                 }
             },
@@ -304,10 +338,19 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                         // settings on the left (lined up with the start of the timeline)
                         Row(Modifier.align(Alignment.TopStart), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (ui.subtitles.isNotEmpty())
-                                ControlButton(if (ui.subtitleIndex >= 0) Icons.Default.ClosedCaption else Icons.Default.ClosedCaptionDisabled, t("Subtitles")) { menu = Menu.SUBTITLES }
+                                ControlButton(
+                                    if (ui.subtitleIndex >= 0) Icons.Default.ClosedCaption else Icons.Default.ClosedCaptionDisabled, t("Subtitles"),
+                                    Modifier.focusRequester(subsFocus).onFocusChanged { if (it.isFocused) focusedControl = "subs" },
+                                ) { returnTo = "subs"; menu = Menu.SUBTITLES }
                             if (ui.streams.size > 1)
-                                ControlButton(Icons.Default.HighQuality, t("Quality") + " · ${ui.streams.getOrNull(ui.streamIndex)?.label.orEmpty()}") { menu = Menu.QUALITY }
-                            ControlButton(Icons.Default.Tune, t("More")) { menu = Menu.MORE }
+                                ControlButton(
+                                    Icons.Default.HighQuality, t("Quality") + " · ${ui.streams.getOrNull(ui.streamIndex)?.label.orEmpty()}",
+                                    Modifier.focusRequester(qualityFocus).onFocusChanged { if (it.isFocused) focusedControl = "quality" },
+                                ) { returnTo = "quality"; menu = Menu.QUALITY }
+                            ControlButton(
+                                Icons.Default.Tune, t("More"),
+                                Modifier.focusRequester(moreFocus).onFocusChanged { if (it.isFocused) focusedControl = "more" },
+                            ) { returnTo = "more"; menu = Menu.MORE }
                         }
                         // playback in the middle
                         Row(Modifier.align(Alignment.TopCenter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -315,7 +358,8 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                             // The icon shows what you asked for; a ring around it while it loads after Play.
                             ControlButton(
                                 if (ui.wantPlay) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                if (ui.wantPlay) t("Pause") else t("Play"), Modifier.focusRequester(playFocus),
+                                if (ui.wantPlay) t("Pause") else t("Play"),
+                                Modifier.focusRequester(playFocus).onFocusChanged { if (it.isFocused) focusedControl = "play" },
                                 busy = (ui.wantPlay && !ui.isPlaying && !ui.ended) || ui.buffering, big = true,
                             ) { toggle(); lastPoke = System.currentTimeMillis() }
                             ControlButton(Icons.Default.Forward10, t("Forward 10s")) { vm.seekBy(10_000); lastPoke = System.currentTimeMillis() }
@@ -323,7 +367,10 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                         // what to watch next on the right (lined up with the end of the timeline)
                         Row(Modifier.align(Alignment.TopEnd), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (ui.episodes.size > 1)
-                                ControlButton(Icons.Default.VideoLibrary, t("Episodes")) { menu = Menu.EPISODES }
+                                ControlButton(
+                                    Icons.Default.VideoLibrary, t("Episodes"),
+                                    Modifier.focusRequester(episodesFocus).onFocusChanged { if (it.isFocused) focusedControl = "episodes" },
+                                ) { returnTo = "episodes"; menu = Menu.EPISODES }
                             if (ui.next != null)
                                 ControlButton(Icons.Default.SkipNext, t("Next episode")) { vm.playNext() }
                         }
@@ -406,18 +453,23 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                     LaunchedEffect(Unit) { delay(60); runCatching { first.requestFocus() } }
                     val hasAudio = ui.audioTracks.isNotEmpty()
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val skipRow = ui.canAutoSkip
                         OptionRow(
-                            t("Speed"), Modifier.focusRequester(first).focusProperties { up = FocusRequester.Cancel; left = FocusRequester.Cancel; right = FocusRequester.Cancel },
+                            t("Speed"), Modifier.focusRequester(first).focusProperties {
+                                up = FocusRequester.Cancel; left = FocusRequester.Cancel; right = FocusRequester.Cancel
+                                if (!hasAudio && !skipRow) down = FocusRequester.Cancel
+                            },
                             value = speedLabel(ui.speed), chevron = true, icon = Icons.Default.Speed, background = Color.Transparent,
                         ) { menu = Menu.SPEED }
                         if (hasAudio) OptionRow(
-                            t("Audio"), Modifier.focusProperties { left = FocusRequester.Cancel; right = FocusRequester.Cancel },
+                            t("Audio"), Modifier.focusProperties { left = FocusRequester.Cancel; right = FocusRequester.Cancel; if (!skipRow) down = FocusRequester.Cancel },
                             value = ui.audioTracks.getOrNull(ui.audioIndex).orEmpty(), chevron = true, icon = Icons.Default.Audiotrack, background = Color.Transparent,
                         ) { menu = Menu.AUDIO }
-                        OptionRow(
-                            t("Skip intros automatically"), Modifier.focusProperties { down = FocusRequester.Cancel; left = FocusRequester.Cancel; right = FocusRequester.Cancel },
-                            switch = settings.autoSkipIntro, icon = Icons.Default.FastForward, background = Color.Transparent,
-                        ) { vm.setAutoSkip(!settings.autoSkipIntro) }   // stays open so you see it flip
+                        // Chosen per show: it never quietly applies to everything you watch.
+                        if (skipRow) OptionRow(
+                            t("Skip this show's intros"), Modifier.focusProperties { down = FocusRequester.Cancel; left = FocusRequester.Cancel; right = FocusRequester.Cancel },
+                            sub = ui.title, switch = ui.autoSkip, icon = Icons.Default.FastForward, background = Color.Transparent,
+                        ) { vm.setAutoSkip(!ui.autoSkip) }   // stays open so you see it flip
                     }
                 }
                 Menu.SPEED -> SidePanel(t("Speed")) {
@@ -692,7 +744,7 @@ private fun EpisodesPanel(
         runCatching { app.repo.watchedEpisodeIds(showId, showTitle, episodes, progress, server) }.getOrDefault(emptySet())
     }
     // Cinemana often gives every episode the show's picture: then a clean numbered tile reads better.
-    val ownPictures = remember(episodes) { episodes.mapNotNull { it.thumb }.distinct().size > 1 }
+    val ownPictures = remember(episodes) { episodesHavePictures(episodes) }
     // Most episodes just carry the show's name; that name is never repeated on each row.
     val commonTitle = remember(episodes, ar) { episodes.groupingBy { it.title(ar) }.eachCount().maxByOrNull { it.value }?.key }
     val start = list.indexOfFirst { it.id == currentId }.let { if (it >= 0) it else list.indexOfFirst { e -> e.id !in watched }.coerceAtLeast(0) }
@@ -755,13 +807,11 @@ private fun EpisodesPanel(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(Modifier.width(112.dp).aspectRatio(16f / 9f).clip(Ui.ShapeS).background(Palette.Surface), contentAlignment = Alignment.Center) {
-                            if (ownPictures) coil.compose.AsyncImage(ep.thumb ?: ep.poster, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                            else Box(
-                                Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Palette.SurfaceHi, Palette.Surface))),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text("\u2066${ep.episodeNo}\u2069", color = if (done) Palette.TextDim else Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
+                            // a picture that fails falls back to the numbered tile instead of an empty box
+                            if (ownPictures) com.cinematv.app.ui.components.FallbackImage(listOf(ep.thumb, ep.poster), null, Modifier.fillMaxSize()) {
+                                EpisodeTile(ep.episodeNo, dimmed = done)
                             }
+                            else EpisodeTile(ep.episodeNo, dimmed = done)
                             if (playing) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
                                 Icon(Icons.Default.GraphicEq, null, tint = Color.White, modifier = Modifier.size(24.dp))
                             }

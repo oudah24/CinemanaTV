@@ -56,31 +56,48 @@ class AuthRepository(private val stores: Stores) {
     }
 
     // ------------------------------------------------------------ tokens
-    /** Called by the OkHttp authenticator and before requests when the token is close to expiry. */
-    suspend fun refresh(): Boolean {
-        return mutex.withLock { refreshLocked() }
+    /**
+     * Called by the OkHttp authenticator and before requests when the token is close to expiry.
+     * [failedToken] is the token a request was refused with: when several requests fail at once,
+     * only the first refreshes and the rest reuse its new token.
+     */
+    suspend fun refresh(failedToken: String? = null): Boolean {
+        return mutex.withLock {
+            val now = stores.cachedSession
+            if (failedToken != null && now != null && now.accessToken != failedToken && !now.isExpired) true
+            else refreshLocked()
+        }
     }
 
     private suspend fun refreshLocked(): Boolean {
         val s = stores.cachedSession ?: return false
         if (s.refreshToken.isBlank()) return false
         val client = OAuthClient(s.clientId)
-        val resp = runCatching {
-            network.account.refreshToken(client.basic, s.refreshToken, Endpoints.SCOPE)
-        }.getOrNull() ?: return false
-        val body = resp.body()
-        return if (resp.isSuccessful && body?.accessToken != null) {
-            persist(body, fallbackName = s.displayName, keepUserId = s.userId, clientId = s.clientId)
-            true
-        } else {
-            if (resp.code() == 400 || resp.code() == 401) stores.saveSession(null) // refresh token revoked
-            false
+        // Sign-in may have succeeded with a narrower scope than the default one, and asking for more
+        // than was granted is refused ("invalid_scope"), so the second try leaves the scope out.
+        var lastCode = 0
+        for (scope in listOf(Endpoints.SCOPE, null)) {
+            val resp = runCatching {
+                network.account.refreshToken(client.basic, s.refreshToken, scope)
+            }.getOrNull() ?: return false            // no connection: keep the session, try again later
+            val body = resp.body()
+            if (resp.isSuccessful && body?.accessToken != null) {
+                persist(body, fallbackName = s.displayName, keepUserId = s.userId, clientId = s.clientId)
+                return true
+            }
+            lastCode = resp.code()
+            val error = runCatching {
+                Gson().fromJson(resp.errorBody()?.string().orEmpty(), TokenResponse::class.java)?.error
+            }.getOrNull()
+            if (error == "invalid_grant") break      // the refresh token itself was revoked
         }
+        if (lastCode == 400 || lastCode == 401) stores.saveSession(null)
+        return false
     }
 
     suspend fun ensureFresh() {
         val s = stores.cachedSession ?: return
-        if (s.isExpired) refresh()
+        if (s.isExpired) refresh(failedToken = s.accessToken)
     }
 
     suspend fun logout() {

@@ -170,11 +170,14 @@ fun SkeletonGrid(rows: Int = 2) {
 }
 
 /**
- * True for the first moments after launch, until Home has put the highlight on Play: the side menu
- * ignores the highlight meanwhile, so it doesn't flash open and shut at startup.
+ * The last remote key pressed (recorded by the main screen before anything handles it). Lets the
+ * side menu tell "you pressed ◀ into it" apart from the highlight landing there by accident.
  */
-object StartupGuard {
-    var active by mutableStateOf(true)
+object KeyLog {
+    @Volatile var lastCode = 0
         private set
-    fun done() { active = false }
+    @Volatile var at = 0L
+        private set
+    fun record(code: Int) { lastCode = code; at = System.currentTimeMillis() }
+    fun recent(code: Int, withinMs: Long = 700): Boolean = lastCode == code && System.currentTimeMillis() - at < withinMs
 }

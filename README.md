@@ -13,6 +13,18 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
   **Skip intro** (uses Cinemana's own intro timings), **Next episode** countdown + autoplay, media-remote keys.
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.7
+- Search: All / Movies / Series tabs above the results (with counts, instant), search-engine style completions with your own recent searches first (the completed part in bold), Arabic keyboard in alphabetical order read right to left with the extra letter forms on their own row, every letter row wraps both ways, ▶ from the digits row goes to the tabs.
+- Side menu opens only when you press ◀ into it (▶ in Arabic); a highlight that lands there by accident is handed back to the page. Back never opens it: Home rows → banner → "Exit Cinemana?"; other pages: panel → top → Home.
+- My List / Favourites: one live copy shared by every screen (`listFlow` / `setInList`), so adding or removing shows everywhere at once and is undone if Cinemana refuses; a removed card hands the highlight to its neighbour; quick options always offer the right action.
+- Player: every subtitle is attached up front, so switching is instant; quality changes keep the last picture on screen; the highlight returns to the button that opened a panel (with retries while the video reloads) and is rescued if lost; only the last episode picked loads.
+- Auto-skip intro is chosen per show (More → "Skip this show's intros"), with "Intro skipped · press ◀ to undo"; Settings → Playback lists those shows.
+- Sort / Genre / History filters keep the grid on screen while the new list loads, then jump to the top; the highlight returns to the button.
+- Posters: when every picture of a card fails, the title's own page is asked for another; numbered tiles on the show page when episodes share the show's picture.
+- Sign-in: token refresh retries without a scope (sessions that signed in with a narrower scope are no longer signed out after an hour), only one refresh when several requests fail together.
+- Updates: the dialog shows the release notes, downloads to a temporary file (a broken download is never installed), Back cancels a download, Install continues by itself after allowing "unknown apps", and "Check for updates" says when GitHub can't be reached.
+- Performance: saved values are read once and shared (a progress save no longer re-parses everything), Home's banner and collapse animation no longer redraw the rows, episode lists refresh after 20 minutes.
+
 ## New in 1.6
 - One watched rule (`WatchedRule`): this TV's own record decides (finished = watched, anything less = not), the Cinemana history only for episodes never played here. The history log is sent only after ~2 minutes of real playback. The Episodes panel loads the same history as the show page.
 - Focus: every row remembers its last card and starts at the first card on the first visit (`focusRestorer`); the show page's episode row starts at the episode Play points at.

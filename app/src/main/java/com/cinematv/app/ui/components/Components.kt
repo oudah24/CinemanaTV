@@ -85,9 +85,9 @@ fun Modifier.tvFocusable(
                 val code = e.nativeKeyEvent.keyCode
                 val ok = code == android.view.KeyEvent.KEYCODE_DPAD_CENTER || code == android.view.KeyEvent.KEYCODE_ENTER
                 when {
-                    e.type == KeyEventType.KeyDown && code == android.view.KeyEvent.KEYCODE_MENU -> { PanelFocus.opener = self; onMenu(); true }
+                    e.type == KeyEventType.KeyDown && code == android.view.KeyEvent.KEYCODE_MENU -> { PanelFocus.set(self) { focused }; onMenu(); true }
                     e.type == KeyEventType.KeyDown && ok && e.nativeKeyEvent.repeatCount == 0 -> { longFired = false; false }
-                    e.type == KeyEventType.KeyDown && ok && e.nativeKeyEvent.repeatCount == 3 -> { longFired = true; QuickOptions.holdingOk = true; PanelFocus.opener = self; onMenu(); true }
+                    e.type == KeyEventType.KeyDown && ok && e.nativeKeyEvent.repeatCount == 3 -> { longFired = true; QuickOptions.holdingOk = true; PanelFocus.set(self) { focused }; onMenu(); true }
                     e.type == KeyEventType.KeyDown && ok && longFired -> true
                     e.type == KeyEventType.KeyUp && ok && longFired -> { longFired = false; true }
                     else -> false
@@ -128,7 +128,7 @@ fun PosterCard(
             // medium → full → small version; the title card only if Cinemana has no working image at all
             FallbackImage(
                 listOf(video.imgMediumThumbObjUrl, video.imgObjUrl, video.imgThumbObjUrl),
-                video.title(preferArabic), Modifier.fillMaxSize(),
+                video.title(preferArabic), Modifier.fillMaxSize(), moreFor = video.showId.takeIf { it.isNotBlank() },
             ) { TitleArt(video.title(preferArabic)) }
             video.stars?.toDoubleOrNull()?.takeIf { it > 0 }?.let { stars ->
                 CardBadge("★ ${"%.1f".format(stars)}", Modifier.align(Alignment.TopEnd).padding(8.dp), light = false, color = C.Gold)
@@ -160,6 +160,8 @@ fun WideCard(
     onFocus: () -> Unit = {},
     onMenu: (() -> Unit)? = null,
     fallbackImages: List<String?> = emptyList(),
+    moreFor: String? = null,
+    art: (@Composable () -> Unit)? = null,     // drawn instead of a picture (numbered episode tiles)
     onClick: () -> Unit,
 ) {
     Column(modifier.width(Ui.Wide)) {
@@ -171,7 +173,7 @@ fun WideCard(
                 .tvFocusable(onFocus = onFocus, onMenu = onMenu, onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() })
                 .background(C.Surface)
         ) {
-            FallbackImage(listOf(image) + fallbackImages, title, Modifier.fillMaxSize()) { TitleArt(title) }
+            if (art != null) art() else FallbackImage(listOf(image) + fallbackImages, title, Modifier.fillMaxSize(), moreFor = moreFor) { TitleArt(title) }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))))
             if (badge != null) CardBadge(badge, Modifier.align(Alignment.TopStart).padding(10.dp))
             if (progress > 0f && progress < 0.999f) {
@@ -201,11 +203,24 @@ object BrokenImages {
  * (Cinemana sometimes lists a medium image that doesn't exist). [fallback] only if none work.
  */
 @Composable
-fun FallbackImage(urls: List<String?>, contentDescription: String?, modifier: Modifier, fallback: @Composable () -> Unit) {
-    val list = remember(urls) { urls.mapNotNull { it?.takeIf { u -> u.isNotBlank() } }.distinct() }
+fun FallbackImage(
+    urls: List<String?>,
+    contentDescription: String?,
+    modifier: Modifier,
+    moreFor: String? = null,          // title id: when every picture fails, ask its details for more
+    fallback: @Composable () -> Unit,
+) {
+    var extra by remember(urls, moreFor) { mutableStateOf(moreFor?.let { MorePictures.known(it) }.orEmpty()) }
+    val list = remember(urls, extra) { (urls.mapNotNull { it?.takeIf { u -> u.isNotBlank() } } + extra).distinct() }
     fun firstFrom(i: Int): Int { var k = i; while (k < list.size && list[k] in BrokenImages.urls) k++; return k }
     var index by remember(list) { mutableIntStateOf(firstFrom(0)) }
-    if (index >= list.size) { fallback(); return }
+    if (index >= list.size) {
+        if (moreFor != null) LaunchedEffect(moreFor) {
+            val found = MorePictures.lookUp(moreFor)
+            if (found.any { it !in list }) extra = found
+        }
+        fallback(); return
+    }
     val url = list[index]
     AsyncImage(
         model = url, contentDescription = contentDescription, contentScale = ContentScale.Crop,
@@ -213,6 +228,31 @@ fun FallbackImage(urls: List<String?>, contentDescription: String?, modifier: Mo
         modifier = modifier,
     )
 }
+
+/** Pictures found on a title's own page for cards whose pictures don't work (asked once per title). */
+object MorePictures {
+    private val found = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+    fun known(id: String): List<String>? = found[id]
+    suspend fun lookUp(id: String): List<String> =
+        found[id] ?: com.cinematv.app.CinemaApp.instance.repo.picturesOf(id).also { found[id] = it }
+}
+
+/** Numbered tile for an episode that has no picture of its own (Cinemana often repeats the show's). */
+@Composable
+fun EpisodeTile(number: Int, modifier: Modifier = Modifier, dimmed: Boolean = false, big: Boolean = false) {
+    Box(
+        modifier.fillMaxSize().background(Brush.linearGradient(listOf(C.SurfaceHi, C.Surface))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "\u2066${number}\u2069", color = if (dimmed) C.TextDim else Color.White,
+            fontSize = if (big) 44.sp else 26.sp, fontWeight = FontWeight.Black,
+        )
+    }
+}
+
+/** True when a show's episodes have pictures of their own (not all the same one). */
+fun episodesHavePictures(episodes: List<Video>): Boolean = episodes.mapNotNull { it.thumb }.distinct().size > 1
 
 /** Stand-in for a missing poster: the title on a styled background. */
 @Composable
@@ -336,7 +376,7 @@ fun MediaRow(
                 ) {
                     if (wide) WideCard(
                         v.title(preferArabic), v.year, v.poster, progressOf(v.id) ?: 0f, focusKey = key,
-                        fallbackImages = listOf(v.imgMediumThumbObjUrl, v.imgThumbObjUrl),
+                        fallbackImages = listOf(v.imgMediumThumbObjUrl, v.imgThumbObjUrl), moreFor = v.showId.takeIf { it.isNotBlank() },
                         onFocus = { Prefetch.onFocus(v); onFocus(v) }, onMenu = { QuickOptions.forVideo(v, preferArabic) }, onClick = { onClick(v) },
                     )
                     else PosterCard(v, preferArabic, progress = progressOf(v.id), showEpisode = showEpisode, focusKey = key, onFocus = { onFocus(v) }, onClick = { onClick(v) })
@@ -368,19 +408,37 @@ data class RailItem(val key: String, val label: String, val icon: ImageVector)
 
 val RAIL_COLLAPSED = 84.dp
 
-/** Lets a screen move the highlight to the side menu (Back) and know whether it is there. */
+/** Lets the main screen know whether the side menu is open, and close it (Back). */
 class RailController {
-    internal var requester: FocusRequester? = null
-    var hasFocus by mutableStateOf(false)
+    internal var closer: (() -> Unit)? = null
+    var isOpen by mutableStateOf(false)
         internal set
-    fun focus(): Boolean = runCatching { requester?.requestFocus() }.isSuccess
+    /** Gives the highlight back to the page. */
+    fun close() { closer?.invoke() }
 }
 
 @Composable
 fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit, controller: RailController? = null, header: @Composable (Boolean) -> Unit) {
     var railFocus by remember { mutableStateOf(false) }
-    // While Back is putting the highlight back on a card, the menu doesn't open (no flash).
-    val hasFocus = railFocus && !FocusRestore.restoring && !StartupGuard.active
+    // The menu only opens when you press ◀ into it (▶ in Arabic). If the highlight lands on it any
+    // other way (app starting, a page reloading, a card disappearing) it is handed straight back to
+    // the page and the menu never opens.
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val towardMenu = if (rtl) android.view.KeyEvent.KEYCODE_DPAD_RIGHT else android.view.KeyEvent.KEYCODE_DPAD_LEFT
+    val toPage = if (rtl) androidx.compose.ui.focus.FocusDirection.Left else androidx.compose.ui.focus.FocusDirection.Right
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    var userOpened by remember { mutableStateOf(false) }
+    LaunchedEffect(railFocus) {
+        if (!railFocus) { userOpened = false; return@LaunchedEffect }
+        if (KeyLog.recent(towardMenu)) { userOpened = true; return@LaunchedEffect }
+        repeat(15) { i ->
+            kotlinx.coroutines.delay(if (i == 0) 20 else 100)
+            if (!railFocus || userOpened) return@LaunchedEffect
+            if (KeyLog.recent(towardMenu)) { userOpened = true; return@LaunchedEffect }
+            focusManager.moveFocus(toPage)
+        }
+    }
+    val hasFocus = railFocus && userOpened && !FocusRestore.restoring
     val ease = androidx.compose.animation.core.FastOutSlowInEasing
     val width by animateDpAsState(if (hasFocus) 236.dp else RAIL_COLLAPSED, androidx.compose.animation.core.tween(260, easing = ease), label = "rail")
     val open by animateFloatAsState(if (hasFocus) 1f else 0f, androidx.compose.animation.core.tween(260, easing = ease), label = "railOpen")
@@ -388,8 +446,8 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
     // Entering the menu always lands on the section you're in (plain focus request, no experimental APIs).
     val currentSelected by rememberUpdatedState(selected)
     SideEffect {
-        controller?.requester = requesters[selected]
-        controller?.hasFocus = railFocus
+        controller?.isOpen = hasFocus
+        controller?.closer = { focusManager.moveFocus(toPage) }
     }
     LaunchedEffect(hasFocus) {
         if (hasFocus) runCatching { requesters[currentSelected]?.requestFocus() }
@@ -408,6 +466,16 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
                 .width(width)
                 .background(androidx.compose.ui.graphics.lerp(C.Bg, Color(0xFF050507), open))
                 .onFocusChanged { railFocus = it.hasFocus }
+                // If the highlight is stuck on the closed menu (the page had nothing to take it back),
+                // any press other than "toward the page" opens the menu instead of moving an invisible highlight.
+                .onPreviewKeyEvent { e ->
+                    if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && railFocus && !userOpened) {
+                        val code = e.nativeKeyEvent.keyCode
+                        val towardPage = if (rtl) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+                        if (code != towardPage && code != android.view.KeyEvent.KEYCODE_BACK) userOpened = true
+                    }
+                    false
+                }
                 .verticalScroll(rememberScrollState())   // short screens (phones) can still reach every item
                 .padding(vertical = 20.dp, horizontal = 14.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),

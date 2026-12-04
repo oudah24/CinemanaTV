@@ -1,9 +1,9 @@
-- Watched marks fixed: opening an episode for a few seconds no longer marks it as watched
-- Show page, Episodes panel and History now always agree on what you've watched
-- Rows remember your place; going down into a new row starts at its first card
-- Back works the same everywhere: close panel → top of page → side menu → Home → exit
-- New Search: keyboard on the left (wraps around), word suggestions, results fill the screen
-- Player: settings left, playback centre, Episodes/Next right; smoother controls; one loading ring
-- Grids fill the full width; margins and headings line up on every page
-- Subtitle settings: clear labelled rows and a neutral preview
-- Faster and smoother on Fire TV, especially right after installing
+- Search: All / Movies / Series tabs at the top, smarter suggestions (your recent searches first), a better Arabic keyboard
+- The side menu no longer flashes open, and Back never opens it
+- Removing a title from My List / Favourites disappears at once, everywhere
+- Player: subtitles switch instantly; changing quality keeps the picture; the controls always respond after a panel
+- Skip intros automatically per show (More → "Skip this show's intros"), with ◀ to undo
+- Sort / Genre keeps the grid on screen while loading and returns the highlight to the button
+- Missing posters are found from the title's own page; numbered episode tiles on show pages
+- Stays signed in reliably; safer, cancellable updates
+- Smoother Home page and faster overall

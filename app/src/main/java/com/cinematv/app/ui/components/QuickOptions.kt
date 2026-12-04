@@ -49,7 +49,12 @@ object Toaster {
         private set
     var stamp by mutableLongStateOf(0L)
         private set
-    fun show(text: String) { message = text; stamp = System.currentTimeMillis() }
+    var isError by mutableStateOf(false)
+        private set
+    var durationMs = 2_200L
+        private set
+    fun show(text: String, durationMs: Long = 2_200L) { message = text; isError = false; this.durationMs = durationMs; stamp = System.currentTimeMillis() }
+    fun error(text: String) { message = text; isError = true; durationMs = 3_000L; stamp = System.currentTimeMillis() }
     fun hide() { message = null }
 }
 
@@ -67,14 +72,17 @@ object QuickOptions {
     private val app get() = CinemaApp.instance
     private fun loggedIn() = app.stores.cachedSession != null
 
+    /** The list page that is open (My List / Favourites): its titles are obviously in it. */
+    var onListPage: UserListKind? = null
+
     fun forVideo(v: Video, ar: Boolean) {
         val showId = v.showId
         val actions = mutableListOf<DialogAction>()
         val isShowPart = v.isEpisode && showId != v.id
         actions += DialogAction(if (isShowPart) t("Go to show") else t("More info"), Icons.Default.Info) { request = null; AppNav.openDetails(showId) }
         if (loggedIn()) {
-            actions += listToggle(UserListKind.WATCH_LATER, showId, t("Add to My List"), t("Remove from My List"), t("Added to My List"), t("Removed from My List"), Icons.Default.BookmarkAdd, Icons.Default.BookmarkRemove)
-            actions += listToggle(UserListKind.FAVORITES, showId, t("Add to Favourites"), t("Remove from Favourites"), t("Added to Favourites"), t("Removed from Favourites"), Icons.Default.FavoriteBorder, Icons.Default.HeartBroken)
+            actions += listToggle(UserListKind.WATCH_LATER, v, t("Add to My List"), t("Remove from My List"), t("Added to My List"), t("Removed from My List"), Icons.Default.BookmarkAdd, Icons.Default.BookmarkRemove)
+            actions += listToggle(UserListKind.FAVORITES, v, t("Add to Favourites"), t("Remove from Favourites"), t("Added to Favourites"), t("Removed from Favourites"), Icons.Default.FavoriteBorder, Icons.Default.HeartBroken)
         }
         request = QuickRequest(v.title(ar), v.year, actions)
     }
@@ -95,22 +103,27 @@ object QuickOptions {
             },
         )
         if (loggedIn()) {
-            actions += listToggle(UserListKind.WATCH_LATER, showId, t("Add to My List"), t("Remove from My List"), t("Added to My List"), t("Removed from My List"), Icons.Default.BookmarkAdd, Icons.Default.BookmarkRemove)
+            val show = app.repo.cachedInfo(showId) ?: com.cinematv.app.data.model.Video(
+                nb = showId, enTitle = e.title, imgObjUrl = e.image, kind = if (e.seriesId != null) "2" else "1",
+            )
+            actions += listToggle(UserListKind.WATCH_LATER, show, t("Add to My List"), t("Remove from My List"), t("Added to My List"), t("Removed from My List"), Icons.Default.BookmarkAdd, Icons.Default.BookmarkRemove)
         }
         request = QuickRequest(e.title, if (e.season > 0) "\u2066S${e.season} · E${e.episode}\u2069" else null, actions)
     }
 
     private fun listToggle(
-        kind: UserListKind, id: String, add: String, remove: String, added: String, removed: String,
+        kind: UserListKind, v: Video, add: String, remove: String, added: String, removed: String,
         addIcon: androidx.compose.ui.graphics.vector.ImageVector, removeIcon: androidx.compose.ui.graphics.vector.ImageVector,
     ): DialogAction {
-        val inList = app.repo.cachedList(kind)?.any { it.id == id } == true
+        val id = v.showId
+        // The live copy of the list decides; on the list's own page the title is obviously in it.
+        val inList = onListPage == kind || app.repo.isInListNow(kind, id) == true
         return DialogAction(if (inList) remove else add, if (inList) removeIcon else addIcon) {
             request = null
+            val item = if (v.id == id) v else (app.repo.cachedInfo(id) ?: v)
             app.appScope.launch {
-                val ok = if (inList) app.repo.removeFrom(kind, id) else app.repo.addTo(kind, id)
-                if (ok) runCatching { app.repo.userListCached(kind, 3) }   // refresh the copy used next time
-                Toaster.show(if (!ok) t("Couldn't update, try again") else if (inList) removed else added)
+                val ok = app.repo.setInList(kind, item, add = !inList)
+                if (ok) Toaster.show(if (inList) removed else added) else Toaster.error(t("Couldn't update, try again"))
             }
         }
     }
@@ -124,7 +137,7 @@ fun BoxScope.OverlayHost() {
     var wasOpen by remember { mutableStateOf(false) }
     LaunchedEffect(req) {
         if (req != null) wasOpen = true
-        else if (wasOpen) { wasOpen = false; QuickOptions.holdingOk = false; delay(60); runCatching { PanelFocus.opener?.requestFocus() } }
+        else if (wasOpen) { wasOpen = false; QuickOptions.holdingOk = false; PanelFocus.restore() }
     }
     AnimatedVisibility(req != null, enter = fadeIn(tween(160)), exit = fadeOut(tween(140))) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
@@ -169,7 +182,7 @@ fun BoxScope.OverlayHost() {
     }
     // toast
     val msg = Toaster.message
-    LaunchedEffect(Toaster.stamp) { if (msg != null) { delay(2_200); Toaster.hide() } }
+    LaunchedEffect(Toaster.stamp) { if (msg != null) { delay(Toaster.durationMs); Toaster.hide() } }
     AnimatedVisibility(
         visible = msg != null,
         enter = slideInVertically(tween(220)) { it } + fadeIn(tween(220)),
@@ -182,7 +195,7 @@ fun BoxScope.OverlayHost() {
             Modifier.background(C.SurfaceHi, Ui.Pill).padding(horizontal = 22.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Default.CheckCircle, null, tint = C.Accent, modifier = Modifier.size(22.dp))
+            Icon(if (Toaster.isError) Icons.Default.ErrorOutline else Icons.Default.CheckCircle, null, tint = C.Accent, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(10.dp))
             Text(lastMsg, style = MaterialTheme.typography.titleMedium)
         }

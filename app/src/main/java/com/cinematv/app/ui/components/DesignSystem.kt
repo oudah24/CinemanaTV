@@ -59,7 +59,24 @@ import kotlinx.coroutines.delay
  */
 
 /** The element that opened a side panel; the highlight returns to it when the panel closes. */
-object PanelFocus { var opener: FocusRequester? = null }
+/**
+ * What opened the side panel / pop-up that's showing, so the highlight goes back to it when it
+ * closes, even if the page behind is still reloading (it keeps trying for a moment).
+ */
+object PanelFocus {
+    var opener: FocusRequester? = null
+        private set
+    private var openerFocused: (() -> Boolean)? = null
+    fun set(requester: FocusRequester, isFocused: () -> Boolean) { opener = requester; openerFocused = isFocused }
+    suspend fun restore() {
+        repeat(20) { i ->
+            delay(if (i == 0) 60 else 80)
+            runCatching { opener?.requestFocus() }
+            delay(16)
+            if (openerFocused?.invoke() != false) return
+        }
+    }
+}
 
 /**
  * One slim option row: name (and an optional line under it) on the left, the value, a switch, a ✓
@@ -103,7 +120,7 @@ fun OptionRow(
                         }
                     )
                     .clickable(interactionSource = source, indication = null) {
-                        PanelFocus.opener = self
+                        PanelFocus.set(self) { focused }
                         if (onClick != null) onClick() else onAdjust?.invoke(1)
                     }
             )
@@ -255,7 +272,7 @@ fun BoxScope.PickerOverlay(picker: Picker?, onClose: () -> Unit) {
     var wasOpen by remember { mutableStateOf(false) }
     LaunchedEffect(picker) {
         if (picker != null) wasOpen = true
-        else if (wasOpen) { wasOpen = false; delay(60); runCatching { PanelFocus.opener?.requestFocus() } }
+        else if (wasOpen) { wasOpen = false; PanelFocus.restore() }
     }
     AnimatedVisibility(picker != null, enter = fadeIn(tween(160)), exit = fadeOut(tween(140))) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
@@ -351,7 +368,7 @@ fun FilterButton(label: String, value: String, modifier: Modifier = Modifier, on
     val bg by animateColorAsState(if (focused) Color.White else C.SurfaceHi, tween(140), label = "filterBg")
     Row(
         modifier.focusRequester(self).clip(Ui.Pill).background(bg)
-            .clickable(interactionSource = source, indication = null) { PanelFocus.opener = self; onClick() }
+            .clickable(interactionSource = source, indication = null) { PanelFocus.set(self) { focused }; onClick() }
             .padding(start = 18.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

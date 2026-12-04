@@ -98,6 +98,18 @@ object Strings {
         "Couldn't update, try again" to "تعذّر التحديث، حاول مجدداً", "Genre" to "التصنيف", "Sort by" to "الترتيب",
         "Show" to "عرض", "Recent searches" to "عمليات البحث الأخيرة", "Space" to "مسافة", "Delete" to "حذف",
         "Clear" to "مسح", "System keyboard" to "لوحة مفاتيح النظام", "What's new" to "ما الجديد",
+        // v1.7
+        "Back to cancel" to "رجوع للإلغاء",
+        "Couldn't check for updates. Check the connection and try again." to "تعذّر البحث عن تحديثات. تحقّق من الاتصال وحاول مجدداً.",
+        "Couldn't open the installer" to "تعذّر فتح أداة التثبيت",
+        "Download was interrupted, try again" to "انقطع التنزيل، حاول مجدداً",
+        "Intro skipped · press ◀ to undo" to "تم تخطي المقدمة · اضغط ◀ للتراجع",
+        "No movies for" to "لا أفلام تطابق", "No series for" to "لا مسلسلات تطابق",
+        "Shows that skip intros" to "مسلسلات تتخطى مقدماتها تلقائياً",
+        "Skip this show's intros" to "تخطي مقدمات هذا المسلسل",
+        "None. While watching a show, turn it on in More → “Skip this show's intros”." to
+            "لا يوجد. أثناء مشاهدة مسلسل، فعّله من المزيد ← «تخطي مقدمات هذا المسلسل».",
+        "Untitled show" to "مسلسل",
         // login
         "for Android TV" to "لأجهزة أندرويد TV", "Sign in with your Shabakaty account." to "سجّل الدخول بحساب شبكتي.",
         "Username" to "اسم المستخدم", "Password" to "كلمة المرور", "Skip for now" to "تخطٍ الآن", "Signing in…" to "جارٍ تسجيل الدخول…",

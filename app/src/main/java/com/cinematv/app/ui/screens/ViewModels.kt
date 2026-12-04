@@ -133,6 +133,10 @@ class PagedViewModel(private val loader: suspend (page: Int) -> List<Video>, pri
     private var end = false
     private var job: Job? = null
     private var generation = 0   // results from an older (cancelled) load are ignored
+    /** True while a new order / filter is loading (the old cards stay on screen meanwhile). */
+    val refreshing = MutableStateFlow(false)
+    /** Goes up each time the list is replaced by a new order / filter (the grid then scrolls to the top). */
+    val replaced = MutableStateFlow(0)
 
     init { loadMore() }
 
@@ -158,12 +162,17 @@ class PagedViewModel(private val loader: suspend (page: Int) -> List<Video>, pri
         }
     }
 
-    /** Reload while keeping what's on screen until fresh data arrives (no flash of "empty"). */
-    fun reload() {
+    /**
+     * Reload while keeping what's on screen until fresh data arrives (no flash of "empty", and the
+     * highlight never loses its place). [newOrder]: a different sort / filter, so the grid goes back
+     * to the top when the new list arrives.
+     */
+    fun reload(newOrder: Boolean = false) {
         generation++
         job?.cancel(); job = null
         page = firstPage; end = false
         if (_items.value.isEmpty()) _state.value = Load.Loading
+        if (newOrder) refreshing.value = true
         val gen = generation
         job = viewModelScope.launch {
             try {
@@ -173,23 +182,20 @@ class PagedViewModel(private val loader: suspend (page: Int) -> List<Video>, pri
                 end = _items.value.isEmpty()
                 page++
                 _state.value = Load.Ok(Unit)
+                if (newOrder) replaced.value++
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (gen != generation) return@launch
-                if (_items.value.isEmpty()) _state.value = Load.Err(e.friendly())
+                if (_items.value.isEmpty() || newOrder) { _items.value = emptyList(); _state.value = Load.Err(e.friendly()) }
+            } finally {
+                if (gen == generation) refreshing.value = false
             }
         }
     }
 
-    /** For filters (genres): clear immediately and show the spinner. */
-    fun resetAndLoad() {
-        generation++
-        job?.cancel(); job = null
-        page = firstPage; end = false
-        _items.value = emptyList(); _state.value = Load.Loading
-        loadMore()
-    }
+    /** A new sort / genre / filter: the old cards stay until the new ones are ready. */
+    fun resetAndLoad() = reload(newOrder = true)
 }
 
 /** History: newest first; All / Movies / Series (Series = one card per show). */
@@ -326,7 +332,17 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
     /** "More like this"; stays empty — row hidden — if there aren't enough good matches. */
     val similar = MutableStateFlow<List<Video>>(emptyList())
 
-    init { seed(); load() }
+    init {
+        seed(); load()
+        // My List / Favourite buttons follow changes made anywhere (quick options, other pages).
+        for (kind in listOf(UserListKind.WATCH_LATER, UserListKind.FAVORITES)) viewModelScope.launch {
+            app.repo.listFlow(kind).collect { list ->
+                val cur = (_state.value as? Load.Ok<DetailsState>)?.data ?: return@collect
+                val on = list?.any { it.id == cur.video.id } ?: return@collect
+                _state.value = Load.Ok(if (kind == UserListKind.WATCH_LATER) cur.copy(inMyList = on) else cur.copy(favorite = on))
+            }
+        }
+    }
 
     /** Show the page instantly from what was already loaded (e.g. while the card was highlighted). */
     private fun seed() {
@@ -405,11 +421,10 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
 
     fun toggle(kind: UserListKind) = viewModelScope.launch {
         val cur = (_state.value as? Load.Ok<DetailsState>)?.data ?: return@launch
-        val showId = cur.video.id
         val on = if (kind == UserListKind.WATCH_LATER) cur.inMyList else cur.favorite
         // optimistic update, reverted if the server call fails
         _state.value = Load.Ok(if (kind == UserListKind.WATCH_LATER) cur.copy(inMyList = !on) else cur.copy(favorite = !on))
-        val ok = if (on) app.repo.removeFrom(kind, showId) else app.repo.addTo(kind, showId)
+        val ok = app.repo.setInList(kind, cur.video, add = !on)
         if (!ok) (_state.value as? Load.Ok<DetailsState>)?.let { now ->
             _state.value = Load.Ok(if (kind == UserListKind.WATCH_LATER) now.data.copy(inMyList = on) else now.data.copy(favorite = on))
         }
