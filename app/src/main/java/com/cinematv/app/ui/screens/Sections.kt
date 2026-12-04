@@ -489,7 +489,7 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                             columns = PosterCells,
                             state = gridState,
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(end = Ui.Edge, bottom = Ui.Edge, top = 4.dp),
+                            contentPadding = PaddingValues(end = Ui.Edge, bottom = Ui.Edge, top = 12.dp),     // room for the highlight ring
                             horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
                             verticalArrangement = Arrangement.spacedBy(Ui.RowGap),
                         ) {

@@ -28,6 +28,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -60,6 +61,7 @@ import com.cinematv.app.ui.theme.Ui
 fun Modifier.tvFocusable(
     shape: RoundedCornerShape = Ui.ShapeM,
     focusedScale: Float = 1.08f,
+    ringOutside: Boolean = false,      // the highlight ring around the picture (with a small gap), not over it
     onFocus: (() -> Unit)? = null,
     onMenu: (() -> Unit)? = null,
     onClick: () -> Unit,
@@ -81,7 +83,24 @@ fun Modifier.tvFocusable(
             shadowElevation = if (focused) 14f else 0f
             this.shape = shape
         }
-        .border(if (focused) 3.dp else 0.dp, if (focused) C.Focus else Color.Transparent, shape)
+        .then(
+            if (!ringOutside) Modifier.border(if (focused) 3.dp else 0.dp, if (focused) C.Focus else Color.Transparent, shape)
+            else Modifier.drawWithContent {
+                drawContent()
+                if (focused) {
+                    val stroke = 2.5.dp.toPx()
+                    val out = 3.dp.toPx() + stroke / 2          // gap between the picture and the ring
+                    val radius = shape.topStart.toPx(size, this) + out
+                    drawRoundRect(
+                        C.Focus,
+                        topLeft = androidx.compose.ui.geometry.Offset(-out, -out),
+                        size = androidx.compose.ui.geometry.Size(size.width + 2 * out, size.height + 2 * out),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(stroke),
+                    )
+                }
+            }
+        )
         .clip(shape)
         .then(
             // ☰ (Menu) or holding OK opens the quick options for this card
@@ -123,6 +142,7 @@ fun PosterCard(
                 .aspectRatio(2f / 3f)
                 .restoreFocus(focusKey)
                 .tvFocusable(
+                    focusedScale = 1.05f, ringOutside = true,
                     onFocus = { Prefetch.onFocus(video); onFocus() },
                     onMenu = { QuickOptions.forVideo(video, preferArabic) },
                     onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() },
@@ -145,13 +165,22 @@ fun PosterCard(
                     contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
                 )
             }
-            video.stars?.toDoubleOrNull()?.takeIf { it > 0 }?.let { stars ->
-                CardBadge("★ ${"%.1f".format(stars)}", Modifier.align(Alignment.TopEnd).padding(8.dp), light = false, color = C.Gold)
-            }
             if (progress != null && progress > 0f) ProgressStrip(progress, Modifier.align(Alignment.BottomStart))
         }
-        Spacer(Modifier.height(9.dp))
-        Text(video.title(preferArabic).ifBlank { " " }, style = Txt.cardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(12.dp))
+        // the rating sits on the title line, so it never covers the poster's own artwork
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                video.title(preferArabic).ifBlank { " " }, style = Txt.cardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            video.stars?.toDoubleOrNull()?.takeIf { it > 0 }?.let { stars ->
+                Text(
+                    "\u2066★ ${"%.1f".format(java.util.Locale.US, stars)}\u2069", style = Txt.cardMeta, color = C.Gold, maxLines = 1,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            }
+        }
         if (showEpisode) {
             // always reserve the line so every card in the row has the same height
             Text(
@@ -189,7 +218,7 @@ fun WideCard(
                 .aspectRatio(16f / 9f)
                 .restoreFocus(focusKey)
                 .onFocusChanged { cardFocused = it.hasFocus }
-                .tvFocusable(onFocus = onFocus, onMenu = onMenu, onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() })
+                .tvFocusable(focusedScale = 1.05f, ringOutside = true, onFocus = onFocus, onMenu = onMenu, onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() })
                 .background(C.Surface)
         ) {
             if (art != null) art() else FallbackImage(listOf(image) + fallbackImages, title, Modifier.fillMaxSize(), moreFor = moreFor) { if (tile != null) tile() else TitleArt(title) }
@@ -205,7 +234,7 @@ fun WideCard(
             }
             if (progress >= 0.999f) ProgressStrip(1f, Modifier.align(Alignment.BottomStart))
         }
-        Spacer(Modifier.height(9.dp))
+        Spacer(Modifier.height(12.dp))
         if (scrollTitle && cardFocused) Text(
             title.ifBlank { " " }, style = Txt.cardTitle, maxLines = 1, softWrap = false,
             modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 900),
@@ -650,9 +679,9 @@ fun rememberSharpPoster(video: Video): Pair<String?, Boolean> {
     // a series often comes as one of its episodes: its card shows its season's poster (or the show's)
     val id = video.showId
     val season = if (PictureSettings.seasonPosters && video.isEpisode) video.seasonNo else 0
-    val known = remember(id, season, on) { if (on) repo.backdrops.cachedPoster(id, season)?.takeIf { it.isNotEmpty() } else null }
+    val known = remember(id, season, on) { if (on) repo.backdrops.cachedPoster(video, season)?.takeIf { it.isNotEmpty() } else null }
     val url by produceState(known, id, season, on) {
-        if (!on || value != null || repo.backdrops.cachedPoster(id, season) != null) return@produceState
+        if (!on || value != null || repo.backdrops.cachedPoster(video, season) != null) return@produceState
         kotlinx.coroutines.delay(250)
         value = runCatching { repo.backdrops.poster(video, season) { repo.cachedInfo(id) ?: repo.info(id) } }.getOrNull()
     }

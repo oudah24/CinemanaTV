@@ -147,9 +147,22 @@ class Backdrops(
     }
 
     /** Known now (no waiting): the address, "" for none, null when not looked up yet. [season] > 0: that season's. */
-    fun cachedPoster(id: String, season: Int = 0): String? = posters[posterKey(id, season)]
+    fun cachedPoster(video: Video, season: Int = 0): String? = posters[keyFor(video, season)]
 
     private fun posterKey(id: String, season: Int) = if (season > 0) "$id:s$season" else id
+
+    /**
+     * Cinemana lists a title's Arabic version (dubbed) as a title of its own, named only in Arabic;
+     * Arabic films and shows come the same way. Their cards show TMDB's Arabic poster, or else
+     * Cinemana's own one (which is the Arabic version's), never the English poster.
+     */
+    private fun isArabicVersion(v: Video) = v.enTitle.isNullOrBlank() && !v.arTitle.isNullOrBlank()
+
+    private fun keyFor(video: Video, season: Int): String {
+        val id = video.showId
+        if (isArabicVersion(video)) return "$id:ar"
+        return posterKey(id, if (video.isSeries || video.isEpisode) season else 0)
+    }
 
     /** Reads what was saved (once, at start) so cards and backgrounds can use it straight away. */
     suspend fun loadPosters() {
@@ -164,7 +177,8 @@ class Backdrops(
             if (System.currentTimeMillis() - j.optLong("at") > 30L * 24 * 3600_000L) return@runCatching   // a month: look again
             val m = j.optJSONObject("p") ?: return@runCatching
             // titles not found before are asked again (the search gets better)
-            m.keys().forEach { k -> m.optString(k).takeIf { it.isNotEmpty() }?.let { posters.putIfAbsent(k, it) } }
+            // (an Arabic version without a TMDB Arabic poster keeps Cinemana's: remembered)
+            m.keys().forEach { k -> m.optString(k).takeIf { it.isNotEmpty() || k.endsWith(":ar") }?.let { posters.putIfAbsent(k, it) } }
         }
     }
 
@@ -188,23 +202,28 @@ class Backdrops(
     suspend fun poster(video: Video, season: Int = 0, show: (suspend () -> Video?)? = null): String? {
         val id = video.showId
         val isShow = video.isSeries || video.isEpisode
-        val k = posterKey(id, if (isShow) season else 0)
+        val arabic = isArabicVersion(video)
+        val k = keyFor(video, season)
         posters[k]?.let { return it.ifEmpty { null } }
         if (key.isBlank()) return null
         loadPosters()
         posters[k]?.let { return it.ifEmpty { null } }
         suspend fun ask(v: Video, asShow: Boolean): Map<Int, String>? = gate.withPermit {
-            withContext(Dispatchers.IO) { runCatching { tmdbPosters(v, asShow) }.getOrElse { return@withContext null } }
+            withContext(Dispatchers.IO) { runCatching { tmdbPosters(v, asShow, arabic) }.getOrElse { return@withContext null } }
         }
         var found = ask(video, isShow) ?: return null                 // not reachable: ask again another time
         if (found.isEmpty() && video.isEpisode && show != null) {
             val root = runCatching { show() }.getOrNull()
             if (root != null) found = ask(root, true) ?: return null
         }
-        val main = found[0].orEmpty()
-        posters[posterKey(id, 0)] = main
-        found.forEach { (n, url) -> if (n > 0) posters[posterKey(id, n)] = url.ifEmpty { main } }
-        posters.putIfAbsent(k, main)                                  // a season TMDB doesn't know: the show's
+        if (arabic) {
+            posters[k] = found[0].orEmpty()                           // none: Cinemana's own poster stays
+        } else {
+            val main = found[0].orEmpty()
+            posters[posterKey(id, 0)] = main
+            found.forEach { (n, url) -> if (n > 0) posters[posterKey(id, n)] = url.ifEmpty { main } }
+            posters.putIfAbsent(k, main)                              // a season TMDB doesn't know: the show's
+        }
         postersDirty = true
         saveSoon()
         return posters[k]?.ifEmpty { null }
@@ -256,11 +275,21 @@ class Backdrops(
      * Season number -> poster address (0 = the title's own poster; "" = none). Empty = not found on TMDB.
      * A show's answer has every season's poster too.
      */
-    private fun tmdbPosters(video: Video, isShow: Boolean): Map<Int, String> {
+    private fun tmdbPosters(video: Video, isShow: Boolean, arabic: Boolean = false): Map<Int, String> {
         val (kind, tmdbId) = findOnTmdb(video, isShow)
             // found by name only: a card may not say whether it's a show, so the other kind is tried too
             ?: video.takeIf { !it.isEpisode && imdbOf(it) == null }?.let { findOnTmdb(it, !isShow) }
             ?: return emptyMap()
+        if (arabic) {
+            // the title's Arabic posters only, best rated (then sharpest) first; "" = none
+            val j = JSONObject(get("https://api.themoviedb.org/3/$kind/$tmdbId/images?include_image_language=ar") ?: return mapOf(0 to ""))
+            val arr = j.optJSONArray("posters") ?: return mapOf(0 to "")
+            val best = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+                .filter { it.optString("iso_639_1") == "ar" && it.optString("file_path").startsWith("/") }
+                .sortedWith(compareByDescending<JSONObject> { it.optDouble("vote_average") }.thenByDescending { it.optInt("width") })
+                .firstOrNull()
+            return mapOf(0 to posterUrl(best?.optString("file_path").orEmpty()))
+        }
         val j = JSONObject(get("https://api.themoviedb.org/3/$kind/$tmdbId") ?: return emptyMap())
         val out = HashMap<Int, String>()
         out[0] = posterUrl(j.optString("poster_path"))

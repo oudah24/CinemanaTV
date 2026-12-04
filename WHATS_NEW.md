@@ -1,4 +1,3 @@
-- Background pictures now really start with a random picture each time, in a random order
-- Sharp posters for series too, with each season's own poster (Settings → Pictures → Season posters)
-- Sharper backgrounds for series on the home screen
-- Better at finding the right pictures for titles
+- Arabic versions of titles show their Arabic poster
+- The rating moved under the poster, next to the title, so it no longer covers the artwork
+- A thinner highlight around the poster that no longer covers its edges

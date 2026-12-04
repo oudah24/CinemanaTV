@@ -13,6 +13,11 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
   **Skip intro** (uses Cinemana's own intro timings), **Next episode** countdown + autoplay, media-remote keys.
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.17
+- Arabic versions: Cinemana lists a title's Arabic (dubbed) version as a title of its own, named only in Arabic (Arabic films and shows come the same way). Its card now shows TMDB's Arabic poster (best rated, `include_image_language=ar`), or else Cinemana's own poster — never the English one. Kept under `<id>:ar` (also "none", so it isn't asked again every start).
+- Poster cards: the rating moved from the artwork to the title line (gold, at the end), so it never covers the poster's own title.
+- Highlight: poster and wide cards get a thin ring just outside the picture, with a small gap (`tvFocusable(ringOutside = true)`), instead of a border drawn over its edges; they lift a little less (1.05) so the ring fits within the rows' and grids' padding (search grid top padding 12 dp); a little more space under the picture.
+
 ## New in 1.16
 - Background order, fixed: 1.15 preferred pictures already on the TV for the first one, so after short visits a title kept swapping between the same two. Now each visit plans the next visit's first picture at random (not one of the latest first pictures: about half of them, at most 4), and fetches it quietly 2.5 s into the visit so it appears at once; the rest come shuffled. Kept per title in `backdrops2/_first2.json`.
 - Pictures fetched ahead (next visit's first, the next one in turn) are fetched at screen size: the files can be 4K, and decoding them whole was heavy for small TV sticks.
