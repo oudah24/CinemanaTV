@@ -30,4 +30,5 @@ jobs:
           tag_name: v${{ github.run_number }}
           name: Cinemana TV build ${{ github.run_number }}
           files: CinemanaTV.apk
+          body_path: WHATS_NEW.md
           make_latest: true
