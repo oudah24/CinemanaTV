@@ -107,12 +107,8 @@ fun DetailsScreen(
             LaunchedEffect(Unit) { if (!FocusRestore.pendingFor(screen)) { delay(80); runCatching { playFocus.requestFocus() } } }
 
             Box(Modifier.fillMaxSize().background(C.Bg)) {
-                AsyncImage(
-                    model = v.poster, contentDescription = null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f),
-                )
-                // sharp full-size picture fading in over the small one (shows)
-                HdBackdrop(v.id, v.isSeries || d.episodes.isNotEmpty(), Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f))
+                // shows: their sharp pictures, taking turns (Cinemana's small one only until they're known)
+                ShowBackdrop(v.poster, v.id, v.isSeries || d.episodes.isNotEmpty(), Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f))
                 Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f)
                     .background(startToEndGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.5f), Color.Transparent))))
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.40f to Color.Transparent, 0.80f to C.Bg)))
@@ -257,7 +253,9 @@ fun DetailsScreen(
                                             art = if (picture != null) null else ({ EpisodeTile(ep.episodeNo, dimmed = watched, big = true) }),
                                             tile = { EpisodeTile(ep.episodeNo, dimmed = watched, big = true) },
                                             scrollTitle = true,
-                                            title = ("\u2066E${ep.episodeNo}\u2069  $epTitle").trim(),
+                                            // with several seasons in one row, the season is part of the number ("S3 E1")
+                                            title = ((if (seasons.size > 1) "\u2066${if (ep.seasonNo == 0) "SP" else "S${ep.seasonNo}"} E${ep.episodeNo}\u2069"
+                                                else "\u2066E${ep.episodeNo}\u2069") + "  $epTitle").trim(),
                                             // watched shows once: the ✓ badge and a full bar (no third "Watched" line)
                                             subtitle = when {
                                                 inProgress -> "${((p!!.durationMs - p.positionMs) / 60_000).coerceAtLeast(1)}" + t("m left")

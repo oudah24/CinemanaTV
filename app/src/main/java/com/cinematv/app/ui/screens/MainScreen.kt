@@ -449,11 +449,8 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
             // a very slow zoom while you rest on a title (Prime-style); restarts for each title
             val zoom = remember(url) { androidx.compose.animation.core.Animatable(1f) }
             LaunchedEffect(url) { zoom.animateTo(1.06f, tween(9_000, easing = androidx.compose.animation.core.LinearEasing)) }
-            Box(Modifier.fillMaxSize().graphicsLayer { scaleX = zoom.value; scaleY = zoom.value }) {
-                AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                // a sharp full-size picture of the show fades in over it once loaded (shows only)
-                HdBackdrop(shown?.second, shown?.third == true, Modifier.fillMaxSize())
-            }
+            // shows: their sharp pictures, taking turns (Cinemana's small one only until they're known)
+            ShowBackdrop(url, shown?.second, shown?.third == true, Modifier.fillMaxSize().graphicsLayer { scaleX = zoom.value; scaleY = zoom.value })
         }
         Box(
             Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.72f).background(
@@ -465,26 +462,60 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
 }
 
 /**
- * The show's full-size background picture (TVmaze), faded in over the smaller one Cinemana has.
- * Nothing is drawn until it has loaded, and nothing at all if there is none, so the small picture
- * underneath always shows meanwhile.
+ * A show's background: its full-size pictures (TVmaze), several of them taking turns with a slow
+ * fade. Cinemana's small picture is only used for a show whose sharp pictures aren't known yet (it
+ * shows while they load, and they fade in over it); once they are known it is never shown again.
+ * Movies (and shows without sharp pictures) keep Cinemana's picture.
  */
 @Composable
-fun HdBackdrop(showId: String?, isShow: Boolean, modifier: Modifier) {
-    if (showId == null || !isShow) return
+fun ShowBackdrop(fallback: String?, showId: String?, isShow: Boolean, modifier: Modifier) {
     val repo = CinemaApp.instance.repo
-    val url by produceState(repo.episodeInfo.cachedBackdrop(showId), showId) {
-        if (value == null) value = runCatching {
-            val show = repo.cachedInfo(showId) ?: repo.info(showId)
-            repo.episodeInfo.backdrop(show)
-        }.getOrNull()
+    val inMemory = remember(showId, isShow) {
+        if (isShow && showId != null) repo.episodeInfo.cachedBackdrops(showId)?.takeIf { it.isNotEmpty() } else null
     }
-    val hd = url ?: return
+    // null while it's being checked whether this show's pictures were saved on the TV before
+    var checked by remember(showId, isShow) { mutableStateOf(inMemory != null || !isShow || showId == null) }
+    var knownBefore by remember(showId, isShow) { mutableStateOf(inMemory != null) }
+    val pics by produceState(inMemory, showId, isShow) {
+        if (!isShow || showId == null || value != null) return@produceState
+        val show = runCatching { repo.cachedInfo(showId) ?: repo.info(showId) }.getOrNull()
+        if (show == null) { checked = true; return@produceState }
+        val saved = runCatching { repo.episodeInfo.savedBackdrops(show) }.getOrNull()
+        if (saved != null) { knownBefore = true; value = saved; checked = true; return@produceState }
+        checked = true
+        value = runCatching { repo.episodeInfo.backdrops(show) }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+    Box(modifier) {
+        val list = pics
+        if (checked && (!knownBefore || list.isNullOrEmpty()) && fallback != null)
+            AsyncImage(model = fallback, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        if (!list.isNullOrEmpty()) Slideshow(list, Modifier.fillMaxSize())
+    }
+}
+
+/** Pictures taking turns every few seconds; the next one is loaded before it fades in. */
+@Composable
+private fun Slideshow(list: List<String>, modifier: Modifier) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    AsyncImage(
-        model = remember(hd) { coil.request.ImageRequest.Builder(ctx).data(hd).crossfade(700).build() },
-        contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier,
-    )
+    var index by remember(list) { mutableIntStateOf(0) }
+    LaunchedEffect(list) {
+        if (list.size < 2) return@LaunchedEffect
+        val loader = coil.Coil.imageLoader(ctx)
+        while (true) {
+            delay(9_000)
+            val next = (index + 1) % list.size
+            val ok = runCatching {
+                loader.execute(coil.request.ImageRequest.Builder(ctx).data(list[next]).build()) is coil.request.SuccessResult
+            }.getOrDefault(false)
+            if (ok) index = next
+        }
+    }
+    Crossfade(list[index.coerceIn(0, list.lastIndex)], animationSpec = tween(1_200), label = "backdrop", modifier = modifier) { url ->
+        AsyncImage(
+            model = remember(url) { coil.request.ImageRequest.Builder(ctx).data(url).crossfade(700).build() },
+            contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+        )
+    }
 }
 
 /** The big featured area. Content is bottom-anchored so the buttons never move between titles. */

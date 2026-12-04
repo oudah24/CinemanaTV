@@ -1,2 +1,2 @@
-- Show page: moving past a season's last episode continues smoothly into the next season (no more jump)
-- Sharper background pictures for shows on the show page and the Home banner
+- Show page: episode numbers include the season ("S3 E1")
+- Show backgrounds: several sharp pictures that slowly take turns; the blurry picture is gone once the sharp ones are known

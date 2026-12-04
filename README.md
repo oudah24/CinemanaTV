@@ -13,6 +13,10 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
   **Skip intro** (uses Cinemana's own intro timings), **Next episode** countdown + autoplay, media-remote keys.
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.13
+- Show page: with several seasons in the one episode row, each card's number includes its season ("S3 E1", "SP E1" for specials).
+- Show backgrounds (`ShowBackdrop`): up to 8 full-size pictures per show (TVmaze backgrounds, plus a few episode stills for shows with few) take turns every 9 s with a slow fade, each loaded before it fades in; Cinemana's small picture is only shown for a show whose sharp pictures aren't known yet, and never again once they are (they're kept on the TV). Movies keep Cinemana's picture.
+
 ## New in 1.12
 - Show page: every season's episodes sit in one row, so ▶ past a season's last episode simply continues into the next season (nothing is swapped under the highlight, so the page no longer jumps); the season named above the row and the season tab follow the highlighted episode; choosing a season tab slides the row to that season's first episode.
 - Sharper backgrounds for shows: the full-size background picture from TVmaze (looked up with the episode names, kept a week) fades in over Cinemana's small one on the show page and the Home banner (`HdBackdrop`); the small one stays if there is none.
