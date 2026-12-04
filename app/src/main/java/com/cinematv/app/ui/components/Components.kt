@@ -645,13 +645,16 @@ fun PersonCard(person: com.cinematv.app.data.model.Person, focusKey: String? = n
  */
 @Composable
 fun rememberSharpPoster(video: Video): Pair<String?, Boolean> {
-    val on = PictureSettings.hdPosters && !video.isEpisode
+    val on = PictureSettings.hdPosters
     val repo = com.cinematv.app.CinemaApp.instance.repo
-    val known = remember(video.id, on) { if (on) repo.backdrops.cachedPoster(video.id)?.takeIf { it.isNotEmpty() } else null }
-    val url by produceState(known, video.id, on) {
-        if (!on || value != null || repo.backdrops.cachedPoster(video.id) != null) return@produceState
+    // a series often comes as one of its episodes: its card shows its season's poster (or the show's)
+    val id = video.showId
+    val season = if (PictureSettings.seasonPosters && video.isEpisode) video.seasonNo else 0
+    val known = remember(id, season, on) { if (on) repo.backdrops.cachedPoster(id, season)?.takeIf { it.isNotEmpty() } else null }
+    val url by produceState(known, id, season, on) {
+        if (!on || value != null || repo.backdrops.cachedPoster(id, season) != null) return@produceState
         kotlinx.coroutines.delay(250)
-        value = runCatching { repo.backdrops.poster(video) }.getOrNull()
+        value = runCatching { repo.backdrops.poster(video, season) { repo.cachedInfo(id) ?: repo.info(id) } }.getOrNull()
     }
     return url to (known != null)
 }

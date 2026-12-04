@@ -139,6 +139,10 @@ object Strings {
         "Check the TMDB_API_KEY secret on GitHub" to "تحقق من المفتاح TMDB_API_KEY على GitHub",
         "TMDB answers, but its pictures can't be downloaded on this network" to "TMDB يستجيب، لكن لا يمكن تنزيل صوره على هذه الشبكة",
         "OK: check again" to "OK: إعادة الفحص",
+        // v1.16
+        "Season posters" to "ملصقات المواسم", "Needs sharp posters" to "يتطلب الملصقات الواضحة",
+        "A series card shows its season's poster (the show's when the season has none)" to "بطاقة المسلسل تعرض ملصق موسمها (أو ملصق المسلسل إن لم يكن للموسم ملصق)",
+        "A series card always shows the show's main poster" to "بطاقة المسلسل تعرض دائماً الملصق الرئيسي للمسلسل",
         // login
         "for Android TV" to "لأجهزة أندرويد TV", "Sign in with your Shabakaty account." to "سجّل الدخول بحساب شبكتي.",
         "Username" to "اسم المستخدم", "Password" to "كلمة المرور", "Skip for now" to "تخطٍ الآن", "Signing in…" to "جارٍ تسجيل الدخول…",

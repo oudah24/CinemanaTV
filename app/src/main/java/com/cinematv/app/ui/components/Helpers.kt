@@ -332,8 +332,10 @@ object PictureSettings {
     var backdropTurns by mutableStateOf(true)
     var backdropSeconds by mutableIntStateOf(9)
     var hdPosters by mutableStateOf(true)
+    var seasonPosters by mutableStateOf(true)
     fun apply(s: com.cinematv.app.data.repo.AppSettings) {
         hdBackdrops = s.hdBackdrops; backdropTurns = s.backdropTurns
         backdropSeconds = s.backdropSeconds.coerceIn(4, 60); hdPosters = s.hdPosters
+        seasonPosters = s.seasonPosters
     }
 }

@@ -102,25 +102,30 @@ class Backdrops(
 
     // ------------------------------------------------------------ which picture comes first
 
-    /** Title id -> the picture it started with last time (so the next visit starts with another). */
-    private val firstShown = ConcurrentHashMap<String, String>()
-    private val firstFile = dir?.resolve("_first.json")
+    /** Title id -> [the picture planned to start the next visit, then the latest first pictures]. */
+    private val firstShown = ConcurrentHashMap<String, List<String>>()
+    private val firstFile = dir?.resolve("_first2.json")
     @Volatile private var firstDirty = false
 
     /**
-     * The order to show a title's pictures in this time: shuffled anew, and never starting with the
-     * picture it started with last time. [ready] = is that picture already on the TV (those are
-     * preferred for the first one, so it appears at once).
+     * This visit's order, and the picture planned to start the next visit (to be fetched quietly in
+     * the meantime, so that it appears at once). The first picture is the one planned last time,
+     * the others come shuffled; the next visit's first is picked at random among the pictures that
+     * haven't started a visit lately.
      */
-    fun startOrder(id: String, list: List<String>, ready: (String) -> Boolean): List<String> {
-        if (list.size < 2) return list
-        val last = firstShown[id]
-        val others = list.filter { it != last }
-        val first = others.filter(ready).ifEmpty { others }.random()
-        firstShown[id] = first
+    fun startOrder(id: String, list: List<String>): Pair<List<String>, String?> {
+        if (list.size < 2) return list to null
+        val saved = firstShown[id].orEmpty()
+        val recent = saved.drop(1).filter { it in list }
+        val first = saved.firstOrNull()?.takeIf { it in list && it != recent.firstOrNull() }
+            ?: (list - recent.toSet()).ifEmpty { list }.random()
+        // a few latest first pictures are kept out of the next draw (about half of them, at most 4)
+        val history = (listOf(first) + recent.filter { it != first }).take((list.size / 2).coerceIn(1, 4))
+        val next = (list - history.toSet()).ifEmpty { list - first }.random()
+        firstShown[id] = listOf(next) + history
         firstDirty = true
         saveSoon()
-        return listOf(first) + (list - first).shuffled()
+        return (listOf(first) + (list - first).shuffled()) to next
     }
 
     // ------------------------------------------------------------ posters (TMDB)
@@ -133,11 +138,18 @@ class Backdrops(
 
     init {
         // copies kept by earlier versions (smaller pictures)
-        scope.launch { runCatching { cacheDir?.resolve("backdrops")?.deleteRecursively(); cacheDir?.resolve("posters.json")?.delete() } }
+        scope.launch {
+            runCatching {
+                cacheDir?.resolve("backdrops")?.deleteRecursively(); cacheDir?.resolve("posters.json")?.delete()
+                dir?.resolve("_first.json")?.delete()
+            }
+        }
     }
 
-    /** Known now (no waiting): the address, "" for none, null when not looked up yet. */
-    fun cachedPoster(id: String): String? = posters[id]
+    /** Known now (no waiting): the address, "" for none, null when not looked up yet. [season] > 0: that season's. */
+    fun cachedPoster(id: String, season: Int = 0): String? = posters[posterKey(id, season)]
+
+    private fun posterKey(id: String, season: Int) = if (season > 0) "$id:s$season" else id
 
     /** Reads what was saved (once, at start) so cards and backgrounds can use it straight away. */
     suspend fun loadPosters() {
@@ -151,30 +163,51 @@ class Backdrops(
             val j = JSONObject(posterFile?.takeIf { it.exists() }?.readText() ?: return@runCatching)
             if (System.currentTimeMillis() - j.optLong("at") > 30L * 24 * 3600_000L) return@runCatching   // a month: look again
             val m = j.optJSONObject("p") ?: return@runCatching
-            m.keys().forEach { k -> posters.putIfAbsent(k, m.optString(k)) }
+            // titles not found before are asked again (the search gets better)
+            m.keys().forEach { k -> m.optString(k).takeIf { it.isNotEmpty() }?.let { posters.putIfAbsent(k, it) } }
         }
     }
 
     private fun readFirst() {
         runCatching {
             val m = JSONObject(firstFile?.takeIf { it.exists() }?.readText() ?: return@runCatching)
-            m.keys().forEach { k -> firstShown.putIfAbsent(k, m.optString(k)) }
+            m.keys().forEach { k ->
+                val a = m.optJSONArray(k) ?: return@forEach
+                firstShown.putIfAbsent(k, (0 until a.length()).map { a.optString(it) }.filter { it.startsWith("http") })
+            }
         }
     }
 
-    /** The title's sharp poster (TMDB), looked up once; null = none / not reachable. */
-    suspend fun poster(video: Video): String? {
-        posters[video.id]?.let { return it.ifEmpty { null } }
-        if (key.isBlank() || video.isEpisode) return null
+    /**
+     * The title's sharp poster (TMDB), looked up once; null = none / not reachable.
+     * A series often comes as one of its episodes (its newest): its card shows the show's poster, or
+     * with [season] > 0 that season's (the show's when TMDB has none for it). All of a show's posters
+     * come in one answer and are kept under the show's id. When an episode's own details don't find
+     * the show, the show's are asked for ([show]).
+     */
+    suspend fun poster(video: Video, season: Int = 0, show: (suspend () -> Video?)? = null): String? {
+        val id = video.showId
+        val isShow = video.isSeries || video.isEpisode
+        val k = posterKey(id, if (isShow) season else 0)
+        posters[k]?.let { return it.ifEmpty { null } }
+        if (key.isBlank()) return null
         loadPosters()
-        posters[video.id]?.let { return it.ifEmpty { null } }
-        val found = gate.withPermit {
-            withContext(Dispatchers.IO) { runCatching { tmdbPoster(video) }.getOrElse { return@withContext null } }
-        } ?: return null                                   // not reachable: ask again another time
-        posters[video.id] = found
+        posters[k]?.let { return it.ifEmpty { null } }
+        suspend fun ask(v: Video, asShow: Boolean): Map<Int, String>? = gate.withPermit {
+            withContext(Dispatchers.IO) { runCatching { tmdbPosters(v, asShow) }.getOrElse { return@withContext null } }
+        }
+        var found = ask(video, isShow) ?: return null                 // not reachable: ask again another time
+        if (found.isEmpty() && video.isEpisode && show != null) {
+            val root = runCatching { show() }.getOrNull()
+            if (root != null) found = ask(root, true) ?: return null
+        }
+        val main = found[0].orEmpty()
+        posters[posterKey(id, 0)] = main
+        found.forEach { (n, url) -> if (n > 0) posters[posterKey(id, n)] = url.ifEmpty { main } }
+        posters.putIfAbsent(k, main)                                  // a season TMDB doesn't know: the show's
         postersDirty = true
         saveSoon()
-        return found.ifEmpty { null }
+        return posters[k]?.ifEmpty { null }
     }
 
     private var saveJob: kotlinx.coroutines.Job? = null
@@ -185,14 +218,14 @@ class Backdrops(
             if (postersDirty) {
                 postersDirty = false
                 runCatching {
-                    val m = JSONObject(); posters.entries.toList().takeLast(3000).forEach { (k, v) -> m.put(k, v) }
+                    val m = JSONObject(); posters.entries.toList().takeLast(6000).forEach { (k, v) -> m.put(k, v) }
                     posterFile?.writeText(JSONObject().put("at", System.currentTimeMillis()).put("p", m).toString())
                 }
             }
             if (firstDirty) {
                 firstDirty = false
                 runCatching {
-                    val m = JSONObject(); firstShown.entries.toList().takeLast(2000).forEach { (k, v) -> m.put(k, v) }
+                    val m = JSONObject(); firstShown.entries.toList().takeLast(2000).forEach { (k, v) -> m.put(k, JSONArray(v)) }
                     firstFile?.writeText(m.toString())
                 }
             }
@@ -219,34 +252,60 @@ class Backdrops(
         if (pictures) "ok" else "images"
     }
 
-    /** "" when TMDB has no poster for it. */
-    private fun tmdbPoster(video: Video): String {
-        val found = findOnTmdbWithPoster(video, video.isSeries)
+    /**
+     * Season number -> poster address (0 = the title's own poster; "" = none). Empty = not found on TMDB.
+     * A show's answer has every season's poster too.
+     */
+    private fun tmdbPosters(video: Video, isShow: Boolean): Map<Int, String> {
+        val (kind, tmdbId) = findOnTmdb(video, isShow)
             // found by name only: a card may not say whether it's a show, so the other kind is tried too
-            ?: video.takeIf { Regex("""tt\d{5,10}""").find(it.imdbUrlRef.orEmpty()) == null }?.let { findOnTmdbWithPoster(it, !it.isSeries) }
-            ?: return ""
-        return found.takeIf { it.startsWith("/") }?.let { "https://image.tmdb.org/t/p/w780$it" }.orEmpty()
+            ?: video.takeIf { !it.isEpisode && imdbOf(it) == null }?.let { findOnTmdb(it, !isShow) }
+            ?: return emptyMap()
+        val j = JSONObject(get("https://api.themoviedb.org/3/$kind/$tmdbId") ?: return emptyMap())
+        val out = HashMap<Int, String>()
+        out[0] = posterUrl(j.optString("poster_path"))
+        j.optJSONArray("seasons")?.let { a ->
+            for (i in 0 until a.length()) {
+                val season = a.optJSONObject(i) ?: continue
+                val n = season.optInt("season_number")
+                if (n > 0) out[n] = posterUrl(season.optString("poster_path"))
+            }
+        }
+        return out
     }
 
-    /** Like [findOnTmdb], but answers the poster path found in the same request. */
-    private fun findOnTmdbWithPoster(video: Video, isShow: Boolean): String? {
-        val imdb = Regex("""tt\d{5,10}""").find(video.imdbUrlRef.orEmpty())?.value
-        if (imdb != null) {
-            val j = JSONObject(get("https://api.themoviedb.org/3/find/$imdb?external_source=imdb_id") ?: return null)
-            val tv = j.optJSONArray("tv_results")?.optJSONObject(0)
-            val movie = j.optJSONArray("movie_results")?.optJSONObject(0)
-            val pick = if (isShow) tv ?: movie else movie ?: tv
-            return pick?.optString("poster_path")?.takeIf { it.startsWith("/") }
-        }
-        val name = video.enTitle?.takeIf { it.isNotBlank() } ?: return null
-        val year = video.year?.take(4)?.toIntOrNull() ?: return null
+    /** Posters at 780 pixels wide: sharp on a card at any TV size, and quick to load. */
+    private fun posterUrl(path: String) = path.takeIf { it.startsWith("/") }?.let { "https://image.tmdb.org/t/p/w780$it" }.orEmpty()
+
+    private fun imdbOf(video: Video) = Regex("""tt\d{5,10}""").find(video.imdbUrlRef.orEmpty())?.value
+
+    /** The show an episode's or season's IMDb id belongs to (TMDB id), from a /find answer. */
+    private fun showOf(j: JSONObject): Int? =
+        (j.optJSONArray("tv_episode_results")?.optJSONObject(0) ?: j.optJSONArray("tv_season_results")?.optJSONObject(0))
+            ?.optInt("show_id")?.takeIf { it > 0 }
+
+    /**
+     * Found by English title (no IMDb id): the same name, and a year that fits. A show's first year
+     * may be earlier than the year Cinemana gives (often its newest season's); a movie's may be a year
+     * off (released at different times in different places). The closest year wins.
+     */
+    private fun searchByName(video: Video, isShow: Boolean): JSONObject? {
+        val name = video.enTitle?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val year = video.year?.take(4)?.toIntOrNull()
         val type = if (isShow) "tv" else "movie"
-        val yearParam = if (isShow) "first_air_date_year" else "year"
-        val body = get("https://api.themoviedb.org/3/search/$type?query=" + java.net.URLEncoder.encode(name, "UTF-8") + "&$yearParam=$year")
-            ?: return null
-        val first = JSONObject(body).optJSONArray("results")?.optJSONObject(0) ?: return null
-        val title = first.optString(if (isShow) "name" else "title").lowercase()
-        return if (title == name.lowercase()) first.optString("poster_path").takeIf { it.startsWith("/") } else null
+        val body = get("https://api.themoviedb.org/3/search/$type?query=" + java.net.URLEncoder.encode(name, "UTF-8")) ?: return null
+        val arr = JSONObject(body).optJSONArray("results") ?: return null
+        val plain = Regex("""[^\p{L}\p{N}]+""")
+        fun norm(t: String) = t.lowercase().replace(plain, " ").trim()
+        val want = norm(name)
+        val same = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.filter { o ->
+            listOf("name", "original_name", "title", "original_title").any { k -> norm(o.optString(k)) == want }
+        }
+        if (year == null) return same.singleOrNull()             // without a year only when there's no doubt
+        fun yearOf(o: JSONObject) = o.optString(if (isShow) "first_air_date" else "release_date").take(4).toIntOrNull()
+        return same
+            .filter { o -> yearOf(o)?.let { y -> if (isShow) y in (year - 15)..(year + 1) else kotlin.math.abs(y - year) <= 1 } == true }
+            .minByOrNull { o -> kotlin.math.abs((yearOf(o) ?: 0) - year) }
     }
 
     // ------------------------------------------------------------ TMDB
@@ -270,9 +329,9 @@ class Backdrops(
             .map { Pic("https://image.tmdb.org/t/p/original" + it.optString("file_path"), it.optInt("width")) }
     }
 
-    /** ("movie" | "tv", TMDB id), by IMDb id; else by English title when the year matches too. */
+    /** ("movie" | "tv", TMDB id), by IMDb id; else by English title when the year fits too. */
     private fun findOnTmdb(video: Video, isShow: Boolean): Pair<String, Int>? {
-        val imdb = Regex("""tt\d{5,10}""").find(video.imdbUrlRef.orEmpty())?.value
+        val imdb = imdbOf(video)
         if (imdb != null) {
             val j = JSONObject(get("https://api.themoviedb.org/3/find/$imdb?external_source=imdb_id") ?: return null)
             val tv = j.optJSONArray("tv_results")?.optJSONObject(0)?.optInt("id")?.takeIf { it > 0 }
@@ -282,18 +341,11 @@ class Backdrops(
                 !isShow && movie != null -> "movie" to movie
                 tv != null -> "tv" to tv
                 movie != null -> "movie" to movie
-                else -> null
+                else -> showOf(j)?.let { "tv" to it }          // an episode's IMDb id: its show
             }
         }
-        val name = video.enTitle?.takeIf { it.isNotBlank() } ?: return null
-        val year = video.year?.take(4)?.toIntOrNull() ?: return null
-        val type = if (isShow) "tv" else "movie"
-        val yearParam = if (isShow) "first_air_date_year" else "year"
-        val body = get("https://api.themoviedb.org/3/search/$type?query=" + java.net.URLEncoder.encode(name, "UTF-8") + "&$yearParam=$year")
-            ?: return null
-        val first = JSONObject(body).optJSONArray("results")?.optJSONObject(0) ?: return null
-        val title = (first.optString(if (isShow) "name" else "title")).lowercase()
-        return if (title == name.lowercase()) type to first.optInt("id") else null
+        val found = searchByName(video, isShow)?.optInt("id")?.takeIf { it > 0 } ?: return null
+        return (if (isShow) "tv" else "movie") to found
     }
 
     /**

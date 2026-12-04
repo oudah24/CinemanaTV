@@ -13,6 +13,13 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
   **Skip intro** (uses Cinemana's own intro timings), **Next episode** countdown + autoplay, media-remote keys.
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.16
+- Background order, fixed: 1.15 preferred pictures already on the TV for the first one, so after short visits a title kept swapping between the same two. Now each visit plans the next visit's first picture at random (not one of the latest first pictures: about half of them, at most 4), and fetches it quietly 2.5 s into the visit so it appears at once; the rest come shuffled. Kept per title in `backdrops2/_first2.json`.
+- Pictures fetched ahead (next visit's first, the next one in turn) are fetched at screen size: the files can be 4K, and decoding them whole was heavy for small TV sticks.
+- Sharp posters for series: a series usually comes in lists as one of its episodes (its newest), and those cards were skipped. Now all of a show's posters come in one TMDB answer (`/tv/{id}`: the show's and each season's, w780), kept under the show's id. An episode's card shows its season's poster (the show's when TMDB has none for that season); Settings → Pictures → "Season posters" off = always the show's. An episode's own IMDb id is followed to its show; when the episode's details find nothing, the show's page on Cinemana is asked.
+- Home background: an episode stands for its show (looked up and kept once per show, not per episode).
+- TMDB search by name (titles without an IMDb id): same name ignoring punctuation, and a year that fits (a show's first year can be earlier than Cinemana's year; a movie's can be a year off), closest year first. Titles not found before are asked again.
+
 ## New in 1.15
 - Background pictures: only a title's own background pictures (TVmaze's and TMDB's), never padded with episode stills however few there are; picked by size, sharpest first (TMDB at its original size, TVmaze's original files, nothing under 1280 px wide; TMDB pictures with writing on them only when there are no others), up to 10. Old copies (`backdrops/`, smaller sizes) are dropped; a result missing one of the two sources (no key, offline) is asked again on the next visit instead of being kept for two weeks, and nothing is remembered when neither could be asked.
 - Every visit shows a title's pictures in a new order, never starting with the picture it started with last time (remembered on the TV, `_first.json`); a picture already downloaded is preferred for the first one so it appears at once. With "one picture", the next one is fetched quietly so the next visit can start with it.

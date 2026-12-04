@@ -1,3 +1,4 @@
-- Background pictures start with a different picture every time, in a new order
-- Only real background pictures, the sharpest ones (no more episode stills mixed in)
-- Settings → Pictures shows whether TMDB is working on this TV (for sharp posters and movie backgrounds)
+- Background pictures now really start with a random picture each time, in a random order
+- Sharp posters for series too, with each season's own poster (Settings → Pictures → Season posters)
+- Sharper backgrounds for series on the home screen
+- Better at finding the right pictures for titles

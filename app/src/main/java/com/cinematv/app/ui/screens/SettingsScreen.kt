@@ -235,6 +235,12 @@ private fun PicturesPane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
         t("Sharp posters"), rowMod, switch = s.hdPosters,
         sub = t("Clear posters on the cards (TMDB). Off: Cinemana's own posters."),
     ) { app.update { it.copy(hdPosters = !it.hdPosters) } }
+    OptionRow(
+        t("Season posters"), rowMod, switch = s.seasonPosters && s.hdPosters,
+        sub = if (!s.hdPosters) t("Needs sharp posters")
+            else if (s.seasonPosters) t("A series card shows its season's poster (the show's when the season has none)")
+            else t("A series card always shows the show's main poster"),
+    ) { if (s.hdPosters) app.update { it.copy(seasonPosters = !it.seasonPosters) } }
     // is TMDB working on this TV? Checked when this page opens; OK checks again.
     val repo = com.cinematv.app.CinemaApp.instance.repo
     var nonce by remember { mutableIntStateOf(0) }

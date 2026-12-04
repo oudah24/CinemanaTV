@@ -60,6 +60,7 @@ data class AppSettings(
     val backdropTurns: Boolean = true,          // several background pictures taking turns (else one)
     val backdropSeconds: Int = 9,               // how long each background picture stays
     val hdPosters: Boolean = true,              // sharp posters (TMDB) on the cards
+    val seasonPosters: Boolean = true,          // a series' episode card: its season's poster (else the show's)
 )
 
 /** Per-series choices remembered by the player. */
@@ -143,6 +144,7 @@ class Stores(private val context: Context) {
         val backdropTurns = booleanPreferencesKey("backdrop_turns")
         val backdropSeconds = intPreferencesKey("backdrop_seconds")
         val hdPosters = booleanPreferencesKey("hd_posters")
+        val seasonPosters = booleanPreferencesKey("season_posters")
         val showPrefs = stringPreferencesKey("show_prefs")
         val seriesWatch = stringPreferencesKey("series_watch")
         val historyLog = stringPreferencesKey("history_log")
@@ -208,6 +210,7 @@ class Stores(private val context: Context) {
             backdropTurns = p[K.backdropTurns] ?: true,
             backdropSeconds = p[K.backdropSeconds] ?: 9,
             hdPosters = p[K.hdPosters] ?: true,
+            seasonPosters = p[K.seasonPosters] ?: true,
         )
     }.shared()
 
@@ -227,7 +230,7 @@ class Stores(private val context: Context) {
             p[K.recentSearches] = gson.toJson(n.recentSearches)
             p[K.keyboardLang] = n.keyboardLang
             p[K.hdBackdrops] = n.hdBackdrops; p[K.backdropTurns] = n.backdropTurns
-            p[K.backdropSeconds] = n.backdropSeconds; p[K.hdPosters] = n.hdPosters
+            p[K.backdropSeconds] = n.backdropSeconds; p[K.hdPosters] = n.hdPosters; p[K.seasonPosters] = n.seasonPosters
         }
     }
 

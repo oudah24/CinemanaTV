@@ -443,7 +443,8 @@ private fun HeroBackdropOf(state: State<Video?>, modifier: Modifier) = HeroBackd
 @Composable
 fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize()) {
-        Crossfade(video?.let { Triple(it.poster, it.id, it.isSeries || it.isEpisode) }, animationSpec = tween(450), label = "hero",
+        // an episode stands for its show: the show's pictures (looked up and kept once per show)
+        Crossfade(video?.let { Triple(it.poster, it.showId, it.isSeries || it.isEpisode) }, animationSpec = tween(450), label = "hero",
             modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.72f).clipToBounds()) { shown ->
             val url = shown?.first
             // a very slow zoom while you rest on a title (Prime-style); restarts for each title
@@ -496,40 +497,43 @@ fun ShowBackdrop(fallback: String?, titleId: String?, isShow: Boolean, modifier:
 }
 
 /**
- * The title's pictures: in a new order every visit, never starting with the picture it started
- * with last time (one already on the TV is preferred, so it appears at once); with Settings →
- * Pictures they take turns every few seconds, the next one loaded before it fades in.
+ * The title's pictures: in a new order every visit, starting with a picture picked at random (not
+ * one that started a visit lately). The next visit's first picture is fetched quietly meanwhile, so
+ * it appears at once. With Settings → Pictures they take turns every few seconds, the next one
+ * loaded before it fades in. Pictures are fetched at screen size (the files can be 4K).
  */
-@OptIn(coil.annotation.ExperimentalCoilApi::class)
 @Composable
 private fun Slideshow(titleId: String, list: List<String>, modifier: Modifier) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val loader = remember(ctx) { coil.Coil.imageLoader(ctx) }
-    val order by produceState<List<String>?>(null, titleId, list) {
+    val plan by produceState<Pair<List<String>, String?>?>(null, titleId, list) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            CinemaApp.instance.repo.backdrops.startOrder(titleId, list) { url ->
-                runCatching { loader.diskCache?.openSnapshot(url)?.use { true } ?: false }.getOrDefault(false)
-            }
+            CinemaApp.instance.repo.backdrops.startOrder(titleId, list)
         }
     }
-    val pics = order ?: return
+    val p = plan ?: return
+    val pics = p.first
     var index by remember(pics) { mutableIntStateOf(0) }
     // Settings → Pictures: one picture, or several taking turns every N seconds
     val turns = PictureSettings.backdropTurns
     val seconds = PictureSettings.backdropSeconds
+    suspend fun fetch(url: String): Boolean = runCatching {
+        val screen = ctx.resources.displayMetrics
+        loader.execute(
+            coil.request.ImageRequest.Builder(ctx).data(url).size(screen.widthPixels, screen.heightPixels).build()
+        ) is coil.request.SuccessResult
+    }.getOrDefault(false)
+    LaunchedEffect(p) {
+        val upcoming = p.second ?: return@LaunchedEffect
+        delay(2_500)                      // after this visit's first picture
+        fetch(upcoming)
+    }
     LaunchedEffect(pics, turns, seconds) {
-        if (pics.size < 2) return@LaunchedEffect
-        suspend fun ready(url: String) = runCatching {
-            loader.execute(coil.request.ImageRequest.Builder(ctx).data(url).build()) is coil.request.SuccessResult
-        }.getOrDefault(false)
-        if (!turns) {
-            // one picture: the next one is fetched quietly, so the next visit can start with it at once
-            delay(3_000); ready(pics[1]); return@LaunchedEffect
-        }
+        if (pics.size < 2 || !turns) return@LaunchedEffect
         while (true) {
             delay(seconds * 1_000L)
             val next = (index + 1) % pics.size
-            if (ready(pics[next])) index = next
+            if (fetch(pics[next])) index = next
         }
     }
     Crossfade(pics[index.coerceIn(0, pics.lastIndex)], animationSpec = tween(1_200), label = "backdrop", modifier = modifier) { url ->
