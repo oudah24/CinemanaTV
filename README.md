@@ -13,6 +13,13 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
   **Skip intro** (uses Cinemana's own intro timings), **Next episode** countdown + autoplay, media-remote keys.
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.9
+- Side menu hand-over: choosing a section no longer presses "right" for you (that sent Settings straight to Sign out and pulled the highlight out of a menu you had just reopened). Each page takes the highlight itself; a page with nothing of its own gets it at its top (`RailController.page`); nothing moves once the page has it or you reopen the menu. The page area remembers its last highlighted item (`focusRestorer`), so ▶ or Back from the menu returns exactly there.
+- Search: ◀ (▶ in Arabic) from the tabs or results always goes back to the keyboard key you last used (exit redirect + `focusRestorer` on the keyboard), never past it to the side menu.
+- Episodes panel: the name gets the row's full text width and up to two lines (all of it on the highlighted row), with "E18 · 43 min" on the line under it; show-page episode cards scroll a long name while highlighted.
+- Skip intro: only intro ranges that make sense are used (inside the video, 5 s – 6 min long, starting in its first 40 %; millisecond values converted; Cinemana's "start/end" arrays also read as two segments), and only once the video is playing at its position, so a resumed episode no longer shows "Skip intro" mid-episode or near the end.
+- Episode pictures: TVmaze stills where the numbering matches (`EpisodeExtras`), else Cinemana's own picture unless it's shared with other episodes or is the show's own, else the numbered tile; a failed picture falls back to the tile.
+
 ## New in 1.8
 - Episode names: looked up on TVmaze through the show's IMDb id (or by name when the year agrees), used only where the season / episode numbering lines up (season by season, or in order for a show Cinemana lists as one long season); kept on the TV for a week (`EpisodeTitles`). Shown on the show page, in the Episodes panel, under the player title and in "Up next".
 - Search: results ranked by how well the title matches (whole title → start → start of a word → anywhere), then by popularity; loosely related server results are left out while real matches exist; titles already known on the TV are searched instantly; short searches also read the next pages of the server's list; "Keep typing" for one letter; suggestions only from real matches (best known first, no accented transliterations, at most 5).

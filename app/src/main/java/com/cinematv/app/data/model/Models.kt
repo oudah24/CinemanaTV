@@ -160,11 +160,13 @@ data class Video(
                 val starts = o.get("start")?.takeIf { it.isJsonArray }?.asJsonArray
                 val ends = o.get("end")?.takeIf { it.isJsonArray }?.asJsonArray
                 if (starts != null && ends != null) {
-                    for (i in 0 until minOf(starts.size(), ends.size())) {
-                        val s = starts[i].asString.toDoubleOrNull()?.toLong() ?: continue
-                        val e = ends[i].asString.toDoubleOrNull()?.toLong() ?: continue
-                        if (e > s) out += s..e
-                    }
+                    val st = (0 until starts.size()).mapNotNull { starts[it].asString.toDoubleOrNull()?.toLong() }
+                    val en = (0 until ends.size()).mapNotNull { ends[it].asString.toDoubleOrNull()?.toLong() }
+                    // Read as pairs (start[i] … end[i]) …
+                    for (i in 0 until minOf(st.size, en.size)) if (en[i] > st[i]) out += st[i]..en[i]
+                    // … and also as two segments ("start" = the opening's start/end, "end" = the closing's),
+                    // which some titles use. The player keeps only the readings that make sense.
+                    if (st.size == 2 && en.size == 2 && st[1] > st[0] && en[1] > en[0]) { out += st[0]..st[1]; out += en[0]..en[1] }
                 }
             }
             introSkipping?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { el ->
@@ -173,7 +175,7 @@ data class Video(
                 val e = o.get("end")?.asString?.toDoubleOrNull()?.toLong()
                 if (s != null && e != null && e > s) out += s..e
             }
-            out
+            out.distinct()
         }.getOrNull().orEmpty()
 }
 

@@ -74,7 +74,7 @@ data class PlayerUi(
     val autoSkip: Boolean = false,         // this show skips its intros by itself (chosen per show)
     val canAutoSkip: Boolean = false,      // a series (the choice is remembered per show)
     val introSkippedAt: Long = 0L,         // when an intro was just skipped automatically (◀ undoes it)
-    val episodeTitles: Map<String, String> = emptyMap(),   // episode id -> name (TVmaze)
+    val extras: com.cinematv.app.data.repo.EpisodeExtras = com.cinematv.app.data.repo.EpisodeExtras(),   // TVmaze names / stills
 )
 
 class PlayerViewModel(initialId: String, private val initialStartMs: Long) : ViewModel() {
@@ -111,6 +111,28 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     private var scrubJob: Job? = null
     private var lastSaved = 0L
     private var skippedRanges = HashSet<LongRange>()
+    /** True once the current file is playing at its position (set when it becomes ready). */
+    private var started = false
+    private var introCache: Pair<String, List<LongRange>>? = null
+
+    /**
+     * The video's intro ranges that make sense: within the video, 5 s to 6 min long, starting in its
+     * first 40 % (Cinemana's data sometimes holds the credits or a whole-episode span; those never
+     * show "Skip intro"). Values that are clearly milliseconds are converted.
+     */
+    private fun introRanges(video: Video?, durMs: Long): List<LongRange> {
+        video ?: return emptyList()
+        val durS = durMs / 1000
+        val key = video.id + ":" + durS / 10
+        introCache?.let { if (it.first == key) return it.second }
+        val raw = video.skipRanges
+        val looksMs = raw.isNotEmpty() && raw.all { it.last > durS * 2 && it.last / 1000 <= durS + 5 }
+        val list = raw.map { if (looksMs) (it.first / 1000)..(it.last / 1000) else it }
+            .filter { r -> r.first >= 0 && r.last <= durS + 2 && (r.last - r.first) in 5..360 && r.first <= durS * 0.4 }
+            .distinct()
+        introCache = key to list
+        return list
+    }
     private var audioGroups: List<Tracks.Group> = emptyList()
     /** Subtitle index → label of its track in the current video (every subtitle is attached at once). */
     private var attachedSubs: Map<Int, String> = emptyMap()
@@ -143,6 +165,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             }
 
             override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY) started = true
                 _ui.value = _ui.value.copy(
                     buffering = state == Player.STATE_BUFFERING,
                     ended = state == Player.STATE_ENDED,
@@ -239,13 +262,13 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                     ?: streams.indexOfFirst { it.height in 1..1080 }.takeIf { it >= 0 } ?: 0
 
                 val root = seriesRoot
-                fun line(names: Map<String, String>) =
+                fun line(x: com.cinematv.app.data.repo.EpisodeExtras) =
                     if (isEpisode) ("\u2066S${video.seasonNo}:E${video.episodeNo}\u2069  " +
-                        com.cinematv.app.data.repo.episodeName(video.title(ar).takeIf { it != showTitle }, names[id], ar).orEmpty()).trim()
+                        com.cinematv.app.data.repo.episodeName(video.title(ar).takeIf { it != showTitle }, x.names[id], ar).orEmpty()).trim()
                     else listOfNotNull(video.year).joinToString()
-                val known = if (root != null && isEpisode) repo.episodeTitles.cached(root, eps) else emptyMap()
+                val known = if (root != null && isEpisode) repo.episodeInfo.cached(root, eps) else com.cinematv.app.data.repo.EpisodeExtras()
                 _ui.value = _ui.value.copy(
-                    video = video, title = showTitle, episodeTitles = known,
+                    video = video, title = showTitle, extras = known,
                     subtitleLine = line(known),
                     streams = streams, streamIndex = streamIdx,
                     subtitles = subs, subtitleIndex = subIdx, next = next, error = null,
@@ -254,8 +277,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 )
                 // episode names arrive in the background (looked up once per show)
                 if (root != null && isEpisode && known.isEmpty()) launch {
-                    val names = runCatching { repo.episodeTitles.forShow(root, eps) }.getOrDefault(emptyMap())
-                    if (names.isNotEmpty() && currentId == id) _ui.value = _ui.value.copy(episodeTitles = names, subtitleLine = line(names))
+                    val found = runCatching { repo.episodeInfo.forShow(root, eps) }.getOrNull()
+                    if (found != null && !found.isEmpty() && currentId == id) _ui.value = _ui.value.copy(extras = found, subtitleLine = line(found))
                 }
                 val saved = app.stores.progressFor(id)?.takeIf { it.isInProgress }?.positionMs
                 when {
@@ -324,6 +347,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, s.subtitleIndex !in attached)
             .build()
         _cues.value = ""
+        started = false
         player.setMediaItem(builder.build(), positionMs)
         player.prepare()
         player.playWhenReady = playWhenReady
@@ -551,7 +575,9 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         val dur = player.duration.takeIf { it > 0 } ?: 0
         val secs = pos / 1000
         val video = _ui.value.video
-        val range = video?.skipRanges?.firstOrNull { secs >= it.first && secs < it.last - 2 }
+        // Only once the video has really started at its position (a resume never shows the intro button
+        // from a stale 0:00), and only for ranges that can be an intro.
+        val range = if (started && dur > 0) introRanges(video, dur).firstOrNull { secs >= it.first && secs < it.last - 2 } else null
         val scrubbing = _ui.value.scrubMs != null
         _ui.value = _ui.value.copy(
             positionMs = _ui.value.scrubMs ?: pos, durationMs = dur,

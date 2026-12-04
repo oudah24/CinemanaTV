@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.cinematv.app.ui.components
 
@@ -37,6 +37,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.basicMarquee
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -165,18 +166,22 @@ fun WideCard(
     fallbackImages: List<String?> = emptyList(),
     moreFor: String? = null,
     art: (@Composable () -> Unit)? = null,     // drawn instead of a picture (numbered episode tiles)
+    tile: (@Composable () -> Unit)? = null,    // shown if the picture fails (instead of the title card)
+    scrollTitle: Boolean = false,              // a long title scrolls while the card is highlighted
     onClick: () -> Unit,
 ) {
+    var cardFocused by remember { mutableStateOf(false) }
     Column(modifier.width(Ui.Wide)) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
                 .restoreFocus(focusKey)
+                .onFocusChanged { cardFocused = it.hasFocus }
                 .tvFocusable(onFocus = onFocus, onMenu = onMenu, onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() })
                 .background(C.Surface)
         ) {
-            if (art != null) art() else FallbackImage(listOf(image) + fallbackImages, title, Modifier.fillMaxSize(), moreFor = moreFor) { TitleArt(title) }
+            if (art != null) art() else FallbackImage(listOf(image) + fallbackImages, title, Modifier.fillMaxSize(), moreFor = moreFor) { if (tile != null) tile() else TitleArt(title) }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))))
             if (badge != null) CardBadge(badge, Modifier.align(Alignment.TopStart).padding(10.dp))
             if (progress > 0f && progress < 0.999f) {
@@ -190,7 +195,10 @@ fun WideCard(
             if (progress >= 0.999f) ProgressStrip(1f, Modifier.align(Alignment.BottomStart))
         }
         Spacer(Modifier.height(9.dp))
-        Text(title.ifBlank { " " }, style = Txt.cardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (scrollTitle && cardFocused) Text(
+            title.ifBlank { " " }, style = Txt.cardTitle, maxLines = 1, softWrap = false,
+            modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 900),
+        ) else Text(title.ifBlank { " " }, style = Txt.cardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
         // always reserve the subtitle line (fixed card height → rows never change height while scrolling)
         Text(subtitle?.takeIf { it.isNotBlank() } ?: " ", style = Txt.cardMeta, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -254,8 +262,6 @@ fun EpisodeTile(number: Int, modifier: Modifier = Modifier, dimmed: Boolean = fa
     }
 }
 
-/** True when a show's episodes have pictures of their own (not all the same one). */
-fun episodesHavePictures(episodes: List<Video>): Boolean = episodes.mapNotNull { it.thumb }.distinct().size > 1
 
 /** Stand-in for a missing poster: the title on a styled background. */
 @Composable
@@ -415,6 +421,8 @@ val RAIL_COLLAPSED = 84.dp
 /** Lets the main screen know whether the side menu is open, and close it (Back). */
 class RailController {
     internal var closer: (() -> Unit)? = null
+    /** On the page area (a focus group that remembers its last highlighted item). */
+    val page = FocusRequester()
     var isOpen by mutableStateOf(false)
         internal set
     /** Gives the highlight back to the page. */
@@ -445,23 +453,25 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
     val hasFocus = railFocus && userOpened && !FocusRestore.restoring
     val scope = rememberCoroutineScope()
     /**
-     * A section was chosen: the menu closes at once and the highlight goes to the new page (its first
-     * card; pages with their own first spot, like Home or Search, take it themselves). If the page
-     * has nothing to highlight yet, the highlight is handed over as soon as it has.
+     * A section was chosen: the menu closes at once and the new page takes the highlight itself (its
+     * first card, Home's Play, Search's keyboard, Settings' first category). Only a page with nothing
+     * of its own to highlight gets it handed over (at its top). Nothing is moved once the page has the
+     * highlight, or once you open the menu again yourself.
      */
     fun choose(key: String) {
         userOpened = false
         PageEntry.request()
         onSelect(key)
         scope.launch {
-            kotlinx.coroutines.delay(1_200)
-            repeat(12) {
-                if (!railFocus) return@launch
-                focusManager.moveFocus(toPage)
-                kotlinx.coroutines.delay(150)
+            repeat(40) { i ->
+                kotlinx.coroutines.delay(100)
+                if (!railFocus || userOpened) return@launch
+                if (i >= 11 && i % 4 == 3) runCatching { controller?.page?.requestFocus() }
             }
         }
     }
+    // Opening the menu yourself cancels any pending "first card" for the page.
+    LaunchedEffect(userOpened) { if (userOpened) PageEntry.done() }
     val ease = androidx.compose.animation.core.FastOutSlowInEasing
     val width by animateDpAsState(if (hasFocus) 236.dp else RAIL_COLLAPSED, androidx.compose.animation.core.tween(260, easing = ease), label = "rail")
     val open by animateFloatAsState(if (hasFocus) 1f else 0f, androidx.compose.animation.core.tween(260, easing = ease), label = "railOpen")

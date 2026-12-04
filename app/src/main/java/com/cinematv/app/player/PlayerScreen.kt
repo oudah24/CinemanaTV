@@ -441,7 +441,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                     ui.next?.let { "\u2066S${it.seasonNo}:E${it.episodeNo}\u2069" }.orEmpty(),
                     style = MaterialTheme.typography.titleMedium,
                 )
-                ui.next?.let { ui.episodeTitles[it.id] }?.let { name ->
+                ui.next?.let { ui.extras.names[it.id] }?.let { name ->
                     Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 320.dp))
                 }
                 Spacer(Modifier.height(10.dp))
@@ -513,7 +513,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                 Menu.SUB_STYLE -> SubtitleStylePanel(settings) { t ->
                     CinemaApp.instance.appScope.launch { CinemaApp.instance.stores.updateSettings(t) }
                 }
-                Menu.EPISODES -> EpisodesPanel(ui.episodes, ui.currentId, progressMap, settings.preferArabicTitles, ui.title, ui.video?.showId.orEmpty(), ui.episodeTitles) { id ->
+                Menu.EPISODES -> EpisodesPanel(ui.episodes, ui.currentId, progressMap, settings.preferArabicTitles, ui.title, ui.video?.showId.orEmpty(), ui.extras) { id ->
                     menu = null
                     vm.playEpisode(id)
                 }
@@ -766,7 +766,7 @@ private fun EpisodesPanel(
     ar: Boolean,
     showName: String,
     showId: String,
-    titles: Map<String, String>,
+    extras: com.cinematv.app.data.repo.EpisodeExtras,
     onPick: (String) -> Unit,
 ) {
     val app = CinemaApp.instance
@@ -783,7 +783,9 @@ private fun EpisodesPanel(
         runCatching { app.repo.watchedEpisodeIds(showId, showTitle, episodes, progress, server) }.getOrDefault(emptySet())
     }
     // Cinemana often gives every episode the show's picture: then a clean numbered tile reads better.
-    val ownPictures = remember(episodes) { episodesHavePictures(episodes) }
+    // Pictures: TVmaze still, else the episode's own (not one shared with other episodes), else a numbered tile.
+    val showVideo = remember(showId) { app.repo.cachedInfo(showId) }
+    val shared = remember(episodes, showVideo) { com.cinematv.app.data.repo.sharedPictures(showVideo, episodes) }
     // Most episodes just carry the show's name; that name is never repeated on each row.
     val commonTitle = remember(episodes, ar) { episodes.groupingBy { it.title(ar) }.eachCount().maxByOrNull { it.value }?.key }
     val start = list.indexOfFirst { it.id == currentId }.let { if (it >= 0) it else list.indexOfFirst { e -> e.id !in watched }.coerceAtLeast(0) }
@@ -847,7 +849,8 @@ private fun EpisodesPanel(
                     ) {
                         Box(Modifier.width(112.dp).aspectRatio(16f / 9f).clip(Ui.ShapeS).background(Palette.Surface), contentAlignment = Alignment.Center) {
                             // a picture that fails falls back to the numbered tile instead of an empty box
-                            if (ownPictures) com.cinematv.app.ui.components.FallbackImage(listOf(ep.thumb, ep.poster), null, Modifier.fillMaxSize()) {
+                            val picture = com.cinematv.app.data.repo.episodePicture(ep, extras.images[ep.id], shared)
+                            if (picture != null) com.cinematv.app.ui.components.FallbackImage(listOf(picture), null, Modifier.fillMaxSize()) {
                                 EpisodeTile(ep.episodeNo, dimmed = done)
                             }
                             else EpisodeTile(ep.episodeNo, dimmed = done)
@@ -862,16 +865,29 @@ private fun EpisodesPanel(
                             val dim = if (focused) Color.Black.copy(alpha = 0.6f) else Palette.TextDim
                             // Only the episode's own name – never the show's name again.
                             val own = com.cinematv.app.data.repo.episodeName(
-                                ep.title(ar).takeIf { it.isNotBlank() && !it.equals(showName, true) && it != commonTitle }, titles[ep.id], ar,
+                                ep.title(ar).takeIf { it.isNotBlank() && !it.equals(showName, true) && it != commonTitle }, extras.names[ep.id], ar,
                             )
-                            Text("\u2066E${ep.episodeNo}\u2069" + (own?.let { "  ·  $it" } ?: ""), color = fg, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val line = when {
+                            val status = when {
                                 playing -> t("Playing now")
                                 p != null && p.isInProgress -> "${((p.durationMs - p.positionMs).coerceAtLeast(0) / 60_000).coerceAtLeast(1)}${t("m left")}"
                                 ep.durationSeconds > 0 -> "${(ep.durationSeconds / 60).coerceAtLeast(1)} ${t("min")}"
                                 else -> null
                             }
-                            line?.let { Text(it, color = dim, fontSize = 13.sp, maxLines = 1) }
+                            // The name gets the whole width and up to two lines (all of it on the highlighted
+                            // row); the number and length go on the small line under it.
+                            if (own != null) {
+                                Text(
+                                    own, color = fg, style = MaterialTheme.typography.titleMedium,
+                                    maxLines = if (focused) 4 else 2, overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    listOfNotNull("\u2066E${ep.episodeNo}\u2069", status).joinToString("  ·  "),
+                                    color = dim, fontSize = 13.sp, maxLines = 1,
+                                )
+                            } else {
+                                Text("\u2066E${ep.episodeNo}\u2069", color = fg, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                                status?.let { Text(it, color = dim, fontSize = 13.sp, maxLines = 1) }
+                            }
                         }
                         if (done && !playing)
                             Icon(Icons.Default.CheckCircle, t("Watched"), tint = if (focused) Color.Black else Palette.Accent, modifier = Modifier.padding(start = 6.dp).size(20.dp))

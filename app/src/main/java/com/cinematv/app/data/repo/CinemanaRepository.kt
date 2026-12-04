@@ -26,8 +26,8 @@ class CinemanaRepository(
     private suspend fun level() = stores.currentSettings().parentalLevel
 
     private val infoCache = java.util.concurrent.ConcurrentHashMap<String, Video>()
-    /** Episode names from TVmaze (see [EpisodeTitles]). */
-    val episodeTitles by lazy { EpisodeTitles(net.mediaHttp, cacheDir) }
+    /** Episode names and stills from TVmaze (see [EpisodeTitles]). */
+    val episodeInfo by lazy { EpisodeTitles(net.mediaHttp, cacheDir) }
     /** Episodes per show, with when they were loaded (refreshed after a while so new episodes show up). */
     private val episodesCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Video>>>()
     private val episodesMaxAge = 20 * 60_000L

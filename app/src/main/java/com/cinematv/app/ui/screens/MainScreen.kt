@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.foundation.focusGroup
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.focus.focusRequester
@@ -107,7 +108,12 @@ fun MainScreen(
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         // Content keeps its last-focused item, so leaving the menu returns exactly where you were.
-        Box(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED)) {
+        // Leaving the menu (▶ or Back) returns to the item you were on; [rail.page] highlights the
+        // page's top when a page has nothing of its own to highlight.
+        Box(
+            Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED)
+                .focusRequester(rail.page).focusRestorer().focusGroup()
+        ) {
             Crossfade(section, animationSpec = tween(220), label = "section") { s ->
                 when (s) {
                     "home" -> HomeSection(appState, openDetails, play, playViaDetails, openGroup)

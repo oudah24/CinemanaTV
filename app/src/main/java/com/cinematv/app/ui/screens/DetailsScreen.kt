@@ -232,8 +232,9 @@ fun DetailsScreen(
                                     SectionLabel(t("Episodes"))
                                 }
                                 val eps = remember(d.episodes, season) { d.episodes.filter { it.seasonNo == season }.distinctBy { it.id } }
-                                // Cinemana often gives every episode the show's own picture: numbered tiles read better.
-                                val ownPictures = remember(d.episodes) { episodesHavePictures(d.episodes) }
+                                // Pictures: the episode's TVmaze still, else its own Cinemana picture, else a numbered
+                                // tile (Cinemana often gives every episode the show's picture).
+                                val shared = remember(d.episodes, v) { com.cinematv.app.data.repo.sharedPictures(v, d.episodes) }
                                 val startIndex = eps.indexOfFirst { it.id == target.id }.coerceAtLeast(0)
                                 val rowState = rememberLazyListState(initialFirstVisibleItemIndex = startIndex)
                                 // once we know which episode is next, bring it into view
@@ -256,18 +257,21 @@ fun DetailsScreen(
                                         // same rule everywhere: in progress → not watched; finished → watched; else history
                                         val watched = d.isWatched(ep, progress)
                                         val epTitle = com.cinematv.app.data.repo.episodeName(
-                                            ep.title(ar).takeIf { t -> t != v.title(ar) }, d.episodeTitles[ep.id], ar,
+                                            ep.title(ar).takeIf { t -> t != v.title(ar) }, d.extras.names[ep.id], ar,
                                         ).orEmpty()
                                         val inProgress = p?.isInProgress == true
+                                        val picture = com.cinematv.app.data.repo.episodePicture(ep, d.extras.images[ep.id], shared)
                                         WideCard(
-                                            art = if (ownPictures) null else ({ EpisodeTile(ep.episodeNo, dimmed = watched, big = true) }),
+                                            art = if (picture != null) null else ({ EpisodeTile(ep.episodeNo, dimmed = watched, big = true) }),
+                                            tile = { EpisodeTile(ep.episodeNo, dimmed = watched, big = true) },
+                                            scrollTitle = true,
                                             title = ("\u2066E${ep.episodeNo}\u2069  $epTitle").trim(),
                                             // watched shows once: the ✓ badge and a full bar (no third "Watched" line)
                                             subtitle = when {
                                                 inProgress -> "${((p!!.durationMs - p.positionMs) / 60_000).coerceAtLeast(1)}" + t("m left")
                                                 else -> ep.durationSeconds.takeIf { it > 0 }?.let { "${it / 60} " + t("min") } ?: " "
                                             },
-                                            image = ep.thumb ?: v.thumb,
+                                            image = picture,
                                             modifier = if (ep.id == target.id) Modifier.focusRequester(epFocus) else Modifier,
                                             progress = when {
                                                 inProgress -> p!!.fraction

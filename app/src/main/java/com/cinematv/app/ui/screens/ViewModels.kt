@@ -316,7 +316,7 @@ data class DetailsState(
     val complete: Boolean = true,           // false while only a quick preview (from cache) is shown
     val watchedLoaded: Boolean = false,     // history is known, so "Play" can point at the right episode
     val lastHint: String? = null,           // last watched episode, passed in from History / Recently watched
-    val episodeTitles: Map<String, String> = emptyMap(),   // episode id -> name (TVmaze), when numbering matches
+    val extras: com.cinematv.app.data.repo.EpisodeExtras = com.cinematv.app.data.repo.EpisodeExtras(),   // TVmaze names / stills
 ) {
     fun isWatchedOnServer(ep: Video): Boolean =
         ep.id in watchedIds || (ep.episodeNo > 0 && "${ep.seasonNo}:${ep.episodeNo}" in watchedEpisodes)
@@ -380,14 +380,14 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
             _state.value = Load.Ok(
                 (prev ?: DetailsState(show)).copy(
                     video = show, episodes = eps, focusEpisodeId = focusEp, complete = true, lastHint = lastHint,
-                    episodeTitles = (prev?.episodeTitles ?: emptyMap()).ifEmpty { app.repo.episodeTitles.cached(show, eps) },
+                    extras = prev?.extras?.takeIf { !it.isEmpty() } ?: app.repo.episodeInfo.cached(show, eps),
                 )
             )
             // Episode names (looked up once per show, kept on the TV); the page doesn't wait for them.
             if (eps.isNotEmpty()) launch {
-                val names = runCatching { app.repo.episodeTitles.forShow(show, eps) }.getOrDefault(emptyMap())
-                if (names.isNotEmpty()) (_state.value as? Load.Ok<DetailsState>)?.let { cur ->
-                    _state.value = Load.Ok(cur.data.copy(episodeTitles = names))
+                val found = runCatching { app.repo.episodeInfo.forShow(show, eps) }.getOrNull()
+                if (found != null && !found.isEmpty()) (_state.value as? Load.Ok<DetailsState>)?.let { cur ->
+                    _state.value = Load.Ok(cur.data.copy(extras = found))
                 }
             }
             // Lists come afterwards (from a recent copy when possible) so the page shows instantly.

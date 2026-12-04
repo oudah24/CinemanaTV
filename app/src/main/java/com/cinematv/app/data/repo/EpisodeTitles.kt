@@ -12,51 +12,71 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
+/** Names and stills of a show's episodes, by Cinemana episode id. */
+data class EpisodeExtras(
+    val names: Map<String, String> = emptyMap(),
+    val images: Map<String, String> = emptyMap(),
+) {
+    fun isEmpty() = names.isEmpty() && images.isEmpty()
+}
+
 /**
- * Episode names from TVmaze (free, no key), found through the show's IMDb id that Cinemana keeps
- * (or, without one, by name when the year agrees too).
+ * Episode names and stills from TVmaze (free, no key), found through the show's IMDb id that
+ * Cinemana keeps (or, without one, by name when the year agrees too).
  *
  * Cinemana sometimes numbers seasons differently (two seasons joined into one, specials mixed in…),
- * so names are only used where the numbering clearly lines up:
+ * so they are only used where the numbering clearly lines up:
  *  - season by season, when most of Cinemana's episodes of that season exist there with the same numbers;
  *  - a show Cinemana lists as one long season is matched to TVmaze's episodes in order, when the
  *    counts agree.
- * Anything else keeps Cinemana's own label. Results are kept on the TV for a week.
+ * Anything else keeps Cinemana's own label and picture. Results are kept on the TV for a week.
  */
 class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
-    private val dir = cacheDir?.resolve("episode_titles")?.apply { mkdirs() }
-    private val memory = ConcurrentHashMap<String, Map<String, String>>()   // show id -> (season:episode -> name)
+    private val dir = cacheDir?.resolve("episode_info")?.apply { mkdirs() }
+    /** show id -> its TVmaze episodes ("season:number" -> name / still) */
+    private val memory = ConcurrentHashMap<String, ShowEpisodes>()
     private val lock = Mutex()
 
-    private data class Ep(val season: Int, val number: Int, val name: String)
+    private data class ShowEpisodes(val names: Map<String, String>, val images: Map<String, String>) {
+        val keys: Set<String> get() = names.keys + images.keys
+    }
 
-    /** Episode id → name, for the episodes whose numbering matches. Empty when nothing reliable is found. */
-    suspend fun forShow(show: Video, episodes: List<Video>): Map<String, String> {
-        if (episodes.isEmpty()) return emptyMap()
-        val names = byNumber(show) ?: return emptyMap()
-        if (names.isEmpty()) return emptyMap()
-        return match(names, episodes)
+    /** For the episodes whose numbering matches. Empty when nothing reliable is found. */
+    suspend fun forShow(show: Video, episodes: List<Video>): EpisodeExtras {
+        if (episodes.isEmpty()) return EpisodeExtras()
+        val data = byNumber(show) ?: return EpisodeExtras()
+        return extras(data, episodes)
     }
 
     /** Already known (no network): for drawing straight away. */
-    fun cached(show: Video, episodes: List<Video>): Map<String, String> =
-        memory[show.id]?.let { if (it.isEmpty()) emptyMap() else match(it, episodes) }.orEmpty()
+    fun cached(show: Video, episodes: List<Video>): EpisodeExtras =
+        memory[show.id]?.let { extras(it, episodes) } ?: EpisodeExtras()
 
-    private fun match(names: Map<String, String>, episodes: List<Video>): Map<String, String> {
+    private fun extras(data: ShowEpisodes, episodes: List<Video>): EpisodeExtras {
+        if (data.keys.isEmpty()) return EpisodeExtras()
+        val keyOf = match(data.keys, episodes)
+        return EpisodeExtras(
+            names = keyOf.mapNotNull { (id, k) -> data.names[k]?.let { id to it } }.toMap(),
+            images = keyOf.mapNotNull { (id, k) -> data.images[k]?.let { id to it } }.toMap(),
+        )
+    }
+
+    /** Cinemana episode id -> TVmaze "season:number", where the numbering lines up. */
+    private fun match(keys: Set<String>, episodes: List<Video>): Map<String, String> {
         val out = HashMap<String, String>()
         val bySeason = episodes.filter { it.episodeNo > 0 }.groupBy { it.seasonNo }
-        val tvSeasons = names.keys.mapNotNull { it.substringBefore(':').toIntOrNull() }.toSet()
+        val tvSeasons = keys.mapNotNull { it.substringBefore(':').toIntOrNull() }.toSet()
         // 1) season by season
         for ((season, eps) in bySeason) {
-            val hits = eps.count { names.containsKey("$season:${it.episodeNo}") }
+            val hits = eps.count { "$season:${it.episodeNo}" in keys }
             if (hits > 0 && hits >= (eps.size * 0.8f)) {
-                eps.forEach { e -> names["$season:${e.episodeNo}"]?.let { out[e.id] = it } }
+                eps.forEach { e -> "$season:${e.episodeNo}".takeIf { it in keys }?.let { out[e.id] = it } }
             }
         }
         // 2) one long season here, several there: in order
         if (out.isEmpty() && bySeason.size == 1 && tvSeasons.size > 1) {
-            val flat = names.entries
-                .mapNotNull { (k, v) -> k.split(':').takeIf { it.size == 2 }?.let { (s, n) -> Triple(s.toIntOrNull() ?: 0, n.toIntOrNull() ?: 0, v) } }
+            val flat = keys
+                .mapNotNull { k -> k.split(':').takeIf { it.size == 2 }?.let { (s, n) -> Triple(s.toIntOrNull() ?: 0, n.toIntOrNull() ?: 0, k) } }
                 .filter { it.first > 0 && it.second > 0 }
                 .sortedWith(compareBy({ it.first }, { it.second }))
             val eps = bySeason.values.first()
@@ -68,8 +88,8 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
         return out
     }
 
-    /** "season:number" → name for the show, from memory, the TV, or TVmaze. null = not found / offline. */
-    private suspend fun byNumber(show: Video): Map<String, String>? = lock.withLock {
+    /** The show's TVmaze episodes, from memory, the TV, or TVmaze. null = offline (asked again later). */
+    private suspend fun byNumber(show: Video): ShowEpisodes? = lock.withLock {
         memory[show.id]?.let { return@withLock it }
         val file = dir?.resolve("${show.id}.json")
         readFile(file)?.let { memory[show.id] = it; return@withLock it }
@@ -79,39 +99,54 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
         fetched
     }
 
-    private fun readFile(file: File?): Map<String, String>? = runCatching {
+    private fun JSONObject.toStringMap(): Map<String, String> =
+        keys().asSequence().associateWith { optString(it) }
+
+    private fun readFile(file: File?): ShowEpisodes? = runCatching {
         if (file == null || !file.exists()) return null
         val j = JSONObject(file.readText())
         val age = System.currentTimeMillis() - j.optLong("at")
-        val map = j.optJSONObject("names") ?: JSONObject()
+        val names = (j.optJSONObject("names") ?: JSONObject()).toStringMap()
+        val images = (j.optJSONObject("images") ?: JSONObject()).toStringMap()
         // found: a week; "nothing found": 3 days (TVmaze may add the show later)
-        if (age > (if (map.length() > 0) 7 else 3) * 24 * 3600_000L) return null
-        map.keys().asSequence().associateWith { map.optString(it) }
+        val found = names.isNotEmpty() || images.isNotEmpty()
+        if (age > (if (found) 7 else 3) * 24 * 3600_000L) return null
+        ShowEpisodes(names, images)
     }.getOrNull()
 
-    private fun writeFile(file: File?, names: Map<String, String>) {
+    private fun writeFile(file: File?, data: ShowEpisodes) {
         runCatching {
             file ?: return
-            val j = JSONObject().put("at", System.currentTimeMillis()).put("names", JSONObject(names as Map<*, *>))
+            val j = JSONObject()
+                .put("at", System.currentTimeMillis())
+                .put("names", JSONObject(data.names as Map<*, *>))
+                .put("images", JSONObject(data.images as Map<*, *>))
             file.writeText(j.toString())
         }
     }
 
-    /** Empty map = TVmaze has no matching show (remembered, so it isn't asked again for a while). */
-    private fun fetch(show: Video): Map<String, String> {
-        val tvId = findShow(show) ?: return emptyMap()
-        val arr = JSONArray(get("https://api.tvmaze.com/shows/$tvId/episodes") ?: return emptyMap())
-        val out = LinkedHashMap<String, String>()
+    /** Empty = TVmaze has no matching show (remembered, so it isn't asked again for a while). */
+    private fun fetch(show: Video): ShowEpisodes {
+        val none = ShowEpisodes(emptyMap(), emptyMap())
+        val tvId = findShow(show) ?: return none
+        val arr = JSONArray(get("https://api.tvmaze.com/shows/$tvId/episodes") ?: return none)
+        val names = LinkedHashMap<String, String>()
+        val images = LinkedHashMap<String, String>()
+        val generic = Regex("""(?i)^(episode|chapter|part)\s*\d+$""")
         for (i in 0 until arr.length()) {
             val e = arr.optJSONObject(i) ?: continue
             if (e.isNull("number")) continue
             val season = e.optInt("season"); val number = e.optInt("number")
+            if (season <= 0 || number <= 0) continue
+            val key = "$season:$number"
             val name = e.optString("name").trim()
-            if (season <= 0 || number <= 0 || name.isBlank() || name == "null") continue
-            if (Regex("""(?i)^(episode|chapter|part)\s*\d+$""").matches(name)) continue   // no real name
-            out["$season:$number"] = name
+            if (name.isNotBlank() && name != "null" && !generic.matches(name)) names[key] = name
+            e.optJSONObject("image")?.let { img ->
+                (img.optString("original").takeIf { it.startsWith("http") } ?: img.optString("medium").takeIf { it.startsWith("http") })
+                    ?.let { images[key] = it.replace("http://", "https://") }
+            }
         }
-        return out
+        return ShowEpisodes(names, images)
     }
 
     private fun findShow(show: Video): Int? {
@@ -152,4 +187,18 @@ fun episodeName(own: String?, fromTv: String?, preferArabic: Boolean): String? {
         fromTv != null -> fromTv
         else -> real
     }
+}
+
+/**
+ * The picture for an episode: its TVmaze still; else Cinemana's own picture when it really is the
+ * episode's (not the same one as other episodes or the show's own); else null (numbered tile).
+ */
+fun episodePicture(ep: Video, still: String?, shared: Set<String>): String? =
+    still ?: ep.thumb?.takeIf { it.isNotBlank() && it !in shared }
+
+/** Pictures that aren't an episode's own: used by more than one episode, or the show's own images. */
+fun sharedPictures(show: Video?, episodes: List<Video>): Set<String> {
+    val counts = episodes.mapNotNull { it.thumb?.takeIf { t -> t.isNotBlank() } }.groupingBy { it }.eachCount()
+    return counts.filterValues { it > 1 }.keys +
+        listOfNotNull(show?.imgObjUrl, show?.imgMediumThumbObjUrl, show?.imgThumbObjUrl).filter { it.isNotBlank() }
 }

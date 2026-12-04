@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 
 package com.cinematv.app.ui.screens
 
@@ -42,6 +42,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
@@ -123,6 +126,7 @@ fun VideoGrid(
         if (!PageEntry.pending() || items.isEmpty()) return@LaunchedEffect
         repeat(20) { i ->
             kotlinx.coroutines.delay(if (i == 0) 60 else 100)
+            if (!PageEntry.pending()) return@LaunchedEffect      // you went back to the menu meanwhile
             if (gridHasFocus) { PageEntry.done(); return@LaunchedEffect }
             runCatching { state.scrollToItem(0) }
             runCatching { top.requestFocus() }
@@ -352,6 +356,7 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     val systemKey = remember { FocusRequester() }
     val fieldFocus = remember { FocusRequester() }
     val tabsFocus = remember { FocusRequester() }
+    val keyboardArea = remember { FocusRequester() }
     // Keyboard layout: the one used last, else the app's language.
     val arabic = when (settings.keyboardLang) { "ar" -> true; "en" -> false; else -> settings.arabicUi }
     // The TV's own keyboard (voice typing), only from the ⌨ key.
@@ -385,13 +390,14 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     val showTabs = typed.isNotBlank() && items.isNotEmpty()
     // Back from the results returns to the keyboard; the next Back goes Home.
     var resultsFocused by remember { mutableStateOf(false) }
-    androidx.activity.compose.BackHandler(enabled = resultsFocused) { runCatching { firstKey.requestFocus() } }
+    androidx.activity.compose.BackHandler(enabled = resultsFocused) { runCatching { keyboardArea.requestFocus() }.onFailure { runCatching { firstKey.requestFocus() } } }
     val gridState = rememberLazyGridState()
     LaunchedEffect(tab, typed) { runCatching { gridState.scrollToItem(0) } }
 
     Row(Modifier.fillMaxSize().padding(start = Ui.Edge, top = Ui.EdgeTop)) {
         // ---------- keyboard + suggestions ----------
-        Column(Modifier.width(320.dp).fillMaxHeight()) {
+        // A group that remembers its last highlighted key: coming back from the results lands there.
+        Column(Modifier.width(320.dp).fillMaxHeight().focusRequester(keyboardArea).focusRestorer().focusGroup()) {
             if (system) {
                 OutlinedTextField(
                     value = query, onValueChange = vm::onQuery, singleLine = true,
@@ -431,7 +437,17 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
         }
         Spacer(Modifier.width(24.dp))
         // ---------- results ----------
-        Column(Modifier.weight(1f).fillMaxHeight().onFocusChanged { resultsFocused = it.hasFocus }) {
+        // ◀ (▶ in Arabic) out of the results always goes back to the keyboard, never past it to the
+        // side menu (the tabs sit higher than the keyboard, so the menu would otherwise be "nearest").
+        Column(
+            Modifier.weight(1f).fillMaxHeight().onFocusChanged { resultsFocused = it.hasFocus }
+                .focusProperties {
+                    exit = { dir ->
+                        if (dir == (if (rtl) FocusDirection.Right else FocusDirection.Left)) keyboardArea else FocusRequester.Default
+                    }
+                }
+                .focusGroup()
+        ) {
             if (showTabs) {
                 Row(
                     Modifier.padding(bottom = 14.dp),

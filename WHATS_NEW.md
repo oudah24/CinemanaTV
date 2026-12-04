@@ -1,6 +1,6 @@
-- Episode names on the show page, in the Episodes panel and in the player (when the numbering matches)
-- Better search: real matches first, short searches work, cleaner suggestions
-- Arabic keyboard now has 8 columns like English; every row wraps around
-- Side menu opens on the page you're in and closes after you choose a page
-- Player controls always respond after changing subtitles or quality
-- Player button labels are no longer cut off
+- "Skip intro" no longer appears in the middle or near the end of an episode
+- Real episode pictures from TVmaze; numbered tiles instead of the same picture repeated
+- Long episode names are shown in full in the Episodes panel and scroll on the show page
+- Choosing Settings (or any page) from the side menu no longer jumps somewhere unexpected
+- Leaving the side menu returns to exactly where you were
+- Search: ◀ from the tabs or results goes back to the keyboard
