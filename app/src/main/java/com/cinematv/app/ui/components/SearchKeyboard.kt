@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.cinematv.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
