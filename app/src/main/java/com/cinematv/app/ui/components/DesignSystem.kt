@@ -119,7 +119,7 @@ fun OptionRow(
                             }
                         }
                     )
-                    .clickable(interactionSource = source, indication = null) {
+                    .pageSpot().clickable(interactionSource = source, indication = null) {
                         PanelFocus.set(self) { focused }
                         if (onClick != null) onClick() else onAdjust?.invoke(1)
                     }
@@ -368,7 +368,7 @@ fun FilterButton(label: String, value: String, modifier: Modifier = Modifier, on
     val bg by animateColorAsState(if (focused) Color.White else C.SurfaceHi, tween(140), label = "filterBg")
     Row(
         modifier.focusRequester(self).clip(Ui.Pill).background(bg)
-            .clickable(interactionSource = source, indication = null) { PanelFocus.set(self) { focused }; onClick() }
+            .pageSpot().clickable(interactionSource = source, indication = null) { PanelFocus.set(self) { focused }; onClick() }
             .padding(start = 18.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

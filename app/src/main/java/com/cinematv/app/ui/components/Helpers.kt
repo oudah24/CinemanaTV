@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.cinematv.app.ui.components
 
 import androidx.compose.animation.core.RepeatMode
@@ -14,6 +16,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -180,6 +185,117 @@ object KeyLog {
         private set
     fun record(code: Int) { lastCode = code; at = System.currentTimeMillis() }
     fun recent(code: Int, withinMs: Long = 700): Boolean = lastCode == code && System.currentTimeMillis() - at < withinMs
+    /** The highlight is moving because an arrow was just pressed (not because the app asked for it). */
+    fun navigating(withinMs: Long = 250): Boolean =
+        lastCode in ARROWS && System.currentTimeMillis() - at < withinMs
+    private val ARROWS = setOf(
+        android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
+        android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN,
+    )
+}
+
+/**
+ * Remembers which item of a row, list or keyboard was highlighted last, and only ever points at items
+ * that exist on screen right now. (Asking Android to highlight an item that has gone away closes the
+ * app, which is what the toolkit's own "focus restorer" could do when a page came back scrolled.)
+ * Memories with an [id] live as long as the app, so a row still knows its card after a title is closed.
+ */
+class FocusMemory {
+    private val live = HashMap<Any, FocusRequester>()
+    var last: Any? = null
+
+    internal fun register(key: Any, r: FocusRequester) { live[key] = r }
+    internal fun unregister(key: Any, r: FocusRequester) { if (live[key] === r) live.remove(key) }
+
+    /** The remembered item, else [fallback], when on screen; otherwise the normal nearest-item move. */
+    fun target(fallback: Any? = null): FocusRequester =
+        last?.let { live[it] } ?: fallback?.let { live[it] } ?: FocusRequester.Default
+
+    /** Highlights the remembered item if it is on screen. */
+    fun requestLast(): Boolean {
+        val r = last?.let { live[it] } ?: return false
+        return runCatching { r.requestFocus() }.isSuccess
+    }
+}
+
+object FocusMemories {
+    private val all = HashMap<String, FocusMemory>()
+    fun get(id: String): FocusMemory = all.getOrPut(id) { FocusMemory() }
+    /** The item highlighted last anywhere on the main pages (leaving the side menu returns to it). */
+    val page = FocusMemory()
+}
+
+@Composable
+fun rememberFocusMemory(id: String? = null): FocusMemory = remember(id) { id?.let { FocusMemories.get(it) } ?: FocusMemory() }
+
+/** Makes this item part of [mem] under [key]. */
+@Composable
+fun Modifier.memorized(mem: FocusMemory, key: Any): Modifier {
+    val r = remember(mem, key) { FocusRequester() }
+    return this.focusRequester(r)
+        .then(OnScreenElement(mem, key, r))
+        .onFocusChanged { if (it.hasFocus) mem.last = key }
+}
+
+/**
+ * Registers an item in a [FocusMemory] exactly while it is attached to the screen (lists recycle
+ * cards that scroll away: this follows the item itself, not its composition).
+ */
+private data class OnScreenElement(val mem: FocusMemory, val key: Any, val r: FocusRequester) :
+    androidx.compose.ui.node.ModifierNodeElement<OnScreenNode>() {
+    override fun create() = OnScreenNode(mem, key, r)
+    override fun update(node: OnScreenNode) { node.set(mem, key, r) }
+}
+
+private class OnScreenNode(var mem: FocusMemory, var key: Any, var r: FocusRequester) : Modifier.Node() {
+    override fun onAttach() { mem.register(key, r) }
+    override fun onDetach() { mem.unregister(key, r) }
+    fun set(m: FocusMemory, k: Any, req: FocusRequester) {
+        if (m === mem && k == key && req === r) return
+        if (isAttached) mem.unregister(key, r)
+        mem = m; key = k; r = req
+        if (isAttached) mem.register(key, r)
+    }
+}
+
+/** Records this item as the page's last highlighted spot (see [FocusMemories.page]). */
+@Composable
+fun Modifier.pageSpot(): Modifier {
+    val key = remember { Any() }
+    return memorized(FocusMemories.page, key)
+}
+
+/**
+ * Entering this group with the arrows lands on the remembered item (else [fallback], else the nearest
+ * one). A focus request made by the app itself (returning to a card, a page's first item…) is never
+ * redirected: it always goes exactly where it was asked to.
+ */
+fun Modifier.enterRemembered(mem: FocusMemory, fallback: () -> Any? = { null }): Modifier =
+    this.focusProperties {
+        enter = { if (KeyLog.navigating()) mem.target(fallback()) else FocusRequester.Default }
+    }.focusGroup()
+
+/** A focus requester that knows whether its item is on screen (a custom move to it is only made then). */
+class SafeRequester {
+    val requester = FocusRequester()
+    internal var attached = 0
+    fun orDefault(): FocusRequester = if (attached > 0) requester else FocusRequester.Default
+}
+
+fun Modifier.safeRequester(s: SafeRequester): Modifier = this.focusRequester(s.requester).then(AttachCountElement(s))
+
+private data class AttachCountElement(val s: SafeRequester) : androidx.compose.ui.node.ModifierNodeElement<AttachCountNode>() {
+    override fun create() = AttachCountNode(s)
+    override fun update(node: AttachCountNode) {
+        if (node.s === s) return
+        if (node.isAttached) { node.s.attached--; s.attached++ }
+        node.s = s
+    }
+}
+
+private class AttachCountNode(var s: SafeRequester) : Modifier.Node() {
+    override fun onAttach() { s.attached++ }
+    override fun onDetach() { s.attached-- }
 }
 
 /**
@@ -191,5 +307,5 @@ object PageEntry {
         private set
     fun request() { stamp = System.currentTimeMillis() }
     fun done() { stamp = 0L }
-    fun pending(): Boolean = stamp > 0L && System.currentTimeMillis() - stamp < 4_000
+    fun pending(): Boolean = stamp > 0L && System.currentTimeMillis() - stamp < 15_000
 }

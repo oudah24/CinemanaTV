@@ -1,6 +1,6 @@
-- "Skip intro" no longer appears in the middle or near the end of an episode
-- Real episode pictures from TVmaze; numbered tiles instead of the same picture repeated
-- Long episode names are shown in full in the Episodes panel and scroll on the show page
-- Choosing Settings (or any page) from the side menu no longer jumps somewhere unexpected
-- Leaving the side menu returns to exactly where you were
-- Search: ◀ from the tabs or results goes back to the keyboard
+- Fixed the app closing when going back from a title
+- Choosing Settings opens on its first category; no more getting stuck after reopening the side menu
+- Leaving the side menu returns to where you were
+- Continue watching keeps a show when you only peek at its next episode
+- While watching, the first ◀ / ▶ shows the timeline; press again or hold to move
+- Episode pictures on Home, and episode names / pictures load faster

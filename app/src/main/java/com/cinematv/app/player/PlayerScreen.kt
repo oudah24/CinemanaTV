@@ -256,11 +256,19 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                             if (repeat == 0) { vm.pause(); flash = false to System.currentTimeMillis(); poke() }
                             swallowUp = code; true
                         }
-                        AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
-                            if (repeat == 0 && vm.undoAutoSkip()) { com.cinematv.app.ui.components.Toaster.hide(); return@onKeyEvent true }
-                            vm.seekBy(-seekStep(repeat)); seekFlash = -1 to System.currentTimeMillis(); peekUntil = System.currentTimeMillis() + 2500; true
+                        AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            val now = System.currentTimeMillis()
+                            val dir = if (code == AndroidKeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
+                            if (dir < 0 && repeat == 0 && vm.undoAutoSkip()) { com.cinematv.app.ui.components.Toaster.hide(); return@onKeyEvent true }
+                            // The first press only shows the timeline (a press by mistake moves nothing);
+                            // pressing again while it shows, or holding, moves through it.
+                            if (repeat == 0 && now >= peekUntil && ui.scrubMs == null) {
+                                peekUntil = now + 3_000
+                            } else {
+                                vm.seekBy(dir * seekStep(repeat)); seekFlash = dir to now; peekUntil = now + 3_000
+                            }
+                            true
                         }
-                        AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> { vm.seekBy(seekStep(repeat)); seekFlash = 1 to System.currentTimeMillis(); peekUntil = System.currentTimeMillis() + 2500; true }
                         AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN -> { poke(); swallowUp = code; true }
                         else -> false
                     } else false

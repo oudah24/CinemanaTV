@@ -108,11 +108,11 @@ fun MainScreen(
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         // Content keeps its last-focused item, so leaving the menu returns exactly where you were.
-        // Leaving the menu (▶ or Back) returns to the item you were on; [rail.page] highlights the
-        // page's top when a page has nothing of its own to highlight.
+        // [rail.page] highlights the page's top when a page has nothing of its own to highlight.
+        // (Leaving the menu with ▶ or Back returns to the last item through FocusMemories.page.)
         Box(
             Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED)
-                .focusRequester(rail.page).focusRestorer().focusGroup()
+                .focusRequester(rail.page).focusGroup()
         ) {
             Crossfade(section, animationSpec = tween(220), label = "section") { s ->
                 when (s) {
@@ -550,11 +550,11 @@ fun ContinueRow(
     onFocus: (ProgressEntry) -> Unit = {},
     onClick: (ProgressEntry) -> Unit,
 ) {
-    val first = remember { FocusRequester() }
+    val mem = rememberFocusMemory("row:home|continue")
     Column(Modifier.fillMaxWidth().padding(bottom = Ui.RowSpace)) {
         RowTitle(t("Continue watching"))
         LazyRow(
-            modifier = Modifier.focusRestorer { first },
+            modifier = Modifier.enterRemembered(mem) { items.firstOrNull()?.videoId },
             contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
         ) {
@@ -565,9 +565,15 @@ fun ContinueRow(
                     e.seriesId != null && e.season > 0 -> "\u2066S${e.season} · E${e.episode}\u2069  ·  ${remaining(e)}"
                     else -> remaining(e)
                 }
+                // the episode's own still (TVmaze) when known, else the show's picture
+                val app = CinemaApp.instance
+                val still by produceState(app.repo.cachedStill(e.videoId), e.videoId) {
+                    if (value == null && e.seriesId != null) value = runCatching { app.repo.episodeStill(e.seriesId, e.videoId) }.getOrNull()
+                }
                 WideCard(
-                    e.title, sub, e.image, if (e.upNext) 0f else e.fraction,
-                    modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
+                    e.title, sub, still ?: e.image, if (e.upNext) 0f else e.fraction,
+                    fallbackImages = listOf(e.image),
+                    modifier = Modifier.memorized(mem, e.videoId),
                     badge = badge ?: if (e.upNext) t("UP NEXT") else null,
                     focusKey = "home|continue/${e.videoId}",
                     onFocus = { Prefetch.onFocus(e.seriesId ?: e.videoId, e.seriesId != null); onFocus(e) },

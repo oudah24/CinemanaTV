@@ -228,8 +228,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 if (video.isSeries || video.isEpisode) {
                     val root = video.showId
                     if (episodes.isEmpty() || episodes.none { it.id == id }) {
+                        seriesRoot = runCatching { repo.info(root) }.getOrNull()?.also { repo.episodeInfo.warm(it) }
                         episodes = runCatching { repo.episodes(root) }.getOrDefault(emptyList())
-                        seriesRoot = runCatching { repo.info(root) }.getOrNull()
                     }
                 } else {
                     episodes = emptyList(); seriesRoot = null

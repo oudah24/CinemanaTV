@@ -9,6 +9,7 @@ import com.cinematv.app.data.repo.AuthRepository
 import com.cinematv.app.data.repo.CinemanaRepository
 import com.cinematv.app.data.repo.Network
 import com.cinematv.app.data.repo.Stores
+import com.cinematv.app.ui.screens.CrashReport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,6 +26,7 @@ class CinemaApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        CrashReport.install(this)
         stores = Stores(this)
         auth = AuthRepository(stores)
         network = Network(stores) { failed -> auth.refresh(failed) }

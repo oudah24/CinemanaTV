@@ -98,7 +98,7 @@ fun Modifier.tvFocusable(
                 }
             }
         )
-        .clickable(interactionSource = source, indication = null, onClick = onClick)
+        .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
 }
 
 @Composable
@@ -316,7 +316,7 @@ fun TvButton(
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(Ui.Pill)
             .background(bg)
-            .clickable(interactionSource = source, indication = null, onClick = onClick)
+            .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -342,7 +342,7 @@ fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick
         modifier = modifier
             .clip(Ui.Pill)
             .background(bg)
-            .clickable(interactionSource = source, indication = null, onClick = onClick)
+            .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp)
     )
 }
@@ -365,11 +365,11 @@ fun MediaRow(
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(900); firstShow.value = false }
     val unique = remember(items) { items.distinctBy { it.id } }
     // Entering the row returns to the card you left here; the first time, to its first card.
-    val first = remember { FocusRequester() }
+    val mem = rememberFocusMemory(focusKeyPrefix?.let { "row:$it" })
     Column(Modifier.fillMaxWidth().padding(bottom = Ui.RowSpace)) {
         RowTitle(title)
         LazyRow(
-            modifier = Modifier.focusRestorer { first },
+            modifier = Modifier.enterRemembered(mem) { unique.firstOrNull()?.id },
             contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
         ) {
@@ -382,7 +382,7 @@ fun MediaRow(
                 }
                 Box(
                     Modifier.graphicsLayer { alpha = reveal.value; translationX = (1f - reveal.value) * 24f }
-                        .then(if (index == 0) Modifier.focusRequester(first) else Modifier)
+                        .memorized(mem, v.id)
                 ) {
                     if (wide) WideCard(
                         v.title(preferArabic), v.year, v.poster, progressOf(v.id) ?: 0f, focusKey = key,
@@ -440,33 +440,44 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
     val toPage = if (rtl) androidx.compose.ui.focus.FocusDirection.Left else androidx.compose.ui.focus.FocusDirection.Right
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     var userOpened by remember { mutableStateOf(false) }
+    /**
+     * Puts the highlight back on the page without imitating a key press: the item you were on (if it
+     * is still on screen), else the page's top. False when the page has nothing to highlight yet.
+     */
+    fun backToPage(): Boolean =
+        FocusMemories.page.requestLast() || runCatching { controller?.page?.requestFocus() }.isSuccess
     LaunchedEffect(railFocus) {
         if (!railFocus) { userOpened = false; return@LaunchedEffect }
         if (KeyLog.recent(towardMenu)) { userOpened = true; return@LaunchedEffect }
+        // Landed here by accident (a page reloading, a card disappearing): hand it back.
         repeat(15) { i ->
             kotlinx.coroutines.delay(if (i == 0) 20 else 100)
             if (!railFocus || userOpened) return@LaunchedEffect
             if (KeyLog.recent(towardMenu)) { userOpened = true; return@LaunchedEffect }
-            focusManager.moveFocus(toPage)
+            backToPage()
         }
     }
     val hasFocus = railFocus && userOpened && !FocusRestore.restoring
     val scope = rememberCoroutineScope()
+    var handOver by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     /**
-     * A section was chosen: the menu closes at once and the new page takes the highlight itself (its
-     * first card, Home's Play, Search's keyboard, Settings' first category). Only a page with nothing
-     * of its own to highlight gets it handed over (at its top). Nothing is moved once the page has the
-     * highlight, or once you open the menu again yourself.
+     * A section was chosen: the menu closes at once. The page you're already on gets the highlight back
+     * where you were; a new page takes it itself (its first card, Home's Play, Search's keyboard,
+     * Settings' first category). Until the page has something to highlight (still loading) the app
+     * keeps offering it the highlight, at its top, and stops for good once the page has it or you open
+     * the menu again yourself. Nothing here imitates a key press.
      */
     fun choose(key: String) {
         userOpened = false
+        if (key == selected && FocusMemories.page.requestLast()) return
         PageEntry.request()
-        onSelect(key)
-        scope.launch {
-            repeat(40) { i ->
+        if (key != selected) onSelect(key)
+        handOver?.cancel()
+        handOver = scope.launch {
+            repeat(150) { i ->
                 kotlinx.coroutines.delay(100)
                 if (!railFocus || userOpened) return@launch
-                if (i >= 11 && i % 4 == 3) runCatching { controller?.page?.requestFocus() }
+                if (i >= 5 && i % 3 == 2) runCatching { controller?.page?.requestFocus() }
             }
         }
     }
@@ -480,7 +491,7 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
     val currentSelected by rememberUpdatedState(selected)
     SideEffect {
         controller?.isOpen = hasFocus
-        controller?.closer = { focusManager.moveFocus(toPage) }
+        controller?.closer = { if (!backToPage()) focusManager.moveFocus(toPage) }
     }
     LaunchedEffect(hasFocus) {
         if (hasFocus) runCatching { requesters[currentSelected]?.requestFocus() }
@@ -500,17 +511,22 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
                 .background(androidx.compose.ui.graphics.lerp(C.Bg, Color(0xFF050507), open))
                 .onFocusChanged { railFocus = it.hasFocus }
                 // Entering the menu lands straight on the section you're in (no other item lights up first).
-                .focusProperties { enter = { requesters[currentSelected] ?: FocusRequester.Default } }
+                .focusProperties { enter = { if (KeyLog.navigating()) requesters[currentSelected] ?: FocusRequester.Default else FocusRequester.Default } }
                 .focusGroup()
                 // If the highlight is stuck on the closed menu (the page had nothing to take it back),
                 // any press other than "toward the page" opens the menu instead of moving an invisible highlight.
                 .onPreviewKeyEvent { e ->
-                    if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && railFocus && !userOpened) {
-                        val code = e.nativeKeyEvent.keyCode
-                        val towardPage = if (rtl) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
-                        if (code != towardPage && code != android.view.KeyEvent.KEYCODE_BACK) userOpened = true
+                    if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown || !railFocus) return@onPreviewKeyEvent false
+                    val code = e.nativeKeyEvent.keyCode
+                    val towardPage = if (rtl) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+                    when {
+                        // ▶ out of the menu (open or not): back to the item you were on, else the page's top
+                        code == towardPage -> { userOpened = false; backToPage() || focusManager.moveFocus(toPage); true }
+                        // The highlight is stuck on the closed menu: any other press opens the menu instead
+                        // of moving an invisible highlight.
+                        !userOpened && code != android.view.KeyEvent.KEYCODE_BACK -> { userOpened = true; false }
+                        else -> false
                     }
-                    false
                 }
                 .verticalScroll(rememberScrollState())   // short screens (phones) can still reach every item
                 .padding(vertical = 20.dp, horizontal = 14.dp),
@@ -576,7 +592,7 @@ fun RoundIconButton(icon: ImageVector, description: String, modifier: Modifier =
             .size(40.dp)
             .clip(RoundedCornerShape(50))
             .background(if (focused) Color.White else Color.White.copy(alpha = 0.12f))
-            .clickable(interactionSource = source, indication = null, onClick = onClick),
+            .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, description, tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(24.dp))

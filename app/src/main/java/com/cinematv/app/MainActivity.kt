@@ -36,6 +36,7 @@ import com.cinematv.app.ui.screens.LoginScreen
 import com.cinematv.app.ui.screens.MainScreen
 import com.cinematv.app.ui.screens.PersonScreen
 import com.cinematv.app.ui.screens.UpdatePrompt
+import com.cinematv.app.ui.screens.CrashNotice
 import com.cinematv.app.ui.components.OverlayHost
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.CinemaTheme
@@ -172,6 +173,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         UpdatePrompt()
+                        CrashNotice()
                         // quick options (☰ / hold OK) and confirmations, above every screen
                         OverlayHost()
                     }

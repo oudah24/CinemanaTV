@@ -78,7 +78,8 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
     var cat by rememberSaveable { mutableStateOf("account") }
     var picker by remember { mutableStateOf<Picker?>(null) }
     val requesters = remember { categories.associate { it.key to FocusRequester() } }
-    val panelFirst = remember { FocusRequester() }
+    // the first option of the shown category (a move to it is only made when it exists)
+    val panelFirst = remember { SafeRequester() }
 
     // Always opens with the highlight on the first category.
     LaunchedEffect(Unit) { delay(60); runCatching { requesters.getValue(cat).requestFocus() } }
@@ -98,10 +99,10 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
                         modifier = Modifier.focusRequester(requesters.getValue(c.key)).focusProperties {
                             if (i == 0) up = FocusRequester.Cancel
                             if (i == categories.lastIndex) down = FocusRequester.Cancel
-                            end = panelFirst   // start/end, so it also works right-to-left in Arabic
+                            end = panelFirst.orDefault()   // start/end, so it also works right-to-left in Arabic
                         },
                         onFocus = { cat = c.key },
-                    ) { runCatching { panelFirst.requestFocus() } }
+                    ) { runCatching { panelFirst.requester.requestFocus() } }
                 }
             }
             Box(Modifier.width(1.dp).fillMaxHeight().padding(vertical = 8.dp).background(C.SurfaceHi))
@@ -158,7 +159,7 @@ private fun CategoryItem(c: SettingsCategory, selected: Boolean, modifier: Modif
     val fg = if (focused) Color.Black else if (selected) Color.White else C.TextDim
     Row(
         modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(10.dp)).background(bg)
-            .clickable(interactionSource = source, indication = null, onClick = onClick)
+            .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -171,20 +172,20 @@ private fun CategoryItem(c: SettingsCategory, selected: Boolean, modifier: Modif
 // ------------------------------------------------------------------ panes
 
 @Composable
-private fun AccountPane(name: String?, first: FocusRequester, rowMod: Modifier, signIn: () -> Unit, signOut: () -> Unit) {
+private fun AccountPane(name: String?, first: SafeRequester, rowMod: Modifier, signIn: () -> Unit, signOut: () -> Unit) {
     if (name != null) {
         OptionRow(t("Signed in as"), value = name)
-        OptionRow(t("Sign out"), rowMod.focusRequester(first), chevron = true, onClick = signOut)
+        OptionRow(t("Sign out"), rowMod.safeRequester(first), chevron = true, onClick = signOut)
     } else {
         OptionRow(t("Not signed in"), sub = t("Sign in to sync My List, Favourites and History with the website and phone app."))
-        OptionRow(t("Sign in"), rowMod.focusRequester(first), chevron = true, onClick = signIn)
+        OptionRow(t("Sign in"), rowMod.safeRequester(first), chevron = true, onClick = signIn)
     }
 }
 
 @Composable
-private fun PlaybackPane(s: AppSettings, first: FocusRequester, rowMod: Modifier, app: AppStateViewModel) {
+private fun PlaybackPane(s: AppSettings, first: SafeRequester, rowMod: Modifier, app: AppStateViewModel) {
     OptionRow(
-        t("Autoplay next episode"), rowMod.focusRequester(first), switch = s.autoplayNext,
+        t("Autoplay next episode"), rowMod.safeRequester(first), switch = s.autoplayNext,
         sub = t("Starts the next episode when one ends"),
     ) { app.update { it.copy(autoplayNext = !it.autoplayNext) } }
     // Intros are skipped automatically only for shows you chose (in the player: More → "Skip this
@@ -216,9 +217,9 @@ private fun stepF(v: Float, delta: Float, min: Float, max: Float): Float =
     (Math.round((v + delta) * 100f) / 100f).coerceIn(min, max)
 
 @Composable
-private fun SubtitlesPane(s: AppSettings, first: FocusRequester, rowMod: Modifier, app: AppStateViewModel) {
+private fun SubtitlesPane(s: AppSettings, first: SafeRequester, rowMod: Modifier, app: AppStateViewModel) {
     // Every value changes right here with ◀ ▶; the preview above shows the result at once.
-    OptionRow(t("Subtitles"), rowMod.focusRequester(first), switch = s.subtitlesEnabled, sub = t("On by default")) {
+    OptionRow(t("Subtitles"), rowMod.safeRequester(first), switch = s.subtitlesEnabled, sub = t("On by default")) {
         app.update { it.copy(subtitlesEnabled = !it.subtitlesEnabled) }
     }
     OptionRow(t("Text size"), rowMod, value = "\u2066${Math.round(s.subtitleScale * 100)}%\u2069",
@@ -287,9 +288,9 @@ private fun SubtitlePreview(s: AppSettings) {
 }
 
 @Composable
-private fun LanguagePane(s: AppSettings, first: FocusRequester, rowMod: Modifier, app: AppStateViewModel, open: (Picker) -> Unit) {
+private fun LanguagePane(s: AppSettings, first: SafeRequester, rowMod: Modifier, app: AppStateViewModel, open: (Picker) -> Unit) {
     val langs = listOf("en" to "English", "ar" to "العربية")
-    OptionRow(t("App language"), rowMod.focusRequester(first), value = if (s.arabicUi) "العربية" else "English", chevron = true) {
+    OptionRow(t("App language"), rowMod.safeRequester(first), value = if (s.arabicUi) "العربية" else "English", chevron = true) {
         open(Picker(t("App language"), langs, if (s.arabicUi) "ar" else "en") { v -> app.update { it.copy(arabicUi = v == "ar") } })
     }
     val titles = listOf("en" to t("English titles"), "ar" to t("Arabic titles"))
@@ -306,11 +307,11 @@ private fun LanguagePane(s: AppSettings, first: FocusRequester, rowMod: Modifier
 }
 
 @Composable
-private fun AboutPane(first: FocusRequester, rowMod: Modifier) {
+private fun AboutPane(first: SafeRequester, rowMod: Modifier) {
     val scope = rememberCoroutineScope()
     OptionRow(t("Version"), value = com.cinematv.app.BuildConfig.VERSION_NAME)
     OptionRow(
-        if (UpdateUi.checking) t("Checking…") else t("Check for updates"), rowMod.focusRequester(first),
+        if (UpdateUi.checking) t("Checking…") else t("Check for updates"), rowMod.safeRequester(first),
         sub = UpdateUi.lastResult, chevron = true,
     ) { if (!UpdateUi.checking) scope.launch { UpdateUi.check(manual = true) } }
 }
@@ -319,7 +320,7 @@ private fun AboutPane(first: FocusRequester, rowMod: Modifier) {
 
 /** Show / hide each Home row and move it up or down. OK = show/hide, ▲▼ = move. */
 @Composable
-private fun HomeRowsPane(s: AppSettings, first: FocusRequester, rowMod: Modifier, app: AppStateViewModel) {
+private fun HomeRowsPane(s: AppSettings, first: SafeRequester, rowMod: Modifier, app: AppStateViewModel) {
     val home: HomeViewModel = viewModel()
     val rows by home.rows.collectAsStateWithLifecycle()
     val keys = buildList {
@@ -349,7 +350,7 @@ private fun HomeRowsPane(s: AppSettings, first: FocusRequester, rowMod: Modifier
         val isNew = seenAtOpen.isNotEmpty() && key !in seenAtOpen
         HomeRowItem(
             label(key), hidden, isNew,
-            modifier = if (i == 0) rowMod.focusRequester(first) else rowMod,
+            modifier = if (i == 0) rowMod.safeRequester(first) else rowMod,
             onToggle = { app.update { it.copy(homeHidden = if (hidden) it.homeHidden - key else it.homeHidden + key) } },
             onUp = { if (i > 0) save(ordered.toMutableList().also { l -> l[i] = l[i - 1]; l[i - 1] = key }) },
             onDown = { if (i < ordered.lastIndex) save(ordered.toMutableList().also { l -> l[i] = l[i + 1]; l[i + 1] = key }) },
@@ -377,7 +378,7 @@ private fun HomeRowItem(
     ) {
         Row(
             modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(bg)
-                .clickable(interactionSource = source, indication = null, onClick = onToggle)
+                .pageSpot().clickable(interactionSource = source, indication = null, onClick = onToggle)
                 .padding(horizontal = 18.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -412,7 +413,7 @@ private fun SmallArrow(icon: ImageVector, description: String, onClick: () -> Un
         Modifier.size(34.dp).clip(RoundedCornerShape(50))
             .background(if (focused) Color.White else C.SurfaceHi)
             .border(1.dp, if (focused) Color.White else Color.Transparent, RoundedCornerShape(50))
-            .clickable(interactionSource = source, indication = null, onClick = onClick),
+            .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, description, tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(22.dp))

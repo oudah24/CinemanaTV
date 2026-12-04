@@ -1,10 +1,15 @@
 package com.cinematv.app.data.repo
 
 import com.cinematv.app.data.model.Video
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -35,10 +40,24 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
     private val dir = cacheDir?.resolve("episode_info")?.apply { mkdirs() }
     /** show id -> its TVmaze episodes ("season:number" -> name / still) */
     private val memory = ConcurrentHashMap<String, ShowEpisodes>()
-    private val lock = Mutex()
+    /** One lookup per show at a time; different shows are looked up side by side. */
+    private val inflight = ConcurrentHashMap<String, Deferred<ShowEpisodes?>>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val gate = Semaphore(4)          // TVmaze allows ~20 requests per 10 s
+    /** The lookup by IMDb id answers with a redirect; its target (the TVmaze number) is read, not followed. */
+    private val noRedirect: OkHttpClient by lazy { http.newBuilder().followRedirects(false).followSslRedirects(false).build() }
 
-    private data class ShowEpisodes(val names: Map<String, String>, val images: Map<String, String>) {
+    private data class ShowEpisodes(val names: Map<String, String>, val images: Map<String, String>, val tvId: Int = 0) {
         val keys: Set<String> get() = names.keys + images.keys
+    }
+
+    /**
+     * Starts fetching a show's episodes from TVmaze (needs only the show, not Cinemana's episode list),
+     * e.g. while its card is highlighted or while its page loads its own episodes.
+     */
+    fun warm(show: Video) {
+        if (memory.containsKey(show.id)) return
+        scope.launch { runCatching { byNumber(show) } }
     }
 
     /** For the episodes whose numbering matches. Empty when nothing reliable is found. */
@@ -88,30 +107,49 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
         return out
     }
 
-    /** The show's TVmaze episodes, from memory, the TV, or TVmaze. null = offline (asked again later). */
-    private suspend fun byNumber(show: Video): ShowEpisodes? = lock.withLock {
-        memory[show.id]?.let { return@withLock it }
+    /**
+     * The show's TVmaze episodes: from memory, else the copy on the TV (shown at once even when it is
+     * old; an old copy is refreshed in the background), else TVmaze. null = offline (asked again later).
+     */
+    private suspend fun byNumber(show: Video): ShowEpisodes? {
+        memory[show.id]?.let { return it }
+        val job = inflight.getOrPut(show.id) { scope.async(start = CoroutineStart.LAZY) { load(show) } }
+        job.start()
+        return try { job.await() } finally { inflight.remove(show.id, job) }
+    }
+
+    private suspend fun load(show: Video): ShowEpisodes? {
         val file = dir?.resolve("${show.id}.json")
-        readFile(file)?.let { memory[show.id] = it; return@withLock it }
-        val fetched = withContext(Dispatchers.IO) { runCatching { fetch(show) }.getOrNull() } ?: return@withLock null
+        val saved = readFile(file)
+        if (saved != null) {
+            memory[show.id] = saved.first
+            if (saved.second) scope.launch { refresh(show, file, saved.first.tvId) }   // old: refresh quietly
+            return saved.first
+        }
+        return refresh(show, file, 0)
+    }
+
+    private suspend fun refresh(show: Video, file: File?, knownTvId: Int): ShowEpisodes? {
+        val fetched = gate.withPermit { runCatching { fetch(show, knownTvId) }.getOrNull() } ?: return null
         memory[show.id] = fetched
         writeFile(file, fetched)
-        fetched
+        return fetched
     }
 
     private fun JSONObject.toStringMap(): Map<String, String> =
         keys().asSequence().associateWith { optString(it) }
 
-    private fun readFile(file: File?): ShowEpisodes? = runCatching {
+    /** (episodes, is it old?) or null when there is no copy. */
+    private fun readFile(file: File?): Pair<ShowEpisodes, Boolean>? = runCatching {
         if (file == null || !file.exists()) return null
         val j = JSONObject(file.readText())
         val age = System.currentTimeMillis() - j.optLong("at")
         val names = (j.optJSONObject("names") ?: JSONObject()).toStringMap()
         val images = (j.optJSONObject("images") ?: JSONObject()).toStringMap()
-        // found: a week; "nothing found": 3 days (TVmaze may add the show later)
+        // found: refreshed after a week; "nothing found": asked again after 3 days (TVmaze may add it)
         val found = names.isNotEmpty() || images.isNotEmpty()
-        if (age > (if (found) 7 else 3) * 24 * 3600_000L) return null
-        ShowEpisodes(names, images)
+        val old = age > (if (found) 7 else 3) * 24 * 3600_000L
+        ShowEpisodes(names, images, j.optInt("tv")) to old
     }.getOrNull()
 
     private fun writeFile(file: File?, data: ShowEpisodes) {
@@ -119,6 +157,7 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
             file ?: return
             val j = JSONObject()
                 .put("at", System.currentTimeMillis())
+                .put("tv", data.tvId)
                 .put("names", JSONObject(data.names as Map<*, *>))
                 .put("images", JSONObject(data.images as Map<*, *>))
             file.writeText(j.toString())
@@ -126,9 +165,9 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
     }
 
     /** Empty = TVmaze has no matching show (remembered, so it isn't asked again for a while). */
-    private fun fetch(show: Video): ShowEpisodes {
+    private fun fetch(show: Video, knownTvId: Int): ShowEpisodes {
         val none = ShowEpisodes(emptyMap(), emptyMap())
-        val tvId = findShow(show) ?: return none
+        val tvId = knownTvId.takeIf { it > 0 } ?: findShow(show) ?: return none
         val arr = JSONArray(get("https://api.tvmaze.com/shows/$tvId/episodes") ?: return none)
         val names = LinkedHashMap<String, String>()
         val images = LinkedHashMap<String, String>()
@@ -146,14 +185,20 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
                     ?.let { images[key] = it.replace("http://", "https://") }
             }
         }
-        return ShowEpisodes(names, images)
+        return ShowEpisodes(names, images, tvId)
     }
 
     private fun findShow(show: Video): Int? {
         val imdb = Regex("""tt\d{5,10}""").find(show.imdbUrlRef.orEmpty())?.value
         if (imdb != null) {
-            get("https://api.tvmaze.com/lookup/shows?imdb=$imdb")?.let { body ->
-                return JSONObject(body).optInt("id").takeIf { it > 0 }
+            // answered with a redirect to /shows/<number>: read the number, don't follow it
+            val req = Request.Builder().url("https://api.tvmaze.com/lookup/shows?imdb=$imdb").header("Accept", "application/json").build()
+            noRedirect.newCall(req).execute().use { r ->
+                if (r.code in 300..399) {
+                    Regex("""/shows/(\d+)""").find(r.header("Location").orEmpty())?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
+                } else if (r.isSuccessful) {
+                    r.body?.string()?.let { body -> JSONObject(body).optInt("id").takeIf { it > 0 }?.let { return it } }
+                } else if (r.code != 404) throw java.io.IOException("HTTP ${r.code}")
             }
         }
         // No IMDb id: by name, only when the first year agrees (avoids a different show of the same name).

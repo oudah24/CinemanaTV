@@ -274,7 +274,7 @@ private fun SuggestionRow(text: String, typed: String, recent: Boolean, modifier
     }
     Row(
         modifier.fillMaxWidth().clip(Ui.ShapeM).background(if (focused) Color.White else Color.Transparent)
-            .clickable(interactionSource = source, indication = null, onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
+            .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -356,7 +356,8 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     val systemKey = remember { FocusRequester() }
     val fieldFocus = remember { FocusRequester() }
     val tabsFocus = remember { FocusRequester() }
-    val keyboardArea = remember { FocusRequester() }
+    // the key used last (only keys on screen; the first letter when none is known)
+    val kbMemory = remember { FocusMemory() }
     // Keyboard layout: the one used last, else the app's language.
     val arabic = when (settings.keyboardLang) { "ar" -> true; "en" -> false; else -> settings.arabicUi }
     // The TV's own keyboard (voice typing), only from the ⌨ key.
@@ -390,14 +391,16 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     val showTabs = typed.isNotBlank() && items.isNotEmpty()
     // Back from the results returns to the keyboard; the next Back goes Home.
     var resultsFocused by remember { mutableStateOf(false) }
-    androidx.activity.compose.BackHandler(enabled = resultsFocused) { runCatching { keyboardArea.requestFocus() }.onFailure { runCatching { firstKey.requestFocus() } } }
+    androidx.activity.compose.BackHandler(enabled = resultsFocused) {
+        if (!kbMemory.requestLast()) runCatching { firstKey.requestFocus() }
+    }
     val gridState = rememberLazyGridState()
     LaunchedEffect(tab, typed) { runCatching { gridState.scrollToItem(0) } }
 
     Row(Modifier.fillMaxSize().padding(start = Ui.Edge, top = Ui.EdgeTop)) {
         // ---------- keyboard + suggestions ----------
-        // A group that remembers its last highlighted key: coming back from the results lands there.
-        Column(Modifier.width(320.dp).fillMaxHeight().focusRequester(keyboardArea).focusRestorer().focusGroup()) {
+        // Coming back from the results lands on the key you used last (see [kbMemory]).
+        Column(Modifier.width(320.dp).fillMaxHeight()) {
             if (system) {
                 OutlinedTextField(
                     value = query, onValueChange = vm::onQuery, singleLine = true,
@@ -424,6 +427,7 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                 systemKey = systemKey,
                 resultsOnLeft = rtl,
                 tabs = if (showTabs) tabsFocus else null,
+                memory = kbMemory,
             )
             Spacer(Modifier.height(10.dp))
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -443,7 +447,7 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
             Modifier.weight(1f).fillMaxHeight().onFocusChanged { resultsFocused = it.hasFocus }
                 .focusProperties {
                     exit = { dir ->
-                        if (dir == (if (rtl) FocusDirection.Right else FocusDirection.Left)) keyboardArea else FocusRequester.Default
+                        if (dir == (if (rtl) FocusDirection.Right else FocusDirection.Left)) kbMemory.target("L0:0") else FocusRequester.Default
                     }
                 }
                 .focusGroup()

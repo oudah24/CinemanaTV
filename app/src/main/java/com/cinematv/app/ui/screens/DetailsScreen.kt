@@ -214,16 +214,16 @@ fun DetailsScreen(
                             CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec) {
                             Column(sectionModifier(idx)) {
                                 if (seasons.size > 1) {
-                                    val seasonFocus = remember { FocusRequester() }
+                                    val seasonMem = rememberFocusMemory("$screen|seasons")
                                     LazyRow(
-                                        modifier = Modifier.focusRestorer { seasonFocus },
+                                        modifier = Modifier.enterRemembered(seasonMem) { season },
                                         contentPadding = PaddingValues(horizontal = Ui.Edge),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
                                         items(seasons) { s ->
                                             Chip(
                                                 if (s == 0) t("Specials") else t("Season") + " \u2066$s\u2069", s == season,
-                                                if (s == season) Modifier.focusRequester(seasonFocus) else Modifier,
+                                                Modifier.memorized(seasonMem, s),
                                             ) { vm.selectedSeason.value = s }
                                         }
                                     }
@@ -245,10 +245,10 @@ fun DetailsScreen(
                                     }
                                 }
                                 // Entering the row lands on the card you left, else on the episode "Play" points at.
-                                val epFocus = remember { FocusRequester() }
+                                val epMem = rememberFocusMemory("$screen|eps")
                                 LazyRow(
                                     state = rowState,
-                                    modifier = Modifier.focusRestorer { epFocus },
+                                    modifier = Modifier.enterRemembered(epMem) { target.id },
                                     contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 14.dp),
                                     horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
                                 ) {
@@ -272,7 +272,7 @@ fun DetailsScreen(
                                                 else -> ep.durationSeconds.takeIf { it > 0 }?.let { "${it / 60} " + t("min") } ?: " "
                                             },
                                             image = picture,
-                                            modifier = if (ep.id == target.id) Modifier.focusRequester(epFocus) else Modifier,
+                                            modifier = Modifier.memorized(epMem, ep.id),
                                             progress = when {
                                                 inProgress -> p!!.fraction
                                                 watched -> 1f
@@ -297,16 +297,16 @@ fun DetailsScreen(
                             CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec) {
                             Column(sectionModifier(idx)) {
                                 SectionLabel(t("Cast & crew"))
-                                val castFocus = remember { FocusRequester() }
+                                val castMem = rememberFocusMemory("$screen|cast")
                                 LazyRow(
-                                    modifier = Modifier.focusRestorer { castFocus },
+                                    modifier = Modifier.enterRemembered(castMem) { cast.firstOrNull()?.let { (it.id ?: "") + it.name + it.role } },
                                     contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 12.dp),
                                     horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
                                 ) {
                                     itemsIndexed(cast, key = { _, it -> (it.id ?: "") + it.name + it.role }) { i, person ->
                                         PersonCard(
                                             person, focusKey = "$screen|cast/${person.id}",
-                                            modifier = if (i == 0) Modifier.focusRequester(castFocus) else Modifier,
+                                            modifier = Modifier.memorized(castMem, (person.id ?: "") + person.name + person.role),
                                         ) { openPerson(person.id!!, person.name) }
                                     }
                                 }

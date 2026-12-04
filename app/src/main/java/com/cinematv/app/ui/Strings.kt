@@ -112,6 +112,10 @@ object Strings {
         "Untitled show" to "مسلسل",
         // v1.8
         "Keep typing to search" to "تابع الكتابة للبحث",
+        // v1.10
+        "Cinemana closed unexpectedly" to "أُغلق سينمانا بشكل غير متوقع",
+        "A photo of this screen helps fix it." to "صورة لهذه الشاشة تساعد على إصلاح المشكلة.",
+        "OK" to "حسناً",
         // login
         "for Android TV" to "لأجهزة أندرويد TV", "Sign in with your Shabakaty account." to "سجّل الدخول بحساب شبكتي.",
         "Username" to "اسم المستخدم", "Password" to "كلمة المرور", "Skip for now" to "تخطٍ الآن", "Signing in…" to "جارٍ تسجيل الدخول…",

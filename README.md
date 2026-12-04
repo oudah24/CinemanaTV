@@ -13,6 +13,16 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
   **Skip intro** (uses Cinemana's own intro timings), **Next episode** countdown + autoplay, media-remote keys.
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.10
+- Crash fix: the toolkit's experimental `focusRestorer` is gone from every row and page. It could fall back to an item that was no longer on screen (a row reopening scrolled, after closing a title), which closes the app. Rows, the show page's seasons / episodes / cast, the search keyboard and the side menu now use `FocusMemory`: it remembers the last item but only ever points at items attached to the screen (tracked by the item's own modifier node), and redirects only arrow-key moves, never the app's own focus requests.
+- Side menu: choosing a page never redirects its first item (Settings opens on its first category, not Sign out); choosing the page you're on returns to where you were; a loading page receives the highlight as soon as it has something (up to 15 s) unless you reopen the menu; ▶ or Back out of the menu returns to the last item (`FocusMemories.page`), else the page's top; nothing imitates a key press any more.
+- Settings: Right from a category only moves to the options when the first option exists (`SafeRequester`).
+- Continue watching: a few seconds of an "Up next" episode no longer replace its placeholder.
+- Player: with the controls hidden, the first ◀ / ▶ only shows the timeline; pressing again or holding moves through it.
+- Home: Continue watching cards show the episode's TVmaze still.
+- Episode names / stills load faster: started while a show's card is highlighted and alongside the show page's own episode list, shows looked up side by side (no global lock), the IMDb redirect read instead of followed, the TVmaze number kept, an old copy shown at once and refreshed in the background.
+- Crash report: if the app ever closes on an error, the next start shows "Cinemana closed unexpectedly" with the error and where it happened (`CrashReport`).
+
 ## New in 1.9
 - Side menu hand-over: choosing a section no longer presses "right" for you (that sent Settings straight to Sign out and pulled the highlight out of a menu you had just reopened). Each page takes the highlight itself; a page with nothing of its own gets it at its top (`RailController.page`); nothing moves once the page has it or you reopen the menu. The page area remembers its last highlighted item (`focusRestorer`), so ▶ or Back from the menu returns exactly there.
 - Search: ◀ (▶ in Arabic) from the tabs or results always goes back to the keyboard key you last used (exit redirect + `focusRestorer` on the keyboard), never past it to the side menu.

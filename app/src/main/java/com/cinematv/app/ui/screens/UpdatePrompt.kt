@@ -62,7 +62,7 @@ fun UpdatePrompt() {
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { delay(4_000); UpdateUi.check(manual = false) }
     val info = UpdateUi.info
-    if (!UpdateUi.showing || info == null) return
+    if (!UpdateUi.showing || info == null || CrashReport.showing) return
 
     val context = LocalContext.current
     var progress by remember { mutableStateOf<Float?>(null) }

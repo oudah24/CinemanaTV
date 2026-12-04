@@ -241,6 +241,9 @@ class Stores(private val context: Context) {
                     if (old.isFinished && !entry.isFinished && !entry.upNext && old.session != 0L && old.session == entry.session) continue
                     // an "up next" placeholder never replaces a real position
                     if (entry.upNext && old.isInProgress) continue
+                    // … and a few seconds of an "up next" episode (opened and closed again) never replace
+                    // the placeholder, so the show stays in Continue watching
+                    if (old.upNext && !entry.upNext && !entry.isInProgress && !entry.isFinished) continue
                 }
                 map[entry.videoId] = entry
             }

@@ -374,6 +374,8 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
             val isEpisode = rootId != null && rootId != v.id
             val show = if (isEpisode) runCatching { app.repo.info(rootId!!) }.getOrDefault(v) else v
             val series = v.isSeries || show.isSeries || isEpisode
+            // episode names / stills start loading now, alongside Cinemana's own episode list
+            if (series) app.repo.episodeInfo.warm(show)
             val eps = if (series) runCatching { app.repo.episodes(rootId ?: v.id) }.getOrDefault(emptyList()) else emptyList()
             val focusEp = if (isEpisode) v.id else null
             val prev = (_state.value as? Load.Ok<DetailsState>)?.data

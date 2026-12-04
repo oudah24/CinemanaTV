@@ -28,6 +28,23 @@ class CinemanaRepository(
     private val infoCache = java.util.concurrent.ConcurrentHashMap<String, Video>()
     /** Episode names and stills from TVmaze (see [EpisodeTitles]). */
     val episodeInfo by lazy { EpisodeTitles(net.mediaHttp, cacheDir) }
+
+    /** Episode id -> its TVmaze still ("" = none), for Continue watching on Home. */
+    private val stills = java.util.concurrent.ConcurrentHashMap<String, String>()
+    fun cachedStill(videoId: String): String? = stills[videoId]?.takeIf { it.isNotEmpty() }
+
+    /** The episode's own still (looked up once per show, then remembered). null = none / not known. */
+    suspend fun episodeStill(showId: String, videoId: String): String? {
+        stills[videoId]?.let { return it.ifEmpty { null } }
+        val show = runCatching { info(showId) }.getOrNull() ?: return null
+        episodeInfo.warm(show)
+        val eps = runCatching { episodes(showId) }.getOrNull().orEmpty()
+        if (eps.isEmpty()) return null
+        val found = runCatching { episodeInfo.forShow(show, eps) }.getOrNull() ?: return null
+        found.images.forEach { (id, url) -> stills[id] = url }
+        if (found.images.isNotEmpty() && videoId !in found.images) stills[videoId] = ""
+        return found.images[videoId]
+    }
     /** Episodes per show, with when they were loaded (refreshed after a while so new episodes show up). */
     private val episodesCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Video>>>()
     private val episodesMaxAge = 20 * 60_000L
@@ -245,7 +262,7 @@ class CinemanaRepository(
 
     /** Warm everything a show page needs while its card is highlighted. */
     suspend fun prefetchDetails(id: String, isSeries: Boolean) = coroutineScope {
-        val v = async { runCatching { info(id) }.getOrNull() }
+        val v = async { runCatching { info(id) }.getOrNull()?.also { if (isSeries) episodeInfo.warm(it) } }
         val eps = if (isSeries) async { runCatching { episodes(id) } } else null
         val w = async { runCatching { watchedServer() } }
         v.await(); eps?.await(); w.await()

@@ -71,8 +71,11 @@ fun SearchKeyboard(
     systemKey: FocusRequester,
     resultsOnLeft: Boolean,
     tabs: FocusRequester? = null,
+    memory: FocusMemory? = null,          // remembers the last key used (the results go back to it)
     key: Dp = 34.dp,
 ) {
+    @Composable
+    fun Modifier.kb(id: String): Modifier = if (memory != null) this.memorized(memory, id) else this
     val gap = 4.dp
     val total = key * COLS + gap * (COLS - 1)
     // The grid itself never flips with the app's language: Arabic rows run right to left inside it.
@@ -86,22 +89,22 @@ fun SearchKeyboard(
             rows.forEachIndexed { r, row ->
                 KeyRow(row.size, wrap = true, rtl = arabic, top = r == 0) { c, m ->
                     KeyCap(
-                        row[c], Modifier.width(letter).height(key).then(m).then(if (r == 0 && c == 0) Modifier.focusRequester(firstKey) else Modifier),
+                        row[c], Modifier.width(letter).height(key).then(m).then(if (r == 0 && c == 0) Modifier.focusRequester(firstKey) else Modifier).kb("L$r:$c"),
                         big = arabic,
                     ) { onType(row[c]) }
                 }
             }
             val w = (total - gap * (DIGITS.size - 1)) / DIGITS.size
             KeyRow(DIGITS.size, wrap = true) { c, m ->
-                KeyCap(DIGITS[c], Modifier.width(w).height(key).then(m)) { onType(DIGITS[c]) }
+                KeyCap(DIGITS[c], Modifier.width(w).height(key).then(m).kb("D$c")) { onType(DIGITS[c]) }
             }
             KeyRow(5, wrap = false, exitToResults = tabs, resultsOnLeft = resultsOnLeft) { c, m ->
                 when (c) {
-                    0 -> KeyCap(if (arabic) "EN" else "ع", Modifier.size(key).then(m), accent = true) { onToggleLanguage() }
-                    1 -> KeyCap(null, Modifier.size(key).then(m).focusRequester(systemKey), icon = Icons.Default.Keyboard, description = t("System keyboard")) { onSystemKeyboard() }
-                    2 -> KeyCap(null, Modifier.width(key * 2 + gap).height(key).then(m), icon = Icons.Default.SpaceBar, description = t("Space")) { onType(" ") }
+                    0 -> KeyCap(if (arabic) "EN" else "ع", Modifier.size(key).then(m).kb("B0"), accent = true) { onToggleLanguage() }
+                    1 -> KeyCap(null, Modifier.size(key).then(m).focusRequester(systemKey).kb("B1"), icon = Icons.Default.Keyboard, description = t("System keyboard")) { onSystemKeyboard() }
+                    2 -> KeyCap(null, Modifier.width(key * 2 + gap).height(key).then(m).kb("B2"), icon = Icons.Default.SpaceBar, description = t("Space")) { onType(" ") }
                     3 -> KeyCap(
-                        null, Modifier.width(key * 2 + gap).height(key).then(m)
+                        null, Modifier.width(key * 2 + gap).height(key).then(m).kb("B3")
                             // holding OK on delete clears the whole search
                             .onPreviewKeyEvent { e ->
                                 if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 4 &&
@@ -111,7 +114,7 @@ fun SearchKeyboard(
                             },
                         icon = Icons.AutoMirrored.Filled.Backspace, description = t("Delete"),
                     ) { onBackspace() }
-                    else -> KeyCap(t("Clear"), Modifier.width(key * 2 + gap).height(key).then(m)) { onClear() }
+                    else -> KeyCap(t("Clear"), Modifier.width(key * 2 + gap).height(key).then(m).kb("B4")) { onClear() }
                 }
             }
         }
@@ -173,7 +176,7 @@ private fun KeyCap(
     )
     val fg = if (focused) Color.Black else Color.White
     Box(
-        modifier.clip(Ui.Pill).background(bg).clickable(interactionSource = source, indication = null, onClick = onClick),
+        modifier.clip(Ui.Pill).background(bg).pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         if (icon != null) Icon(icon, description, tint = fg, modifier = Modifier.size(20.dp))
