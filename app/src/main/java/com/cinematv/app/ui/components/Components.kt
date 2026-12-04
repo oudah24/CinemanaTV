@@ -129,11 +129,22 @@ fun PosterCard(
                 )
                 .background(C.Surface)
         ) {
+            // Sharp poster (TMDB, Settings → Pictures): when already known it is the picture; while it's
+            // being looked up Cinemana's poster shows and the sharp one fades in over it once loaded.
+            val sharp = rememberSharpPoster(video)
+            val cinemana = listOf(video.imgMediumThumbObjUrl, video.imgObjUrl, video.imgThumbObjUrl)
             // medium → full → small version; the title card only if Cinemana has no working image at all
             FallbackImage(
-                listOf(video.imgMediumThumbObjUrl, video.imgObjUrl, video.imgThumbObjUrl),
+                if (sharp.second) listOfNotNull(sharp.first) + cinemana else cinemana,
                 video.title(preferArabic), Modifier.fillMaxSize(), moreFor = video.showId.takeIf { it.isNotBlank() },
             ) { TitleArt(video.title(preferArabic)) }
+            if (!sharp.second && sharp.first != null) {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                AsyncImage(
+                    model = remember(sharp.first) { coil.request.ImageRequest.Builder(ctx).data(sharp.first).crossfade(400).build() },
+                    contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                )
+            }
             video.stars?.toDoubleOrNull()?.takeIf { it > 0 }?.let { stars ->
                 CardBadge("★ ${"%.1f".format(stars)}", Modifier.align(Alignment.TopEnd).padding(8.dp), light = false, color = C.Gold)
             }
@@ -625,4 +636,22 @@ fun PersonCard(person: com.cinematv.app.data.model.Person, focusKey: String? = n
         Text(person.name, style = Txt.cardTitle.copy(fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Text(person.role.takeIf { it.isNotBlank() }?.let { com.cinematv.app.ui.t(it) } ?: " ", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+
+/**
+ * The card's sharp poster (TMDB) when Settings → Pictures allows it: (address, known when the card
+ * appeared). Looked up only for cards you rest on for a moment while scrolling fast.
+ */
+@Composable
+fun rememberSharpPoster(video: Video): Pair<String?, Boolean> {
+    val on = PictureSettings.hdPosters && !video.isEpisode
+    val repo = com.cinematv.app.CinemaApp.instance.repo
+    val known = remember(video.id, on) { if (on) repo.backdrops.cachedPoster(video.id)?.takeIf { it.isNotEmpty() } else null }
+    val url by produceState(known, video.id, on) {
+        if (!on || value != null || repo.backdrops.cachedPoster(video.id) != null) return@produceState
+        kotlinx.coroutines.delay(250)
+        value = runCatching { repo.backdrops.poster(video) }.getOrNull()
+    }
+    return url to (known != null)
 }

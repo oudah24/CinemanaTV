@@ -462,28 +462,30 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
 }
 
 /**
- * A show's background: its full-size pictures (TVmaze), several of them taking turns with a slow
- * fade. Cinemana's small picture is only used for a show whose sharp pictures aren't known yet (it
- * shows while they load, and they fade in over it); once they are known it is never shown again.
- * Movies (and shows without sharp pictures) keep Cinemana's picture.
+ * A title's background: its sharp full-size pictures (TMDB for movies and shows, TVmaze for shows),
+ * several of them taking turns with a slow fade. Cinemana's small picture is only used while a
+ * title's sharp pictures aren't known yet (they fade in over it) or when there are none; once they
+ * are known it is never shown again for that title.
  */
 @Composable
-fun ShowBackdrop(fallback: String?, showId: String?, isShow: Boolean, modifier: Modifier) {
-    val repo = CinemaApp.instance.repo
-    val inMemory = remember(showId, isShow) {
-        if (isShow && showId != null) repo.episodeInfo.cachedBackdrops(showId)?.takeIf { it.isNotEmpty() } else null
+fun ShowBackdrop(fallback: String?, titleId: String?, isShow: Boolean, modifier: Modifier) {
+    // Settings → Pictures: sharp backgrounds off = Cinemana's picture only
+    if (!PictureSettings.hdBackdrops) {
+        Box(modifier) { if (fallback != null) AsyncImage(model = fallback, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        return
     }
-    // null while it's being checked whether this show's pictures were saved on the TV before
-    var checked by remember(showId, isShow) { mutableStateOf(inMemory != null || !isShow || showId == null) }
-    var knownBefore by remember(showId, isShow) { mutableStateOf(inMemory != null) }
-    val pics by produceState(inMemory, showId, isShow) {
-        if (!isShow || showId == null || value != null) return@produceState
-        val show = runCatching { repo.cachedInfo(showId) ?: repo.info(showId) }.getOrNull()
-        if (show == null) { checked = true; return@produceState }
-        val saved = runCatching { repo.episodeInfo.savedBackdrops(show) }.getOrNull()
-        if (saved != null) { knownBefore = true; value = saved; checked = true; return@produceState }
+    val repo = CinemaApp.instance.repo
+    val inMemory = remember(titleId) { titleId?.let { repo.backdrops.cached(it) }?.takeIf { it.isNotEmpty() } }
+    // false while it's being checked whether this title's pictures were saved on the TV before
+    var checked by remember(titleId) { mutableStateOf(inMemory != null || titleId == null) }
+    var knownBefore by remember(titleId) { mutableStateOf(inMemory != null) }
+    val pics by produceState(inMemory, titleId, isShow) {
+        if (titleId == null || value != null) return@produceState
+        val saved = runCatching { repo.backdrops.saved(titleId) }.getOrNull()
+        if (!saved.isNullOrEmpty()) { knownBefore = true; value = saved; checked = true; return@produceState }
         checked = true
-        value = runCatching { repo.episodeInfo.backdrops(show) }.getOrNull()?.takeIf { it.isNotEmpty() }
+        val video = runCatching { repo.cachedInfo(titleId) ?: repo.info(titleId) }.getOrNull() ?: return@produceState
+        value = runCatching { repo.backdrops.forTitle(video, isShow) }.getOrNull()?.takeIf { it.isNotEmpty() }
     }
     Box(modifier) {
         val list = pics
@@ -498,11 +500,14 @@ fun ShowBackdrop(fallback: String?, showId: String?, isShow: Boolean, modifier: 
 private fun Slideshow(list: List<String>, modifier: Modifier) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var index by remember(list) { mutableIntStateOf(0) }
-    LaunchedEffect(list) {
-        if (list.size < 2) return@LaunchedEffect
+    // Settings → Pictures: one picture, or several taking turns every N seconds
+    val turns = PictureSettings.backdropTurns
+    val seconds = PictureSettings.backdropSeconds
+    LaunchedEffect(list, turns, seconds) {
+        if (list.size < 2 || !turns) return@LaunchedEffect
         val loader = coil.Coil.imageLoader(ctx)
         while (true) {
-            delay(9_000)
+            delay(seconds * 1_000L)
             val next = (index + 1) % list.size
             val ok = runCatching {
                 loader.execute(coil.request.ImageRequest.Builder(ctx).data(list[next]).build()) is coil.request.SuccessResult

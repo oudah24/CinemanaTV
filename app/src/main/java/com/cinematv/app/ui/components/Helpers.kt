@@ -322,3 +322,18 @@ object PageEntry {
 
 /** The main-menu section a page belongs to (provided by the main screen around each page). */
 val LocalSection = androidx.compose.runtime.staticCompositionLocalOf<String?> { null }
+
+
+/**
+ * Settings → Pictures, readable anywhere a picture is drawn (kept in step with the saved settings).
+ */
+object PictureSettings {
+    var hdBackdrops by mutableStateOf(true)
+    var backdropTurns by mutableStateOf(true)
+    var backdropSeconds by mutableIntStateOf(9)
+    var hdPosters by mutableStateOf(true)
+    fun apply(s: com.cinematv.app.data.repo.AppSettings) {
+        hdBackdrops = s.hdBackdrops; backdropTurns = s.backdropTurns
+        backdropSeconds = s.backdropSeconds.coerceIn(4, 60); hdPosters = s.hdPosters
+    }
+}

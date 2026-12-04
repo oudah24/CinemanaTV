@@ -107,7 +107,7 @@ fun DetailsScreen(
             LaunchedEffect(Unit) { if (!FocusRestore.pendingFor(screen)) { delay(80); runCatching { playFocus.requestFocus() } } }
 
             Box(Modifier.fillMaxSize().background(C.Bg)) {
-                // shows: their sharp pictures, taking turns (Cinemana's small one only until they're known)
+                // sharp pictures taking turns (Cinemana's small one only until they're known)
                 ShowBackdrop(v.poster, v.id, v.isSeries || d.episodes.isNotEmpty(), Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f))
                 Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f)
                     .background(startToEndGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.5f), Color.Transparent))))

@@ -43,6 +43,9 @@ class CinemaApp : Application(), ImageLoaderFactory {
         appScope.launch {
             runCatching { if (stores.cachedSession != null) repo.watchedServer() }
         }
+        // Settings → Pictures follow the saved settings; saved sharp posters are ready for the first cards
+        appScope.launch { stores.settings.collect { com.cinematv.app.ui.components.PictureSettings.apply(it) } }
+        appScope.launch { runCatching { repo.backdrops.loadPosters() } }
         appScope.launch {
             runCatching {
                 Class.forName("androidx.media3.exoplayer.ExoPlayer")

@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
@@ -54,6 +55,11 @@ data class AppSettings(
     val homeSeen: Set<String> = emptySet(),     // rows already shown in Settings (new ones get a "New" tag)
     val recentSearches: List<String> = emptyList(),
     val keyboardLang: String = "",              // "", "en" or "ar": last layout used on the search keyboard
+    // Settings → Pictures
+    val hdBackdrops: Boolean = true,            // sharp background pictures (TMDB / TVmaze) instead of Cinemana's
+    val backdropTurns: Boolean = true,          // several background pictures taking turns (else one)
+    val backdropSeconds: Int = 9,               // how long each background picture stays
+    val hdPosters: Boolean = true,              // sharp posters (TMDB) on the cards
 )
 
 /** Per-series choices remembered by the player. */
@@ -133,6 +139,10 @@ class Stores(private val context: Context) {
         val homeSeen = stringPreferencesKey("home_seen")
         val recentSearches = stringPreferencesKey("recent_searches")
         val keyboardLang = stringPreferencesKey("keyboard_lang")
+        val hdBackdrops = booleanPreferencesKey("hd_backdrops")
+        val backdropTurns = booleanPreferencesKey("backdrop_turns")
+        val backdropSeconds = intPreferencesKey("backdrop_seconds")
+        val hdPosters = booleanPreferencesKey("hd_posters")
         val showPrefs = stringPreferencesKey("show_prefs")
         val seriesWatch = stringPreferencesKey("series_watch")
         val historyLog = stringPreferencesKey("history_log")
@@ -194,6 +204,10 @@ class Stores(private val context: Context) {
             homeSeen = strList(p[K.homeSeen]).toSet(),
             recentSearches = strList(p[K.recentSearches]),
             keyboardLang = p[K.keyboardLang] ?: "",
+            hdBackdrops = p[K.hdBackdrops] ?: true,
+            backdropTurns = p[K.backdropTurns] ?: true,
+            backdropSeconds = p[K.backdropSeconds] ?: 9,
+            hdPosters = p[K.hdPosters] ?: true,
         )
     }.shared()
 
@@ -212,6 +226,8 @@ class Stores(private val context: Context) {
             p[K.homeSeen] = gson.toJson(n.homeSeen.toList())
             p[K.recentSearches] = gson.toJson(n.recentSearches)
             p[K.keyboardLang] = n.keyboardLang
+            p[K.hdBackdrops] = n.hdBackdrops; p[K.backdropTurns] = n.backdropTurns
+            p[K.backdropSeconds] = n.backdropSeconds; p[K.hdPosters] = n.hdPosters
         }
     }
 

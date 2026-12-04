@@ -62,6 +62,7 @@ private val categories = listOf(
     SettingsCategory("account", "Account", Icons.Default.Person),
     SettingsCategory("playback", "Playback", Icons.Default.PlayCircle),
     SettingsCategory("subtitles", "Subtitles", Icons.Default.Subtitles),
+    SettingsCategory("pictures", "Pictures", Icons.Default.Image),
     SettingsCategory("home", "Home rows", Icons.Default.ViewList),
     SettingsCategory("language", "Language & content", Icons.Default.Language),
     SettingsCategory("about", "About & updates", Icons.Default.Info),
@@ -136,6 +137,7 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
                         "account" -> AccountPane(session?.displayName, panelFirst, rowMod, signIn) { appState.logout(signedOut) }
                         "playback" -> PlaybackPane(s, panelFirst, rowMod, appState)
                         "subtitles" -> SubtitlesPane(s, panelFirst, rowMod, appState)
+                        "pictures" -> PicturesPane(s, panelFirst, rowMod, appState)
                         "home" -> HomeRowsPane(s, panelFirst, rowMod, appState)
                         "language" -> LanguagePane(s, panelFirst, rowMod, appState, open)
                         "about" -> AboutPane(panelFirst, rowMod)
@@ -211,6 +213,34 @@ private fun PlaybackPane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
             scope.launch { stores.saveShowPrefs(id) { it.copy(autoSkipIntro = on) } }
         }
     }
+}
+
+/** Sharp backgrounds and posters (TMDB / TVmaze), and how backgrounds change. */
+@Composable
+private fun PicturesPane(s: AppSettings, first: SafeRequester, rowMod: Modifier, app: AppStateViewModel) {
+    OptionRow(
+        t("Sharp backgrounds"), rowMod.safeRequester(first), switch = s.hdBackdrops,
+        sub = t("Clear full-size background pictures for movies and shows. Off: Cinemana's own picture."),
+    ) { app.update { it.copy(hdBackdrops = !it.hdBackdrops) } }
+    OptionRow(
+        t("Change background pictures"), rowMod, switch = s.backdropTurns && s.hdBackdrops,
+        sub = if (!s.hdBackdrops) t("Needs sharp backgrounds") else if (s.backdropTurns) t("Several pictures take turns") else t("One picture stays"),
+    ) { if (s.hdBackdrops) app.update { it.copy(backdropTurns = !it.backdropTurns) } }
+    OptionRow(
+        t("Change every"), rowMod, value = "\u2066${s.backdropSeconds}\u2069 " + t("seconds"),
+        sub = if (s.hdBackdrops && s.backdropTurns) t("◀ ▶ to change") else t("Needs pictures that take turns"),
+        onAdjust = { d -> if (s.hdBackdrops && s.backdropTurns) app.update { it.copy(backdropSeconds = stepSeconds(it.backdropSeconds, d)) } },
+    )
+    OptionRow(
+        t("Sharp posters"), rowMod, switch = s.hdPosters,
+        sub = t("Clear posters on the cards (TMDB). Off: Cinemana's own posters."),
+    ) { app.update { it.copy(hdPosters = !it.hdPosters) } }
+}
+
+private val SECONDS = listOf(5, 7, 9, 12, 15, 20, 30, 45, 60)
+private fun stepSeconds(cur: Int, d: Int): Int {
+    val i = SECONDS.indexOfFirst { it >= cur }.let { if (it < 0) SECONDS.lastIndex else it }
+    return SECONDS[(i + d).coerceIn(0, SECONDS.lastIndex)]
 }
 
 private fun stepF(v: Float, delta: Float, min: Float, max: Float): Float =
@@ -314,6 +344,28 @@ private fun AboutPane(first: SafeRequester, rowMod: Modifier) {
         if (UpdateUi.checking) t("Checking…") else t("Check for updates"), rowMod.safeRequester(first),
         sub = UpdateUi.lastResult, chevron = true,
     ) { if (!UpdateUi.checking) scope.launch { UpdateUi.check(manual = true) } }
+    // Credits for the picture and episode data (required by both services)
+    Spacer(Modifier.height(18.dp))
+    Text(t("Credits"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp)) {
+        // TMDB's wordmark in its own colours (kept smaller than the app's logo, as TMDB asks)
+        Text(
+            "TMDB", color = Color(0xFF0D253F), fontWeight = FontWeight.Black, fontSize = 14.sp,
+            modifier = Modifier
+                .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color(0xFF90CEA1), Color(0xFF01B4E4))), RoundedCornerShape(6.dp))
+                .padding(horizontal = 10.dp, vertical = 3.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            "This product uses the TMDB API but is not endorsed or certified by TMDB.",
+            style = MaterialTheme.typography.bodyMedium, color = C.TextDim,
+        )
+    }
+    Spacer(Modifier.height(8.dp))
+    Text(
+        t("Episode names and show pictures: TVmaze (tvmaze.com), CC BY-SA."),
+        style = MaterialTheme.typography.bodyMedium, color = C.TextDim, modifier = Modifier.padding(start = 4.dp),
+    )
 }
 
 // ------------------------------------------------------------------ Home rows editor

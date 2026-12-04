@@ -13,6 +13,13 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
   **Skip intro** (uses Cinemana's own intro timings), **Next episode** countdown + autoplay, media-remote keys.
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.14
+- Sharp backgrounds for movies too: TMDB pictures (found by IMDb id, else by English title + year), up to 8 per title, best rated and without writing first, at 1280 px; for shows they join TVmaze's (TVmaze's main picture first). Kept on the TV for two weeks (`Backdrops`), looked up while a card is highlighted, and taking turns like the show pictures. Cinemana's own picture is only used when a title has none.
+- The TMDB key comes from the repository secret `TMDB_API_KEY` (passed to the build in `.github/workflows/build.yml`, written into `BuildConfig`, never into the code). Without it TMDB is skipped. Either the short API key or the long read-access token works.
+- Sharp posters on the cards: TMDB posters (w500), looked up for cards you rest on (found by IMDb id, else title + year), kept a month in one small file; while one is being looked up Cinemana's poster shows and the sharp one fades in over it; once known it's the card's picture.
+- Settings → Pictures (`PictureSettings`): sharp backgrounds on/off, change background pictures (several taking turns / one), change every 5–60 s (◀ ▶), sharp posters on/off.
+- Settings → About: credits for TMDB (required notice and wordmark) and TVmaze.
+
 ## New in 1.13
 - Show page: with several seasons in the one episode row, each card's number includes its season ("S3 E1", "SP E1" for specials).
 - Show backgrounds (`ShowBackdrop`): up to 8 full-size pictures per show (TVmaze backgrounds, plus a few episode stills for shows with few) take turns every 9 s with a slow fade, each loaded before it fades in; Cinemana's small picture is only shown for a show whose sharp pictures aren't known yet, and never again once they are (they're kept on the TV). Movies keep Cinemana's picture.

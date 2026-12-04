@@ -28,6 +28,8 @@ class CinemanaRepository(
     private val infoCache = java.util.concurrent.ConcurrentHashMap<String, Video>()
     /** Episode names and stills from TVmaze (see [EpisodeTitles]). */
     val episodeInfo by lazy { EpisodeTitles(net.mediaHttp, cacheDir) }
+    /** Sharp background pictures for movies and shows (TMDB + TVmaze, see [Backdrops]). */
+    val backdrops by lazy { Backdrops(net.mediaHttp, cacheDir, episodeInfo) }
 
     /** Episode id -> its TVmaze still ("" = none), for Continue watching on Home. */
     private val stills = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -265,7 +267,9 @@ class CinemanaRepository(
         val v = async { runCatching { info(id) }.getOrNull()?.also { if (isSeries) episodeInfo.warm(it) } }
         val eps = if (isSeries) async { runCatching { episodes(id) } } else null
         val w = async { runCatching { watchedServer() } }
-        v.await(); eps?.await(); w.await()
+        // sharp background pictures too, so the page opens with them
+        v.await()?.let { video -> launch { runCatching { backdrops.forTitle(video, isSeries) } } }
+        eps?.await(); w.await()
     }
 
     /** Streams for a video, best quality first. */

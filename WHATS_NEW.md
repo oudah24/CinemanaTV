@@ -1,2 +1,4 @@
-- Show page: episode numbers include the season ("S3 E1")
-- Show backgrounds: several sharp pictures that slowly take turns; the blurry picture is gone once the sharp ones are known
+- Sharp background pictures for movies too (from TMDB), taking turns like the show pictures
+- Sharp posters on the cards
+- New Settings → Pictures: turn sharp backgrounds and posters on or off, one picture or several taking turns, and how often they change
+- Settings → About: credits for TMDB and TVmaze
