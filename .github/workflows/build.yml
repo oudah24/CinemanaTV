@@ -4,7 +4,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
-# A new upload cancels a build that is still running, so only the latest change is built.
 concurrency:
   group: build-apk
   cancel-in-progress: true
@@ -19,12 +18,13 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew && ./gradlew assembleRelease -PbuildNumber=${{ github.run_number }} --stacktrace
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
       - run: cp app/build/outputs/apk/release/app-release.apk CinemanaTV.apk
       - uses: actions/upload-artifact@v4
         with:
           name: CinemanaTV-apk
           path: CinemanaTV.apk
-      # Published as a Release: the app's built-in updater finds the newest one here.
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ github.run_number }}
