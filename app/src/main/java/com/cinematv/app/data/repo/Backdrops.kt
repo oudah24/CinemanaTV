@@ -152,11 +152,13 @@ class Backdrops(
     private fun posterKey(id: String, season: Int) = if (season > 0) "$id:s$season" else id
 
     /**
-     * Cinemana lists a title's Arabic version (dubbed) as a title of its own, named only in Arabic;
-     * Arabic films and shows come the same way. Their cards show TMDB's Arabic poster, or else
-     * Cinemana's own one (which is the Arabic version's), never the English poster.
+     * Cinemana lists a title's Arabic-dubbed copy as a title of its own, marked as Arabic
+     * (language_lighttigerNb 9; English is 7) — often with the same English name as the original.
+     * Arabic films and shows are marked the same way; a title named only in Arabic counts too.
+     * Their cards show TMDB's Arabic poster, or else Cinemana's own one (the Arabic copy's), never
+     * the English poster.
      */
-    private fun isArabicVersion(v: Video) = v.enTitle.isNullOrBlank() && !v.arTitle.isNullOrBlank()
+    private fun isArabicVersion(v: Video) = v.isArabicAudio || (v.enTitle.isNullOrBlank() && !v.arTitle.isNullOrBlank())
 
     private fun keyFor(video: Video, season: Int): String {
         val id = video.showId

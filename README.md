@@ -13,6 +13,9 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
   **Skip intro** (uses Cinemana's own intro timings), **Next episode** countdown + autoplay, media-remote keys.
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.18
+- Arabic-dubbed copies recognised by Cinemana's language field (`language_lighttigerNb`: 9 = Arabic, 7 = English; `Video.isArabicAudio`). A dubbed copy often has the same English name as the original (Coco, The Lion King, WALL·E), so 1.17's "named only in Arabic" missed it; now it gets TMDB's Arabic poster, or else Cinemana's own, like the other Arabic versions.
+
 ## New in 1.17
 - Arabic versions: Cinemana lists a title's Arabic (dubbed) version as a title of its own, named only in Arabic (Arabic films and shows come the same way). Its card now shows TMDB's Arabic poster (best rated, `include_image_language=ar`), or else Cinemana's own poster — never the English one. Kept under `<id>:ar` (also "none", so it isn't asked again every start).
 - Poster cards: the rating moved from the artwork to the title line (gold, at the end), so it never covers the poster's own title.

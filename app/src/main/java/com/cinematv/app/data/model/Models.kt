@@ -43,9 +43,13 @@ data class Video(
     @SerializedName("directorsInfo") val directorsInfo: JsonElement? = null,
     @SerializedName("list_id") val listId: String? = null,
     @SerializedName("videoViewsNumber") val views: String? = null,
+    /** The audio's language on Cinemana: "7" = English, "9" = Arabic (also a dubbed copy of a foreign title). */
+    @SerializedName("language_lighttigerNb") val languageNb: String? = null,
 ) {
     val id: String get() = nb.orEmpty()
     val isSeries: Boolean get() = kind == "2"
+    /** In Arabic: an Arabic film or show, or the Arabic-dubbed copy of a foreign one (listed as a title of its own). */
+    val isArabicAudio: Boolean get() = languageNb?.trim() == "9"
 
     /**
      * The item's own title. "custom_*_title" is NOT used: in collection rows the server puts the
