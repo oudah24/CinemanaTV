@@ -7,7 +7,6 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.Authenticator
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import okhttp3.Response
 import okhttp3.Route
 import retrofit2.Retrofit
@@ -86,12 +85,22 @@ class Network(private val stores: Stores, private val refresher: suspend (failed
         .authenticator(authenticator)
         .build()
 
-    /** Plain client for media/subtitle downloads (no auth header, longer timeouts). */
+    /**
+     * Plain client for pictures and subtitles (no auth header, longer timeouts). Pictures load 8 at a
+     * time per server (instead of 5), so a row you scroll into fills in sooner.
+     */
     val mediaHttp: OkHttpClient = OkHttpClient.Builder()
+        .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 8 })
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .addInterceptor { c -> c.proceed(c.request().newBuilder().header("User-Agent", Endpoints.USER_AGENT).build()) }
         .build()
+
+    /**
+     * The same client for the video itself, with a queue of its own: Home's pictures loading in the
+     * background never make the video wait for a free connection (it starts and seeks sooner).
+     */
+    val videoHttp: OkHttpClient = mediaHttp.newBuilder().dispatcher(okhttp3.Dispatcher()).build()
 
     val cinemana: CinemanaApi = Retrofit.Builder()
         .baseUrl(Endpoints.CINEMANA)
@@ -107,6 +116,3 @@ class Network(private val stores: Stores, private val refresher: suspend (failed
         .build()
         .create(AccountApi::class.java)
 }
-
-@Suppress("unused")
-private fun Request.isCinemana() = url.host.startsWith("cinemana.")

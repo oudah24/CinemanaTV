@@ -43,6 +43,8 @@ data class AppSettings(
     val subtitlesEnabled: Boolean = true,
     val subtitleScale: Float = 1.0f,
     val autoplayNext: Boolean = true,
+    /** Skip the scenes Cinemana marks as unsuitable for families (the official app's "Skip inappropriate scenes"; off there too). */
+    val skipMarkedScenes: Boolean = false,
     val subBgOpacity: Float = 0f,        // 0 = no box, otherwise opacity of the black box behind text
     val subLineSpacing: Float = 1.25f,   // line height multiplier
     val subColor: String = "white",      // white | yellow
@@ -127,6 +129,7 @@ class Stores(private val context: Context) {
         val subs = booleanPreferencesKey("subs")
         val subScale = floatPreferencesKey("sub_scale")
         val autoplay = booleanPreferencesKey("autoplay")
+        val skipScenes = booleanPreferencesKey("skip_scenes")
         val subBg = floatPreferencesKey("sub_bg")
         val subLine = floatPreferencesKey("sub_line")
         val subColor = stringPreferencesKey("sub_color")
@@ -194,6 +197,7 @@ class Stores(private val context: Context) {
             subtitlesEnabled = p[K.subs] ?: true,
             subtitleScale = p[K.subScale] ?: 1.0f,
             autoplayNext = p[K.autoplay] ?: true,
+            skipMarkedScenes = p[K.skipScenes] ?: false,
             subBgOpacity = p[K.subBg] ?: 0f,
             subLineSpacing = p[K.subLine] ?: 1.25f,
             subColor = p[K.subColor] ?: "white",
@@ -221,7 +225,7 @@ class Stores(private val context: Context) {
         context.prefs.edit { p ->
             p[K.level] = n.parentalLevel; p[K.lang] = n.contentLang
             p[K.arTitles] = n.preferArabicTitles; p[K.subs] = n.subtitlesEnabled
-            p[K.subScale] = n.subtitleScale; p[K.autoplay] = n.autoplayNext
+            p[K.subScale] = n.subtitleScale; p[K.autoplay] = n.autoplayNext; p[K.skipScenes] = n.skipMarkedScenes
             p[K.subBg] = n.subBgOpacity; p[K.subLine] = n.subLineSpacing
             p[K.subColor] = n.subColor; p[K.subLift] = n.subLift; p[K.subFont] = n.subFont
             p[K.autoSkip] = n.autoSkipIntro; p[K.arabicUi] = n.arabicUi
@@ -237,8 +241,16 @@ class Stores(private val context: Context) {
     // ---------- playback progress (kept on-device; the API has no resume-point endpoint) ----------
     private val progressType = object : TypeToken<Map<String, ProgressEntry>>() {}.type
 
+    private fun parseProgress(json: String?): Map<String, ProgressEntry>? =
+        json?.let { runCatching { gson.fromJson<Map<String, ProgressEntry>>(it, progressType) }.getOrNull() }
+
+    /** Writes the saved positions back, keeping the 300 most recent. */
+    private fun putProgress(p: androidx.datastore.preferences.core.MutablePreferences, map: Map<String, ProgressEntry>) {
+        p[K.progress] = gson.toJson(map.values.sortedByDescending { it.updatedAt }.take(300).associateBy { it.videoId })
+    }
+
     val progress: Flow<Map<String, ProgressEntry>> = context.prefs.data.map { it[K.progress] }.distinctUntilChanged().map { json ->
-        json?.let { runCatching { gson.fromJson<Map<String, ProgressEntry>>(it, progressType) }.getOrNull() } ?: emptyMap()
+        parseProgress(json) ?: emptyMap()
     }.shared()
 
     suspend fun progressFor(videoId: String): ProgressEntry? = progress.first()[videoId]
@@ -250,9 +262,7 @@ class Stores(private val context: Context) {
      */
     suspend fun saveProgress(vararg entries: ProgressEntry) {
         context.prefs.edit { p ->
-            val map = p[K.progress]?.let {
-                runCatching { gson.fromJson<Map<String, ProgressEntry>>(it, progressType) }.getOrNull()
-            }?.toMutableMap() ?: mutableMapOf()
+            val map = parseProgress(p[K.progress])?.toMutableMap() ?: mutableMapOf()
             for (entry in entries) {
                 val old = map[entry.videoId]
                 if (old != null) {
@@ -266,30 +276,44 @@ class Stores(private val context: Context) {
                 }
                 map[entry.videoId] = entry
             }
-            // keep the 300 most recent entries
-            val trimmed = map.values.sortedByDescending { it.updatedAt }.take(300).associateBy { it.videoId }
-            p[K.progress] = gson.toJson(trimmed)
+            putProgress(p, map)
         }
     }
 
-    suspend fun clearProgress(videoId: String) {
+    /**
+     * "Mark as watched / not watched" on an episode (☰ or holding OK on it).
+     * Watched: finished on this TV; if it was the show's current one (under way or "up next"), [next]
+     * becomes "up next", as if it had been watched here.
+     * Not watched: this TV's record says so (it decides over the Cinemana history); if Continue
+     * watching already points at a later episode of the show, it points back at this one.
+     */
+    suspend fun markEpisode(entry: ProgressEntry, watched: Boolean, next: ProgressEntry?) {
         context.prefs.edit { p ->
-            val map = p[K.progress]?.let {
-                runCatching { gson.fromJson<Map<String, ProgressEntry>>(it, progressType) }.getOrNull()
-            }?.toMutableMap() ?: return@edit
-            map.remove(videoId)
-            p[K.progress] = gson.toJson(map)
+            val map = parseProgress(p[K.progress])?.toMutableMap() ?: mutableMapOf()
+            val old = map[entry.videoId]
+            if (watched) {
+                map[entry.videoId] = entry.copy(positionMs = entry.durationMs, upNext = false)
+                val wasCurrent = old != null && (old.upNext || old.isInProgress)
+                if (wasCurrent && next != null && map[next.videoId]?.let { it.isInProgress || it.isFinished } != true) map[next.videoId] = next
+            } else {
+                val sid = entry.seriesId
+                val later = if (sid == null) emptyList() else map.values.filter {
+                    it.upNext && it.seriesId == sid && it.videoId != entry.videoId &&
+                        (it.season > entry.season || (it.season == entry.season && it.episode > entry.episode))
+                }
+                later.forEach { map.remove(it.videoId) }
+                map[entry.videoId] = entry.copy(positionMs = 0, upNext = later.isNotEmpty())
+            }
+            putProgress(p, map)
         }
     }
 
     /** Removes every saved position matching [which] (used by "Remove from Continue watching"). */
     suspend fun clearProgressWhere(which: (ProgressEntry) -> Boolean) {
         context.prefs.edit { p ->
-            val map = p[K.progress]?.let {
-                runCatching { gson.fromJson<Map<String, ProgressEntry>>(it, progressType) }.getOrNull()
-            }?.toMutableMap() ?: return@edit
+            val map = parseProgress(p[K.progress])?.toMutableMap() ?: return@edit
             map.values.filter(which).forEach { map.remove(it.videoId) }
-            p[K.progress] = gson.toJson(map)
+            putProgress(p, map)
         }
     }
 

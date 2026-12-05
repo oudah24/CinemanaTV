@@ -104,6 +104,21 @@ object Strings {
         "Couldn't open the installer" to "تعذّر فتح أداة التثبيت",
         "Download was interrupted, try again" to "انقطع التنزيل، حاول مجدداً",
         "Intro skipped · press ◀ to undo" to "تم تخطي المقدمة · اضغط ◀ للتراجع",
+        "No playable files for this title" to "لا توجد ملفات قابلة للتشغيل لهذا العنوان",
+        "Can't reach Cinemana. Check the connection and try again." to "تعذّر الوصول إلى سينمانا. تحقّق من الاتصال وحاول مجدداً.",
+        "Couldn't load this video" to "تعذّر تحميل هذا الفيديو",
+        "Cinemana couldn't send this video right now. Try again later." to "تعذّر على سينمانا إرسال هذا الفيديو الآن. حاول لاحقاً.",
+        "This TV can't play this video's format." to "لا يستطيع هذا التلفاز تشغيل صيغة هذا الفيديو.",
+        "Something went wrong while playing." to "حدث خطأ أثناء التشغيل.",
+        "No connection to Cinemana. Check your internet (Cinemana is only reachable on supported Iraqi networks)." to
+            "لا يوجد اتصال بسينمانا. تحقّق من الإنترنت (سينمانا متاحة فقط على الشبكات العراقية المدعومة).",
+        "Cinemana took too long to respond. Try again." to "تأخّرت سينمانا في الرد. حاول مجدداً.",
+        "Cinemana isn't answering right now. Try again in a moment." to "سينمانا لا تستجيب الآن. حاول بعد قليل.",
+        "Something went wrong" to "حدث خطأ ما",
+        "Scene skipped" to "تم تخطي مشهد", "Skip inappropriate scenes" to "تخطي المشاهد غير اللائقة",
+        "Scenes Cinemana marks as unsuitable for families" to "مشاهد تحددها سينمانا كغير مناسبة للعائلة",
+        "Scenes Cinemana marks as unsuitable for families are skipped, on titles that have them" to
+            "تُتخطّى المشاهد التي تحددها سينمانا كغير مناسبة للعائلة، في العناوين التي تحتويها",
         "No movies for" to "لا أفلام تطابق", "No series for" to "لا مسلسلات تطابق",
         "Shows that skip intros" to "مسلسلات تتخطى مقدماتها تلقائياً",
         "Skip this show's intros" to "تخطي مقدمات هذا المسلسل",
@@ -143,6 +158,9 @@ object Strings {
         "Season posters" to "ملصقات المواسم", "Needs sharp posters" to "يتطلب الملصقات الواضحة",
         "A series card shows its season's poster (the show's when the season has none)" to "بطاقة المسلسل تعرض ملصق موسمها (أو ملصق المسلسل إن لم يكن للموسم ملصق)",
         "A series card always shows the show's main poster" to "بطاقة المسلسل تعرض دائماً الملصق الرئيسي للمسلسل",
+        // v1.20
+        "Mark as watched" to "تحديد كمُشاهَدة", "Mark as not watched" to "تحديد كغير مُشاهَدة",
+        "Marked as watched" to "تم التحديد كمُشاهَدة", "Marked as not watched" to "تم التحديد كغير مُشاهَدة",
         // login
         "for Android TV" to "لأجهزة أندرويد TV", "Sign in with your Shabakaty account." to "سجّل الدخول بحساب شبكتي.",
         "Username" to "اسم المستخدم", "Password" to "كلمة المرور", "Skip for now" to "تخطٍ الآن", "Signing in…" to "جارٍ تسجيل الدخول…",

@@ -90,6 +90,7 @@ class CinemanaRepository(
             val f = homeFile(s.contentLang + "_" + s.parentalLevel) ?: return null
             if (!f.exists()) return null
             gson.fromJson<List<Row>>(f.readText(), rowListType)
+                // (Gson can leave these empty despite their types: a damaged copy is skipped)
                 ?.filter { it.title != null && it.items != null }
                 ?.takeIf { it.isNotEmpty() }
                 ?.also { list -> list.forEach { r -> if (r.id.isNotBlank()) rowItems[r.id] = r.items } }

@@ -5,8 +5,6 @@ package com.cinematv.app.ui.screens
 import androidx.compose.foundation.background
 import com.cinematv.app.ui.t
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -14,13 +12,10 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Login
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,22 +25,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.launch
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.foundation.focusGroup
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -57,10 +46,8 @@ import com.cinematv.app.data.model.Video
 import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.Ui
-import com.cinematv.app.ui.theme.Txt
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloat
@@ -589,7 +576,7 @@ fun HistorySection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     val filter by vm.filter.collectAsStateWithLifecycle()
     val session by appState.session.collectAsStateWithLifecycle()
     val progress by appState.progress.collectAsStateWithLifecycle()
-    // Where you are in each show: "Next: S1 · E20", "Continue: S1 · E19 · 18m left", "Watched".
+    // Where you are in each show, as on the Continue watching cards: "Up next: S1 · E20", "S1 · E19 · 18m left", "Watched".
     val state = remember(progress) { { v: Video -> historyState(v, vm.showIdOf(v.id), progress) } }
     val histItems by vm.paged.items.collectAsStateWithLifecycle()
     val byId = remember(histItems) { histItems.associateBy { it.id } }
@@ -628,18 +615,18 @@ private fun historyState(v: Video, showId: String, progress: Map<String, com.cin
     if (!isShow) {
         val p = progress[v.id]
         return when {
-            p?.isInProgress == true -> ("${((p.durationMs - p.positionMs) / 60_000).coerceAtLeast(1)}" + t("m left")) to p.fraction
+            p?.isInProgress == true -> com.cinematv.app.ui.Labels.minutesLeft(p) to p.fraction
             p?.isFinished == true -> t("Watched") to null
             else -> null to null
         }
     }
     val entries = progress.values.filter { it.seriesId == showId }
     val latest = entries.filter { it.isInProgress || it.upNext }.maxByOrNull { it.updatedAt }
-    val ep: (Int, Int) -> String = { s, e -> "\u2066S$s · E$e\u2069" }
+    // the same lines as the Continue watching cards
+    val ep = com.cinematv.app.ui.Labels.episode(latest?.season ?: 0, latest?.episode ?: 0)
     return when {
         latest == null -> null to null
-        latest.upNext -> (t("Next") + ": " + ep(latest.season, latest.episode)) to null
-        else -> (t("Continue") + ": " + ep(latest.season, latest.episode) + " · " +
-            ((latest.durationMs - latest.positionMs) / 60_000).coerceAtLeast(1) + t("m left")) to latest.fraction
+        latest.upNext -> (t("Up next") + ": " + ep) to null
+        else -> (ep + "  ·  " + com.cinematv.app.ui.Labels.minutesLeft(latest)) to latest.fraction
     }
 }

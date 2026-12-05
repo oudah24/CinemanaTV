@@ -17,8 +17,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -33,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -47,7 +44,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.cinematv.app.ui.t
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.Txt
 import com.cinematv.app.ui.theme.Ui
@@ -59,7 +55,6 @@ import kotlinx.coroutines.delay
  * behave the same: white highlight, dark text when highlighted, the same corners and spacing.
  */
 
-/** The element that opened a side panel; the highlight returns to it when the panel closes. */
 /**
  * What opened the side panel / pop-up that's showing, so the highlight goes back to it when it
  * closes, even if the page behind is still reloading (it keeps trying for a moment).
@@ -402,13 +397,12 @@ fun FilterButton(label: String, value: String, modifier: Modifier = Modifier, on
     }
 }
 
-/** Small label on a card (NEXT, NEW SEASON, ★ 7.6). */
+/** Small label on a card (UP NEXT, NEW EPISODE, ✓ WATCHED). */
 @Composable
-fun CardBadge(text: String, modifier: Modifier = Modifier, light: Boolean = true, color: Color? = null) {
+fun CardBadge(text: String, modifier: Modifier = Modifier) {
     Text(
-        text, style = Txt.badge, color = color ?: if (light) Color.Black else Color.White, maxLines = 1,
-        modifier = modifier.background(if (light) Color.White.copy(alpha = 0.93f) else Color.Black.copy(alpha = 0.7f), Ui.ShapeS)
-            .padding(horizontal = 7.dp, vertical = 2.dp),
+        text, style = Txt.badge, color = Color.Black, maxLines = 1,
+        modifier = modifier.background(Color.White.copy(alpha = 0.93f), Ui.ShapeS).padding(horizontal = 7.dp, vertical = 2.dp),
     )
 }
 

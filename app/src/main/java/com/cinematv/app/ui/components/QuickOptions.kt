@@ -108,7 +108,43 @@ object QuickOptions {
             )
             actions += listToggle(UserListKind.WATCH_LATER, show, t("Add to My List"), t("Remove from My List"), t("Added to My List"), t("Removed from My List"), Icons.Default.BookmarkAdd, Icons.Default.BookmarkRemove)
         }
-        request = QuickRequest(e.title, if (e.season > 0) "\u2066S${e.season} · E${e.episode}\u2069" else null, actions)
+        request = QuickRequest(e.title, if (e.season > 0) com.cinematv.app.ui.Labels.episode(e.season, e.episode) else null, actions)
+    }
+
+    /**
+     * An episode on the show page: mark it as watched or not watched (fixes an episode marked by
+     * mistake; watched on another device without the app knowing; or to watch one again).
+     */
+    fun forEpisode(ep: Video, next: Video?, show: Video, watched: Boolean, started: Boolean, ar: Boolean) {
+        val now = System.currentTimeMillis()
+        val entry = ProgressEntry(
+            videoId = ep.id, positionMs = 0, durationMs = (ep.durationSeconds * 1000L).takeIf { it > 0 } ?: 1L,
+            updatedAt = now, title = show.title(ar).ifBlank { ep.title(ar) }, image = show.thumb ?: ep.thumb,
+            seriesId = show.id, season = ep.seasonNo, episode = ep.episodeNo,
+        )
+        val nextEntry = next?.let {
+            ProgressEntry(
+                videoId = it.id, updatedAt = now + 1, title = entry.title, image = entry.image,
+                seriesId = show.id, season = it.seasonNo, episode = it.episodeNo, upNext = true,
+            )
+        }
+        val actions = mutableListOf<DialogAction>()
+        if (!watched) actions += DialogAction(t("Mark as watched"), Icons.Default.DoneAll) {
+            request = null
+            app.appScope.launch {
+                app.stores.markEpisode(entry, watched = true, next = nextEntry)
+                runCatching { app.repo.clearNewEpisode(ep.id) }
+                runCatching { app.repo.logWatched(ep.id) }
+            }
+            Toaster.show(t("Marked as watched"))
+        }
+        if (watched || started) actions += DialogAction(t("Mark as not watched"), Icons.Default.RemoveDone) {
+            request = null
+            app.appScope.launch { app.stores.markEpisode(entry, watched = false, next = null) }
+            Toaster.show(t("Marked as not watched"))
+        }
+        val name = com.cinematv.app.ui.Labels.episode(ep.seasonNo, ep.episodeNo)
+        request = QuickRequest(show.title(ar), name, actions)
     }
 
     private fun listToggle(

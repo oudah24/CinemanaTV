@@ -3,7 +3,6 @@
 
 package com.cinematv.app.player
 
-import android.graphics.Typeface
 import com.cinematv.app.ui.t
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.ViewGroup
@@ -51,9 +50,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
-import androidx.media3.ui.SubtitleView
 import com.cinematv.app.CinemaApp
 import com.cinematv.app.data.repo.AppSettings
 import com.cinematv.app.ui.components.*
@@ -67,8 +64,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import com.cinematv.app.ui.theme.C as Palette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shadow
@@ -128,9 +123,12 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
 
     val dialog = ui.askResumeAt != null || ui.stillWatching || ui.error != null
     val remainingMs = (ui.durationMs - ui.positionMs).coerceAtLeast(0)
-    val showNext = ui.next != null && ui.durationMs > 0 && (remainingMs <= 25_000 || ui.ended) && !ui.loading && !dialog
-    val showSkip = ui.skipRange != null && menu == null && !showNext && ui.error == null && !ui.loading && !dialog &&
-        !ui.autoSkip
+    // Up next: from the start of the end credits when Cinemana marks them, else in the last 25 seconds.
+    val inCredits = ui.creditsAtMs > 0 && ui.positionMs >= ui.creditsAtMs
+    val showNext = ui.next != null && ui.durationMs > 0 && (remainingMs <= 25_000 || ui.ended || inCredits) && !ui.loading && !dialog
+    // Also with auto-skip on: it only acts as playback reaches an intro, so a resume or a seek into the
+    // middle of one gets the button (where auto-skip acts, the intro is gone before the button shows).
+    val showSkip = ui.skipRange != null && menu == null && !showNext && ui.error == null && !ui.loading && !dialog
 
     LaunchedEffect(ui.exit) { if (ui.exit) exit() }
 
@@ -180,6 +178,10 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
     // An intro was skipped automatically: say so (◀ within a few seconds undoes it).
     LaunchedEffect(ui.introSkippedAt) {
         if (ui.introSkippedAt > 0) com.cinematv.app.ui.components.Toaster.show(t("Intro skipped · press ◀ to undo"), 5_000)
+    }
+    // A scene marked as unsuitable for families was skipped ("Skip inappropriate scenes" is on).
+    LaunchedEffect(ui.sceneSkippedAt) {
+        if (ui.sceneSkippedAt > 0) com.cinematv.app.ui.components.Toaster.show(t("Scene skipped"), 2_500)
     }
     // With the controls hidden, Skip intro / Next episode take focus so OK presses them.
     LaunchedEffect(controls, showSkip, showNext, menu, dialog) {
@@ -446,7 +448,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
             ) {
                 Text(t("Up next"), style = MaterialTheme.typography.labelMedium)
                 Text(
-                    ui.next?.let { "\u2066S${it.seasonNo}:E${it.episodeNo}\u2069" }.orEmpty(),
+                    ui.next?.let { com.cinematv.app.ui.Labels.episode(it.seasonNo, it.episodeNo) }.orEmpty(),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 ui.next?.let { ui.extras.names[it.id] }?.let { name ->
@@ -490,22 +492,34 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                     val hasAudio = ui.audioTracks.isNotEmpty()
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         val skipRow = ui.canAutoSkip
+                        val scenesRow = ui.hasMarkedScenes
+                        // the highlight stays inside the panel: no row lets it out sideways, the last one not down
+                        fun keep(last: Boolean, top: Boolean = false) = Modifier.focusProperties {
+                            left = FocusRequester.Cancel; right = FocusRequester.Cancel
+                            if (top) up = FocusRequester.Cancel
+                            if (last) down = FocusRequester.Cancel
+                        }
                         OptionRow(
-                            t("Speed"), Modifier.focusRequester(first).focusProperties {
-                                up = FocusRequester.Cancel; left = FocusRequester.Cancel; right = FocusRequester.Cancel
-                                if (!hasAudio && !skipRow) down = FocusRequester.Cancel
-                            },
+                            t("Speed"), Modifier.focusRequester(first).then(keep(!hasAudio && !skipRow && !scenesRow, top = true)),
                             value = speedLabel(ui.speed), chevron = true, icon = Icons.Default.Speed, background = Color.Transparent,
                         ) { menu = Menu.SPEED }
                         if (hasAudio) OptionRow(
-                            t("Audio"), Modifier.focusProperties { left = FocusRequester.Cancel; right = FocusRequester.Cancel; if (!skipRow) down = FocusRequester.Cancel },
+                            t("Audio"), keep(!skipRow && !scenesRow),
                             value = ui.audioTracks.getOrNull(ui.audioIndex).orEmpty(), chevron = true, icon = Icons.Default.Audiotrack, background = Color.Transparent,
                         ) { menu = Menu.AUDIO }
                         // Chosen per show: it never quietly applies to everything you watch.
                         if (skipRow) OptionRow(
-                            t("Skip this show's intros"), Modifier.focusProperties { down = FocusRequester.Cancel; left = FocusRequester.Cancel; right = FocusRequester.Cancel },
+                            t("Skip this show's intros"), keep(!scenesRow),
                             sub = ui.title, switch = ui.autoSkip, icon = Icons.Default.FastForward, background = Color.Transparent,
                         ) { vm.setAutoSkip(!ui.autoSkip) }   // stays open so you see it flip
+                        // Only offered on titles where Cinemana marks such scenes (as in the official app).
+                        if (scenesRow) OptionRow(
+                            t("Skip inappropriate scenes"), keep(true),
+                            sub = t("Scenes Cinemana marks as unsuitable for families"), switch = settings.skipMarkedScenes,
+                            icon = Icons.Default.FamilyRestroom, background = Color.Transparent,
+                        ) {
+                            CinemaApp.instance.appScope.launch { CinemaApp.instance.stores.updateSettings { it.copy(skipMarkedScenes = !it.skipMarkedScenes) } }
+                        }
                     }
                 }
                 Menu.SPEED -> SidePanel(t("Speed"), onDismiss = { menu = Menu.MORE }) {
@@ -804,7 +818,7 @@ private fun EpisodesPanel(
         val i = seasons.indexOf(season) + d
         if (i in seasons.indices) season = seasons[i]
     }
-    fun seasonName(n: Int) = if (n == 0) t("Specials") else t("Season") + " $n"
+    fun seasonName(n: Int) = com.cinematv.app.ui.Labels.season(n)
     val panelW = (LocalConfiguration.current.screenWidthDp / 3).coerceIn(360, 460).dp
     SidePanel(t("Episodes"), width = panelW, subtitle = showName.takeIf { it.isNotBlank() }) {
         if (seasons.size > 1) {
@@ -877,8 +891,8 @@ private fun EpisodesPanel(
                             )
                             val status = when {
                                 playing -> t("Playing now")
-                                p != null && p.isInProgress -> "${((p.durationMs - p.positionMs).coerceAtLeast(0) / 60_000).coerceAtLeast(1)}${t("m left")}"
-                                ep.durationSeconds > 0 -> "${(ep.durationSeconds / 60).coerceAtLeast(1)} ${t("min")}"
+                                p != null && p.isInProgress -> com.cinematv.app.ui.Labels.minutesLeft(p)
+                                ep.durationSeconds > 0 -> com.cinematv.app.ui.Labels.length(ep.durationSeconds)
                                 else -> null
                             }
                             // The name gets the whole width and up to two lines (all of it on the highlighted
@@ -889,11 +903,11 @@ private fun EpisodesPanel(
                                     maxLines = if (focused) 4 else 2, overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    listOfNotNull("\u2066E${ep.episodeNo}\u2069", status).joinToString("  ·  "),
+                                    listOfNotNull(com.cinematv.app.ui.Labels.episode(ep.seasonNo, ep.episodeNo, withSeason = false), status).joinToString("  ·  "),
                                     color = dim, fontSize = 13.sp, maxLines = 1,
                                 )
                             } else {
-                                Text("\u2066E${ep.episodeNo}\u2069", color = fg, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                                Text(com.cinematv.app.ui.Labels.episode(ep.seasonNo, ep.episodeNo, withSeason = false), color = fg, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                                 status?.let { Text(it, color = dim, fontSize = 13.sp, maxLines = 1) }
                             }
                         }

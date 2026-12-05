@@ -2,13 +2,8 @@
 
 package com.cinematv.app.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,7 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -63,7 +58,7 @@ private val categories = listOf(
     SettingsCategory("playback", "Playback", Icons.Default.PlayCircle),
     SettingsCategory("subtitles", "Subtitles", Icons.Default.Subtitles),
     SettingsCategory("pictures", "Pictures", Icons.Default.Image),
-    SettingsCategory("home", "Home rows", Icons.Default.ViewList),
+    SettingsCategory("home", "Home rows", Icons.AutoMirrored.Filled.ViewList),
     SettingsCategory("language", "Language & content", Icons.Default.Language),
     SettingsCategory("about", "About & updates", Icons.Default.Info),
 )
@@ -190,6 +185,12 @@ private fun PlaybackPane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
         t("Autoplay next episode"), rowMod.safeRequester(first), switch = s.autoplayNext,
         sub = t("Starts the next episode when one ends"),
     ) { app.update { it.copy(autoplayNext = !it.autoplayNext) } }
+    // Cinemana's own family filter (off by default, as in the official app): the scenes it marks are
+    // skipped while watching. Intros are something else (below).
+    OptionRow(
+        t("Skip inappropriate scenes"), rowMod, switch = s.skipMarkedScenes,
+        sub = t("Scenes Cinemana marks as unsuitable for families are skipped, on titles that have them"),
+    ) { app.update { it.copy(skipMarkedScenes = !it.skipMarkedScenes) } }
     // Intros are skipped automatically only for shows you chose (in the player: More → "Skip this
     // show's intros"), so it never quietly applies to everything.
     val stores = com.cinematv.app.CinemaApp.instance.stores

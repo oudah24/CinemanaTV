@@ -36,7 +36,9 @@ data class Video(
     @SerializedName("imdbUrlRef") val imdbUrlRef: String? = null,
     @SerializedName("isSpecial") val isSpecial: String? = null,
     @SerializedName("translations") val translations: JsonElement? = null,
+    /** Scenes marked as unsuitable for families (official app: ParentalSkipHandler). Not intros. */
     @SerializedName("skippingDurations") val skippingDurations: JsonElement? = null,
+    /** Intro / end-credits ranges (official app: the "Skip intro" button). */
     @SerializedName("introSkipping") val introSkipping: JsonElement? = null,
     @SerializedName("categories") val categories: JsonElement? = null,
     @SerializedName("actorsInfo") val actorsInfo: JsonElement? = null,
@@ -61,13 +63,6 @@ data class Video(
         val en = enTitle?.takeIf { it.isNotBlank() } ?: customEnTitle?.takeIf { it.isNotBlank() }
         val ar = arTitle?.takeIf { it.isNotBlank() } ?: customArTitle?.takeIf { it.isNotBlank() }
         return (if (preferArabic) ar ?: en else en ?: ar).orEmpty()
-    }
-
-    /** Collection name the server attached to this item (used as a "See all" page title). */
-    fun collectionTitle(preferArabic: Boolean = false): String? {
-        val en = customEnTitle?.takeIf { it.isNotBlank() }
-        val ar = customArTitle?.takeIf { it.isNotBlank() }
-        return if (preferArabic) ar ?: en else en ?: ar
     }
 
     /** True for an episode of a series (has a root series different from itself). */
@@ -158,32 +153,42 @@ data class Video(
             }
         }.getOrNull().orEmpty()
 
-    /** Intro / recap ranges (seconds) used for the "Skip intro" button. */
-    val skipRanges: List<LongRange>
+    /**
+     * Intro (and end-credits) ranges, in seconds, from Cinemana's "introSkipping" list: what the
+     * official app's "Skip intro" button uses. (Its "hasIntroSkipping" flag isn't needed: the list
+     * is used whenever it has ranges, as this app always did.)
+     */
+    val introScenes: List<LongRange>
         get() = runCatching {
-            val out = mutableListOf<LongRange>()
-            skippingDurations?.takeIf { it.isJsonObject }?.asJsonObject?.let { o ->
-                val starts = o.get("start")?.takeIf { it.isJsonArray }?.asJsonArray
-                val ends = o.get("end")?.takeIf { it.isJsonArray }?.asJsonArray
-                if (starts != null && ends != null) {
-                    val st = (0 until starts.size()).mapNotNull { starts[it].asString.toDoubleOrNull()?.toLong() }
-                    val en = (0 until ends.size()).mapNotNull { ends[it].asString.toDoubleOrNull()?.toLong() }
-                    // Read as pairs (start[i] … end[i]) …
-                    for (i in 0 until minOf(st.size, en.size)) if (en[i] > st[i]) out += st[i]..en[i]
-                    // … and also as two segments ("start" = the opening's start/end, "end" = the closing's),
-                    // which some titles use. The player keeps only the readings that make sense.
-                    if (st.size == 2 && en.size == 2 && st[1] > st[0] && en[1] > en[0]) { out += st[0]..st[1]; out += en[0]..en[1] }
-                }
+            introSkipping?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { el ->
+                val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                val s = o.get("start").seconds() ?: return@mapNotNull null
+                val e = o.get("end").seconds() ?: return@mapNotNull null
+                if (e > s) s..e else null
+            }.orEmpty()
+        }.getOrNull().orEmpty()
+
+    /**
+     * Scenes Cinemana marks as unsuitable for families ("skippingDurations": start[i] … end[i], in
+     * seconds). The official app skips them only when "Skip inappropriate scenes" is on. They are not
+     * intros: read as intros, a scene marked in the middle of an episode was skipped as "the intro".
+     */
+    val markedScenes: List<LongRange>
+        get() = runCatching {
+            val o = skippingDurations?.takeIf { it.isJsonObject }?.asJsonObject ?: return@runCatching emptyList()
+            val st = o.get("start")?.takeIf { it.isJsonArray }?.asJsonArray ?: return@runCatching emptyList()
+            val en = o.get("end")?.takeIf { it.isJsonArray }?.asJsonArray ?: return@runCatching emptyList()
+            (0 until minOf(st.size(), en.size())).mapNotNull { i ->
+                val s = st[i].seconds() ?: return@mapNotNull null
+                val e = en[i].seconds() ?: return@mapNotNull null
+                if (e > s) s..e else null
             }
-            introSkipping?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { el ->
-                val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@forEach
-                val s = o.get("start")?.asString?.toDoubleOrNull()?.toLong()
-                val e = o.get("end")?.asString?.toDoubleOrNull()?.toLong()
-                if (s != null && e != null && e > s) out += s..e
-            }
-            out.distinct()
         }.getOrNull().orEmpty()
 }
+
+/** A time the API sends as a number or a string ("83", "83.5"): whole seconds. */
+private fun JsonElement?.seconds(): Long? =
+    this?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.toDoubleOrNull()?.takeIf { it >= 0 && !it.isNaN() }?.toLong()
 
 data class Subtitle(val name: String, val type: String, val extension: String, val url: String) {
     val label: String get() = name.trim().ifBlank { "Subtitle" } + if (extension.isNotBlank()) " · ${extension.uppercase()}" else ""

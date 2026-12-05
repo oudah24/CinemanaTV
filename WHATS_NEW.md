@@ -1,1 +1,9 @@
-- Dubbed copies named "DUBBED" also show their Arabic poster
+- Fixed: an episode you only opened could be marked as finished, with the next one shown as "up next"
+- Fixed: "Intro skipped" in the middle of an episode (it was a scene Cinemana marks as unsuitable for families)
+- New: Skip inappropriate scenes (Settings → Playback), off unless you turn it on
+- Up next appears as soon as the end credits start
+- A dropped connection no longer turns the subtitles off: playback picks up again by itself
+- Hold OK (or ☰) on an episode on the show page to mark it as watched or not watched
+- The ▶ now shows on every card you can play, the same way on Home and on the show page
+- Episode numbers, times and ratings are written the same way everywhere
+- Videos start and pictures load faster

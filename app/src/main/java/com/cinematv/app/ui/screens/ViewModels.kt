@@ -30,10 +30,14 @@ sealed interface Load<out T> {
     data class Err(val message: String) : Load<Nothing>
 }
 
+/** What went wrong, in plain words and in the app's language (never a raw exception text). */
 private fun Throwable.friendly(): String = when (this) {
-    is java.net.UnknownHostException -> "No connection to Cinemana. Check your internet (Cinemana is only reachable on supported Iraqi networks)."
-    is java.net.SocketTimeoutException -> "Cinemana took too long to respond. Try again."
-    else -> message ?: "Something went wrong"
+    is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException ->
+        com.cinematv.app.ui.t("No connection to Cinemana. Check your internet (Cinemana is only reachable on supported Iraqi networks).")
+    is java.net.SocketTimeoutException -> com.cinematv.app.ui.t("Cinemana took too long to respond. Try again.")
+    is retrofit2.HttpException -> com.cinematv.app.ui.t("Cinemana isn't answering right now. Try again in a moment.") + " (\u2066${code()}\u2069)"
+    is java.io.IOException -> com.cinematv.app.ui.t("Can't reach Cinemana. Check the connection and try again.")
+    else -> com.cinematv.app.ui.t("Something went wrong")
 }
 
 private val app get() = CinemaApp.instance
@@ -86,14 +90,20 @@ class HomeViewModel : ViewModel() {
 
     private fun signature(rows: List<Row>) = rows.joinToString("|") { r -> r.id + ":" + r.title + ":" + r.items.joinToString(",") { it.id } }
 
-    /** Downloads the first posters of every row in the background, so scrolling Home is instant. */
+    /**
+     * Downloads the first posters of every row in the background, so scrolling Home is instant: the
+     * picture each card will really show (its sharp poster when already known, Settings → Pictures).
+     */
     private fun prefetchImages(rows: List<Row>) {
         app.appScope.launch {
             delay(2_500)
             val loader = coil.Coil.imageLoader(app)
+            val pics = com.cinematv.app.ui.components.PictureSettings
             rows.drop(2).forEach { r ->
                 r.items.take(7).forEach { v ->
-                    (if (r.wide) v.poster else v.thumb)?.let { url ->
+                    val season = if (pics.seasonPosters && v.isEpisode) v.seasonNo else 0
+                    val sharp = if (pics.hdPosters && !r.wide) app.repo.backdrops.cachedPoster(v, season)?.takeIf { it.isNotEmpty() } else null
+                    (sharp ?: if (r.wide) v.poster else v.thumb)?.let { url ->
                         loader.enqueue(
                             coil.request.ImageRequest.Builder(app).data(url).size(200, 300)
                                 .memoryCachePolicy(coil.request.CachePolicy.DISABLED).build()

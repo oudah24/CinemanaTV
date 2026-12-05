@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -35,12 +34,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.foundation.focusGroup
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -273,7 +270,9 @@ fun HomeSection(
                             runCatching { CinemaApp.instance.repo.info(sid) }.getOrNull()?.let { full -> if (heroWanted?.id == sid) heroWanted = full }
                         }
                     }) {
-                        playViaDetails(showWithHint(it.seriesId ?: it.videoId, it.videoId.takeIf { _ -> it.seriesId != null }), it.videoId)
+                        // The show page underneath works out itself which episode is next (the card's episode is
+                        // in progress or "up next" — not "the last one watched").
+                        playViaDetails(it.seriesId ?: it.videoId, it.videoId)
                     }
                 })
                 if (history.isNotEmpty()) add(homeRow(HOME_RECENT) {
@@ -341,8 +340,8 @@ fun HomeSection(
                                     val e = progress.values.filter { it.seriesId == h.id && (it.isInProgress || it.upNext) }.maxByOrNull { it.updatedAt }
                                     when {
                                         e == null -> t("Play") to null
-                                        e.upNext -> t("Play") + " \u2066S${e.season}:E${e.episode}\u2069" to e
-                                        else -> t("Resume") + " \u2066S${e.season}:E${e.episode}\u2069" to e
+                                        e.upNext -> t("Play") + " " + com.cinematv.app.ui.Labels.episode(e.season, e.episode) to e
+                                        else -> t("Resume") + " " + com.cinematv.app.ui.Labels.episode(e.season, e.episode) to e
                                     }
                                 } else (if (progress[h.id]?.isInProgress == true) t("Resume") else t("Play")) to null
                             }
@@ -357,7 +356,7 @@ fun HomeSection(
                                     val entry = heroPlay?.second
                                     when {
                                         // a series plays straight away: the episode you're on, else the show page picks the next one and plays it
-                                        v.isSeries && entry != null -> playViaDetails(showWithHint(v.id, entry.videoId), entry.videoId)
+                                        v.isSeries && entry != null -> playViaDetails(v.id, entry.videoId)
                                         v.isSeries -> openDetails(autoPlayRoute(v.id))
                                         else -> play(v.id, Start.ASK)
                                     }
@@ -620,7 +619,7 @@ fun MetaLine(video: Video) {
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         video.stars?.toDoubleOrNull()?.takeIf { it > 0 }?.let {
-            Text("★ ${"%.1f".format(it)}", color = C.Gold, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text(com.cinematv.app.ui.Labels.stars(it), color = C.Gold, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             Spacer(Modifier.width(14.dp))
         }
         Text(parts.joinToString("  •  "), style = MaterialTheme.typography.bodyMedium.copy(color = C.Text), maxLines = 1)
@@ -644,10 +643,11 @@ fun ContinueRow(
         ) {
             itemsIndexed(items, key = { _, e -> e.videoId }) { i, e ->
                 val badge = badges[e.videoId]
+                val episode = com.cinematv.app.ui.Labels.episode(e.season, e.episode)
                 val sub = when {
-                    badge != null || e.upNext -> "\u2066S${e.season} · E${e.episode}\u2069"
-                    e.seriesId != null && e.season > 0 -> "\u2066S${e.season} · E${e.episode}\u2069  ·  ${remaining(e)}"
-                    else -> remaining(e)
+                    badge != null || e.upNext -> episode
+                    e.seriesId != null && e.season > 0 -> episode + "  ·  " + com.cinematv.app.ui.Labels.minutesLeft(e)
+                    else -> com.cinematv.app.ui.Labels.minutesLeft(e)
                 }
                 // the episode's own still (TVmaze) when known, else the show's picture
                 val app = CinemaApp.instance
@@ -659,6 +659,7 @@ fun ContinueRow(
                     fallbackImages = listOf(e.image),
                     modifier = Modifier.memorized(mem, e.videoId),
                     badge = badge ?: if (e.upNext) t("UP NEXT") else null,
+                    playable = true,
                     focusKey = "home|continue/${e.videoId}",
                     onFocus = { Prefetch.onFocus(e.seriesId ?: e.videoId, e.seriesId != null); onFocus(e) },
                     onMenu = { QuickOptions.forContinue(e) },
@@ -667,11 +668,6 @@ fun ContinueRow(
             }
         }
     }
-}
-
-private fun remaining(e: ProgressEntry): String {
-    val mins = ((e.durationMs - e.positionMs) / 60_000).coerceAtLeast(1)
-    return "$mins" + t("m left")
 }
 
 @Composable

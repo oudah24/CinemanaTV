@@ -22,6 +22,7 @@ import com.cinematv.app.data.model.TranscodedFile
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.data.repo.AppSettings
 import com.cinematv.app.data.repo.ProgressEntry
+import com.cinematv.app.ui.t
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -36,6 +37,27 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.Charset
+
+/** Errors that mean the connection dropped (worth trying the same file again). */
+private val NETWORK_ERRORS = setOf(
+    PlaybackException.ERROR_CODE_TIMEOUT,
+    PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+)
+
+/** What went wrong, in plain words (the player's own code under it, for reporting). */
+private fun playbackMessage(e: PlaybackException): String = when (e.errorCode) {
+    in NETWORK_ERRORS -> t("Can't reach Cinemana. Check the connection and try again.")
+    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ->
+        t("Cinemana couldn't send this video right now. Try again later.")
+    in 4000..4999 -> t("This TV can't play this video's format.")
+    else -> t("Something went wrong while playing.")
+} + "\n" + e.errorCodeName
+
+/** A file's intros (seconds) and where its end credits start (ms, 0 = not known). */
+private class Scenes(val intros: List<LongRange>, val creditsAtMs: Long)
+private val NO_SCENES = Scenes(emptyList(), 0L)
 
 /** Start modes passed in the route. */
 object Start {
@@ -74,6 +96,9 @@ data class PlayerUi(
     val autoSkip: Boolean = false,         // this show skips its intros by itself (chosen per show)
     val canAutoSkip: Boolean = false,      // a series (the choice is remembered per show)
     val introSkippedAt: Long = 0L,         // when an intro was just skipped automatically (◀ undoes it)
+    val creditsAtMs: Long = 0L,            // where the end credits start (Cinemana's data), 0 = not known
+    val hasMarkedScenes: Boolean = false,  // Cinemana marks scenes in this title as unsuitable for families
+    val sceneSkippedAt: Long = 0L,         // when such a scene was just skipped ("Skip inappropriate scenes")
     val extras: com.cinematv.app.data.repo.EpisodeExtras = com.cinematv.app.data.repo.EpisodeExtras(),   // TVmaze names / stills
 )
 
@@ -85,7 +110,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(
                 // DefaultDataSource handles file:// (our cached subtitles) and delegates http(s) to OkHttp.
-                DefaultDataSource.Factory(app, OkHttpDataSource.Factory(app.network.mediaHttp))
+                DefaultDataSource.Factory(app, OkHttpDataSource.Factory(app.network.videoHttp))
             )
         )
         .setSeekBackIncrementMs(10_000)
@@ -111,31 +136,43 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     private var scrubJob: Job? = null
     private var lastSaved = 0L
     private var skippedRanges = HashSet<LongRange>()
+    /** Ranges a skip landed inside: never offered or skipped afterwards (one skip never sets off another). */
+    private var passedRanges = HashSet<LongRange>()
     /** True once the current file is playing at its position (set when it becomes ready). */
     private var started = false
-    private var introCache: Pair<String, List<LongRange>>? = null
+
+    private var scenesCache: Pair<String, Scenes>? = null
+    /** Scenes Cinemana marks as unsuitable for families (skipped only with "Skip inappropriate scenes"). */
+    private var markedScenes: List<LongRange> = emptyList()
 
     /**
-     * The video's intro ranges that make sense: within the video, 5 s to 6 min long, starting in its
-     * first 40 % (Cinemana's data sometimes holds the credits or a whole-episode span; those never
-     * show "Skip intro"). Values that are clearly milliseconds are converted.
+     * Cinemana's intro list for this file ("introSkipping", what the official app's Skip intro uses):
+     * a range starting in the first half is an intro (or a recap); one starting in the last fifth and
+     * running to the end is the end credits. Ranges outside the file are dropped.
      */
-    private fun introRanges(video: Video?, durMs: Long): List<LongRange> {
-        video ?: return emptyList()
+    private fun scenes(video: Video?, durMs: Long): Scenes {
+        video ?: return NO_SCENES
         val durS = durMs / 1000
         val key = video.id + ":" + durS / 10
-        introCache?.let { if (it.first == key) return it.second }
-        val raw = video.skipRanges
-        val looksMs = raw.isNotEmpty() && raw.all { it.last > durS * 2 && it.last / 1000 <= durS + 5 }
-        val list = raw.map { if (looksMs) (it.first / 1000)..(it.last / 1000) else it }
-            .filter { r -> r.first >= 0 && r.last <= durS + 2 && (r.last - r.first) in 5..360 && r.first <= durS * 0.4 }
-            .distinct()
-        introCache = key to list
-        return list
+        scenesCache?.let { if (it.first == key) return it.second }
+        val all = video.introScenes.filter { it.first >= 0 && it.last <= durS + 2 && it.last - it.first >= 3 }.distinct().sortedBy { it.first }
+        val intros = all.filter { it.first < durS / 2 && it.last - it.first <= 600 }
+        val credits = all.lastOrNull { it.first >= durS * 0.8 && it.last >= durS * 0.9 }
+        return Scenes(intros, credits?.let { it.first * 1000 } ?: 0L).also { scenesCache = key to it }
     }
+    /**
+     * The file in the player is the current title's and has started playing at its position. Only
+     * then does anything about it count — saved position, "finished", "up next", history — so the
+     * previous file (or a reload still on its way) can never be written down as this title.
+     */
+    private fun playingCurrent(): Boolean =
+        started && player.currentMediaItem?.mediaId == currentId && _ui.value.video?.id == currentId
+
     private var audioGroups: List<Tracks.Group> = emptyList()
     /** Subtitle index → label of its track in the current video (every subtitle is attached at once). */
     private var attachedSubs: Map<Int, String> = emptyMap()
+    /** The chosen subtitle is read from Cinemana by the player (its download failed earlier). */
+    private var remoteSubtitle = false
     private var lastAutoSkip: LongRange? = null
     private var loadJob: Job? = null
     /** Bumped by every [prepare]: a slower, older one (still fetching subtitles) then gives way. */
@@ -143,8 +180,16 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
 
     // "Still watching?" / sleep bookkeeping
     private var lastInteraction = System.currentTimeMillis()
+    // reconnecting after the connection dropped
+    private var netRetries = 0
+    private var lastNetError = 0L
+    private var retryJob: Job? = null
     private var autoPlayedInRow = 0
     private var pausedSince = 0L
+    // Declared before init (which loads the first title): declared after it, their initial values
+    // would overwrite what that first load set (the first title of every viewing had session 0).
+    private var session = 0L
+    private var finishSaved = false
 
     init {
         viewModelScope.launch { app.stores.settings.collect { settings = it } }
@@ -188,17 +233,39 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
 
             override fun onPlayerError(error: PlaybackException) {
                 val s = _ui.value
-                if (s.subtitleIndex >= 0 && !subtitleFallbackTried) {
-                    subtitleFallbackTried = true
-                    _ui.value = s.copy(subtitleIndex = -1)
-                    viewModelScope.launch { prepare(player.currentPosition, true) }
-                } else if (s.streamIndex + 1 < s.streams.size) {
-                    switchStream(s.streamIndex + 1, userChoice = false)
-                } else {
-                    _ui.value = s.copy(
-                        error = "Playback failed: ${error.errorCodeName}" + (error.cause?.message?.let { "\n$it" } ?: ""),
-                        loading = false,
-                    )
+                val network = error.errorCode in NETWORK_ERRORS
+                when {
+                    // The chosen subtitle couldn't be downloaded beforehand, so the player fetches it
+                    // itself: when that fails, carry on without it before blaming the connection.
+                    network && remoteSubtitle && !subtitleFallbackTried -> {
+                        subtitleFallbackTried = true
+                        _ui.value = s.copy(subtitleIndex = -1)
+                        viewModelScope.launch { prepare(player.currentPosition, true) }
+                    }
+                    // The connection dropped (Wi-Fi blip, router restart): try the same file again at the
+                    // same spot, waiting a little longer each time, for about a minute. Nothing about
+                    // the video changes (it used to turn the subtitles off, then lower the quality).
+                    network && netRetries < 8 -> {
+                        netRetries++
+                        lastNetError = System.currentTimeMillis()
+                        _ui.value = s.copy(buffering = true)
+                        retryJob?.cancel()
+                        retryJob = viewModelScope.launch {
+                            delay(minOf(2_000L * netRetries, 10_000L))
+                            player.prepare()          // the same file, from where it stopped
+                        }
+                    }
+                    network -> _ui.value = s.copy(error = playbackMessage(error), loading = false)
+                    // A subtitle file the player can't read: carry on without it.
+                    s.subtitleIndex >= 0 && !subtitleFallbackTried -> {
+                        subtitleFallbackTried = true
+                        _ui.value = s.copy(subtitleIndex = -1)
+                        viewModelScope.launch { prepare(player.currentPosition, true) }
+                    }
+                    // This file can't be played (missing on the server, or a format this TV can't
+                    // decode): the next quality.
+                    s.streamIndex + 1 < s.streams.size -> switchStream(s.streamIndex + 1, userChoice = false)
+                    else -> _ui.value = s.copy(error = playbackMessage(error), loading = false)
                 }
             }
         })
@@ -206,25 +273,39 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     }
 
     fun load(id: String, startMs: Long) {
-        saveProgress(force = true)
+        saveProgress(force = true)               // where the title we're leaving got to
+        // The previous file stops at once: it never keeps playing, and never counts as the new
+        // title, while the new one loads (its subtitles can take a few seconds).
+        started = false
+        prepareGen++
+        if (player.mediaItemCount > 0) { player.stop(); player.clearMediaItems() }
         session = System.currentTimeMillis()
         finishSaved = false
         currentId = id
         logged = false
         playedMs = 0L
+        lastSaved = 0L
         finishedHandled = false
         subtitleFallbackTried = false
         skippedRanges = HashSet()
+        passedRanges = HashSet()
+        markedScenes = emptyList()
         _ui.value = PlayerUi(loading = true, speed = _ui.value.speed, episodes = _ui.value.episodes, currentId = id)
         // Picking episodes quickly one after another: only the last one loads (an older, slower answer
         // can never replace it).
         loadJob?.cancel()
+        retryJob?.cancel()
+        netRetries = 0
         loadJob = viewModelScope.launch {
             runCatching {
                 settings = app.stores.currentSettings()
-                val video = repo.info(id)
-                val streams = repo.streams(id)
-                if (streams.isEmpty()) error("No playable files for this title")
+                // the title's details and its files at the same time (one wait instead of two)
+                val (video, streams) = kotlinx.coroutines.coroutineScope {
+                    val v = async { repo.info(id) }
+                    val f = async { repo.streams(id) }
+                    v.await() to f.await()
+                }
+                if (streams.isEmpty()) error(t("No playable files for this title"))
                 if (video.isSeries || video.isEpisode) {
                     val root = video.showId
                     if (episodes.isEmpty() || episodes.none { it.id == id }) {
@@ -237,6 +318,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 Triple(video, streams, episodes)
             }.onSuccess { (video, streams, eps) ->
                 if (!isActive) return@launch            // another episode was picked meanwhile
+                markedScenes = video.markedScenes
                 val ar = settings.preferArabicTitles
                 val idx = eps.indexOfFirst { it.id == id }
                 val next = if (idx >= 0) eps.getOrNull(idx + 1) else null
@@ -263,7 +345,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
 
                 val root = seriesRoot
                 fun line(x: com.cinematv.app.data.repo.EpisodeExtras) =
-                    if (isEpisode) ("\u2066S${video.seasonNo}:E${video.episodeNo}\u2069  " +
+                    if (isEpisode) (com.cinematv.app.ui.Labels.episode(video.seasonNo, video.episodeNo) + "  " +
                         com.cinematv.app.data.repo.episodeName(video.title(ar).takeIf { it != showTitle }, x.names[id], ar).orEmpty()).trim()
                     else listOfNotNull(video.year).joinToString()
                 val known = if (root != null && isEpisode) repo.episodeInfo.cached(root, eps) else com.cinematv.app.data.repo.EpisodeExtras()
@@ -274,6 +356,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                     subtitles = subs, subtitleIndex = subIdx, next = next, error = null,
                     episodes = eps, currentId = id,
                     autoSkip = prefs?.autoSkipIntro == true, canAutoSkip = seriesRoot != null,
+                    hasMarkedScenes = markedScenes.isNotEmpty(),
                 )
                 // episode names arrive in the background (looked up once per show)
                 if (root != null && isEpisode && known.isEmpty()) launch {
@@ -288,7 +371,11 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 }
             }.onFailure {
                 if (it is kotlinx.coroutines.CancellationException) throw it
-                _ui.value = _ui.value.copy(loading = false, error = it.message ?: "Couldn't load this video")
+                _ui.value = _ui.value.copy(
+                    loading = false,
+                    error = if (it is java.io.IOException) t("Can't reach Cinemana. Check the connection and try again.")
+                        else it.message ?: t("Couldn't load this video"),
+                )
             }
         }
     }
@@ -312,6 +399,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
      */
     private suspend fun prepare(positionMs: Long, playWhenReady: Boolean) {
         val gen = ++prepareGen
+        val forId = currentId
         val s = _ui.value
         val stream = s.streams.getOrNull(s.streamIndex) ?: return
         val subs = s.subtitles
@@ -322,7 +410,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 async { i to kotlinx.coroutines.withTimeoutOrNull(if (i == s.subtitleIndex) 10_000L else 3_000L) { localSubtitle(sub) } }
             }.map { it.await() }
         }
-        if (gen != prepareGen) return           // a newer quality / subtitle choice took over meanwhile
+        if (gen != prepareGen || forId != currentId) return   // a newer choice (or another title) took over meanwhile
         val configs = ArrayList<MediaItem.SubtitleConfiguration>()
         val attached = HashMap<Int, String>()
         for ((i, uri) in local) {
@@ -340,7 +428,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             attached[i] = label
         }
         attachedSubs = attached
-        val builder = MediaItem.Builder().setUri(cleanUrl(stream.videoUrl.orEmpty()))
+        remoteSubtitle = local.any { (i, uri) -> i == s.subtitleIndex && uri != null && uri.scheme != "file" }
+        val builder = MediaItem.Builder().setUri(cleanUrl(stream.videoUrl.orEmpty())).setMediaId(forId)
         if (configs.isNotEmpty()) builder.setSubtitleConfigurations(configs)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
@@ -424,7 +513,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 .decode(ByteBuffer.wrap(bytes)).toString()
         }.getOrNull()
         val text = utf8 ?: String(bytes, Charset.forName("windows-1256"))
-        return text.removePrefix("﻿")
+        return text.removePrefix("\uFEFF")
     }
 
     // ------------------------------------------------------------ controls
@@ -472,7 +561,19 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         player.seekTo(ms.coerceAtLeast(0)); tick()
     }
 
-    fun skipIntro() { interaction(); _ui.value.skipRange?.let { skippedRanges += it; seekTo((it.last + 1) * 1000) } }
+    fun skipIntro() { interaction(); _ui.value.skipRange?.let { skipPast(it, auto = false) } }
+
+    /** Jumps just past [range]. Other ranges the jump lands inside count as passed (no chain of skips). */
+    private fun skipPast(range: LongRange, auto: Boolean) {
+        val landing = range.last + 1
+        skippedRanges += range
+        passedRanges += scenes(_ui.value.video, player.duration.coerceAtLeast(0)).intros.filter { it != range && landing in it }
+        if (auto) {
+            lastAutoSkip = range
+            _ui.value = _ui.value.copy(introSkippedAt = System.currentTimeMillis())
+        }
+        seekTo(landing * 1000)
+    }
 
     fun switchStream(index: Int, userChoice: Boolean = true) {
         val pos = player.currentPosition
@@ -552,7 +653,12 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     }
 
     private fun onEnded() {
-        saveFinished()
+        if (!playingCurrent()) return
+        // A file cut short (it stops long before its length) isn't "watched", and nothing plays next
+        // by itself; the Up next card still offers the next episode.
+        val dur = player.duration
+        if (dur > 0 && player.currentPosition < dur * 0.9) { saveProgress(force = true); return }
+        saveFinished(); onFinishedOnce(); logToHistory()     // (each happens once per title)
         viewModelScope.launch {
             if (_ui.value.next != null && settings.autoplayNext) {
                 delay(800)
@@ -571,40 +677,58 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     }
 
     private fun tick() {
-        val pos = player.currentPosition
-        val dur = player.duration.takeIf { it > 0 } ?: 0
+        val current = playingCurrent()
+        // the timeline shows the current title's file only (nothing while the next one loads)
+        val ours = player.currentMediaItem?.mediaId == currentId
+        val pos = if (ours) player.currentPosition else 0L
+        val dur = if (ours) player.duration.takeIf { it > 0 } ?: 0 else 0
         val secs = pos / 1000
         val video = _ui.value.video
         // Only once the video has really started at its position (a resume never shows the intro button
         // from a stale 0:00), and only for ranges that can be an intro.
-        val range = if (started && dur > 0) introRanges(video, dur).firstOrNull { secs >= it.first && secs < it.last - 2 } else null
+        val sc = if (current && dur > 0) scenes(video, dur) else NO_SCENES
+        val intros = sc.intros
+        val range = intros.firstOrNull { secs >= it.first && secs < it.last - 2 && it !in passedRanges }
+        // Auto-skip intro, only for shows where you turned it on, and only when playback runs into the
+        // intro's start: never when a seek, a resume or another skip lands in its middle, never a range
+        // over 3 minutes or one starting after the first quarter (the Skip intro button is there for
+        // those). Each range is skipped once, so seeking back into it works; a message says so, and ◀
+        // undoes it.
+        val autoRange = if (!_ui.value.autoSkip) null else intros.firstOrNull {
+            secs >= it.first && secs <= it.first + 3 && secs < it.last - 2 && it.last - it.first <= 180 &&
+                it.first * 1000 <= dur / 4 && it !in skippedRanges && it !in passedRanges
+        }
         val scrubbing = _ui.value.scrubMs != null
         _ui.value = _ui.value.copy(
             positionMs = _ui.value.scrubMs ?: pos, durationMs = dur,
-            bufferedMs = player.bufferedPosition, skipRange = range,
+            bufferedMs = if (ours) player.bufferedPosition else 0L, creditsAtMs = sc.creditsAtMs,
+            // no Skip intro button for an intro that is about to go by itself
+            skipRange = range?.takeIf { it != autoRange },
         )
-        // Auto-skip intro, only for shows where you turned it on (each range is skipped once, so
-        // seeking back into it works). A message says so, and ◀ undoes it.
-        if (range != null && _ui.value.autoSkip && !scrubbing && player.isPlaying && range !in skippedRanges) {
-            skippedRanges += range
-            lastAutoSkip = range
-            _ui.value = _ui.value.copy(introSkippedAt = System.currentTimeMillis())
-            seekTo((range.last + 1) * 1000)
+        if (autoRange != null && !scrubbing && player.isPlaying) skipPast(autoRange, auto = true)
+        // Scenes Cinemana marks as unsuitable for families: skipped whenever "Skip inappropriate scenes"
+        // is on, as in the official app (also after seeking back into one). A short message says so.
+        if (current && dur > 0 && settings.skipMarkedScenes && !scrubbing && player.isPlaying) {
+            markedScenes.firstOrNull { pos >= it.first * 1000 - 250 && pos < it.last * 1000 + 250 }?.let { r ->
+                _ui.value = _ui.value.copy(sceneSkippedAt = System.currentTimeMillis())
+                seekTo((r.last * 1000 + 250).coerceAtMost(dur))
+            }
         }
-        if (dur > 0 && pos.toFloat() / dur >= 0.93f) {
+        if (current && dur > 0 && (pos.toFloat() / dur >= 0.93f || (sc.creditsAtMs > 0 && pos >= sc.creditsAtMs))) {
             saveFinished()        // credits: this episode is done, the next one goes to Continue watching
             onFinishedOnce()
             logToHistory()
         }
         // Only real watching goes into the Cinemana history: ~2 minutes of playback (less for very short
         // videos). Opening an episode by mistake no longer marks it or moves "Up next" forward.
-        if (player.isPlaying && !logged) {
+        if (current && player.isPlaying && !logged) {
             playedMs += 500
             val needed = if (dur > 0) minOf(120_000L, dur / 3) else 120_000L
             if (playedMs >= needed) logToHistory()
         }
         if (player.isPlaying) {
-            if (pos - lastSaved > 10_000 || lastSaved - pos > 10_000) saveProgress()
+            if (netRetries > 0 && System.currentTimeMillis() - lastNetError > 30_000) netRetries = 0
+            if (current && (pos - lastSaved > 10_000 || lastSaved - pos > 10_000)) saveProgress()
             // "Are you still watching?": 3 episodes in a row, or 2½ hours, without a button press.
             val idle = System.currentTimeMillis() - lastInteraction
             if (!_ui.value.stillWatching && (autoPlayedInRow >= 3 || idle > 150 * 60_000L)) {
@@ -642,14 +766,12 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         app.appScope.launch { repo.rememberFinishedShow(root.id, title, root.thumb ?: v.thumb, v.id, count) }
     }
 
-    private var session = 0L
-    private var finishSaved = false
 
     /** "Finished" and "next episode" are written together, in one step, so one can't land without the other. */
     private fun saveFinished() {
         if (finishSaved) return
+        val done = progressEntry(finished = true) ?: return     // (only the current title's file counts)
         finishSaved = true
-        val done = progressEntry(finished = true) ?: return
         val next = upNextEntry()
         app.appScope.launch {
             val existing = next?.let { app.stores.progressFor(it.videoId) }
@@ -668,12 +790,13 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         )
     }
 
+    /** Where the current title is (or "finished"), as it's saved; null when nothing of it can count yet. */
     private fun progressEntry(finished: Boolean = false): ProgressEntry? {
+        if (!playingCurrent()) return null
         val video = _ui.value.video ?: return null
         val dur = player.duration.takeIf { it > 0 } ?: return null
-        val pos = if (finished) dur else player.currentPosition
         return ProgressEntry(
-            videoId = video.id, positionMs = pos, durationMs = dur,
+            videoId = video.id, positionMs = if (finished) dur else player.currentPosition, durationMs = dur,
             updatedAt = System.currentTimeMillis(),
             title = _ui.value.title.ifBlank { video.title() },
             image = seriesRoot?.thumb ?: video.thumb,
@@ -682,24 +805,10 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         )
     }
 
-    private fun saveProgress(force: Boolean = false, finished: Boolean = false) {
-        val video = _ui.value.video ?: return
-        val dur = player.duration.takeIf { it > 0 } ?: return
-        val pos = if (finished) dur else player.currentPosition
-        if (!force && pos < 5_000) return
-        lastSaved = pos
-        val entry = ProgressEntry(
-            videoId = video.id,
-            positionMs = pos,
-            durationMs = dur,
-            updatedAt = System.currentTimeMillis(),
-            title = _ui.value.title.ifBlank { video.title() },
-            image = seriesRoot?.thumb ?: video.thumb,
-            seriesId = seriesRoot?.id,
-            season = video.seasonNo,
-            episode = video.episodeNo,
-            session = session,
-        )
+    private fun saveProgress(force: Boolean = false) {
+        val entry = progressEntry() ?: return
+        if (!force && entry.positionMs < 5_000) return
+        lastSaved = entry.positionMs
         // appScope (not viewModelScope) so the final save in onCleared still runs.
         app.appScope.launch { app.stores.saveProgress(entry) }
     }

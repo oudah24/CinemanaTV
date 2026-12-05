@@ -8,19 +8,13 @@ import kotlinx.coroutines.delay
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -37,19 +31,16 @@ import androidx.compose.ui.draw.clipToBounds
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.AsyncImage
 import com.cinematv.app.data.model.UserListKind
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.data.repo.ProgressEntry
 import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.Ui
-import androidx.compose.ui.focus.focusRestorer
 import com.cinematv.app.player.Start
 import com.cinematv.app.ui.t
 
@@ -87,7 +78,7 @@ fun DetailsScreen(
             }
             // "Play" only points at an episode once we know what was watched (never the wrong one).
             val ready = d.complete && (d.episodes.isEmpty() || d.watchedLoaded || d.focusEpisodeId != null ||
-                hintId != null || d.episodes.any { progress[it.id]?.isInProgress == true })
+                hintId != null || d.episodes.any { progress[it.id]?.let { p -> p.isInProgress || p.upNext } == true })
             val targetProgress = progress[target.id]
             val seasons = remember(d.episodes) { d.episodes.map { it.seasonNo }.distinct().sorted() }
             // until a season is picked, show the one holding the episode "Play" points at
@@ -154,7 +145,7 @@ fun DetailsScreen(
                     val scope = rememberCoroutineScope()
                     // ---------- buttons (always present, never wrap) ----------
                     val isEp = d.episodes.isNotEmpty() && target.id != v.id
-                    val epLabel = "\u2066S${target.seasonNo}:E${target.episodeNo}\u2069"
+                    val epLabel = com.cinematv.app.ui.Labels.episode(target.seasonNo, target.episodeNo)
                     val playLabel = when {
                         !ready -> t("Loading…")
                         targetProgress?.isInProgress == true && isEp -> t("Resume") + " $epLabel"
@@ -207,7 +198,7 @@ fun DetailsScreen(
                     ) {
                         var section = if (d.complete) 0 else 1
                         if (!d.complete) item(key = "skeleton") {
-                            Row(Modifier.padding(start = Ui.Edge, top = 14.dp), horizontalArrangement = Arrangement.spacedBy(Ui.Gap)) {
+                            Row(Modifier.padding(start = Ui.Edge, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(Ui.Gap)) {
                                 repeat(5) { Skeleton(Modifier.width(Ui.Wide).aspectRatio(16f / 9f)) }
                             }
                         }
@@ -215,7 +206,7 @@ fun DetailsScreen(
                             CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec) {
                             Column(sectionModifier(idx)) {
                                 // which season the highlighted episode is in (the season tabs are under the episodes)
-                                SectionLabel(if (seasons.size > 1) (if (season == 0) t("Specials") else t("Season") + " \u2066$season\u2069") else t("Episodes"))
+                                SectionLabel(if (seasons.size > 1) com.cinematv.app.ui.Labels.season(season) else t("Episodes"))
                                 // Every season in one row: ▶ past a season's last episode simply continues with the
                                 // next season (nothing is swapped under the highlight, so nothing jumps); the season
                                 // shown follows the highlighted episode.
@@ -237,10 +228,10 @@ fun DetailsScreen(
                                 LazyRow(
                                     state = rowState,
                                     modifier = Modifier.enterRemembered(epMem) { target.id },
-                                    contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 14.dp),
+                                    contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 12.dp),
                                     horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
                                 ) {
-                                    items(eps, key = { it.id }) { ep ->
+                                    itemsIndexed(eps, key = { _, it -> it.id }) { i, ep ->
                                         val p = progress[ep.id]?.takeIf { !it.upNext }
                                         // same rule everywhere: in progress → not watched; finished → watched; else history
                                         val watched = d.isWatched(ep, progress)
@@ -253,13 +244,12 @@ fun DetailsScreen(
                                             art = if (picture != null) null else ({ EpisodeTile(ep.episodeNo, dimmed = watched, big = true) }),
                                             tile = { EpisodeTile(ep.episodeNo, dimmed = watched, big = true) },
                                             scrollTitle = true,
-                                            // with several seasons in one row, the season is part of the number ("S3 E1")
-                                            title = ((if (seasons.size > 1) "\u2066${if (ep.seasonNo == 0) "SP" else "S${ep.seasonNo}"} E${ep.episodeNo}\u2069"
-                                                else "\u2066E${ep.episodeNo}\u2069") + "  $epTitle").trim(),
+                                            // with several seasons in one row, the season is part of the number ("S3 · E1")
+                                            title = (com.cinematv.app.ui.Labels.episode(ep.seasonNo, ep.episodeNo, withSeason = seasons.size > 1) + "  $epTitle").trim(),
                                             // watched shows once: the ✓ badge and a full bar (no third "Watched" line)
                                             subtitle = when {
-                                                inProgress -> "${((p!!.durationMs - p.positionMs) / 60_000).coerceAtLeast(1)}" + t("m left")
-                                                else -> ep.durationSeconds.takeIf { it > 0 }?.let { "${it / 60} " + t("min") } ?: " "
+                                                inProgress -> com.cinematv.app.ui.Labels.minutesLeft(p!!)
+                                                else -> ep.durationSeconds.takeIf { it > 0 }?.let { com.cinematv.app.ui.Labels.length(it) } ?: " "
                                             },
                                             image = picture,
                                             modifier = Modifier.memorized(epMem, ep.id).onFocusChanged {
@@ -271,12 +261,16 @@ fun DetailsScreen(
                                                 else -> 0f
                                             },
                                             focusKey = "$screen|ep/${ep.id}",
+                                            // the same signs as Continue watching: a started episode has its bar, the one
+                                            // "Play" starts next is UP NEXT, a finished one ✓ WATCHED
                                             badge = when {
-                                                ready && ep.id == target.id && inProgress -> t("CONTINUE WATCHING")
-                                                ready && ep.id == target.id && !watched -> t("UP NEXT")
                                                 watched -> "✓ " + t("WATCHED")
+                                                ready && ep.id == target.id && !inProgress -> t("UP NEXT")
                                                 else -> null
                                             },
+                                            playable = true,
+                                            // ☰ / hold OK: mark as watched or not watched
+                                            onMenu = { QuickOptions.forEpisode(ep, eps.getOrNull(i + 1), v, watched, inProgress, ar) },
                                             // started episodes ask "Resume or start over?"
                                             onClick = { play(ep.id, Start.ASK) },
                                         )
@@ -293,7 +287,7 @@ fun DetailsScreen(
                                     ) {
                                         items(seasons) { s ->
                                             Chip(
-                                                if (s == 0) t("Specials") else t("Season") + " \u2066$s\u2069", s == season,
+                                                com.cinematv.app.ui.Labels.season(s), s == season,
                                                 Modifier.memorized(seasonMem, s),
                                             ) {
                                                 // the row moves to that season's first episode (▲ lands on it)
@@ -356,7 +350,7 @@ private object NoNudge : androidx.compose.foundation.gestures.BringIntoViewSpec 
 /** Placeholder while a show page loads for the first time. */
 @Composable
 private fun DetailsSkeleton() {
-    Column(Modifier.fillMaxSize().background(C.Bg).padding(start = Ui.Edge, top = 48.dp)) {
+    Column(Modifier.fillMaxSize().background(C.Bg).padding(start = Ui.Edge, top = Ui.EdgeTop)) {
         Skeleton(Modifier.width(420.dp).height(44.dp), 8.dp)
         Spacer(Modifier.height(16.dp))
         Skeleton(Modifier.width(300.dp).height(18.dp), 6.dp)
@@ -369,7 +363,7 @@ private fun DetailsSkeleton() {
             repeat(3) { Skeleton(Modifier.width(150.dp).height(44.dp), 22.dp) }
         }
         Spacer(Modifier.height(40.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Ui.Gap)) {
             repeat(5) { Skeleton(Modifier.width(Ui.Wide).aspectRatio(16f / 9f)) }
         }
     }
@@ -380,8 +374,8 @@ private fun SectionLabel(text: String) = RowTitle(text)
 
 /**
  * Picks the episode "Play" should start (Netflix-style next-up logic):
- * a specifically opened episode → the most recent unfinished one on this TV →
- * the one after the furthest watched (TV or server history) → episode 1.
+ * a specifically opened episode → the one Continue watching shows (the latest under way or "up next"
+ * on this TV) → the one after the furthest watched (TV or server history) → episode 1.
  */
 fun nextUp(
     show: Video,
@@ -393,7 +387,8 @@ fun nextUp(
     if (episodes.isEmpty()) return show
     focusEpisodeId?.let { f -> episodes.firstOrNull { it.id == f }?.let { return it } }
     val local = episodes.mapNotNull { e -> progress[e.id]?.let { e to it } }
-    local.filter { it.second.isInProgress }.maxByOrNull { it.second.updatedAt }?.let { return it.first }
+    // the episode Continue watching shows for this show: the latest one under way or "up next" here
+    local.filter { (e, p) -> p.isInProgress || (p.upNext && !isWatched(e)) }.maxByOrNull { it.second.updatedAt }?.let { return it.first }
     val lastWatchedIndex = episodes.indexOfLast { e -> isWatched(e) }
     if (lastWatchedIndex >= 0) return episodes.getOrNull(lastWatchedIndex + 1) ?: episodes[lastWatchedIndex]
     return episodes.first()

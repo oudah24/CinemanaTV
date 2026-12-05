@@ -46,7 +46,6 @@ object FocusRestore {
     fun pendingFor(screen: String): Boolean = targets.containsKey(screen)
     fun isTarget(key: String): Boolean = targets[screenOf(key)] == key
     fun clear(key: String) { if (targets[screenOf(key)] == key) targets.remove(screenOf(key)) }
-    fun clearScreen(screen: String) { targets.remove(screen) }
 }
 
 /**
@@ -116,10 +115,10 @@ fun Skeleton(modifier: Modifier, radius: Dp = 10.dp) {
 fun SkeletonRows(rows: Int = 3, modifier: Modifier = Modifier, wideFirst: Boolean = false) {
     Column(modifier.fillMaxWidth().clipToBounds().padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
         repeat(rows) { r ->
-            Column(Modifier.padding(start = 48.dp)) {
+            Column(Modifier.padding(start = com.cinematv.app.ui.theme.Ui.Edge)) {
                 Skeleton(Modifier.width(200.dp).height(22.dp), 6.dp)
                 Spacer(Modifier.height(14.dp))
-                Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(com.cinematv.app.ui.theme.Ui.Gap)) {
                     val wide = wideFirst && r == 0
                     repeat(if (wide) 5 else 8) {
                         if (wide) Skeleton(Modifier.width(com.cinematv.app.ui.theme.Ui.Wide).aspectRatio(16f / 9f))

@@ -20,7 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,7 +34,6 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.basicMarquee
@@ -176,7 +174,7 @@ fun PosterCard(
             )
             video.stars?.toDoubleOrNull()?.takeIf { it > 0 }?.let { stars ->
                 Text(
-                    "\u2066★ ${"%.1f".format(java.util.Locale.US, stars)}\u2069", style = Txt.cardMeta, color = C.Gold, maxLines = 1,
+                    com.cinematv.app.ui.Labels.stars(stars), style = Txt.cardMeta, color = C.Gold, maxLines = 1,
                     modifier = Modifier.padding(start = 6.dp),
                 )
             }
@@ -184,14 +182,18 @@ fun PosterCard(
         if (showEpisode) {
             // always reserve the line so every card in the row has the same height
             Text(
-                subtitle ?: if (video.episodeNo > 0) "$episodePrefix" + "\u2066S${video.seasonNo} · E${video.episodeNo}\u2069" else " ",
+                subtitle ?: if (video.episodeNo > 0) episodePrefix + com.cinematv.app.ui.Labels.episode(video.seasonNo, video.episodeNo) else " ",
                 style = Txt.cardMeta, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
-/** Landscape card used by t("Continue watching"). */
+/**
+ * Landscape card (Continue watching, episodes, wide rows). The same rules everywhere: the bar at the
+ * bottom shows how much was watched (full = watched), the badge says what the card is (UP NEXT, NEW
+ * EPISODE…), and the ▶ in the middle shows on the highlighted card when OK plays it ([playable]).
+ */
 @Composable
 fun WideCard(
     title: String,
@@ -200,6 +202,7 @@ fun WideCard(
     progress: Float,
     modifier: Modifier = Modifier,
     badge: String? = null,
+    playable: Boolean = false,
     focusKey: String? = null,
     onFocus: () -> Unit = {},
     onMenu: (() -> Unit)? = null,
@@ -224,15 +227,15 @@ fun WideCard(
             if (art != null) art() else FallbackImage(listOf(image) + fallbackImages, title, Modifier.fillMaxSize(), moreFor = moreFor) { if (tile != null) tile() else TitleArt(title) }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))))
             if (badge != null) CardBadge(badge, Modifier.align(Alignment.TopStart).padding(10.dp))
-            if (progress > 0f && progress < 0.999f) {
-                Icon(
+            if (progress > 0f) ProgressStrip(if (progress >= 0.999f) 1f else progress, Modifier.align(Alignment.BottomStart))
+            if (playable) {
+                val shown by animateFloatAsState(if (cardFocused) 1f else 0f, androidx.compose.animation.core.tween(160), label = "play")
+                if (shown > 0f) Icon(
                     Icons.Default.PlayArrow, null, tint = Color.White,
-                    modifier = Modifier.align(Alignment.Center).size(44.dp)
+                    modifier = Modifier.align(Alignment.Center).graphicsLayer { alpha = shown }.size(44.dp)
                         .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(50)).padding(8.dp)
                 )
-                ProgressStrip(progress, Modifier.align(Alignment.BottomStart))
             }
-            if (progress >= 0.999f) ProgressStrip(1f, Modifier.align(Alignment.BottomStart))
         }
         Spacer(Modifier.height(12.dp))
         if (scrollTitle && cardFocused) Text(
