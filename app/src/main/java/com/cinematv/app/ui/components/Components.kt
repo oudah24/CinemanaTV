@@ -135,14 +135,12 @@ fun PosterCard(
     onClick: () -> Unit,
 ) {
     val size = if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()
-    var cardFocused by remember { mutableStateOf(false) }
     Column(modifier.then(size)) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
                 .restoreFocus(focusKey)
-                .onFocusChanged { cardFocused = it.hasFocus }
                 .tvFocusable(
                     focusedScale = 1.05f, ringOutside = true,
                     onFocus = { Prefetch.onFocus(video); onFocus() },
@@ -151,43 +149,80 @@ fun PosterCard(
                 )
                 .background(C.Surface)
         ) {
-            // Sharp poster (TMDB, Settings → Pictures): when already known it is the picture; while it's
-            // being looked up Cinemana's poster shows and the sharp one fades in over it once loaded.
-            val sharp = rememberSharpPoster(video)
-            val cinemana = listOf(video.imgMediumThumbObjUrl, video.imgObjUrl, video.imgThumbObjUrl)
-            // medium → full → small version; the title card only if Cinemana has no working image at all
-            FallbackImage(
-                if (sharp.second) listOfNotNull(sharp.first) + cinemana else cinemana,
-                video.title(preferArabic), Modifier.fillMaxSize(), moreFor = video.showId.takeIf { it.isNotBlank() },
-            ) { TitleArt(video.title(preferArabic)) }
-            if (!sharp.second && sharp.first != null) {
-                val ctx = androidx.compose.ui.platform.LocalContext.current
-                AsyncImage(
-                    model = remember(sharp.first) { coil.request.ImageRequest.Builder(ctx).data(sharp.first).crossfade(400).build() },
-                    contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
-                )
-            }
+            PosterPicture(video, preferArabic)
             if (progress != null && progress > 0f) ProgressStrip(progress, Modifier.align(Alignment.BottomStart))
         }
         Spacer(Modifier.height(12.dp))
-        // the rating sits on the title line, so it never covers the poster's own artwork; a title too
-        // long for the card slides along while the card is highlighted
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CardTitleText(video.title(preferArabic), cardFocused, Modifier.weight(1f))
-            video.stars?.toDoubleOrNull()?.takeIf { it > 0 }?.let { stars ->
+        // The title on up to two lines, so it can be read in full without highlighting the card. The
+        // room for two is always kept (every card of a row the same height: nothing moves while you
+        // scroll); the rating stays at the end of the first line, never over the poster's artwork.
+        CardTextBlock(lines = if (showEpisode) 3 else 2) {
+            Row {
                 Text(
-                    com.cinematv.app.ui.Labels.stars(stars), style = Txt.cardMeta, color = C.Gold, maxLines = 1,
-                    modifier = Modifier.padding(start = 6.dp),
+                    video.title(preferArabic).ifBlank { " " }, style = Txt.cardTitle, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).alignByBaseline(),
                 )
+                video.stars?.toDoubleOrNull()?.takeIf { it > 0 }?.let { stars ->
+                    Text(
+                        com.cinematv.app.ui.Labels.stars(stars), style = Txt.cardMeta, color = C.Gold, maxLines = 1,
+                        modifier = Modifier.padding(start = 6.dp).alignByBaseline(),
+                    )
+                }
             }
-        }
-        if (showEpisode) {
-            // always reserve the line so every card in the row has the same height
-            Text(
+            if (showEpisode) Text(
                 subtitle ?: if (video.episodeNo > 0) episodePrefix + com.cinematv.app.ui.Labels.episode(video.seasonNo, video.episodeNo) else " ",
                 style = Txt.cardMeta, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+/**
+ * The words under a card's picture, always [lines] title lines tall whatever they say, so every card
+ * of a row is the same height (a row never grows or shrinks while you scroll along it).
+ */
+@Composable
+fun CardTextBlock(lines: Int, content: @Composable ColumnScope.() -> Unit) {
+    Box(Modifier.fillMaxWidth()) {
+        Text("", style = Txt.cardTitle, minLines = lines)        // keeps the room
+        Column(Modifier.fillMaxWidth(), content = content)
+    }
+}
+
+/** A sharp poster found after its card appeared replaces Cinemana's only within this time (ms). */
+private const val SWAP_WINDOW_MS = 1_200L
+
+/**
+ * A poster card's picture: its sharp poster (TMDB, Settings → Pictures) when known — usually it is,
+ * looked up and downloaded ahead of time by [PosterWarmer] — else Cinemana's own poster straight
+ * away. A sharp poster found while the card is already showing only takes over if it's ready within
+ * a moment of the card appearing (or Cinemana's isn't there yet): never a swap seconds later. The
+ * next time the card shows, it's the sharp one from the start.
+ */
+@Composable
+private fun PosterPicture(video: Video, preferArabic: Boolean) {
+    val sharp = rememberSharpPoster(video)
+    val cinemana = listOf(video.imgMediumThumbObjUrl, video.imgObjUrl, video.imgThumbObjUrl)
+    val appeared = remember(video.id) { android.os.SystemClock.uptimeMillis() }
+    val baseShown = remember(video.id) { mutableStateOf(false) }
+    // medium → full → small version; the title card only if Cinemana has no working image at all
+    FallbackImage(
+        if (sharp.second) listOfNotNull(sharp.first) + cinemana else cinemana,
+        video.title(preferArabic), Modifier.fillMaxSize(), moreFor = video.showId.takeIf { it.isNotBlank() },
+        onLoaded = { baseShown.value = true },
+    ) { TitleArt(video.title(preferArabic)) }
+    val late = sharp.first
+    if (!sharp.second && late != null) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val reveal = remember(late) { mutableStateOf(false) }
+        AsyncImage(
+            model = remember(late) { coil.request.ImageRequest.Builder(ctx).data(late).crossfade(300).build() },
+            contentDescription = null, contentScale = ContentScale.Crop,
+            onSuccess = {
+                if (!baseShown.value || android.os.SystemClock.uptimeMillis() - appeared < SWAP_WINDOW_MS) reveal.value = true
+            },
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (reveal.value) 1f else 0f },
+        )
     }
 }
 
@@ -323,6 +358,7 @@ fun FallbackImage(
     contentDescription: String?,
     modifier: Modifier,
     moreFor: String? = null,          // title id: when every picture fails, ask its details for more
+    onLoaded: (() -> Unit)? = null,   // a picture is showing
     fallback: @Composable () -> Unit,
 ) {
     var extra by remember(urls, moreFor) { mutableStateOf(moreFor?.let { MorePictures.known(it) }.orEmpty()) }
@@ -339,6 +375,7 @@ fun FallbackImage(
     val url = list[index]
     AsyncImage(
         model = url, contentDescription = contentDescription, contentScale = ContentScale.Crop,
+        onSuccess = { onLoaded?.invoke() },
         onError = { BrokenImages.urls += url; index = firstFrom(index + 1) },
         modifier = modifier,
     )
@@ -470,6 +507,8 @@ fun MediaRow(
     val firstShow = remember { mutableStateOf(!KeyLog.holding()) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(900); firstShow.value = false }
     val unique = remember(items) { items.distinctBy { it.id } }
+    // the cards further along the row get their pictures ready while you look at the first ones
+    LaunchedEffect(unique, wide) { if (wide) PosterWarmer.prefetch(unique.mapNotNull { it.poster }) else PosterWarmer.warm(unique) }
     // Entering the row returns to the card you left here; the first time, to its first card.
     val mem = rememberFocusMemory(focusKeyPrefix?.let { "row:$it" })
     val rowState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -714,6 +753,7 @@ fun CollectionsRow(
     onClick: (com.cinematv.app.data.model.CollectionItem) -> Unit,
 ) {
     val unique = remember(items) { items.distinctBy { it.id } }
+    LaunchedEffect(unique) { PosterWarmer.prefetch(unique.mapNotNull { collectionPictures(it).firstOrNull() }) }
     val mem = rememberFocusMemory("row:$focusKeyPrefix")
     val rowState = androidx.compose.foundation.lazy.rememberLazyListState()
     val at = remember { IntArray(1) { -1 } }
@@ -729,12 +769,9 @@ fun CollectionsRow(
         ) {
             itemsIndexed(unique, key = { _, it -> it.id.orEmpty() }) { index, c ->
                 val key = "$focusKeyPrefix/${c.id}"
-                val first = c.content?.firstOrNull()
-                var cardFocused by remember { mutableStateOf(false) }
                 Column(Modifier.width(Ui.Poster).memorized(mem, c.id.orEmpty()).rowPlace(at, index)) {
                     Box(
                         Modifier.fillMaxWidth().aspectRatio(2f / 3f).restoreFocus(key)
-                            .onFocusChanged { cardFocused = it.hasFocus }
                             .tvFocusable(
                                 focusedScale = 1.05f, ringOutside = true,
                                 onFocus = { onFocus(c) },
@@ -742,22 +779,29 @@ fun CollectionsRow(
                             )
                             .background(C.Surface)
                     ) {
-                        FallbackImage(
-                            listOf(c.imgMediumThumbObjUrl, c.imgObjUrl, c.imgThumbObjUrl, first?.imgMediumThumbObjUrl, first?.imgObjUrl),
-                            c.name, Modifier.fillMaxSize(),
-                        ) { TitleArt(c.name) }
+                        FallbackImage(collectionPictures(c), c.name, Modifier.fillMaxSize()) { TitleArt(c.name) }
                     }
                     Spacer(Modifier.height(12.dp))
-                    CardTitleText(c.name, cardFocused)
-                    val count = c.content?.size ?: 0
-                    Text(
-                        if (count > 0) "\u2066$count\u2069 " + com.cinematv.app.ui.t("titles") else com.cinematv.app.ui.t("Collection"),
-                        style = Txt.cardMeta, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
+                    // the name on up to two lines, like the posters' titles
+                    CardTextBlock(lines = 3) {
+                        Text(c.name.ifBlank { " " }, style = Txt.cardTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        val count = c.content?.size ?: 0
+                        Text(
+                            if (count > 0) "\u2066$count\u2069 " + com.cinematv.app.ui.t("titles") else com.cinematv.app.ui.t("Collection"),
+                            style = Txt.cardMeta, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+/** A collection card's pictures, best first: the collection's own poster, else its first title's. */
+fun collectionPictures(c: com.cinematv.app.data.model.CollectionItem): List<String> {
+    val first = c.content?.firstOrNull()
+    return listOf(c.imgMediumThumbObjUrl, c.imgObjUrl, c.imgThumbObjUrl, first?.imgMediumThumbObjUrl, first?.imgObjUrl)
+        .mapNotNull { it?.takeIf { u -> u.isNotBlank() } }
 }
 
 /** Small round icon button (carousel arrows etc.). */
@@ -808,8 +852,9 @@ fun PersonCard(person: com.cinematv.app.data.model.Person, focusKey: String? = n
 
 
 /**
- * The card's sharp poster (TMDB) when Settings → Pictures allows it: (address, known when the card
- * appeared). Looked up only for cards you rest on for a moment while scrolling fast.
+ * The card's sharp poster (TMDB) when Settings → Pictures allows it, at card size: (address, known
+ * when the card appeared). Not known yet: looked up for cards you rest on for a moment (usually
+ * [PosterWarmer] has done it already).
  */
 @Composable
 fun rememberSharpPoster(video: Video): Pair<String?, Boolean> {
@@ -820,9 +865,11 @@ fun rememberSharpPoster(video: Video): Pair<String?, Boolean> {
     val season = if (PictureSettings.seasonPosters && video.isEpisode) video.seasonNo else 0
     val known = remember(id, season, on) { if (on) repo.backdrops.cachedPoster(video, season)?.takeIf { it.isNotEmpty() } else null }
     val url by produceState(known, id, season, on) {
-        if (!on || value != null || repo.backdrops.cachedPoster(video, season) != null) return@produceState
+        if (!on || value != null) return@produceState
+        // found meanwhile (by the warmer, or the saved list finished reading)
+        repo.backdrops.cachedPoster(video, season)?.let { value = it.ifEmpty { null }; return@produceState }
         kotlinx.coroutines.delay(250)
         value = runCatching { repo.backdrops.poster(video, season) { repo.cachedInfo(id) ?: repo.info(id) } }.getOrNull()
     }
-    return url to (known != null)
+    return url?.let { repo.backdrops.cardPoster(it) } to (known != null)
 }

@@ -55,16 +55,34 @@ class CinemaApp : Application(), ImageLoaderFactory {
         }
     }
 
+    /** The cards' pictures (posters, episode pictures, photos). Big backgrounds use [bigPictures]. */
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
         .okHttpClient { network.mediaHttp }
-        .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.25).build() }
-        .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(300L * 1024 * 1024).build() }
+        .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.22).build() }
+        .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(220L * 1024 * 1024).build() }
         .crossfade(180)
         // Posters in the lighter 16-bit format where it looks the same: half the memory, faster to decode.
         .allowRgb565(true)
         // Cinemana's image server sends no-cache headers; images never change, so keep them anyway.
         .respectCacheHeaders(false)
         .build()
+
+    /**
+     * Big background pictures (full size, often 4K files): their own downloads, memory and space on
+     * the TV, so a few backgrounds never push the posters out of the TV's copies or hold them up.
+     */
+    val bigPictures: ImageLoader by lazy {
+        coil.Coil.imageLoader(this).newBuilder()
+            .okHttpClient { network.bigPicturesHttp }
+            .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.10).build() }
+            .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images-big")).maxSizeBytes(300L * 1024 * 1024).build() }
+            .build()
+    }
+
+    /** Cards' pictures fetched ahead of time: kept with the cards' copies, downloaded in the slow lane. */
+    val aheadPictures: ImageLoader by lazy {
+        coil.Coil.imageLoader(this).newBuilder().okHttpClient { network.aheadHttp }.build()
+    }
 
     companion object {
         lateinit var instance: CinemaApp; private set

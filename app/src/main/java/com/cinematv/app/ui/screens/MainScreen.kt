@@ -492,9 +492,11 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
  */
 @Composable
 fun ShowBackdrop(fallback: String?, titleId: String?, isShow: Boolean, modifier: Modifier) {
+    // big pictures have their own downloads and space on the TV (the cards' posters never wait for them)
+    val big = CinemaApp.instance.bigPictures
     // Settings → Pictures: sharp backgrounds off = Cinemana's picture only
     if (!PictureSettings.hdBackdrops) {
-        Box(modifier) { if (fallback != null) AsyncImage(model = fallback, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        Box(modifier) { if (fallback != null) AsyncImage(model = fallback, contentDescription = null, imageLoader = big, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
         return
     }
     val repo = CinemaApp.instance.repo
@@ -513,7 +515,7 @@ fun ShowBackdrop(fallback: String?, titleId: String?, isShow: Boolean, modifier:
     Box(modifier) {
         val list = pics
         if (checked && (!knownBefore || list.isNullOrEmpty()) && fallback != null)
-            AsyncImage(model = fallback, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            AsyncImage(model = fallback, contentDescription = null, imageLoader = big, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         if (!list.isNullOrEmpty() && titleId != null) Slideshow(titleId, list, Modifier.fillMaxSize())
     }
 }
@@ -527,7 +529,7 @@ fun ShowBackdrop(fallback: String?, titleId: String?, isShow: Boolean, modifier:
 @Composable
 private fun Slideshow(titleId: String, list: List<String>, modifier: Modifier) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val loader = remember(ctx) { coil.Coil.imageLoader(ctx) }
+    val loader = CinemaApp.instance.bigPictures
     val plan by produceState<Pair<List<String>, String?>?>(null, titleId, list) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             CinemaApp.instance.repo.backdrops.startOrder(titleId, list)
@@ -561,7 +563,7 @@ private fun Slideshow(titleId: String, list: List<String>, modifier: Modifier) {
     Crossfade(pics[index.coerceIn(0, pics.lastIndex)], animationSpec = tween(1_200), label = "backdrop", modifier = modifier) { url ->
         AsyncImage(
             model = remember(url) { coil.request.ImageRequest.Builder(ctx).data(url).crossfade(700).build() },
-            contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+            contentDescription = null, imageLoader = loader, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
         )
     }
 }

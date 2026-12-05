@@ -1,5 +1,4 @@
-- New in Settings: Subscriptions, the series you subscribed to, where you can unsubscribe (or subscribe again)
-- Home rows go round: ▶ on the last card takes you back to the first (◀ in Arabic)
-- Holding ▲ or ▼ on Home now moves the rows with you, at a steady pace
-- A title too long for its card slides along while the card is highlighted, Arabic titles included
-- The WATCHED badge on episodes uses the same check mark as "In My List"
+- Titles under the posters use up to two lines, so they show in full without highlighting the card
+- Posters load faster: smaller sharp posters made for the card size, got ready in the background before you scroll to them
+- No more posters changing a few seconds after they appear
+- Background pictures no longer slow down the posters or push them out of the TV's saved copies

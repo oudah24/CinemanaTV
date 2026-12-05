@@ -101,9 +101,12 @@ class HomeViewModel : ViewModel() {
      * (only if it actually changed, so nothing moves under the highlight for no reason).
      */
     fun load(reset: Boolean = false) = viewModelScope.launch {
+        // the sharp posters saved on the TV are read first (a moment): the first cards show theirs at once
+        runCatching { app.repo.backdrops.loadPosters() }
         if (reset || _rows.value !is Load.Ok) {
             val cached = runCatching { app.repo.cachedHome() }.getOrNull()
             _rows.value = if (cached != null) Load.Ok(cached) else Load.Loading
+            cached?.let { prefetchImages(it) }
         }
         runCatching { app.repo.home() }
             .onSuccess { fresh ->
@@ -122,36 +125,20 @@ class HomeViewModel : ViewModel() {
     }
 
     /**
-     * Downloads the first posters of every row in the background, so scrolling Home is instant: the
-     * picture each card will really show (its sharp poster when already known, Settings → Pictures).
+     * Gets every row's pictures ready in the background (PosterWarmer), so scrolling Home shows each
+     * card's real picture at once: the first cards of every row first, top row first, then the rest.
      */
     private fun prefetchImages(rows: List<Row>) {
-        app.appScope.launch {
-            delay(2_500)
-            val loader = coil.Coil.imageLoader(app)
-            val pics = com.cinematv.app.ui.components.PictureSettings
-            rows.drop(2).forEach { r ->
-                // a collections row: each collection's own poster
-                r.collections?.take(7)?.forEach { c ->
-                    (c.imgMediumThumbObjUrl ?: c.imgObjUrl)?.let { url ->
-                        loader.enqueue(
-                            coil.request.ImageRequest.Builder(app).data(url).size(200, 300)
-                                .memoryCachePolicy(coil.request.CachePolicy.DISABLED).build()
-                        )
-                    }
-                }
-                r.items.take(7).forEach { v ->
-                    val season = if (pics.seasonPosters && v.isEpisode) v.seasonNo else 0
-                    val sharp = if (pics.hdPosters && !r.wide) app.repo.backdrops.cachedPoster(v, season)?.takeIf { it.isNotEmpty() } else null
-                    (sharp ?: if (r.wide) v.poster else v.thumb)?.let { url ->
-                        loader.enqueue(
-                            coil.request.ImageRequest.Builder(app).data(url).size(200, 300)
-                                .memoryCachePolicy(coil.request.CachePolicy.DISABLED).build()
-                        )
-                    }
-                }
+        fun pictures(r: Row, from: Int, to: Int): List<com.cinematv.app.ui.components.PosterWarmer.Ahead> = when {
+            r.collections != null -> r.collections.drop(from).take(to - from).mapNotNull { c ->
+                com.cinematv.app.ui.components.collectionPictures(c).firstOrNull()?.let { com.cinematv.app.ui.components.PosterWarmer.Ahead.Picture(it) }
             }
+            r.wide -> r.items.drop(from).take(to - from).mapNotNull { v -> v.poster?.let { com.cinematv.app.ui.components.PosterWarmer.Ahead.Picture(it) } }
+            else -> r.items.drop(from).take(to - from).map { com.cinematv.app.ui.components.PosterWarmer.Ahead.Poster(it) }
         }
+        com.cinematv.app.ui.components.PosterWarmer.ahead(
+            rows.flatMap { pictures(it, 0, 8) } + rows.flatMap { pictures(it, 8, Int.MAX_VALUE) }
+        )
     }
 
     private var lastKey: String? = null

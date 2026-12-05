@@ -15,7 +15,7 @@ android {
         // GitHub builds pass -PbuildNumber=<run number>; every build gets a higher version (needed for updates).
         val build = (project.findProperty("buildNumber") as String?)?.toIntOrNull()
         versionCode = build?.plus(100) ?: 3
-        versionName = "1.22" + (build?.let { ".$it" } ?: "")
+        versionName = "1.23" + (build?.let { ".$it" } ?: "")
         // TMDB key from the GitHub secret TMDB_API_KEY (never written in the code); empty = TMDB pictures off.
         val tmdbKey = (System.getenv("TMDB_API_KEY") ?: "").trim().replace("\"", "")
         buildConfigField("String", "TMDB_API_KEY", "\"$tmdbKey\"")

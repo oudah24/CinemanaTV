@@ -133,8 +133,13 @@ class Backdrops(
     /** Title id -> sharp poster address ("" = none found). All kept in one small file on the TV. */
     private val posters = ConcurrentHashMap<String, String>()
     private val posterFile = cacheDir?.resolve("posters2.json")
-    @Volatile private var savedLoaded = false
+    private val readStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val savedRead = kotlinx.coroutines.CompletableDeferred<Unit>()
     @Volatile private var postersDirty = false
+    /** Posters being looked up right now (a card and the warmer asking at once share one lookup). */
+    private val posterInflight = ConcurrentHashMap<String, Deferred<String?>>()
+    /** Lookups made ahead of time take turns here, so a card on screen never waits behind them. */
+    private val aheadGate = Semaphore(2)
 
     init {
         // copies kept by earlier versions (smaller pictures)
@@ -166,11 +171,29 @@ class Backdrops(
         return posterKey(id, if (video.isSeries || video.isEpisode) season else 0)
     }
 
-    /** Reads what was saved (once, at start) so cards and backgrounds can use it straight away. */
+    /**
+     * Reads what was saved (once, at start) so cards and backgrounds can use it straight away. Everyone
+     * who asks waits until it's read (Home shows its cards after this, so no card starts with
+     * Cinemana's poster just because the list wasn't read yet, then swaps it).
+     */
     suspend fun loadPosters() {
-        if (savedLoaded) return
-        savedLoaded = true
-        withContext(Dispatchers.IO) { readPosters(); readFirst() }
+        if (readStarted.compareAndSet(false, true)) {
+            try {
+                withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { runCatching { readPosters(); readFirst() } }
+            } finally { savedRead.complete(Unit) }
+        } else savedRead.await()
+    }
+
+    /**
+     * A poster's address at the size a card needs on this screen (TMDB keeps each poster at several
+     * widths): a quarter of the download of the full-size one, as sharp on a card.
+     */
+    fun cardPoster(url: String): String = url.replace("/t/p/w780/", "/t/p/$cardWidth/")
+
+    private val cardWidth: String by lazy {
+        // a poster card is 150 wide (a little bigger while highlighted)
+        val px = 150f * 1.05f * (com.cinematv.app.CinemaApp.instance.resources.displayMetrics.density)
+        when { px <= 342f -> "w342"; px <= 500f -> "w500"; else -> "w780" }
     }
 
     private fun readPosters() {
@@ -199,18 +222,28 @@ class Backdrops(
      * A series often comes as one of its episodes (its newest): its card shows the show's poster, or
      * with [season] > 0 that season's (the show's when TMDB has none for it). All of a show's posters
      * come in one answer and are kept under the show's id. When an episode's own details don't find
-     * the show, the show's are asked for ([show]).
+     * the show, the show's are asked for ([show]). [ahead]: asked ahead of time (PosterWarmer), so it
+     * takes its turn after the cards on screen.
      */
-    suspend fun poster(video: Video, season: Int = 0, show: (suspend () -> Video?)? = null): String? {
-        val id = video.showId
-        val isShow = video.isSeries || video.isEpisode
-        val arabic = isArabicVersion(video)
+    suspend fun poster(video: Video, season: Int = 0, ahead: Boolean = false, show: (suspend () -> Video?)? = null): String? {
         val k = keyFor(video, season)
         posters[k]?.let { return it.ifEmpty { null } }
         if (key.isBlank()) return null
         loadPosters()
         posters[k]?.let { return it.ifEmpty { null } }
-        suspend fun ask(v: Video, asShow: Boolean): Map<Int, String>? = gate.withPermit {
+        // one lookup per poster at a time; it finishes even if the card that asked has scrolled away
+        val job = posterInflight.getOrPut(k) {
+            scope.async(start = CoroutineStart.LAZY) { lookUpPoster(video, k, if (ahead) aheadGate else gate, show) }
+        }
+        job.start()
+        return try { job.await() } finally { posterInflight.remove(k, job) }
+    }
+
+    private suspend fun lookUpPoster(video: Video, k: String, turn: Semaphore, show: (suspend () -> Video?)?): String? {
+        val id = video.showId
+        val isShow = video.isSeries || video.isEpisode
+        val arabic = isArabicVersion(video)
+        suspend fun ask(v: Video, asShow: Boolean): Map<Int, String>? = turn.withPermit {
             withContext(Dispatchers.IO) { runCatching { tmdbPosters(v, asShow, arabic) }.getOrElse { return@withContext null } }
         }
         var found = ask(video, isShow) ?: return null                 // not reachable: ask again another time

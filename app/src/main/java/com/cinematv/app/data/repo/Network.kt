@@ -102,6 +102,20 @@ class Network(private val stores: Stores, private val refresher: suspend (failed
      */
     val videoHttp: OkHttpClient = mediaHttp.newBuilder().dispatcher(okhttp3.Dispatcher()).build()
 
+    /**
+     * Big background pictures (full-size, often 4K files) have a queue of their own, 3 at a time per
+     * server: the posters on the cards never wait behind them for a free connection.
+     */
+    val bigPicturesHttp: OkHttpClient = mediaHttp.newBuilder()
+        .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 3 }).build()
+
+    /**
+     * Pictures fetched ahead of time (cards not on screen yet): a slow lane of their own, 2 at a time,
+     * so whatever is on screen always loads first.
+     */
+    val aheadHttp: OkHttpClient = mediaHttp.newBuilder()
+        .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 2; maxRequestsPerHost = 2 }).build()
+
     val cinemana: CinemanaApi = Retrofit.Builder()
         .baseUrl(Endpoints.CINEMANA)
         .client(okHttp)

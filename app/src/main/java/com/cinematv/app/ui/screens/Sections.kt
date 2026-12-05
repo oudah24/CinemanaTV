@@ -81,6 +81,8 @@ fun VideoGrid(
     replaced: Int = 0,                       // changes when a new order / filter replaced the list
 ) {
     val state = rememberLazyGridState()
+    // the page's posters are got ready in the background (the ones further down before you get there)
+    LaunchedEffect(items) { PosterWarmer.warm(items) }
     var seenReplaced by remember { mutableIntStateOf(replaced) }
     LaunchedEffect(replaced) {
         if (replaced != seenReplaced) { seenReplaced = replaced; runCatching { state.scrollToItem(0) } }
@@ -382,6 +384,8 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     val movies = remember(items) { items.filter { !(it.isSeries || it.isEpisode) } }
     val series = remember(items) { items.filter { it.isSeries || it.isEpisode } }
     val shown = when (tab) { "movies" -> movies; "series" -> series; else -> items }
+    // the first results' posters are got ready once the results settle (not for every letter typed)
+    LaunchedEffect(shown) { kotlinx.coroutines.delay(400); PosterWarmer.warm(shown.take(12)) }
     val prog: (String) -> Float? = { progress[it]?.takeIf { p -> p.isInProgress }?.fraction }
     val showTabs = typed.isNotBlank() && items.isNotEmpty()
     // Back from the results returns to the keyboard; the next Back goes Home.

@@ -80,6 +80,11 @@ private fun speedLabel(s: Float) = if (s == 1f) t("Normal") else "${"%.2f".forma
 @Composable
 fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
     val vm: PlayerViewModel = viewModel(key = "player_$videoId") { PlayerViewModel(videoId, startMs) }
+    // pictures being got ready for the pages wait while the video plays (all the bandwidth for the video)
+    DisposableEffect(Unit) {
+        com.cinematv.app.ui.components.PosterWarmer.playerOpened()
+        onDispose { com.cinematv.app.ui.components.PosterWarmer.playerClosed() }
+    }
     val ui by vm.ui.collectAsStateWithLifecycle()
     val cues by vm.cues.collectAsStateWithLifecycle()
     val settings by CinemaApp.instance.stores.settings.collectAsStateWithLifecycle(AppSettings())

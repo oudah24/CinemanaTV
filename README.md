@@ -15,6 +15,16 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
 - **Collections** and **Recently added** on Home, **Subscribe** to a series (Cinemana's new-episode announcements).
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.23
+- Poster titles on up to two lines (`CardTextBlock`): a title shows in full without highlighting its card. The room for two lines is always kept, so every card of a row is the same height and a row never grows while you scroll along it; the rating stays at the end of the first line (`alignByBaseline`), never over the artwork. Collections cards too. Wide cards (Continue watching, episodes) and cast keep one line that slides when highlighted.
+- Posters load faster:
+  - Sharp posters at the size a card needs (`Backdrops.cardPoster`: TMDB `w342`, or `w500` on very dense screens) instead of `w780`: about a quarter of the download, as sharp on a card.
+  - Got ready ahead of time (`PosterWarmer`): when Home's rows arrive (first cards of every row first), when a row or a grid page is shown, and for the first search results, the titles' sharp posters are looked up on TMDB and downloaded at card size in the background, newest request first, two at a time, in a download lane of their own (`Network.aheadHttp`) so what's on screen always loads first. Paused while a video plays. Lookups made ahead take turns at their own gate, and one lookup per poster is shared by a card and the warmer.
+  - The saved list of sharp posters is read before Home shows its cards (`loadPosters` now waits for the read): cards no longer start with Cinemana's poster at app start just because the list wasn't read yet.
+  - No late swaps: a sharp poster found after its card appeared only replaces Cinemana's if it's ready within 1.2 s (or Cinemana's isn't there yet); next time the card shows, it's the sharp one from the start.
+  - Big background pictures (full-size, often 4K) have their own loader (`CinemaApp.bigPictures`): own download queue (`Network.bigPicturesHttp`), own memory and own 300 MB on the TV (`images-big`). Before, they shared everything with the posters: posters waited behind them for a connection and were pushed out of the TV's copies, so they downloaded again on the next start.
+- The first start after updating downloads the posters once at the new size (in the background).
+
 ## New in 1.22
 - Settings → Subscriptions: the series this account subscribed to (`get_subscriptions`, as the official app's Profile → Subscriptions), with a switch each: OK unsubscribes (`remove_subscriptions/`) or subscribes again. The last list shows at once while a fresh one loads; a series switched off stays listed until you leave the page, so a slip is undone with one more press. The change finishes even if you leave the page straight away, and the show page's Subscribe button follows it. Not signed in: a Sign in button. What the app knew about one account's subscriptions is dropped when another account signs in.
 - Home rows go round: ▶ on the last card of a row (or its "See all") brings the highlight back to the row's first card (◀ in Arabic). Only a fresh press does: holding ▶ along a row still stops at its end, so a fast run never loops round (`wrapAround`, `rowPlace`). Rows on other pages are unchanged.
