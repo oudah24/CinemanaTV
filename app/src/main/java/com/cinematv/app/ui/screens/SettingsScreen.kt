@@ -53,6 +53,7 @@ private data class SettingsCategory(val key: String, val label: String, val icon
 
 private val categories = listOf(
     SettingsCategory("account", "Account", Icons.Default.Person),
+    SettingsCategory("subscriptions", "Subscriptions", Icons.Default.NotificationsActive),
     SettingsCategory("playback", "Playback", Icons.Default.PlayCircle),
     SettingsCategory("subtitles", "Subtitles", Icons.Default.Subtitles),
     SettingsCategory("pictures", "Pictures", Icons.Default.Image),
@@ -121,6 +122,7 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
                 ) {
                     when (cat) {
                         "account" -> AccountPane(session?.displayName, panelFirst, rowMod, signIn) { appState.logout(signedOut) }
+                        "subscriptions" -> SubscriptionsPane(session != null, s.preferArabicTitles, panelFirst, rowMod, appState, signIn)
                         "playback" -> PlaybackPane(s, panelFirst, rowMod, appState)
                         "subtitles" -> SubtitlesPane(s, panelFirst, rowMod, appState)
                         "pictures" -> PicturesPane(s, panelFirst, rowMod, appState)
@@ -167,6 +169,60 @@ private fun AccountPane(name: String?, first: SafeRequester, rowMod: Modifier, s
     } else {
         OptionRow(t("Not signed in"), sub = t("Sign in to sync My List, Favourites and History with the website and phone app."))
         OptionRow(t("Sign in"), rowMod.safeRequester(first), chevron = true, onClick = signIn)
+    }
+}
+
+/**
+ * The series this account subscribed to (Subscribe is on a series' page; the official Cinemana app
+ * announces their new episodes). OK switches one off, or on again. The last list Cinemana gave shows
+ * at once while a fresh one is asked for; a series switched off stays listed (switched off) until you
+ * leave, so the highlight never jumps and a slip is undone with one more press.
+ */
+@Composable
+private fun SubscriptionsPane(
+    signedIn: Boolean, ar: Boolean, first: SafeRequester, rowMod: Modifier, app: AppStateViewModel, signIn: () -> Unit,
+) {
+    if (!signedIn) {
+        OptionRow(t("Not signed in"), sub = t("Sign in to subscribe to series and manage them here."))
+        OptionRow(t("Sign in"), rowMod.safeRequester(first), chevron = true, onClick = signIn)
+        return
+    }
+    val repo = com.cinematv.app.CinemaApp.instance.repo
+    var listed by remember { mutableStateOf(repo.cachedSubscriptions().orEmpty()) }
+    var state by remember { mutableStateOf<Load<Unit>>(if (listed.isEmpty()) Load.Loading else Load.Ok(Unit)) }
+    var nonce by remember { mutableIntStateOf(0) }
+    LaunchedEffect(nonce) {
+        if (listed.isEmpty()) state = Load.Loading
+        when (val r = app.subscriptionList()) {
+            is Load.Ok -> { listed = (listed + r.data).distinctBy { it.showId }; state = Load.Ok(Unit) }
+            is Load.Err -> if (listed.isEmpty()) state = r      // a list already showing stays
+            Load.Loading -> Unit
+        }
+    }
+    val on by repo.subscribedShows.collectAsStateWithLifecycle()
+    Text(
+        t("The official Cinemana app announces new episodes of these series.") + "   ·   " + t("OK: on / off"),
+        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+    )
+    when (val st = state) {
+        Load.Loading -> Text(t("Loading…"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp))
+        is Load.Err -> OptionRow(
+            t("Couldn't load your subscriptions"), rowMod.safeRequester(first), sub = st.message + "  ·  " + t("OK: try again"),
+        ) { nonce++ }
+        is Load.Ok -> {
+            if (listed.isEmpty()) Text(
+                t("None yet. To subscribe to a series, open it and choose Subscribe."),
+                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp),
+            )
+            listed.forEachIndexed { i, v ->
+                val id = v.showId
+                val subscribed = on?.contains(id) == true
+                OptionRow(
+                    v.title(ar).ifBlank { t("Untitled show") }, if (i == 0) rowMod.safeRequester(first) else rowMod,
+                    value = v.year?.takeIf { it.isNotBlank() && it != "0" }, switch = subscribed,
+                ) { app.setSubscribed(id, !subscribed) }
+            }
+        }
     }
 }
 

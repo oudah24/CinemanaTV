@@ -195,7 +195,7 @@ fun DetailsScreen(
                     val pageH = (maxHeight - 46.dp).coerceAtLeast(0.dp)
                     val sectionModifier: (Int) -> Modifier = { index ->
                         Modifier.padding(bottom = Ui.RowSpace).onFocusChanged { f ->
-                            if (f.hasFocus) scope.launch { runCatching { lowerState.animateScrollToItem(index) } }
+                            if (f.hasFocus) scope.launch { runCatching { lowerState.followFocus(index) } }
                         }
                     }
                     LazyColumn(
@@ -254,7 +254,7 @@ fun DetailsScreen(
                                             scrollTitle = true,
                                             // with several seasons in one row, the season is part of the number ("S3 · E1")
                                             title = (com.cinematv.app.ui.Labels.episode(ep.seasonNo, ep.episodeNo, withSeason = seasons.size > 1) + "  $epTitle").trim(),
-                                            // watched shows once: the ✓ badge and a full bar (no third "Watched" line)
+                                            // watched shows once: the WATCHED badge and a full bar (no third "Watched" line)
                                             subtitle = when {
                                                 inProgress -> com.cinematv.app.ui.Labels.minutesLeft(p!!)
                                                 else -> ep.durationSeconds.takeIf { it > 0 }?.let { com.cinematv.app.ui.Labels.length(it) } ?: " "
@@ -270,12 +270,14 @@ fun DetailsScreen(
                                             },
                                             focusKey = "$screen|ep/${ep.id}",
                                             // the same signs as Continue watching: a started episode has its bar, the one
-                                            // "Play" starts next is UP NEXT, a finished one ✓ WATCHED
+                                            // "Play" starts next is UP NEXT, a finished one WATCHED (with the
+                                            // same check icon as "In My List")
                                             badge = when {
-                                                watched -> "✓ " + t("WATCHED")
+                                                watched -> t("WATCHED")
                                                 ready && ep.id == target.id && !inProgress -> t("UP NEXT")
                                                 else -> null
                                             },
+                                            badgeIcon = if (watched) Icons.Default.Check else null,
                                             playable = true,
                                             // ☰ / hold OK: mark as watched or not watched
                                             onMenu = { QuickOptions.forEpisode(ep, eps.getOrNull(i + 1), v, watched, inProgress, ar) },

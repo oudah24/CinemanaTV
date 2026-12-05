@@ -404,10 +404,17 @@ class CinemanaRepository(
     /** Ids of the series this account subscribed to; null = not known yet. Changes show up everywhere. */
     val subscribedShows = kotlinx.coroutines.flow.MutableStateFlow<Set<String>?>(null)
     @Volatile private var subscribedAt = 0L
+    @Volatile private var subscribedFor: String? = null      // the account these lists belong to
+
+    /** Another account signed in: what was known about the previous one's subscriptions is dropped. */
+    private fun subscriptionsOf(uid: String) {
+        if (subscribedFor == uid) return
+        subscribedFor = uid; subscribedAt = 0L; lastSubscriptions = null; subscribedShows.value = null
+    }
 
     /** The subscribed series (asked again after 3 minutes; the last answer when Cinemana can't be asked). */
     suspend fun subscriptions(): Set<String>? {
-        if (userId() == null) return null
+        subscriptionsOf(userId() ?: return null)
         val now = System.currentTimeMillis()
         subscribedShows.value?.let { if (now - subscribedAt < 3 * 60_000L) return it }
         return try {
@@ -416,9 +423,28 @@ class CinemanaRepository(
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { subscribedShows.value }
     }
 
+    /**
+     * The subscribed series themselves (titles, pictures), asked fresh from Cinemana: the list in
+     * Settings → Subscriptions. Also refreshes [subscribedShows]. Throws when Cinemana can't be asked.
+     */
+    suspend fun subscriptionList(): List<Video> {
+        subscriptionsOf(userId() ?: return emptyList())
+        val list = api.subscriptions().filter { it.showId.isNotBlank() }.distinctBy { it.showId }
+        subscribedShows.value = list.map { it.showId }.toSet()
+        subscribedAt = System.currentTimeMillis()
+        lastSubscriptions = list
+        return list
+    }
+
+    @Volatile private var lastSubscriptions: List<Video>? = null
+
+    /** The list as Cinemana last gave it to this account (shown at once while a fresh copy is asked for). */
+    fun cachedSubscriptions(): List<Video>? = lastSubscriptions?.takeIf { subscribedFor != null && subscribedFor == userId() }
+
     /** Subscribes to (or leaves) a series. Shown everywhere at once, undone (false) if Cinemana refuses. */
     suspend fun setSubscribed(showId: String, on: Boolean): Boolean {
         val uid = userId() ?: return false
+        subscriptionsOf(uid)
         val before = subscribedShows.value
         subscribedShows.value = (before.orEmpty() - showId) + (if (on) setOf(showId) else emptySet())
         val ok = try {

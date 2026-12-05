@@ -1,7 +1,5 @@
-- Remote: ▲ on the top option in Settings stays put, ▶ at the end of a row no longer jumps to another row, and ▲ ▼ never slip into the side menu
-- New on Home: "Recently added" and "Collections", as in the official app
-- Subscribe to a series from its page: Cinemana then announces its new episodes
-- Watched episodes come straight from Cinemana, so the ✓ marks are right even for shows watched long ago on the phone
-- The video pauses while the voice assistant listens, and goes on after
-- Clearer messages when signing in fails, in Arabic too
-- Steadier on small TV sticks left on for days; a damaged settings file no longer stops the app from opening
+- New in Settings: Subscriptions, the series you subscribed to, where you can unsubscribe (or subscribe again)
+- Home rows go round: ▶ on the last card takes you back to the first (◀ in Arabic)
+- Holding ▲ or ▼ on Home now moves the rows with you, at a steady pace
+- A title too long for its card slides along while the card is highlighted, Arabic titles included
+- The WATCHED badge on episodes uses the same check mark as "In My List"

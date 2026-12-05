@@ -30,6 +30,12 @@ object Strings {
         "Enter your Shabakaty username and password" to "أدخل اسم المستخدم وكلمة المرور لحساب شبكتي",
         "Subscribe" to "اشتراك", "Subscribed" to "مشترك", "Subscribed to new episodes" to "تم الاشتراك بالحلقات الجديدة",
         "Subscription cancelled" to "تم إلغاء الاشتراك", "Couldn't change the subscription. Try again." to "تعذّر تغيير الاشتراك. حاول مجدداً.",
+        // v1.22: Settings → Subscriptions
+        "Subscriptions" to "الاشتراكات", "OK: on / off" to "OK: تشغيل / إيقاف", "OK: try again" to "OK: حاول مجدداً",
+        "The official Cinemana app announces new episodes of these series." to "يُعلن تطبيق سينمانا الرسمي عن الحلقات الجديدة لهذه المسلسلات.",
+        "None yet. To subscribe to a series, open it and choose Subscribe." to "لا توجد اشتراكات بعد. للاشتراك بمسلسل افتح صفحته واختر اشتراك.",
+        "Couldn't load your subscriptions" to "تعذّر تحميل اشتراكاتك",
+        "Sign in to subscribe to series and manage them here." to "سجّل الدخول للاشتراك بالمسلسلات وإدارتها من هنا.",
         "Next episode" to "الحلقة التالية", "NEXT" to "التالي", "NEW SEASON" to "موسم جديد", "NEW EPISODE" to "حلقة جديدة",
         "CONTINUE WATCHING" to "متابعة المشاهدة", "Continue" to "متابعة", "Playing now" to "يُعرض الآن",
         "Reset to default" to "استعادة الإعدادات الافتراضية", "Searching…" to "جارٍ البحث…",

@@ -52,6 +52,33 @@ class AppStateViewModel : ViewModel() {
 
     fun update(t: (AppSettings) -> AppSettings) = viewModelScope.launch { app.stores.updateSettings(t) }
     fun logout(done: () -> Unit) = viewModelScope.launch { app.auth.logout(); done() }
+
+    /** The subscribed series for Settings → Subscriptions, asked fresh from Cinemana. */
+    suspend fun subscriptionList(): Load<List<Video>> = try {
+        Load.Ok(app.repo.subscriptionList())
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Load.Err(e.friendly()) }
+
+    private val changingSubscription = HashSet<String>()
+
+    /**
+     * Settings → Subscriptions: subscribe to a series again or leave it. Finishes even if you leave the
+     * page at once; a second press while Cinemana is still answering the first is ignored.
+     */
+    fun setSubscribed(showId: String, on: Boolean) {
+        if (!changingSubscription.add(showId)) return
+        viewModelScope.launch {
+            try {
+                val ok = app.repo.setSubscribed(showId, on)
+                com.cinematv.app.ui.components.Toaster.show(
+                    when {
+                        !ok -> com.cinematv.app.ui.t("Couldn't change the subscription. Try again.")
+                        on -> com.cinematv.app.ui.t("Subscribed to new episodes")
+                        else -> com.cinematv.app.ui.t("Subscription cancelled")
+                    },
+                )
+            } finally { changingSubscription.remove(showId) }
+        }
+    }
 }
 
 class HomeViewModel : ViewModel() {

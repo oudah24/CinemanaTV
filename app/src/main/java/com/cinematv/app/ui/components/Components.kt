@@ -36,7 +36,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.basicMarquee
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.constrainWidth
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -133,12 +135,14 @@ fun PosterCard(
     onClick: () -> Unit,
 ) {
     val size = if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()
+    var cardFocused by remember { mutableStateOf(false) }
     Column(modifier.then(size)) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
                 .restoreFocus(focusKey)
+                .onFocusChanged { cardFocused = it.hasFocus }
                 .tvFocusable(
                     focusedScale = 1.05f, ringOutside = true,
                     onFocus = { Prefetch.onFocus(video); onFocus() },
@@ -166,12 +170,10 @@ fun PosterCard(
             if (progress != null && progress > 0f) ProgressStrip(progress, Modifier.align(Alignment.BottomStart))
         }
         Spacer(Modifier.height(12.dp))
-        // the rating sits on the title line, so it never covers the poster's own artwork
+        // the rating sits on the title line, so it never covers the poster's own artwork; a title too
+        // long for the card slides along while the card is highlighted
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                video.title(preferArabic).ifBlank { " " }, style = Txt.cardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+            CardTitleText(video.title(preferArabic), cardFocused, Modifier.weight(1f))
             video.stars?.toDoubleOrNull()?.takeIf { it > 0 }?.let { stars ->
                 Text(
                     com.cinematv.app.ui.Labels.stars(stars), style = Txt.cardMeta, color = C.Gold, maxLines = 1,
@@ -202,6 +204,7 @@ fun WideCard(
     progress: Float,
     modifier: Modifier = Modifier,
     badge: String? = null,
+    badgeIcon: ImageVector? = null,            // drawn before the badge's words (the WATCHED check)
     playable: Boolean = false,
     focusKey: String? = null,
     onFocus: () -> Unit = {},
@@ -210,7 +213,7 @@ fun WideCard(
     moreFor: String? = null,
     art: (@Composable () -> Unit)? = null,     // drawn instead of a picture (numbered episode tiles)
     tile: (@Composable () -> Unit)? = null,    // shown if the picture fails (instead of the title card)
-    scrollTitle: Boolean = false,              // a long title scrolls while the card is highlighted
+    scrollTitle: Boolean = true,               // a long title slides along while the card is highlighted
     onClick: () -> Unit,
 ) {
     var cardFocused by remember { mutableStateOf(false) }
@@ -226,7 +229,7 @@ fun WideCard(
         ) {
             if (art != null) art() else FallbackImage(listOf(image) + fallbackImages, title, Modifier.fillMaxSize(), moreFor = moreFor) { if (tile != null) tile() else TitleArt(title) }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))))
-            if (badge != null) CardBadge(badge, Modifier.align(Alignment.TopStart).padding(10.dp))
+            if (badge != null) CardBadge(badge, Modifier.align(Alignment.TopStart).padding(10.dp), icon = badgeIcon)
             if (progress > 0f) ProgressStrip(if (progress >= 0.999f) 1f else progress, Modifier.align(Alignment.BottomStart))
             if (playable) {
                 val shown by animateFloatAsState(if (cardFocused) 1f else 0f, androidx.compose.animation.core.tween(160), label = "play")
@@ -238,13 +241,71 @@ fun WideCard(
             }
         }
         Spacer(Modifier.height(12.dp))
-        if (scrollTitle && cardFocused) Text(
-            title.ifBlank { " " }, style = Txt.cardTitle, maxLines = 1, softWrap = false,
-            modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 900),
-        ) else Text(title.ifBlank { " " }, style = Txt.cardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        CardTitleText(title, scrollTitle && cardFocused)
         // always reserve the subtitle line (fixed card height → rows never change height while scrolling)
         Text(subtitle?.takeIf { it.isNotBlank() } ?: " ", style = Txt.cardMeta, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/**
+ * A card's title on one line, with "…" where it doesn't fit. On the highlighted card ([focused]) a title
+ * too long for the card slides along until its end shows, rests, and slides back, so every title can
+ * be read in full. It starts and slides in the title's own reading direction (an Arabic title from its
+ * right edge, an English one from its left), in either layout, so nothing jumps when the card lights up.
+ */
+@Composable
+fun CardTitleText(
+    text: String,
+    focused: Boolean,
+    modifier: Modifier = Modifier,
+    style: androidx.compose.ui.text.TextStyle = Txt.cardTitle,
+) {
+    val shown = text.ifBlank { " " }
+    if (!focused) {
+        Text(shown, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
+        return
+    }
+    val layoutRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val rtl = remember(shown, layoutRtl) { readsRightToLeft(shown) ?: layoutRtl }
+    val shift = remember(shown) { androidx.compose.animation.core.Animatable(0f) }
+    val over = remember(shown) { IntArray(1) }        // how much wider than the card the title is (px)
+    val speed = with(androidx.compose.ui.platform.LocalDensity.current) { 42.dp.toPx() }   // px a second
+    LaunchedEffect(shown) {
+        kotlinx.coroutines.delay(900)                 // read the start first
+        while (true) {
+            val d = over[0]
+            if (d <= 0) break                         // it fits: nothing to slide
+            shift.animateTo(
+                d.toFloat(),
+                androidx.compose.animation.core.tween((d / speed * 1000).toInt().coerceIn(400, 9000), easing = androidx.compose.animation.core.LinearEasing),
+            )
+            kotlinx.coroutines.delay(1500)
+            shift.animateTo(0f, androidx.compose.animation.core.tween(450, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            kotlinx.coroutines.delay(1800)
+        }
+    }
+    Text(
+        shown, style = style, maxLines = 1, softWrap = false,
+        modifier = modifier.clipToBounds().layout { m, c ->
+            // the whole title on one line; the card shows as much of it as fits
+            val p = m.measure(c.copy(minWidth = 0, maxWidth = androidx.compose.ui.unit.Constraints.Infinity))
+            val w = c.constrainWidth(p.width)
+            over[0] = p.width - w
+            layout(w, p.height) {
+                // the slide only moves the drawing (no new layout on every frame)
+                p.placeWithLayer(if (rtl) w - p.width else 0, 0) { translationX = if (rtl) shift.value else -shift.value }
+            }
+        },
+    )
+}
+
+/** The reading direction of [s] from its first letter: true = right to left (Arabic…), null = no letters. */
+fun readsRightToLeft(s: String): Boolean? {
+    for (ch in s) when (Character.getDirectionality(ch)) {
+        Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> return true
+        Character.DIRECTIONALITY_LEFT_TO_RIGHT -> return false
+    }
+    return null
 }
 
 /** Image addresses that failed this session (never retried while scrolling). */
@@ -402,17 +463,25 @@ fun MediaRow(
     wide: Boolean = false,
     showEpisode: Boolean = false,
     focusKeyPrefix: String? = null,
+    wrap: Boolean = false,                    // ▶ on the last card goes round to the first (Home rows)
 ) {
-    // Cards fade in one after another (a quick ripple) the first time the row appears.
-    val firstShow = remember { mutableStateOf(true) }
+    // Cards fade in one after another (a quick ripple) the first time the row appears; not while an
+    // arrow is held (rows racing past would only flicker).
+    val firstShow = remember { mutableStateOf(!KeyLog.holding()) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(900); firstShow.value = false }
     val unique = remember(items) { items.distinctBy { it.id } }
     // Entering the row returns to the card you left here; the first time, to its first card.
     val mem = rememberFocusMemory(focusKeyPrefix?.let { "row:$it" })
+    val rowState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val at = remember { IntArray(1) { -1 } }
+    val count = unique.size + if (trailing != null) 1 else 0
     Column(Modifier.fillMaxWidth().padding(bottom = Ui.RowSpace)) {
         RowTitle(title)
         LazyRow(
-            modifier = Modifier.enterRemembered(mem) { unique.firstOrNull()?.id },
+            state = rowState,
+            modifier = Modifier
+                .then(if (wrap) Modifier.wrapAround(rowState, mem, at, { count }) { unique.firstOrNull()?.id } else Modifier)
+                .enterRemembered(mem) { unique.firstOrNull()?.id },
             contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
         ) {
@@ -426,6 +495,7 @@ fun MediaRow(
                 Box(
                     Modifier.graphicsLayer { alpha = reveal.value; translationX = (1f - reveal.value) * 24f }
                         .memorized(mem, v.id)
+                        .rowPlace(at, index)
                 ) {
                     if (wide) WideCard(
                         v.title(preferArabic), v.year, v.poster, progressOf(v.id) ?: 0f, focusKey = key,
@@ -435,10 +505,15 @@ fun MediaRow(
                     else PosterCard(v, preferArabic, progress = progressOf(v.id), showEpisode = showEpisode, focusKey = key, onFocus = { onFocus(v) }, onClick = { onClick(v) })
                 }
             }
-            if (trailing != null) item { trailing() }
+            if (trailing != null) item(key = SEE_ALL_KEY) {
+                Box(Modifier.memorized(mem, SEE_ALL_KEY).rowPlace(at, unique.size)) { trailing() }
+            }
         }
     }
 }
+
+/** The "See all" card's place in a row's memory (never a title's id). */
+private const val SEE_ALL_KEY = "~see-all~"
 
 /** Title above a row of cards: same size, margin and gap on every page. */
 @Composable
@@ -640,19 +715,26 @@ fun CollectionsRow(
 ) {
     val unique = remember(items) { items.distinctBy { it.id } }
     val mem = rememberFocusMemory("row:$focusKeyPrefix")
+    val rowState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val at = remember { IntArray(1) { -1 } }
     Column(Modifier.fillMaxWidth().padding(bottom = Ui.RowSpace)) {
         RowTitle(title)
         LazyRow(
-            modifier = Modifier.enterRemembered(mem) { unique.firstOrNull()?.id },
+            state = rowState,
+            // ▶ on the last collection goes round to the first
+            modifier = Modifier.wrapAround(rowState, mem, at, { unique.size }) { unique.firstOrNull()?.id.orEmpty() }
+                .enterRemembered(mem) { unique.firstOrNull()?.id },
             contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
         ) {
-            items(unique, key = { it.id.orEmpty() }) { c ->
+            itemsIndexed(unique, key = { _, it -> it.id.orEmpty() }) { index, c ->
                 val key = "$focusKeyPrefix/${c.id}"
                 val first = c.content?.firstOrNull()
-                Column(Modifier.width(Ui.Poster).memorized(mem, c.id.orEmpty())) {
+                var cardFocused by remember { mutableStateOf(false) }
+                Column(Modifier.width(Ui.Poster).memorized(mem, c.id.orEmpty()).rowPlace(at, index)) {
                     Box(
                         Modifier.fillMaxWidth().aspectRatio(2f / 3f).restoreFocus(key)
+                            .onFocusChanged { cardFocused = it.hasFocus }
                             .tvFocusable(
                                 focusedScale = 1.05f, ringOutside = true,
                                 onFocus = { onFocus(c) },
@@ -666,7 +748,7 @@ fun CollectionsRow(
                         ) { TitleArt(c.name) }
                     }
                     Spacer(Modifier.height(12.dp))
-                    Text(c.name.ifBlank { " " }, style = Txt.cardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    CardTitleText(c.name, cardFocused)
                     val count = c.content?.size ?: 0
                     Text(
                         if (count > 0) "\u2066$count\u2069 " + com.cinematv.app.ui.t("titles") else com.cinematv.app.ui.t("Collection"),
@@ -700,10 +782,12 @@ fun RoundIconButton(icon: ImageVector, description: String, modifier: Modifier =
 /** Round photo + name + role, used in t("Cast & crew"). */
 @Composable
 fun PersonCard(person: com.cinematv.app.data.model.Person, focusKey: String? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    var cardFocused by remember { mutableStateOf(false) }
     Column(modifier.width(112.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(96.dp)
                 .restoreFocus(focusKey)
+                .onFocusChanged { cardFocused = it.hasFocus }
                 .tvFocusable(shape = RoundedCornerShape(50), focusedScale = 1.1f, onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() })
                 .background(C.SurfaceHi, RoundedCornerShape(50)),
             contentAlignment = Alignment.Center,
@@ -717,7 +801,7 @@ fun PersonCard(person: com.cinematv.app.data.model.Person, focusKey: String? = n
             )
         }
         Spacer(Modifier.height(8.dp))
-        Text(person.name, style = Txt.cardTitle.copy(fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        CardTitleText(person.name, cardFocused, style = Txt.cardTitle.copy(fontSize = 14.sp))
         Text(person.role.takeIf { it.isNotBlank() }?.let { com.cinematv.app.ui.t(it) } ?: " ", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

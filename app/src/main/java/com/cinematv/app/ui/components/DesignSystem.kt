@@ -397,13 +397,20 @@ fun FilterButton(label: String, value: String, modifier: Modifier = Modifier, on
     }
 }
 
-/** Small label on a card (UP NEXT, NEW EPISODE, ✓ WATCHED). */
+/**
+ * Small label on a card (UP NEXT, NEW EPISODE, WATCHED). [icon] is drawn before the words with the
+ * same Material icons as the buttons (the WATCHED check is the "In My List" check), never a text ✓.
+ */
 @Composable
-fun CardBadge(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text, style = Txt.badge, color = Color.Black, maxLines = 1,
-        modifier = modifier.background(Color.White.copy(alpha = 0.93f), Ui.ShapeS).padding(horizontal = 7.dp, vertical = 2.dp),
-    )
+fun CardBadge(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null) {
+    Row(
+        modifier.background(Color.White.copy(alpha = 0.93f), Ui.ShapeS)
+            .padding(start = if (icon != null) 5.dp else 7.dp, end = 7.dp, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) Icon(icon, null, tint = Color.Black, modifier = Modifier.padding(end = 3.dp).size(14.dp))
+        Text(text, style = Txt.badge, color = Color.Black, maxLines = 1)
+    }
 }
 
 /** A left→right gradient written for left-to-right layouts; mirrored automatically in Arabic (right-to-left). */

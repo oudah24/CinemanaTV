@@ -205,6 +205,7 @@ fun HomeSection(
             val playFocus = remember { FocusRequester() }
             val listState = rememberLazyListState()
             val scope = rememberCoroutineScope()
+            val lastRowStep = remember { LongArray(1) }   // when a held ▲/▼ last moved to another row
 
             val seriesWatch by appState.seriesWatch.collectAsStateWithLifecycle()
             // New season / new episode of a finished show comes first, then one card per show, newest first.
@@ -282,14 +283,14 @@ fun HomeSection(
                         onFocus = { heroWanted = it },
                         // a show opens its page already knowing the last episode watched
                         onClick = { openDetails(showWithHint(it.showId, it.id)) }, showEpisode = true,
-                        focusKeyPrefix = "home|recent",
+                        focusKeyPrefix = "home|recent", wrap = true,
                     )
                 })
                 because.forEachIndexed { i, (show, recs) ->
                     add(homeRow(if (i == 0) HOME_BYW1 else HOME_BYW2) {
                         MediaRow(
                             t("Because you watched") + " " + show.title(ar), recs, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
-                            onFocus = { heroWanted = it }, onClick = { openDetails(it.id) }, focusKeyPrefix = "home|byw$i",
+                            onFocus = { heroWanted = it }, onClick = { openDetails(it.id) }, focusKeyPrefix = "home|byw$i", wrap = true,
                         )
                     })
                 }
@@ -308,7 +309,7 @@ fun HomeSection(
                                 if (row.wide) t("Featured") else if (row.builtin) t(row.title) else row.title,
                                 row.items, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
                                 onFocus = { heroWanted = it }, onClick = { openDetails(it.id) },
-                                trailing = seeAll, wide = row.wide, focusKeyPrefix = "home|row:${row.title}",
+                                trailing = seeAll, wide = row.wide, focusKeyPrefix = "home|row:${row.title}", wrap = true,
                             )
                         }
                     })
@@ -387,10 +388,18 @@ fun HomeSection(
                         modifier = Modifier
                             .weight(1f)
                             .onPreviewKeyEvent { e ->
-                                // Up from the first row always brings the full hero back
-                                if (e.type == KeyEventType.KeyDown &&
-                                    e.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_UP && focusedRow == 0
-                                ) { expandHero(); true } else false
+                                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                val code = e.nativeKeyEvent.keyCode
+                                when {
+                                    // Up from the first row always brings the full hero back
+                                    code == AndroidKeyEvent.KEYCODE_DPAD_UP && focusedRow == 0 -> { expandHero(); true }
+                                    code != AndroidKeyEvent.KEYCODE_DPAD_UP && code != AndroidKeyEvent.KEYCODE_DPAD_DOWN -> false
+                                    // Holding ▲/▼: one row at a steady pace the list keeps up with (no pile of
+                                    // queued moves that carries on after you let go)
+                                    e.nativeKeyEvent.repeatCount > 0 &&
+                                        android.os.SystemClock.uptimeMillis() - lastRowStep[0] < HELD_ROW_STEP_MS -> true
+                                    else -> { lastRowStep[0] = android.os.SystemClock.uptimeMillis(); false }
+                                }
                             },
                         contentPadding = PaddingValues(top = 6.dp, bottom = 300.dp),
                     ) {
@@ -399,7 +408,8 @@ fun HomeSection(
                                 if (it.hasFocus) {
                                     focusedRow = i
                                     collapsed = true
-                                    scope.launch { runCatching { listState.animateScrollToItem(i) } }
+                                    // glides for a press; while ▲/▼ is held the list goes straight to the row
+                                    scope.launch { runCatching { listState.followFocus(i) } }
                                 }
                             }) {
                                 // rows still follow focus horizontally
@@ -413,6 +423,9 @@ fun HomeSection(
         }
     }
 }
+
+/** Holding ▲/▼ on Home moves one row this often (ms): quick, and the rows keep up on a Fire TV stick. */
+private const val HELD_ROW_STEP_MS = 110L
 
 private object NoVerticalNudge : androidx.compose.foundation.gestures.BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
@@ -644,10 +657,15 @@ fun ContinueRow(
     onClick: (ProgressEntry) -> Unit,
 ) {
     val mem = rememberFocusMemory("row:home|continue")
+    val rowState = rememberLazyListState()
+    val at = remember { IntArray(1) { -1 } }
     Column(Modifier.fillMaxWidth().padding(bottom = Ui.RowSpace)) {
         RowTitle(t("Continue watching"))
         LazyRow(
-            modifier = Modifier.enterRemembered(mem) { items.firstOrNull()?.videoId },
+            state = rowState,
+            // ▶ on the last card goes round to the first
+            modifier = Modifier.wrapAround(rowState, mem, at, { items.size }) { items.firstOrNull()?.videoId }
+                .enterRemembered(mem) { items.firstOrNull()?.videoId },
             contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
         ) {
@@ -667,7 +685,7 @@ fun ContinueRow(
                 WideCard(
                     e.title, sub, still ?: e.image, if (e.upNext) 0f else e.fraction,
                     fallbackImages = listOf(e.image),
-                    modifier = Modifier.memorized(mem, e.videoId),
+                    modifier = Modifier.memorized(mem, e.videoId).rowPlace(at, i),
                     badge = badge ?: if (e.upNext) t("UP NEXT") else null,
                     playable = true,
                     focusKey = "home|continue/${e.videoId}",

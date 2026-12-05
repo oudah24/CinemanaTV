@@ -20,6 +20,8 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cinematv.app.CinemaApp
@@ -185,11 +187,16 @@ object KeyLog {
         private set
     @Volatile var at = 0L
         private set
-    fun record(code: Int) { lastCode = code; at = System.currentTimeMillis() }
+    /** The last key came from holding it down (the remote repeating it), not a fresh press. */
+    @Volatile var repeating = false
+        private set
+    fun record(code: Int, repeatCount: Int = 0) { lastCode = code; repeating = repeatCount > 0; at = System.currentTimeMillis() }
     fun recent(code: Int, withinMs: Long = 700): Boolean = lastCode == code && System.currentTimeMillis() - at < withinMs
     /** The highlight is moving because an arrow was just pressed (not because the app asked for it). */
     fun navigating(withinMs: Long = 250): Boolean =
         lastCode in ARROWS && System.currentTimeMillis() - at < withinMs
+    /** An arrow is being held down: the highlight is racing along (lists jump instead of gliding). */
+    fun holding(withinMs: Long = 250): Boolean = repeating && navigating(withinMs)
     private val ARROWS = setOf(
         android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
         android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN,
@@ -221,7 +228,60 @@ class FocusMemory(
         val r = last?.let { live[it] } ?: return false
         return runCatching { r.requestFocus() }.isSuccess
     }
+
+    /** Highlights the item [key] if it is on screen. */
+    fun request(key: Any?): Boolean {
+        val r = key?.let { live[it] } ?: return false
+        return runCatching { r.requestFocus() }.isSuccess
+    }
 }
+
+/**
+ * Brings item [index] of a list to its top when the highlight moves into it: a smooth glide for a
+ * single press, straight there while an arrow is held. (A new glide started for every repeated press
+ * never got going before the next one cancelled it, so the list stood still while the highlight raced
+ * on below the screen and only the title at the top changed.)
+ */
+suspend fun androidx.compose.foundation.lazy.LazyListState.followFocus(index: Int) {
+    if (KeyLog.holding()) scrollToItem(index) else animateScrollToItem(index)
+}
+
+/**
+ * A row of cards that goes round: ▶ on its last card brings the highlight back to its first card
+ * (◀ in Arabic). Only a fresh press: holding ▶ along the row still stops at the end, so a fast run
+ * never loops round. The row reports the highlighted card's place in [at] and its size in [count];
+ * [first] is the first card's key in [mem].
+ */
+@Composable
+fun Modifier.wrapAround(
+    state: androidx.compose.foundation.lazy.LazyListState,
+    mem: FocusMemory,
+    at: IntArray,
+    count: () -> Int,
+    first: () -> Any?,
+): Modifier {
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val endKey = if (rtl) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+    val scope = rememberCoroutineScope()
+    return this.onPreviewKeyEvent { e ->
+        val n = count()
+        if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown || e.nativeKeyEvent.keyCode != endKey ||
+            e.nativeKeyEvent.repeatCount > 0 || n < 2 || at[0] != n - 1
+        ) return@onPreviewKeyEvent false
+        scope.launch {
+            runCatching { state.scrollToItem(0) }
+            // the first card is on screen now (or on the next frame at the latest)
+            repeat(4) {
+                if (mem.request(first())) return@launch
+                androidx.compose.runtime.withFrameNanos { }
+            }
+        }
+        true
+    }
+}
+
+/** Keeps [at] (a row's highlighted-card place, see [wrapAround]) up to date for item [index]. */
+fun Modifier.rowPlace(at: IntArray, index: Int): Modifier = this.onFocusChanged { if (it.hasFocus) at[0] = index }
 
 object FocusMemories {
     private val all = HashMap<String, FocusMemory>()
