@@ -156,7 +156,8 @@ fun DetailsScreen(
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = Ui.Edge).onFocusChanged {
+                        // ▶ on the last button stays (never drops into a row below)
+                        modifier = Modifier.padding(horizontal = Ui.Edge).endStop().onFocusChanged {
                             if (it.hasFocus) { lower = false; scope.launch { runCatching { lowerState.scrollToItem(0) } } }
                         },
                     ) {
@@ -170,6 +171,13 @@ fun DetailsScreen(
                         }
                         TvButton(t("Favourite"), if (d.favorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder) {
                             vm.toggle(UserListKind.FAVORITES)
+                        }
+                        // a series (signed in): subscribe to its new episodes, as in the official app
+                        d.subscribed?.let { on ->
+                            TvButton(
+                                if (on) t("Subscribed") else t("Subscribe"),
+                                if (on) Icons.Default.NotificationsActive else Icons.Default.NotificationsNone,
+                            ) { vm.toggleSubscription() }
                         }
                         if (ready && targetProgress?.isInProgress == true) {
                             Box(Modifier.width(160.dp)) { ProgressStrip(targetProgress.fraction) }

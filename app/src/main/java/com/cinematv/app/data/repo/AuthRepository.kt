@@ -25,7 +25,7 @@ class AuthRepository(private val stores: Stores) {
             "openid offline_access",
             "openid",
         )
-        var lastError = "Login failed"
+        var lastError = com.cinematv.app.ui.t("Login failed")
         for (client in Endpoints.PASSWORD_CLIENTS) {
             for (scope in scopes) {
                 val resp = network.account.passwordToken(client.basic, username.trim(), password, scope)
@@ -41,13 +41,12 @@ class AuthRepository(private val stores: Stores) {
                 val desc = parsed?.errorDescription?.takeIf { it.isNotBlank() }
                 if (code == "invalid_grant") {
                     throw IllegalStateException(
-                        "Wrong email/username or password." +
-                            (desc?.let { " ($it)" } ?: "") +
-                            "\nIf you created your account with Google it has no password yet: use \"Phone / Google\", " +
-                            "or set one with \"Forgot password\" on account.shabakaty.cc."
+                        com.cinematv.app.ui.t("Wrong email/username or password.") +
+                            (desc?.let { " ($it)" } ?: "") + "\n" +
+                            com.cinematv.app.ui.t("An account made with Google has no password yet: set one with “Forgot password” on account.shabakaty.cc.")
                     )
                 }
-                lastError = "Login failed (HTTP ${resp.code()}${if (code.isNotBlank()) ": $code" else ""})" +
+                lastError = com.cinematv.app.ui.t("Login failed") + " (HTTP ${resp.code()}${if (code.isNotBlank()) ": $code" else ""})" +
                     (desc?.let { " – $it" } ?: raw.take(120).takeIf { code.isBlank() && it.isNotBlank() }?.let { " – $it" } ?: "")
                 if (code == "invalid_client" || code == "unauthorized_client") break  // next client
             }

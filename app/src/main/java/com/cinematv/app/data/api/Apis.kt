@@ -42,6 +42,14 @@ interface CinemanaApi {
     @GET("getCollection/collectionID/{id}/level/{level}")
     suspend fun collection(@Path("id") id: String, @Path("level") level: String): List<CollectionItem>
 
+    /** Home's "Recently added" in the official app. */
+    @GET("newlyVideosItems/level/{level}/offset/12/")
+    suspend fun recentlyAdded(@Path("level") level: String): List<Video>
+
+    /** Home's "Franchises" in the official app: every collection, each with its titles. */
+    @GET("collectionsId/level/{level}")
+    suspend fun collections(@Path("level") level: String): List<CollectionItem>
+
     @GET("categories")
     suspend fun categories(): List<Category>
 
@@ -77,6 +85,26 @@ interface CinemanaApi {
         @Field("user_id") userId: String,
         @Field("kind") kind: String,
     ): UserList
+
+    /**
+     * The episodes of one show this account has watched (ids), as the official app marks them on the
+     * show page ("highlightEpisode"): exact, whatever copy was played and however old the history is.
+     */
+    @FormUrlEncoded
+    @POST("highlightEpisode/")
+    suspend fun watchedEpisodes(@Field("videoID") rootId: String): List<String>
+
+    /** Series this account subscribed to (the official app announces their new episodes). */
+    @POST("get_subscriptions")
+    suspend fun subscriptions(): List<Video>
+
+    @FormUrlEncoded
+    @POST("add_subscriptions/")
+    suspend fun subscribe(@Field("user_id") userId: String, @Field("video_id") videoId: String): ResponseBody
+
+    @FormUrlEncoded
+    @POST("remove_subscriptions/")
+    suspend fun unsubscribe(@Field("user_id") userId: String, @Field("video_id") videoId: String): ResponseBody
 
     @FormUrlEncoded
     @POST("addToHistory/")

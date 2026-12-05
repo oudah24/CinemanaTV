@@ -154,6 +154,8 @@ fun VideoGrid(
                 .onFocusChanged { if (it.hasFocus) { focusedId = v.id; focusedIndex = i } }
             if (i == 0) { m = m.focusRequester(top); if (firstFocus != null) m = m.focusRequester(firstFocus) }
             if (i == refocusIndex) m = m.focusRequester(refocus)
+            // ▶ on the very last card stays (else it climbs to a card of the line above)
+            if (i == items.lastIndex) m = m.focusProperties { end = FocusRequester.Cancel }
             PosterCard(
                 v, ar, modifier = m, width = null,
                 progress = progressOf(v.id), showEpisode = showEpisode, episodePrefix = episodePrefix,
@@ -440,7 +442,11 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
             Modifier.weight(1f).fillMaxHeight().onFocusChanged { resultsFocused = it.hasFocus }
                 .focusProperties {
                     exit = { dir ->
-                        if (dir == (if (rtl) FocusDirection.Right else FocusDirection.Left)) kbMemory.target("L0:0") else FocusRequester.Default
+                        when (dir) {
+                            (if (rtl) FocusDirection.Right else FocusDirection.Left) -> kbMemory.target("L0:0")
+                            FocusDirection.Up, FocusDirection.Down -> FocusRequester.Cancel
+                            else -> FocusRequester.Default
+                        }
                     }
                 }
                 .focusGroup()
@@ -480,9 +486,10 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                             horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
                             verticalArrangement = Arrangement.spacedBy(Ui.RowGap),
                         ) {
-                            items(shown, key = { v -> v.id }) { v ->
+                            itemsIndexed(shown, key = { _, v -> v.id }) { i, v ->
                                 PosterCard(
                                     v, ar, width = null, progress = prog(v.id),
+                                    modifier = if (i == shown.lastIndex) Modifier.focusProperties { end = FocusRequester.Cancel } else Modifier,
                                     focusKey = "search|grid/${v.id}", onClick = { open(v.id) },
                                 )
                             }

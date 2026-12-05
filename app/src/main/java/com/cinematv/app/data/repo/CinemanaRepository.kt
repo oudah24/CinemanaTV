@@ -10,7 +10,31 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** id = the list id the official app uses for "See all" (first item's list_id, falling back to groupsID). */
-data class Row(val id: String, val title: String, val items: List<Video>, val pageable: Boolean = false, val wide: Boolean = false)
+/**
+ * One Home row. [builtin]: the title is the app's own (translated), not Cinemana's. [collections]: a
+ * row of collections (franchises) instead of titles.
+ */
+data class Row(
+    val id: String, val title: String, val items: List<Video>, val pageable: Boolean = false, val wide: Boolean = false,
+    val builtin: Boolean = false, val collections: List<com.cinematv.app.data.model.CollectionItem>? = null,
+)
+
+/** Keys of Home's own rows from Cinemana (also their titles, translated on screen). */
+const val HOME_NEW = "Recently added"
+const val HOME_COLLECTIONS = "Collections"
+/** "See all" id of a collection (opens its titles). */
+const val COLLECTION_PREFIX = "collection:"
+
+/** A thread-safe map that keeps only the [max] most recently used entries. */
+class BoundedCache<K, V>(private val max: Int) {
+    private val map = object : LinkedHashMap<K, V>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?) = size > max
+    }
+    @Synchronized operator fun get(key: K): V? = map[key]
+    @Synchronized operator fun set(key: K, value: V) { map[key] = value }
+    /** A copy of the values (safe to walk while others add). */
+    val values: List<V> @Synchronized get() = map.values.toList()
+}
 
 /** One card in History / Recently watched. `video` is the newest watched item of that show (or the movie). */
 data class WatchedItem(val video: Video, val showId: String, val watchedAt: Long)
@@ -25,7 +49,8 @@ class CinemanaRepository(
     private val api get() = net.cinemana
     private suspend fun level() = stores.currentSettings().parentalLevel
 
-    private val infoCache = java.util.concurrent.ConcurrentHashMap<String, Video>()
+    // Kept in memory while the app runs (a TV app can stay open for days): the most recently used only.
+    private val infoCache = BoundedCache<String, Video>(400)
     /** Episode names and stills from TVmaze (see [EpisodeTitles]). */
     val episodeInfo by lazy { EpisodeTitles(net.mediaHttp, cacheDir) }
     /** Sharp background pictures for movies and shows (TMDB + TVmaze, see [Backdrops]). */
@@ -48,9 +73,9 @@ class CinemanaRepository(
         return found.images[videoId]
     }
     /** Episodes per show, with when they were loaded (refreshed after a while so new episodes show up). */
-    private val episodesCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Video>>>()
+    private val episodesCache = BoundedCache<String, Pair<Long, List<Video>>>(40)
     private val episodesMaxAge = 20 * 60_000L
-    private val similarCache = java.util.concurrent.ConcurrentHashMap<String, List<Video>>()
+    private val similarCache = BoundedCache<String, List<Video>>(80)
     /** Items shown in each home row, so "See all" is never empty even if the server returns nothing. */
     private val rowItems = java.util.concurrent.ConcurrentHashMap<String, List<Video>>()
 
@@ -59,18 +84,35 @@ class CinemanaRepository(
         val s = stores.currentSettings()
         val banner = async { runCatching { api.banner(s.parentalLevel) }.getOrDefault(emptyList()) }
         val groups = async { runCatching { api.homeGroups(s.contentLang, s.parentalLevel).groups }.getOrNull().orEmpty() }
+        val recent = async { runCatching { api.recentlyAdded(s.parentalLevel) }.getOrDefault(emptyList()) }
+        val collections = async { runCatching { api.collections(s.parentalLevel) }.getOrDefault(emptyList()) }
         val rows = mutableListOf<Row>()
         banner.await().takeIf { it.isNotEmpty() }?.let { rows += Row("banner", "Featured", it, wide = true) }
+        val groupRows = mutableListOf<Row>()
         groups.await().forEach { g ->
             val items = g.content.orEmpty().filter { !it.nb.isNullOrBlank() }
             val listId = items.firstNotNullOfOrNull { it.listId?.takeIf { l -> l.isNotBlank() && l != "0" } } ?: g.groupsID.orEmpty()
             // every row gets "See all"; the page falls back to the row's own items if the server has nothing more
             if (items.isNotEmpty()) {
-                rows += Row(listId, g.title.orEmpty(), items, pageable = listId.isNotBlank())
+                groupRows += Row(listId, g.title.orEmpty(), items, pageable = listId.isNotBlank())
                 rowItems[listId] = items
             }
         }
-        if (rows.isEmpty()) throw IllegalStateException("Couldn't load Cinemana. Check your connection (the service is only reachable from some networks).")
+        // As in the official app: "Recently added" after the first two rows, the collections after five.
+        val recentItems = recent.await().filter { !it.nb.isNullOrBlank() }.distinctBy { it.id }
+        if (recentItems.isNotEmpty()) groupRows.add(minOf(2, groupRows.size), Row(HOME_NEW, HOME_NEW, recentItems, builtin = true))
+        // (a collection may come without its titles: its page then asks for them)
+        val franchises = collections.await().filter { c ->
+            !c.id.isNullOrBlank() && c.name.isNotBlank() &&
+                (!c.content.isNullOrEmpty() || !c.imgObjUrl.isNullOrBlank() || !c.imgMediumThumbObjUrl.isNullOrBlank())
+        }
+        if (franchises.isNotEmpty()) {
+            franchises.forEach { c -> rowItems[COLLECTION_PREFIX + c.id] = c.content.orEmpty().filter { !it.nb.isNullOrBlank() } }
+            val at = groupRows.indexOfFirst { it.id == HOME_NEW }.let { if (it >= 0) 5 else 4 }
+            groupRows.add(minOf(at, groupRows.size), Row(HOME_COLLECTIONS, HOME_COLLECTIONS, emptyList(), builtin = true, collections = franchises))
+        }
+        rows += groupRows
+        if (rows.isEmpty()) throw IllegalStateException(com.cinematv.app.ui.t("Couldn't load Cinemana. Check your connection (the service is only reachable from some networks)."))
         saveHomeCache(s.contentLang + "_" + s.parentalLevel, rows)
         rows
     }
@@ -93,7 +135,12 @@ class CinemanaRepository(
                 // (Gson can leave these empty despite their types: a damaged copy is skipped)
                 ?.filter { it.title != null && it.items != null }
                 ?.takeIf { it.isNotEmpty() }
-                ?.also { list -> list.forEach { r -> if (r.id.isNotBlank()) rowItems[r.id] = r.items } }
+                ?.also { list ->
+                    list.forEach { r ->
+                        if (r.id.isNotBlank()) rowItems[r.id] = r.items
+                        r.collections?.forEach { c -> rowItems[COLLECTION_PREFIX + c.id] = c.content.orEmpty() }
+                    }
+                }
         }.getOrNull()
     }
 
@@ -103,6 +150,14 @@ class CinemanaRepository(
      */
     suspend fun groupPage(listId: String, page: Int): List<Video> {
         val lvl = level()
+        // a collection (from Home's collections row): all of its titles on one page
+        if (listId.startsWith(COLLECTION_PREFIX)) {
+            if (page > 0) return emptyList()
+            val id = listId.removePrefix(COLLECTION_PREFIX)
+            val known = rowItems[listId].orEmpty()
+            val full = safe { api.collection(id, lvl).flatMap { it.content.orEmpty() } }.filter { !it.nb.isNullOrBlank() }
+            return (if (full.size >= known.size) full else known).distinctBy { it.id }
+        }
         val paged = safe { api.groupPage(listId, lvl, "12", page) }
         if (paged.isNotEmpty() || page > 0) return paged
         val collection = safe { api.collection(listId, lvl).flatMap { it.content.orEmpty() } }
@@ -345,6 +400,34 @@ class CinemanaRepository(
         return ok
     }
 
+    // ---------------- subscriptions (new-episode announcements, as in the official app) ----------------
+    /** Ids of the series this account subscribed to; null = not known yet. Changes show up everywhere. */
+    val subscribedShows = kotlinx.coroutines.flow.MutableStateFlow<Set<String>?>(null)
+    @Volatile private var subscribedAt = 0L
+
+    /** The subscribed series (asked again after 3 minutes; the last answer when Cinemana can't be asked). */
+    suspend fun subscriptions(): Set<String>? {
+        if (userId() == null) return null
+        val now = System.currentTimeMillis()
+        subscribedShows.value?.let { if (now - subscribedAt < 3 * 60_000L) return it }
+        return try {
+            api.subscriptions().mapNotNull { it.showId.takeIf { id -> id.isNotBlank() } }.toSet()
+                .also { subscribedShows.value = it; subscribedAt = now }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { subscribedShows.value }
+    }
+
+    /** Subscribes to (or leaves) a series. Shown everywhere at once, undone (false) if Cinemana refuses. */
+    suspend fun setSubscribed(showId: String, on: Boolean): Boolean {
+        val uid = userId() ?: return false
+        val before = subscribedShows.value
+        subscribedShows.value = (before.orEmpty() - showId) + (if (on) setOf(showId) else emptySet())
+        val ok = try {
+            if (on) api.subscribe(uid, showId) else api.unsubscribe(uid, showId); true
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }
+        if (!ok) subscribedShows.value = before
+        return ok
+    }
+
     /** Bumped whenever a fresh copy of the watch history arrives (History refreshes itself quietly). */
     val historyVersion = kotlinx.coroutines.flow.MutableStateFlow(0L)
     /** The server history as last loaded (null = not known yet); every "watched" mark reads this. */
@@ -400,9 +483,37 @@ class CinemanaRepository(
 
     /** Ids of this show's episodes that count as watched (see [WatchedRule]). */
     fun watchedEpisodeIds(showId: String, showTitle: String, episodes: List<Video>, progress: Map<String, ProgressEntry>, server: List<Video>? = watchedList.value): Set<String> {
-        val onServer = WatchedRule.serverMatcher(showId, showTitle, server.orEmpty())
-        return episodes.filter { WatchedRule.isWatched(progress[it.id], onServer(it)) }.map { it.id }.toSet()
+        val matcher = WatchedRule.serverMatcher(showId, showTitle, server.orEmpty())
+        val inShow = cachedWatchedInShow(showId)
+        return episodes.filter { WatchedRule.isWatched(progress[it.id], it.id in inShow || matcher(it)) }.map { it.id }.toSet()
     }
+
+    // ---------------- one show's watched episodes, straight from Cinemana ----------------
+    private val showWatched = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Set<String>>>()
+
+    /**
+     * The episodes of [showId] this account watched, as Cinemana knows them (the official app's
+     * show page asks the same). Complete even for a long history that the History list doesn't reach.
+     * Kept for 2 minutes; the last known answer when Cinemana can't be asked; empty when signed out.
+     */
+    suspend fun watchedInShow(showId: String): Set<String> {
+        if (userId() == null || showId.isBlank()) return emptySet()
+        val now = System.currentTimeMillis()
+        showWatched[showId]?.let { (at, ids) -> if (now - at < 2 * 60_000L) return ids }
+        val ids = try {
+            api.watchedEpisodes(showId).filter { it.isNotBlank() }.toSet()
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+            return showWatched[showId]?.second.orEmpty()
+        }
+        showWatched[showId] = now to ids
+        return ids
+    }
+
+    /** [watchedInShow] as last fetched (empty when not asked yet). */
+    fun cachedWatchedInShow(showId: String): Set<String> = showWatched[showId]?.second.orEmpty()
+
+    /** After this TV logs an episode as watched: the show's list is asked again next time. */
+    private fun forgetShowWatched() = showWatched.clear()
 
     fun cachedList(kind: UserListKind): List<Video>? =
         (if (kind != UserListKind.WATCHED) live(kind).value else null) ?: userId()?.let { listCache[it + ":" + kind.code]?.items }
@@ -474,7 +585,7 @@ class CinemanaRepository(
         repeat(6) {
             val ok = try { api.addToList(uid, videoId, UserListKind.WATCHED.code); true }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }
-            if (ok) { invalidate(UserListKind.WATCHED); return }
+            if (ok) { invalidate(UserListKind.WATCHED); forgetShowWatched(); return }
             kotlinx.coroutines.delay(wait); wait = (wait * 2).coerceAtMost(60_000)
         }
     }

@@ -89,13 +89,16 @@ object Prefetch {
     fun onFocus(detailsId: String?, isSeries: Boolean) {
         val id = detailsId?.takeIf { it.isNotBlank() } ?: return
         job?.cancel()
-        if (id in done) return
+        // read here (main thread) and written by the background job: always under the same lock
+        if (synchronized(done) { id in done }) return
         val app = CinemaApp.instance
         job = app.appScope.launch {
             delay(550)
             runCatching { app.repo.prefetchDetails(id, isSeries) }
-            done += id
-            if (done.size > 300) done.remove(done.first())
+            synchronized(done) {
+                done += id
+                if (done.size > 300) done.remove(done.first())
+            }
         }
     }
 
@@ -268,14 +271,48 @@ fun Modifier.pageSpot(): Modifier {
 }
 
 /**
- * Entering this group with the arrows lands on the remembered item (else [fallback], else the nearest
- * one). A focus request made by the app itself (returning to a card, a page's first item…) is never
- * redirected: it always goes exactly where it was asked to.
+ * A row of cards (or buttons). Entering it with the arrows lands on the remembered item (else
+ * [fallback], else the nearest one). A focus request made by the app itself (returning to a card, a
+ * page's first item…) is never redirected: it always goes exactly where it was asked to.
+ * ▶ on its last item stays there (it never jumps to some card of another row further right);
+ * ◀ on its first item still goes on (to the side menu). Mirrored in Arabic.
  */
-fun Modifier.enterRemembered(mem: FocusMemory, fallback: () -> Any? = { null }): Modifier =
-    this.focusProperties {
+@Composable
+fun Modifier.enterRemembered(mem: FocusMemory, fallback: () -> Any? = { null }): Modifier {
+    val end = endDirection()
+    return this.focusProperties {
         enter = { if (KeyLog.navigating()) mem.target(fallback()) else FocusRequester.Default }
+        exit = { if (it == end) FocusRequester.Cancel else FocusRequester.Default }
     }.focusGroup()
+}
+
+/** A line of buttons: ▶ past the last one stays there (mirrored in Arabic). */
+@Composable
+fun Modifier.endStop(): Modifier {
+    val end = endDirection()
+    return this.focusProperties { exit = { if (it == end) FocusRequester.Cancel else FocusRequester.Default } }.focusGroup()
+}
+
+/**
+ * A page or pane: ▲ on its top item and ▼ on its bottom one stay there (they never wander into the
+ * side menu or a neighbouring pane); ◀ ▶ behave as usual unless [start] is given (where ◀ goes then).
+ */
+fun Modifier.verticalStop(start: (() -> FocusRequester)? = null, rtl: Boolean = false): Modifier =
+    this.focusProperties {
+        exit = { dir ->
+            val toStart = if (rtl) androidx.compose.ui.focus.FocusDirection.Right else androidx.compose.ui.focus.FocusDirection.Left
+            when (dir) {
+                androidx.compose.ui.focus.FocusDirection.Up, androidx.compose.ui.focus.FocusDirection.Down -> FocusRequester.Cancel
+                toStart -> start?.invoke() ?: FocusRequester.Default
+                else -> if (start != null) FocusRequester.Cancel else FocusRequester.Default
+            }
+        }
+    }.focusGroup()
+
+@Composable
+private fun endDirection(): androidx.compose.ui.focus.FocusDirection =
+    if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl)
+        androidx.compose.ui.focus.FocusDirection.Left else androidx.compose.ui.focus.FocusDirection.Right
 
 /** A focus requester that knows whether its item is on screen (a custom move to it is only made then). */
 class SafeRequester {

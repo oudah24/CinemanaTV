@@ -115,6 +115,13 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         )
         .setSeekBackIncrementMs(10_000)
         .setSeekForwardIncrementMs(10_000)
+        // Plays along with the TV's other sounds properly: pauses while the voice assistant listens (and
+        // goes on after), lowers its volume under a notification.
+        .setAudioAttributes(
+            androidx.media3.common.AudioAttributes.Builder()
+                .setUsage(androidx.media3.common.C.USAGE_MEDIA).setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE).build(),
+            true,
+        )
         .build()
 
     private val _ui = MutableStateFlow(PlayerUi())
@@ -373,8 +380,11 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 if (it is kotlinx.coroutines.CancellationException) throw it
                 _ui.value = _ui.value.copy(
                     loading = false,
-                    error = if (it is java.io.IOException) t("Can't reach Cinemana. Check the connection and try again.")
-                        else it.message ?: t("Couldn't load this video"),
+                    error = when (it) {
+                        is java.io.IOException -> t("Can't reach Cinemana. Check the connection and try again.")
+                        is IllegalStateException -> it.message ?: t("Couldn't load this video")   // the app's own words
+                        else -> t("Couldn't load this video")
+                    },
                 )
             }
         }

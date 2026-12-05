@@ -20,6 +20,16 @@ object Strings {
         // home
         "Play" to "تشغيل", "Resume" to "استئناف", "More info" to "المزيد", "See all" to "عرض الكل",
         "Featured" to "مميز", "Continue watching" to "متابعة المشاهدة", "Recently watched" to "شوهد مؤخراً",
+        "Collections" to "المجموعات", "Collection" to "مجموعة",
+        "Login failed" to "فشل تسجيل الدخول",
+        "Couldn't load Cinemana. Check your connection (the service is only reachable from some networks)." to
+            "تعذّر تحميل سينمانا. تحقّق من الاتصال (الخدمة متاحة من بعض الشبكات فقط).",
+        "Wrong email/username or password." to "البريد/اسم المستخدم أو كلمة المرور غير صحيحة.",
+        "An account made with Google has no password yet: set one with “Forgot password” on account.shabakaty.cc." to
+            "الحساب الذي أُنشئ عبر Google ليست له كلمة مرور بعد: أنشئ واحدة عبر “نسيت كلمة المرور” في account.shabakaty.cc.",
+        "Enter your Shabakaty username and password" to "أدخل اسم المستخدم وكلمة المرور لحساب شبكتي",
+        "Subscribe" to "اشتراك", "Subscribed" to "مشترك", "Subscribed to new episodes" to "تم الاشتراك بالحلقات الجديدة",
+        "Subscription cancelled" to "تم إلغاء الاشتراك", "Couldn't change the subscription. Try again." to "تعذّر تغيير الاشتراك. حاول مجدداً.",
         "Next episode" to "الحلقة التالية", "NEXT" to "التالي", "NEW SEASON" to "موسم جديد", "NEW EPISODE" to "حلقة جديدة",
         "CONTINUE WATCHING" to "متابعة المشاهدة", "Continue" to "متابعة", "Playing now" to "يُعرض الآن",
         "Reset to default" to "استعادة الإعدادات الافتراضية", "Searching…" to "جارٍ البحث…",
@@ -77,7 +87,7 @@ object Strings {
         "Line spacing" to "تباعد الأسطر", "Position" to "الموضع", "Colour" to "اللون", "White" to "أبيض",
         "Yellow" to "أصفر", "Cyan" to "سماوي",
         // v15
-        "Loading…" to "جارٍ التحميل…", "Because you watched" to "لأنك شاهدت", "Playback" to "التشغيل",
+        "Loading…" to "جارٍ التحميل…", "Because you watched" to "لأنك شاهدت",
         "Language & content" to "اللغة والمحتوى", "About & updates" to "حول التطبيق والتحديثات",
         "Sign in to sync My List, Favourites and History with the website and phone app." to
             "سجّل الدخول لمزامنة قائمتي والمفضلة وسجل المشاهدة مع الموقع وتطبيق الهاتف.",

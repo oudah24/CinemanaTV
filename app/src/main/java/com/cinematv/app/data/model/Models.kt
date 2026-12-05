@@ -315,9 +315,16 @@ data class RecommendationsResponse(
 )
 
 /** getCollection/collectionID/{id} items */
+/** A collection (franchise: "Harry Potter", "Marvel"…) with its titles. */
 data class CollectionItem(
     @SerializedName("id") val id: String? = null,
     @SerializedName("title") val title: String? = null,
     @SerializedName("display_name") val displayName: String? = null,
     @SerializedName("content") val content: List<Video>? = null,
-)
+    @SerializedName("groupsID") val groupsID: String? = null,
+    @SerializedName("imgObjUrl") val imgObjUrl: String? = null,
+    @SerializedName("imgMediumThumbObjUrl") val imgMediumThumbObjUrl: String? = null,
+    @SerializedName("imgThumbObjUrl") val imgThumbObjUrl: String? = null,
+) {
+    val name: String get() = displayName?.takeIf { it.isNotBlank() } ?: title.orEmpty()
+}

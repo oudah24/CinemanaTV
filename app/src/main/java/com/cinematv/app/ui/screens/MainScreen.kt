@@ -106,9 +106,10 @@ fun MainScreen(
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         // [rail.page] highlights the page's top when a page has nothing of its own to highlight.
         // (Leaving the menu with ▶ or Back returns to the last item through FocusMemories.page.)
+        // ▲ / ▼ never leave the page (the side menu opens only with ◀, ▶ in Arabic).
         Box(
             Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED)
-                .focusRequester(rail.page).focusGroup()
+                .focusRequester(rail.page).verticalStop()
         ) {
             Crossfade(section, animationSpec = tween(220), label = "section") { s ->
                 CompositionLocalProvider(LocalSection provides s) {
@@ -294,13 +295,22 @@ fun HomeSection(
                 }
                 r.data.forEach { row ->
                     add(homeRow(row.title) {
-                        val seeAll: (@Composable () -> Unit)? =
-                            if (row.pageable && row.id.isNotBlank()) ({ SeeAllCard("home|seeall:${row.title}") { openGroup(row.id, row.title) } }) else null
-                        MediaRow(
-                            if (row.wide) t("Featured") else row.title, row.items, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
-                            onFocus = { heroWanted = it }, onClick = { openDetails(it.id) },
-                            trailing = seeAll, wide = row.wide, focusKeyPrefix = "home|row:${row.title}",
-                        )
+                        val collections = row.collections
+                        if (collections != null) CollectionsRow(
+                            t(row.title), collections, focusKeyPrefix = "home|row:${row.title}",
+                            // the banner shows the collection's first title (its picture and story)
+                            onFocus = { c -> c.content?.firstOrNull()?.let { heroWanted = it } },
+                        ) { c -> openGroup(com.cinematv.app.data.repo.COLLECTION_PREFIX + c.id, c.name) }
+                        else {
+                            val seeAll: (@Composable () -> Unit)? =
+                                if (row.pageable && row.id.isNotBlank()) ({ SeeAllCard("home|seeall:${row.title}") { openGroup(row.id, row.title) } }) else null
+                            MediaRow(
+                                if (row.wide) t("Featured") else if (row.builtin) t(row.title) else row.title,
+                                row.items, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
+                                onFocus = { heroWanted = it }, onClick = { openDetails(it.id) },
+                                trailing = seeAll, wide = row.wide, focusKeyPrefix = "home|row:${row.title}",
+                            )
+                        }
                     })
                 }
             } }
@@ -578,7 +588,7 @@ fun HeroPanel(
             }
         }
         Spacer(Modifier.height(16.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.fillMaxWidth().endStop(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             TvButton(playLabel, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus), primary = true) { onPlay(video) }
             TvButton(t("More info"), Icons.Outlined.Info) { onInfo(video) }
             Spacer(Modifier.weight(1f))

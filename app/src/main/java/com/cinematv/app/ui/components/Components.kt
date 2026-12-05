@@ -626,6 +626,58 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
     }
 }
 
+/**
+ * A row of collections (franchises): each card shows the collection's poster (else its first title's)
+ * with its name and how many titles it has. OK opens its titles.
+ */
+@Composable
+fun CollectionsRow(
+    title: String,
+    items: List<com.cinematv.app.data.model.CollectionItem>,
+    focusKeyPrefix: String,
+    onFocus: (com.cinematv.app.data.model.CollectionItem) -> Unit,
+    onClick: (com.cinematv.app.data.model.CollectionItem) -> Unit,
+) {
+    val unique = remember(items) { items.distinctBy { it.id } }
+    val mem = rememberFocusMemory("row:$focusKeyPrefix")
+    Column(Modifier.fillMaxWidth().padding(bottom = Ui.RowSpace)) {
+        RowTitle(title)
+        LazyRow(
+            modifier = Modifier.enterRemembered(mem) { unique.firstOrNull()?.id },
+            contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
+        ) {
+            items(unique, key = { it.id.orEmpty() }) { c ->
+                val key = "$focusKeyPrefix/${c.id}"
+                val first = c.content?.firstOrNull()
+                Column(Modifier.width(Ui.Poster).memorized(mem, c.id.orEmpty())) {
+                    Box(
+                        Modifier.fillMaxWidth().aspectRatio(2f / 3f).restoreFocus(key)
+                            .tvFocusable(
+                                focusedScale = 1.05f, ringOutside = true,
+                                onFocus = { onFocus(c) },
+                                onClick = { FocusRestore.save(key); onClick(c) },
+                            )
+                            .background(C.Surface)
+                    ) {
+                        FallbackImage(
+                            listOf(c.imgMediumThumbObjUrl, c.imgObjUrl, c.imgThumbObjUrl, first?.imgMediumThumbObjUrl, first?.imgObjUrl),
+                            c.name, Modifier.fillMaxSize(),
+                        ) { TitleArt(c.name) }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(c.name.ifBlank { " " }, style = Txt.cardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val count = c.content?.size ?: 0
+                    Text(
+                        if (count > 0) "\u2066$count\u2069 " + com.cinematv.app.ui.t("titles") else com.cinematv.app.ui.t("Collection"),
+                        style = Txt.cardMeta, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** Small round icon button (carousel arrows etc.). */
 @Composable
 fun RoundIconButton(icon: ImageVector, description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {

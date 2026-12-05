@@ -23,7 +23,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.runBlocking
 
-private val Context.prefs: DataStore<Preferences> by preferencesDataStore(name = "cinema_tv")
+// A TV unplugged in the middle of a save can leave the file damaged: it then starts over empty
+// (settings and resume points are lost) instead of the app failing to open.
+private val Context.prefs: DataStore<Preferences> by preferencesDataStore(
+    name = "cinema_tv",
+    corruptionHandler = androidx.datastore.core.handlers.ReplaceFileCorruptionHandler { androidx.datastore.preferences.core.emptyPreferences() },
+)
 
 data class Session(
     val accessToken: String,

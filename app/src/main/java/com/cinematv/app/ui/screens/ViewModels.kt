@@ -37,6 +37,8 @@ private fun Throwable.friendly(): String = when (this) {
     is java.net.SocketTimeoutException -> com.cinematv.app.ui.t("Cinemana took too long to respond. Try again.")
     is retrofit2.HttpException -> com.cinematv.app.ui.t("Cinemana isn't answering right now. Try again in a moment.") + " (\u2066${code()}\u2069)"
     is java.io.IOException -> com.cinematv.app.ui.t("Can't reach Cinemana. Check the connection and try again.")
+    // the app's own messages (wrong password, nothing loaded…) are already written for people
+    is IllegalStateException -> message?.takeIf { it.isNotBlank() } ?: com.cinematv.app.ui.t("Something went wrong")
     else -> com.cinematv.app.ui.t("Something went wrong")
 }
 
@@ -88,7 +90,9 @@ class HomeViewModel : ViewModel() {
         app.appScope.launch { runCatching { app.repo.checkNewEpisodes() } }
     }
 
-    private fun signature(rows: List<Row>) = rows.joinToString("|") { r -> r.id + ":" + r.title + ":" + r.items.joinToString(",") { it.id } }
+    private fun signature(rows: List<Row>) = rows.joinToString("|") { r ->
+        r.id + ":" + r.title + ":" + r.items.joinToString(",") { it.id } + ":" + r.collections?.joinToString(",") { it.id.orEmpty() }.orEmpty()
+    }
 
     /**
      * Downloads the first posters of every row in the background, so scrolling Home is instant: the
@@ -100,6 +104,15 @@ class HomeViewModel : ViewModel() {
             val loader = coil.Coil.imageLoader(app)
             val pics = com.cinematv.app.ui.components.PictureSettings
             rows.drop(2).forEach { r ->
+                // a collections row: each collection's own poster
+                r.collections?.take(7)?.forEach { c ->
+                    (c.imgMediumThumbObjUrl ?: c.imgObjUrl)?.let { url ->
+                        loader.enqueue(
+                            coil.request.ImageRequest.Builder(app).data(url).size(200, 300)
+                                .memoryCachePolicy(coil.request.CachePolicy.DISABLED).build()
+                        )
+                    }
+                }
                 r.items.take(7).forEach { v ->
                     val season = if (pics.seasonPosters && v.isEpisode) v.seasonNo else 0
                     val sharp = if (pics.hdPosters && !r.wide) app.repo.backdrops.cachedPoster(v, season)?.takeIf { it.isNotEmpty() } else null
@@ -326,6 +339,7 @@ data class DetailsState(
     val complete: Boolean = true,           // false while only a quick preview (from cache) is shown
     val watchedLoaded: Boolean = false,     // history is known, so "Play" can point at the right episode
     val lastHint: String? = null,           // last watched episode, passed in from History / Recently watched
+    val subscribed: Boolean? = null,        // a series: subscribed to its new episodes (null = not known / signed out)
     val extras: com.cinematv.app.data.repo.EpisodeExtras = com.cinematv.app.data.repo.EpisodeExtras(),   // TVmaze names / stills
 ) {
     fun isWatchedOnServer(ep: Video): Boolean =
@@ -345,6 +359,13 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
 
     init {
         seed(); load()
+        // the Subscribe button follows the shared list (also while a change is on its way)
+        viewModelScope.launch {
+            app.repo.subscribedShows.collect { set ->
+                val cur = (_state.value as? Load.Ok<DetailsState>)?.data ?: return@collect
+                if (set != null && cur.video.isSeries) _state.value = Load.Ok(cur.copy(subscribed = cur.video.id in set))
+            }
+        }
         // My List / Favourite buttons follow changes made anywhere (quick options, other pages).
         for (kind in listOf(UserListKind.WATCH_LATER, UserListKind.FAVORITES)) viewModelScope.launch {
             app.repo.listFlow(kind).collect { list ->
@@ -365,15 +386,14 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
         val eps = if (series) app.repo.cachedEpisodes(rootId ?: v.id) else emptyList()
         val loggedIn = app.stores.cachedSession != null
         val watched = if (loggedIn) app.repo.cachedList(UserListKind.WATCHED) else emptyList()
-        _state.value = Load.Ok(
-            withLists(
-                DetailsState(
-                    show, eps.orEmpty(), focusEpisodeId = if (isEpisode) v.id else null,
-                    complete = eps != null, lastHint = lastHint,
-                ),
-                rootId, watched, app.repo.cachedList(UserListKind.WATCH_LATER), app.repo.cachedList(UserListKind.FAVORITES),
-            )
+        val d = withLists(
+            DetailsState(
+                show, eps.orEmpty(), focusEpisodeId = if (isEpisode) v.id else null,
+                complete = eps != null, lastHint = lastHint,
+            ),
+            rootId, watched, app.repo.cachedList(UserListKind.WATCH_LATER), app.repo.cachedList(UserListKind.FAVORITES),
         )
+        _state.value = Load.Ok(d.copy(watchedIds = d.watchedIds + app.repo.cachedWatchedInShow(rootId ?: v.id)))
     }
 
     fun load() = viewModelScope.launch {
@@ -408,10 +428,19 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
                 val myList = async { runCatching { app.repo.userListCached(UserListKind.WATCH_LATER, 3) }.getOrDefault(emptyList()) }
                 val fav = async { runCatching { app.repo.userListCached(UserListKind.FAVORITES, 3) }.getOrDefault(emptyList()) }
                 val watched = async { runCatching { app.repo.watchedServer() }.getOrDefault(emptyList()) }
-                Triple(myList.await(), fav.await(), watched.await())
+                // a show: exactly which of its episodes Cinemana counts as watched
+                val inShow = async { if (series) app.repo.watchedInShow(rootId ?: show.id) else emptySet() }
+                val subs = async { if (series) runCatching { app.repo.subscriptions() }.getOrNull() else null }
+                Triple(myList.await(), fav.await(), watched.await()) to (inShow.await() to subs.await())
             }
             (_state.value as? Load.Ok<DetailsState>)?.let { cur ->
-                _state.value = Load.Ok(withLists(cur.data, rootId, lists.third, lists.first, lists.second))
+                val (l, extra) = lists
+                val (inShow, subs) = extra
+                val d = withLists(cur.data, rootId, l.third, l.first, l.second)
+                _state.value = Load.Ok(d.copy(
+                    watchedIds = d.watchedIds + inShow,
+                    subscribed = if (series && subs != null) d.video.id in subs || show.id in subs else d.subscribed,
+                ))
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -442,6 +471,17 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
         )
     }
 
+    /** Subscribe to this series' new episodes, or stop (the official app's Subscribe). */
+    fun toggleSubscription() = viewModelScope.launch {
+        val cur = (_state.value as? Load.Ok<DetailsState>)?.data ?: return@launch
+        val on = cur.subscribed != true
+        if (app.repo.setSubscribed(cur.video.id, on)) {
+            com.cinematv.app.ui.components.Toaster.show(
+                if (on) com.cinematv.app.ui.t("Subscribed to new episodes") else com.cinematv.app.ui.t("Subscription cancelled"),
+            )
+        } else com.cinematv.app.ui.components.Toaster.show(com.cinematv.app.ui.t("Couldn't change the subscription. Try again."))
+    }
+
     fun toggle(kind: UserListKind) = viewModelScope.launch {
         val cur = (_state.value as? Load.Ok<DetailsState>)?.data ?: return@launch
         val on = if (kind == UserListKind.WATCH_LATER) cur.inMyList else cur.favorite
@@ -459,7 +499,7 @@ class LoginViewModel : ViewModel() {
     val error = MutableStateFlow<String?>(null)
 
     fun login(user: String, pass: String, onDone: () -> Unit) {
-        if (user.isBlank() || pass.isBlank()) { error.value = "Enter your Shabakaty username and password"; return }
+        if (user.isBlank() || pass.isBlank()) { error.value = com.cinematv.app.ui.t("Enter your Shabakaty username and password"); return }
         viewModelScope.launch {
             busy.value = true; error.value = null
             app.auth.login(user, pass)

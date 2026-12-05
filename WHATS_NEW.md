@@ -1,9 +1,7 @@
-- Fixed: an episode you only opened could be marked as finished, with the next one shown as "up next"
-- Fixed: "Intro skipped" in the middle of an episode (it was a scene Cinemana marks as unsuitable for families)
-- New: Skip inappropriate scenes (Settings → Playback), off unless you turn it on
-- Up next appears as soon as the end credits start
-- A dropped connection no longer turns the subtitles off: playback picks up again by itself
-- Hold OK (or ☰) on an episode on the show page to mark it as watched or not watched
-- The ▶ now shows on every card you can play, the same way on Home and on the show page
-- Episode numbers, times and ratings are written the same way everywhere
-- Videos start and pictures load faster
+- Remote: ▲ on the top option in Settings stays put, ▶ at the end of a row no longer jumps to another row, and ▲ ▼ never slip into the side menu
+- New on Home: "Recently added" and "Collections", as in the official app
+- Subscribe to a series from its page: Cinemana then announces its new episodes
+- Watched episodes come straight from Cinemana, so the ✓ marks are right even for shows watched long ago on the phone
+- The video pauses while the voice assistant listens, and goes on after
+- Clearer messages when signing in fails, in Arabic too
+- Steadier on small TV sticks left on for days; a damaged settings file no longer stops the app from opening

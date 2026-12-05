@@ -45,8 +45,6 @@ import com.cinematv.app.ui.t
 import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.Ui
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -79,11 +77,11 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
 
     // Always opens with the highlight on the first category.
     LaunchedEffect(Unit) { delay(60); runCatching { requesters.getValue(cat).requestFocus() } }
-    // Back (or Up from the top option) on the right side returns to the category list; the next Back
-    // goes to the side menu (handled by the main screen).
+    // Back on the right side returns to the category list; the next Back goes to the side menu
+    // (handled by the main screen). ▲ on the top option and ▼ on the last one stay where they are.
     var paneFocused by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = paneFocused) { runCatching { requesters.getValue(cat).requestFocus() } }
-    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize().padding(top = Ui.EdgeTop)) {
             // ---------- categories ----------
@@ -107,14 +105,7 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
             Column(
                 Modifier.weight(1f).fillMaxHeight().padding(start = 32.dp, end = Ui.Edge)
                     .onFocusChanged { paneFocused = it.hasFocus }
-                    .onKeyEvent { e ->
-                        if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
-                            e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP
-                        ) {
-                            if (!focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Up)) runCatching { back.requestFocus() }
-                            true
-                        } else false
-                    },
+                    .verticalStop(start = { back }, rtl = rtl),
             ) {
                 Text(
                     t(categories.first { it.key == cat }.label), style = MaterialTheme.typography.titleLarge,
@@ -417,7 +408,7 @@ private fun HomeRowsPane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
     }
     fun save(list: List<String>) = app.update { it.copy(homeOrder = list) }
     fun label(key: String) = when (key) {
-        HOME_CONTINUE, HOME_RECENT, "Featured" -> t(key)
+        HOME_CONTINUE, HOME_RECENT, "Featured", com.cinematv.app.data.repo.HOME_NEW, com.cinematv.app.data.repo.HOME_COLLECTIONS -> t(key)
         HOME_BYW1 -> t("Because you watched") + " … (1)"
         HOME_BYW2 -> t("Because you watched") + " … (2)"
         else -> key
