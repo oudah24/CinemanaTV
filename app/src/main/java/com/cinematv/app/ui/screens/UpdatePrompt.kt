@@ -62,9 +62,10 @@ fun UpdatePrompt() {
     var error by remember { mutableStateOf<String?>(null) }
     var needsPermission by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
+    fun stop() { job?.cancel(); job = null; progress = null }
     // Back closes the dialog, or stops a download that is running.
     BackHandler {
-        if (job != null) { job?.cancel(); job = null; progress = null }
+        if (job != null) stop()
         else UpdateUi.showing = false
     }
 
@@ -103,7 +104,8 @@ fun UpdatePrompt() {
             .filter { it.isNotBlank() && !it.startsWith("#") }.take(7)
     }
     val actions = when {
-        progress != null -> emptyList()
+        // while it downloads the pop-up keeps a button, so the highlight stays in it (never on the page behind)
+        progress != null -> listOf(DialogAction(t("Stop download"), Icons.Default.Close) { stop() })
         needsPermission -> listOf(
             DialogAction(t("Open setting"), Icons.Default.Settings) { Updater.openInstallPermission(context) },
             DialogAction(t("Install"), Icons.Default.SystemUpdate) { start() },
@@ -135,7 +137,7 @@ fun UpdatePrompt() {
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     progress?.let { pr ->
-                        Text(t("Downloading…") + " ${(pr * 100).toInt()}%  ·  " + t("Back to cancel"), style = MaterialTheme.typography.bodyMedium)
+                        Text(t("Downloading…") + " \u2066${(pr * 100).toInt()}%\u2069", style = MaterialTheme.typography.bodyMedium)
                         LinearProgressIndicator(progress = { pr }, color = C.Accent, trackColor = C.SurfaceHi, modifier = Modifier.fillMaxWidth())
                     }
                     error?.let { Text(it, color = Color(0xFFFF6B6B), style = MaterialTheme.typography.bodyMedium) }

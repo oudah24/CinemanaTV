@@ -14,7 +14,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
@@ -181,7 +182,7 @@ private fun GridHeader(title: String, sub: String? = null, filters: @Composable 
     }
 }
 
-/** Grid that pages through a loader (used for Movies/Series and t("See all")). */
+/** Grid that pages through a loader (Movies / Series, a collection's titles). */
 @Composable
 fun PagedGrid(
     vm: PagedViewModel,
@@ -230,33 +231,32 @@ private fun sortPicker(selected: com.cinematv.app.data.model.SortOption, allowSe
 
 // ------------------------------------------------------------------ SEARCH
 
-/** What you've typed (display only: never highlighted, never opens the TV keyboard by itself). */
+/** What you've typed, on one plain line with a blinking cursor (display only: never highlighted). */
 @Composable
-private fun SearchDisplay(query: String, modifier: Modifier = Modifier) {
+private fun SearchText(query: String, modifier: Modifier = Modifier) {
     val blink = androidx.compose.animation.core.rememberInfiniteTransition(label = "cursor")
     val a by blink.animateFloat(1f, 0f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(600), androidx.compose.animation.core.RepeatMode.Reverse), label = "cursorA")
-    Row(
-        modifier.fillMaxWidth().height(48.dp).clip(Ui.Pill).background(C.Surface).padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Default.Search, null, tint = C.TextDim, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(10.dp))
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         if (query.isEmpty()) Text(
-            t("Search movies, series, actors…"), color = C.TextDim, style = MaterialTheme.typography.bodyLarge,
-            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+            t("Search"), color = C.TextFaint, fontSize = 22.sp, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
         )
         else Text(
-            query, color = C.Text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.titleMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
+            query, color = C.Text, fontSize = 22.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
             modifier = Modifier.weight(1f, fill = false),
         )
-        Box(Modifier.padding(start = 2.dp).width(2.dp).height(20.dp).graphicsLayer { alpha = a }.background(C.Accent))
+        Box(Modifier.padding(start = 2.dp).width(2.dp).height(24.dp).graphicsLayer { alpha = a }.background(C.Accent))
     }
 }
 
-/** A suggestion (or a recent search): what you typed in normal text, the rest in bold. OK searches it. */
+/**
+ * A suggestion above the results (the word you typed, an earlier search, or a completion): what you
+ * typed in normal text, the rest in bold. OK searches it.
+ */
 @Composable
-private fun SuggestionRow(text: String, typed: String, recent: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun SuggestionChip(text: String, typed: String, recent: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val fg = if (focused) Color.Black else C.Text
@@ -270,20 +270,37 @@ private fun SuggestionRow(text: String, typed: String, recent: Boolean, modifier
         }
     }
     Row(
-        modifier.fillMaxWidth().clip(Ui.ShapeM).background(if (focused) Color.White else Color.Transparent)
-            .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
+        modifier.clip(Ui.Pill).background(if (focused) Color.White else C.SurfaceHi)
+            .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            if (recent) Icons.Default.History else Icons.Default.Search, null,
-            tint = if (focused) Color.Black else C.TextDim, modifier = Modifier.size(18.dp),
-        )
-        Spacer(Modifier.width(10.dp))
+        if (recent) {
+            Icon(Icons.Default.History, null, tint = if (focused) Color.Black else C.TextDim, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+        }
         Text(
-            label, color = fg, style = MaterialTheme.typography.bodyLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
-            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            label, color = fg, maxLines = 1, softWrap = false,
+            style = MaterialTheme.typography.labelLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
         )
     }
+}
+
+/** One of All / Movies / Series above the results: plain words with the count; the chosen one is white. */
+@Composable
+private fun FilterTab(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    Text(
+        text, maxLines = 1, softWrap = false,
+        color = when { focused -> Color.Black; selected -> C.Text; else -> C.TextDim },
+        style = MaterialTheme.typography.titleSmall.copy(
+            fontWeight = if (selected || focused) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium,
+        ),
+        modifier = modifier.clip(Ui.Pill).background(if (focused) Color.White else Color.Transparent)
+            .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    )
 }
 
 /** Title text reduced to plain words for suggestions: lower case, no punctuation ("House M.D." → "house md"). */
@@ -352,10 +369,9 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     val firstKey = remember { FocusRequester() }
     val systemKey = remember { FocusRequester() }
     val fieldFocus = remember { FocusRequester() }
-    val tabsFocus = remember { SafeRequester() }
     // the key used last (only keys on screen; the first letter when none is known)
     val kbMemory = remember { FocusMemory() }
-    // Keyboard layout: the one used last, else the app's language.
+    // Keyboard letters: the ones used last, else the app's language.
     val arabic = when (settings.keyboardLang) { "ar" -> true; "en" -> false; else -> settings.arabicUi }
     // The TV's own keyboard (voice typing), only from the ⌨ key.
     var system by remember { mutableStateOf(false) }
@@ -372,7 +388,8 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     val open: (String) -> Unit = { id -> saveRecent(query); openDetails(id) }
     val items = results.items
     val typed = query.trim()
-    // Your own earlier searches that start the same way come first, then the completions.
+    // Suggestions, in one row: the word you typed first, then your own earlier searches that start the
+    // same way, then completions from the titles found. Nothing typed: your recent searches.
     val recentMatches = remember(settings.recentSearches, typed) {
         if (typed.isBlank()) settings.recentSearches.take(6)
         else settings.recentSearches.filter { it.startsWith(typed, ignoreCase = true) && !it.equals(typed, true) }.take(2)
@@ -381,6 +398,10 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
         if (typed.length < 2) emptyList()
         else completionsFor(typed, items).filter { c -> recentMatches.none { it.equals(c, true) } }.take(5 - recentMatches.size)
     }
+    val chips = remember(typed, recentMatches, completions) {
+        (listOfNotNull(typed.takeIf { it.isNotBlank() }?.let { it to false }) + recentMatches.map { it to true } + completions.map { it to false })
+            .distinctBy { it.first.lowercase() }
+    }
     val movies = remember(items) { items.filter { !(it.isSeries || it.isEpisode) } }
     val series = remember(items) { items.filter { it.isSeries || it.isEpisode } }
     val shown = when (tab) { "movies" -> movies; "series" -> series; else -> items }
@@ -388,7 +409,7 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     LaunchedEffect(shown) { kotlinx.coroutines.delay(400); PosterWarmer.warm(shown.take(12)) }
     val prog: (String) -> Float? = { progress[it]?.takeIf { p -> p.isInProgress }?.fraction }
     val showTabs = typed.isNotBlank() && items.isNotEmpty()
-    // Back from the results returns to the keyboard; the next Back goes Home.
+    // Back from the suggestions or results returns to the keyboard; the next Back goes Home.
     var resultsFocused by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = resultsFocused) {
         if (!kbMemory.requestLast()) runCatching { firstKey.requestFocus() }
@@ -397,57 +418,53 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     LaunchedEffect(tab, typed) { runCatching { gridState.scrollToItem(0) } }
 
     Row(Modifier.fillMaxSize().padding(start = Ui.Edge, top = Ui.EdgeTop)) {
-        // ---------- keyboard + suggestions ----------
+        // ---------- what you typed, and the keyboard ----------
         // Coming back from the results lands on the key you used last (see [kbMemory]).
-        Column(Modifier.width(320.dp).fillMaxHeight()) {
-            if (system) {
-                OutlinedTextField(
-                    value = query, onValueChange = vm::onQuery, singleLine = true,
-                    placeholder = { Text(t("Search movies, series, actors…")) },
-                    leadingIcon = { Icon(Icons.Default.Search, null) },
-                    colors = tvTextFieldColors(), shape = Ui.Pill,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(
-                        onSearch = { closeSystem() }, onNext = { closeSystem() }, onDone = { closeSystem() }, onGo = { closeSystem() },
-                    ),
-                    modifier = Modifier.fillMaxWidth().height(56.dp).focusRequester(fieldFocus)
-                        .onFocusChanged { if (!it.isFocused && system) { system = false; vm.submit() } },
+        Column(Modifier.width(KEYBOARD_WIDTH).fillMaxHeight()) {
+            Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (system) OutlinedTextField(
+                        value = query, onValueChange = vm::onQuery, singleLine = true,
+                        placeholder = { Text(t("Search")) },
+                        colors = tvTextFieldColors(), shape = Ui.ShapeM,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = { closeSystem() }, onNext = { closeSystem() }, onDone = { closeSystem() }, onGo = { closeSystem() },
+                        ),
+                        modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus)
+                            .onFocusChanged { if (!it.isFocused && system) { system = false; vm.submit() } },
+                    )
+                    else SearchText(query, Modifier.padding(horizontal = 6.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+                SearchLineKeys(
+                    arabic = arabic,
+                    onToggleLanguage = { appState.update { it.copy(keyboardLang = if (arabic) "en" else "ar") } },
+                    onSystemKeyboard = { system = true },
+                    systemKey = systemKey,
+                    memory = kbMemory,
                 )
-            } else SearchDisplay(query)
-            Spacer(Modifier.height(12.dp))
+            }
+            Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(1.dp).background(C.TextFaint.copy(alpha = 0.6f)))
+            Spacer(Modifier.height(16.dp))
             SearchKeyboard(
                 arabic = arabic,
                 onType = { k -> vm.onQuery(query + k) },
                 onBackspace = { if (query.isNotEmpty()) vm.onQuery(query.dropLast(1)) },
                 onClear = { vm.onQuery("") },
-                onToggleLanguage = { appState.update { it.copy(keyboardLang = if (arabic) "en" else "ar") } },
-                onSystemKeyboard = { system = true },
                 firstKey = firstKey,
-                systemKey = systemKey,
-                resultsOnLeft = rtl,
-                tabs = if (showTabs) tabsFocus else null,
                 memory = kbMemory,
             )
-            Spacer(Modifier.height(10.dp))
-            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                recentMatches.forEach { q ->
-                    key("r:$q") { SuggestionRow(q, typed, recent = true) { vm.onQuery(q); vm.submit() } }
-                }
-                completions.forEach { c ->
-                    key("c:$c") { SuggestionRow(c, typed, recent = false) { vm.onQuery(c); vm.submit() } }
-                }
-            }
         }
-        Spacer(Modifier.width(24.dp))
-        // ---------- results ----------
-        // ◀ (▶ in Arabic) out of the results always goes back to the keyboard, never past it to the
-        // side menu (the tabs sit higher than the keyboard, so the menu would otherwise be "nearest").
+        Spacer(Modifier.width(36.dp))
+        // ---------- suggestions and results ----------
+        // ◀ (▶ in Arabic) out of them always goes back to the keyboard, never past it to the side menu.
         Column(
             Modifier.weight(1f).fillMaxHeight().onFocusChanged { resultsFocused = it.hasFocus }
                 .focusProperties {
                     exit = { dir ->
                         when (dir) {
-                            (if (rtl) FocusDirection.Right else FocusDirection.Left) -> kbMemory.target("L0:0")
+                            (if (rtl) FocusDirection.Right else FocusDirection.Left) -> kbMemory.target("K0:0")
                             FocusDirection.Up, FocusDirection.Down -> FocusRequester.Cancel
                             else -> FocusRequester.Default
                         }
@@ -455,31 +472,44 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                 }
                 .focusGroup()
         ) {
-            if (showTabs) {
-                Row(
-                    Modifier.padding(bottom = 14.dp),
+            // one row of suggestions (always the same height, so the results never move up or down)
+            Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.CenterStart) {
+                if (chips.isNotEmpty()) Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(end = Ui.Edge),
                     horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    chips.forEach { (c, recent) ->
+                        key(c) {
+                            SuggestionChip(c, typed, recent) {
+                                if (c != typed) vm.onQuery(c)
+                                vm.submit()
+                            }
+                        }
+                    }
+                }
+            }
+            // a small heading over the results: All / Movies / Series with how many of each
+            Row(
+                Modifier.fillMaxWidth().height(44.dp).padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (showTabs) {
                     listOf("all" to t("All"), "movies" to t("Movies"), "series" to t("Series")).forEach { (k, label) ->
                         val count = when (k) { "movies" -> movies.size; "series" -> series.size; else -> items.size }
-                        // a fixed minimum width, so the tabs don't jump while the counts change
-                        Chip(
-                            "$label \u2066$count\u2069", tab == k,
-                            (if (tab == k) Modifier.safeRequester(tabsFocus) else Modifier).widthIn(min = 116.dp),
-                        ) { tab = k }
+                        FilterTab("$label \u2066$count\u2069", tab == k) { tab = k }
                     }
-                    if (results.loading) androidx.compose.material3.CircularProgressIndicator(color = C.Accent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                    if (results.loading) androidx.compose.material3.CircularProgressIndicator(color = C.Accent, strokeWidth = 2.dp, modifier = Modifier.padding(start = 6.dp).size(16.dp))
                 }
             }
             Box(Modifier.weight(1f)) {
                 when {
                     typed.isBlank() -> EmptyState(Icons.Default.Search, t("Type a title to search Cinemana"))
-                    items.isEmpty() && results.loading -> Column(Modifier.padding(end = Ui.Edge)) { SkeletonGrid() }
+                    items.isEmpty() && results.loading -> Column(Modifier.padding(end = Ui.Edge, top = 12.dp)) { SkeletonGrid() }
                     // one letter: too little to search well; the suggestions and recent searches help instead
                     items.isEmpty() && typed.length < 2 -> EmptyState(Icons.Default.Search, t("Keep typing to search"))
                     items.isEmpty() && results.error != null -> EmptyState(Icons.Default.CloudOff, results.error.orEmpty())
                     items.isEmpty() -> EmptyState(Icons.Default.SearchOff, t("No results for") + " “$typed”")
-                    // the chosen tab has nothing while the others do: say so (the tabs above show the counts)
+                    // the chosen tab has nothing while the others do: say so (the heading shows the counts)
                     shown.isEmpty() -> EmptyState(Icons.Default.SearchOff, (if (tab == "movies") t("No movies for") else t("No series for")) + " “$typed”")
                     else -> CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides GridPivot) {
                         LazyVerticalGrid(
@@ -535,7 +565,7 @@ fun BrowseSection(kind: String, title: String, appState: AppStateViewModel, open
     }
 }
 
-// ------------------------------------------------------------------ "See all" for a home row
+// ------------------------------------------------------------------ a collection's titles (Home → Collections)
 
 @Composable
 fun GroupGridScreen(groupId: String, title: String, openDetails: (String) -> Unit) {

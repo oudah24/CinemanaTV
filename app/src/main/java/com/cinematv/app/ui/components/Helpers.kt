@@ -20,8 +20,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cinematv.app.CinemaApp
@@ -192,14 +190,20 @@ object KeyLog {
         private set
     fun record(code: Int, repeatCount: Int = 0) { lastCode = code; repeating = repeatCount > 0; at = System.currentTimeMillis() }
     fun recent(code: Int, withinMs: Long = 700): Boolean = lastCode == code && System.currentTimeMillis() - at < withinMs
+    /**
+     * The app is about to move the highlight because you asked for it (Back takes a row to its first
+     * card): the move counts as your own, as if made with the arrows.
+     */
+    fun moving() = record(MOVED)
     /** The highlight is moving because an arrow was just pressed (not because the app asked for it). */
     fun navigating(withinMs: Long = 250): Boolean =
         lastCode in ARROWS && System.currentTimeMillis() - at < withinMs
     /** An arrow is being held down: the highlight is racing along (lists jump instead of gliding). */
     fun holding(withinMs: Long = 250): Boolean = repeating && navigating(withinMs)
+    private const val MOVED = -2
     private val ARROWS = setOf(
         android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
-        android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN,
+        android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN, MOVED,
     )
 }
 
@@ -245,43 +249,6 @@ class FocusMemory(
 suspend fun androidx.compose.foundation.lazy.LazyListState.followFocus(index: Int) {
     if (KeyLog.holding()) scrollToItem(index) else animateScrollToItem(index)
 }
-
-/**
- * A row of cards that goes round: ▶ on its last card brings the highlight back to its first card
- * (◀ in Arabic). Only a fresh press: holding ▶ along the row still stops at the end, so a fast run
- * never loops round. The row reports the highlighted card's place in [at] and its size in [count];
- * [first] is the first card's key in [mem].
- */
-@Composable
-fun Modifier.wrapAround(
-    state: androidx.compose.foundation.lazy.LazyListState,
-    mem: FocusMemory,
-    at: IntArray,
-    count: () -> Int,
-    first: () -> Any?,
-): Modifier {
-    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-    val endKey = if (rtl) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
-    val scope = rememberCoroutineScope()
-    return this.onPreviewKeyEvent { e ->
-        val n = count()
-        if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown || e.nativeKeyEvent.keyCode != endKey ||
-            e.nativeKeyEvent.repeatCount > 0 || n < 2 || at[0] != n - 1
-        ) return@onPreviewKeyEvent false
-        scope.launch {
-            runCatching { state.scrollToItem(0) }
-            // the first card is on screen now (or on the next frame at the latest)
-            repeat(4) {
-                if (mem.request(first())) return@launch
-                androidx.compose.runtime.withFrameNanos { }
-            }
-        }
-        true
-    }
-}
-
-/** Keeps [at] (a row's highlighted-card place, see [wrapAround]) up to date for item [index]. */
-fun Modifier.rowPlace(at: IntArray, index: Int): Modifier = this.onFocusChanged { if (it.hasFocus) at[0] = index }
 
 object FocusMemories {
     private val all = HashMap<String, FocusMemory>()
@@ -333,7 +300,8 @@ fun Modifier.pageSpot(): Modifier {
 /**
  * A row of cards (or buttons). Entering it with the arrows lands on the remembered item (else
  * [fallback], else the nearest one). A focus request made by the app itself (returning to a card, a
- * page's first item…) is never redirected: it always goes exactly where it was asked to.
+ * page's first item, a pop-up giving the highlight back…) comes as "Enter" and is never redirected:
+ * it always goes exactly where it was asked to.
  * ▶ on its last item stays there (it never jumps to some card of another row further right);
  * ◀ on its first item still goes on (to the side menu). Mirrored in Arabic.
  */
@@ -341,7 +309,7 @@ fun Modifier.pageSpot(): Modifier {
 fun Modifier.enterRemembered(mem: FocusMemory, fallback: () -> Any? = { null }): Modifier {
     val end = endDirection()
     return this.focusProperties {
-        enter = { if (KeyLog.navigating()) mem.target(fallback()) else FocusRequester.Default }
+        enter = { if (it == androidx.compose.ui.focus.FocusDirection.Enter) FocusRequester.Default else mem.target(fallback()) }
         exit = { if (it == end) FocusRequester.Cancel else FocusRequester.Default }
     }.focusGroup()
 }
@@ -355,16 +323,23 @@ fun Modifier.endStop(): Modifier {
 
 /**
  * A page or pane: ▲ on its top item and ▼ on its bottom one stay there (they never wander into the
- * side menu or a neighbouring pane); ◀ ▶ behave as usual unless [start] is given (where ◀ goes then).
+ * side menu or a neighbouring pane); ◀ ▶ behave as usual unless [start] is given (where ◀ goes then,
+ * and ▶ past the pane stays put).
+ *
+ * Only arrow presses are ever stopped here. The toolkit also asks a group's "exit" whenever the app
+ * itself moves the highlight somewhere else (a pop-up opening, a page returning to a card); those
+ * must always go through, or a pop-up could never take the highlight while it was in this pane.
  */
 fun Modifier.verticalStop(start: (() -> FocusRequester)? = null, rtl: Boolean = false): Modifier =
     this.focusProperties {
         exit = { dir ->
             val toStart = if (rtl) androidx.compose.ui.focus.FocusDirection.Right else androidx.compose.ui.focus.FocusDirection.Left
+            val toEnd = if (rtl) androidx.compose.ui.focus.FocusDirection.Left else androidx.compose.ui.focus.FocusDirection.Right
             when (dir) {
                 androidx.compose.ui.focus.FocusDirection.Up, androidx.compose.ui.focus.FocusDirection.Down -> FocusRequester.Cancel
                 toStart -> start?.invoke() ?: FocusRequester.Default
-                else -> if (start != null) FocusRequester.Cancel else FocusRequester.Default
+                toEnd -> if (start != null) FocusRequester.Cancel else FocusRequester.Default
+                else -> FocusRequester.Default          // the app moving the highlight (never stopped)
             }
         }
     }.focusGroup()

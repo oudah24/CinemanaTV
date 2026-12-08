@@ -32,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -310,12 +312,41 @@ fun BoxScope.PickerOverlay(picker: Picker?, onClose: () -> Unit) {
     }
 }
 
+/**
+ * The pop-ups on screen (newest last). The newest one holds the highlight until it closes: a key
+ * pressed while the highlight is anywhere else only brings it back to the pop-up (see MainActivity),
+ * and nothing behind it can take the highlight away (see [AppDialog]).
+ */
+object OpenDialogs {
+    class Entry(val first: FocusRequester) {
+        var focused by mutableStateOf(false)
+        /** One of its buttons was pressed: whatever that button does may move the highlight on. */
+        @Volatile var closing = false
+    }
+    private val list = java.util.concurrent.CopyOnWriteArrayList<Entry>()
+    fun open(e: Entry) { list += e }
+    fun close(e: Entry) { list -= e }
+    fun isTop(e: Entry) = list.lastOrNull() === e
+    /** True when the key was caught: a pop-up is open but doesn't have the highlight; it takes it back. */
+    fun reclaim(): Boolean {
+        val top = list.lastOrNull() ?: return false
+        if (top.focused) return false
+        runCatching { top.first.requestFocus() }
+        return true
+    }
+}
+
 /** A button inside a pop-up. */
 class DialogAction(val text: String, val icon: ImageVector? = null, val onClick: () -> Unit)
 
 /**
  * The one pop-up style (Resume / Still watching / Exit / Update): dimmed background, a card that
  * rises in, title, optional line, and full-width buttons stacked vertically.
+ *
+ * It holds the highlight until it closes: it takes it as soon as its buttons are there, takes it
+ * back if it ever loses it, the arrows can't move it out, and the page behind can't take it away
+ * (its own requests are refused while the pop-up is the newest one and none of its buttons was
+ * pressed). A key pressed while the highlight is elsewhere only brings it back here.
  */
 @Composable
 fun AppDialog(
@@ -325,12 +356,28 @@ fun AppDialog(
     body: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(80); runCatching { first.requestFocus() } }
+    val holder = remember { OpenDialogs.Entry(first) }
+    DisposableEffect(holder) { OpenDialogs.open(holder); onDispose { OpenDialogs.close(holder) } }
+    LaunchedEffect(holder) {
+        delay(60)
+        snapshotFlow { holder.focused }.collect {
+            while (!holder.focused && OpenDialogs.isTop(holder)) {
+                runCatching { first.requestFocus() }
+                delay(100)
+            }
+        }
+    }
     val shown = remember { MutableTransitionState(false).apply { targetState = true } }
     Box(Modifier.fillMaxSize().background(Ui.Scrim), contentAlignment = Alignment.Center) {
         AnimatedVisibility(shown, enter = fadeIn(tween(200)) + scaleIn(tween(240), initialScale = 0.94f)) {
             Column(
-                Modifier.width(480.dp).background(C.Surface, Ui.ShapeL).padding(horizontal = 28.dp, vertical = 28.dp),
+                Modifier.width(480.dp)
+                    .onFocusChanged { holder.focused = it.hasFocus }
+                    .focusProperties {
+                        exit = { if (OpenDialogs.isTop(holder) && !holder.closing) FocusRequester.Cancel else FocusRequester.Default }
+                    }
+                    .focusGroup()
+                    .background(C.Surface, Ui.ShapeL).padding(horizontal = 28.dp, vertical = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
@@ -350,7 +397,7 @@ fun AppDialog(
                                 if (i == actions.lastIndex) down = FocusRequester.Cancel
                             },
                             icon = a.icon, background = if (i == 0) C.SurfaceHi else Color.White.copy(alpha = 0.06f),
-                            onClick = a.onClick,
+                            onClick = { holder.closing = true; a.onClick() },
                         )
                     }
                 }

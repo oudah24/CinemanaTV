@@ -18,7 +18,7 @@ object Strings {
         "My List" to "قائمتي", "Favourites" to "المفضلة", "History" to "سجل المشاهدة", "Settings" to "الإعدادات",
         "Guest" to "زائر",
         // home
-        "Play" to "تشغيل", "Resume" to "استئناف", "More info" to "المزيد", "See all" to "عرض الكل",
+        "Play" to "تشغيل", "Resume" to "استئناف", "More info" to "المزيد",
         "Featured" to "مميز", "Continue watching" to "متابعة المشاهدة", "Recently watched" to "شوهد مؤخراً",
         "Collections" to "المجموعات", "Collection" to "مجموعة",
         "Login failed" to "فشل تسجيل الدخول",
@@ -56,7 +56,6 @@ object Strings {
         "Nothing watched yet" to "لم تشاهد شيئاً بعد", "Last watched" to "آخر مشاهدة",
         "Showing what was watched on this TV. Sign in to include the website and phone app." to
             "يظهر ما شوهد على هذا التلفاز. سجّل الدخول لإضافة الموقع وتطبيق الهاتف.",
-        "Search movies, series, actors…" to "ابحث عن أفلام، مسلسلات، ممثلين…",
         "Type a title to search Cinemana" to "اكتب اسم عمل للبحث في سينمانا", "No results for" to "لا توجد نتائج لـ",
         "Sign in" to "تسجيل الدخول", "Sign out" to "تسجيل الخروج", "Try again" to "حاول مجدداً",
         "Recently added" to "أضيف مؤخراً", "Newest" to "الأحدث", "Oldest" to "الأقدم", "Top rated" to "الأعلى تقييماً",
@@ -115,7 +114,7 @@ object Strings {
         "Show" to "عرض", "Recent searches" to "عمليات البحث الأخيرة", "Space" to "مسافة", "Delete" to "حذف",
         "Clear" to "مسح", "System keyboard" to "لوحة مفاتيح النظام", "What's new" to "ما الجديد",
         // v1.7
-        "Back to cancel" to "رجوع للإلغاء",
+        "Stop download" to "إيقاف التنزيل",
         "Couldn't check for updates. Check the connection and try again." to "تعذّر البحث عن تحديثات. تحقّق من الاتصال وحاول مجدداً.",
         "Couldn't open the installer" to "تعذّر فتح أداة التثبيت",
         "Download was interrupted, try again" to "انقطع التنزيل، حاول مجدداً",

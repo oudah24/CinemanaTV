@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -185,7 +184,7 @@ fun DetailsScreen(
                     }
 
                     // ---------- lower area: episodes, cast, more like this ----------
-                    val cast = remember(v) { v.cast.filter { !it.id.isNullOrBlank() }.take(15) }
+                    val cast = remember(v) { v.cast.filter { !it.id.isNullOrBlank() }.distinctBy { castKey(it) }.take(15) }
                     val defaultSpec = androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current
                     Spacer(Modifier.height(16.dp))
                     CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides NoNudge) {
@@ -233,58 +232,53 @@ fun DetailsScreen(
                                     }
                                 }
                                 // Entering the row lands on the card you left, else on the episode "Play" points at.
-                                LazyRow(
-                                    state = rowState,
-                                    modifier = Modifier.enterRemembered(epMem) { target.id },
-                                    contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
-                                ) {
-                                    itemsIndexed(eps, key = { _, it -> it.id }) { i, ep ->
-                                        val p = progress[ep.id]?.takeIf { !it.upNext }
-                                        // same rule everywhere: in progress → not watched; finished → watched; else history
-                                        val watched = d.isWatched(ep, progress)
-                                        val epTitle = com.cinematv.app.data.repo.episodeName(
-                                            ep.title(ar).takeIf { t -> t != v.title(ar) }, d.extras.names[ep.id], ar,
-                                        ).orEmpty()
-                                        val inProgress = p?.isInProgress == true
-                                        val picture = com.cinematv.app.data.repo.episodePicture(ep, d.extras.images[ep.id], shared)
-                                        WideCard(
-                                            art = if (picture != null) null else ({ EpisodeTile(ep.episodeNo, dimmed = watched, big = true) }),
-                                            tile = { EpisodeTile(ep.episodeNo, dimmed = watched, big = true) },
-                                            scrollTitle = true,
-                                            // with several seasons in one row, the season is part of the number ("S3 · E1")
-                                            title = (com.cinematv.app.ui.Labels.episode(ep.seasonNo, ep.episodeNo, withSeason = seasons.size > 1) + "  $epTitle").trim(),
-                                            // watched shows once: the WATCHED badge and a full bar (no third "Watched" line)
-                                            subtitle = when {
-                                                inProgress -> com.cinematv.app.ui.Labels.minutesLeft(p!!)
-                                                else -> ep.durationSeconds.takeIf { it > 0 }?.let { com.cinematv.app.ui.Labels.length(it) } ?: " "
-                                            },
-                                            image = picture,
-                                            modifier = Modifier.memorized(epMem, ep.id).onFocusChanged {
-                                                if (it.hasFocus && vm.selectedSeason.value != ep.seasonNo) vm.selectedSeason.value = ep.seasonNo
-                                            },
-                                            progress = when {
-                                                inProgress -> p!!.fraction
-                                                watched -> 1f
-                                                else -> 0f
-                                            },
-                                            focusKey = "$screen|ep/${ep.id}",
-                                            // the same signs as Continue watching: a started episode has its bar, the one
-                                            // "Play" starts next is UP NEXT, a finished one WATCHED (with the
-                                            // same check icon as "In My List")
-                                            badge = when {
-                                                watched -> t("WATCHED")
-                                                ready && ep.id == target.id && !inProgress -> t("UP NEXT")
-                                                else -> null
-                                            },
-                                            badgeIcon = if (watched) Icons.Default.Check else null,
-                                            playable = true,
-                                            // ☰ / hold OK: mark as watched or not watched
-                                            onMenu = { QuickOptions.forEpisode(ep, eps.getOrNull(i + 1), v, watched, inProgress, ar) },
-                                            // started episodes ask "Resume or start over?"
-                                            onClick = { play(ep.id, Start.ASK) },
-                                        )
-                                    }
+                                // The episodes slide into a fixed highlight like Home's rows; the row doesn't go
+                                // round, and at its end the highlight moves on over the last episodes.
+                                TvRow(eps, key = { it.id }, frame = CardFrames.Wide, memory = epMem, state = rowState, entry = { target.id }) { ep, i, _ ->
+                                    val p = progress[ep.id]?.takeIf { !it.upNext }
+                                    // same rule everywhere: in progress → not watched; finished → watched; else history
+                                    val watched = d.isWatched(ep, progress)
+                                    val epTitle = com.cinematv.app.data.repo.episodeName(
+                                        ep.title(ar).takeIf { t -> t != v.title(ar) }, d.extras.names[ep.id], ar,
+                                    ).orEmpty()
+                                    val inProgress = p?.isInProgress == true
+                                    val picture = com.cinematv.app.data.repo.episodePicture(ep, d.extras.images[ep.id], shared)
+                                    WideCard(
+                                        art = if (picture != null) null else ({ EpisodeTile(ep.episodeNo, dimmed = watched, big = true) }),
+                                        tile = { EpisodeTile(ep.episodeNo, dimmed = watched, big = true) },
+                                        scrollTitle = true,
+                                        // with several seasons in one row, the season is part of the number ("S3 · E1")
+                                        title = (com.cinematv.app.ui.Labels.episode(ep.seasonNo, ep.episodeNo, withSeason = seasons.size > 1) + "  $epTitle").trim(),
+                                        // watched shows once: the WATCHED badge and a full bar (no third "Watched" line)
+                                        subtitle = when {
+                                            inProgress -> com.cinematv.app.ui.Labels.minutesLeft(p!!)
+                                            else -> ep.durationSeconds.takeIf { it > 0 }?.let { com.cinematv.app.ui.Labels.length(it) } ?: " "
+                                        },
+                                        image = picture,
+                                        modifier = Modifier.onFocusChanged {
+                                            if (it.hasFocus && vm.selectedSeason.value != ep.seasonNo) vm.selectedSeason.value = ep.seasonNo
+                                        },
+                                        progress = when {
+                                            inProgress -> p!!.fraction
+                                            watched -> 1f
+                                            else -> 0f
+                                        },
+                                        focusKey = "$screen|ep/${ep.id}",
+                                        // the same signs as Continue watching: a started episode has its bar, the one
+                                        // "Play" starts next is UP NEXT, a finished one WATCHED (with the
+                                        // same check icon as "In My List")
+                                        badge = when {
+                                            watched -> t("WATCHED")
+                                            ready && ep.id == target.id && !inProgress -> t("UP NEXT")
+                                            else -> null
+                                        },
+                                        badgeIcon = if (watched) Icons.Default.Check else null,
+                                        playable = true,
+                                        // ☰ / hold OK: mark as watched or not watched
+                                        onMenu = { QuickOptions.forEpisode(ep, eps.getOrNull(i + 1), v, watched, inProgress, ar) },
+                                        // started episodes ask "Resume or start over?"
+                                        onClick = { play(ep.id, Start.ASK) },
+                                    )
                                 }
                                 // season tabs, one step down from the episodes
                                 if (seasons.size > 1) {
@@ -319,17 +313,8 @@ fun DetailsScreen(
                             Column(sectionModifier(idx)) {
                                 SectionLabel(t("Cast & crew"))
                                 val castMem = rememberFocusMemory("$screen|cast")
-                                LazyRow(
-                                    modifier = Modifier.enterRemembered(castMem) { cast.firstOrNull()?.let { (it.id ?: "") + it.name + it.role } },
-                                    contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
-                                ) {
-                                    itemsIndexed(cast, key = { _, it -> (it.id ?: "") + it.name + it.role }) { i, person ->
-                                        PersonCard(
-                                            person, focusKey = "$screen|cast/${person.id}",
-                                            modifier = Modifier.memorized(castMem, (person.id ?: "") + person.name + person.role),
-                                        ) { openPerson(person.id!!, person.name) }
-                                    }
+                                TvRow(cast, key = { castKey(it) }, frame = CardFrames.Person, memory = castMem) { person, _, slot ->
+                                    PersonCard(person, focusKey = "$screen|cast/$slot") { openPerson(person.id!!, person.name) }
                                 }
                             }
                             }
@@ -352,6 +337,9 @@ fun DetailsScreen(
         }
     }
 }
+
+/** A cast & crew card's key (one person can be listed twice: as actor and as director). */
+private fun castKey(p: com.cinematv.app.data.model.Person) = (p.id ?: "") + "|" + p.name + "|" + p.role
 
 private object NoNudge : androidx.compose.foundation.gestures.BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f

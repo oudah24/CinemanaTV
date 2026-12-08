@@ -11,9 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -70,6 +68,8 @@ fun Modifier.tvFocusable(
     val focused by source.collectIsFocusedAsState()
     val self = remember { FocusRequester() }
     var longFired by remember { mutableStateOf(false) }
+    // in a row with a fixed highlight the row draws the ring (it stays put while the cards slide)
+    val rowRing = LocalRowRing.current
     val scale by animateFloatAsState(
         if (focused) focusedScale else 1f,
         androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 380f),
@@ -84,7 +84,8 @@ fun Modifier.tvFocusable(
             this.shape = shape
         }
         .then(
-            if (!ringOutside) Modifier.border(if (focused) 3.dp else 0.dp, if (focused) C.Focus else Color.Transparent, shape)
+            if (rowRing) Modifier
+            else if (!ringOutside) Modifier.border(if (focused) 3.dp else 0.dp, if (focused) C.Focus else Color.Transparent, shape)
             else Modifier.drawWithContent {
                 drawContent()
                 if (focused) {
@@ -488,6 +489,11 @@ fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick
     )
 }
 
+/**
+ * A titled row of titles with a fixed highlight (see [TvRow]). [home]: a Home row (goes round, loads
+ * the rest of its category as you near the end, Back returns to its first card). [episodePrefixOf]:
+ * words before a card's episode line ("Up next: ").
+ */
 @Composable
 fun MediaRow(
     title: String,
@@ -496,11 +502,13 @@ fun MediaRow(
     progressOf: (String) -> Float? = { null },
     onFocus: (Video) -> Unit,
     onClick: (Video) -> Unit,
-    trailing: (@Composable () -> Unit)? = null,
     wide: Boolean = false,
     showEpisode: Boolean = false,
+    episodePrefixOf: (Video) -> String = { "" },
     focusKeyPrefix: String? = null,
-    wrap: Boolean = false,                    // ▶ on the last card goes round to the first (Home rows)
+    home: Boolean = false,
+    complete: Boolean = true,
+    onNearEnd: (() -> Unit)? = null,
 ) {
     // Cards fade in one after another (a quick ripple) the first time the row appears; not while an
     // arrow is held (rows racing past would only flicker).
@@ -511,48 +519,32 @@ fun MediaRow(
     LaunchedEffect(unique, wide) { if (wide) PosterWarmer.prefetch(unique.mapNotNull { it.poster }) else PosterWarmer.warm(unique) }
     // Entering the row returns to the card you left here; the first time, to its first card.
     val mem = rememberFocusMemory(focusKeyPrefix?.let { "row:$it" })
-    val rowState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val at = remember { IntArray(1) { -1 } }
-    val count = unique.size + if (trailing != null) 1 else 0
     Column(Modifier.fillMaxWidth().padding(bottom = Ui.RowSpace)) {
         RowTitle(title)
-        LazyRow(
-            state = rowState,
-            modifier = Modifier
-                .then(if (wrap) Modifier.wrapAround(rowState, mem, at, { count }) { unique.firstOrNull()?.id } else Modifier)
-                .enterRemembered(mem) { unique.firstOrNull()?.id },
-            contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
-        ) {
-            itemsIndexed(unique, key = { _, v -> v.id }) { index, v ->
-                val key = focusKeyPrefix?.let { "$it/${v.id}" }
-                val returning = key != null && FocusRestore.isTarget(key)
-                val reveal = remember { androidx.compose.animation.core.Animatable(if (firstShow.value && index < 8 && !returning) 0f else 1f) }
-                LaunchedEffect(Unit) {
-                    if (reveal.value < 1f) { kotlinx.coroutines.delay(index * 45L); reveal.animateTo(1f, androidx.compose.animation.core.tween(220)) }
-                }
-                Box(
-                    Modifier.graphicsLayer { alpha = reveal.value; translationX = (1f - reveal.value) * 24f }
-                        .memorized(mem, v.id)
-                        .rowPlace(at, index)
-                ) {
-                    if (wide) WideCard(
-                        v.title(preferArabic), v.year, v.poster, progressOf(v.id) ?: 0f, focusKey = key,
-                        fallbackImages = listOf(v.imgMediumThumbObjUrl, v.imgThumbObjUrl), moreFor = v.showId.takeIf { it.isNotBlank() },
-                        onFocus = { Prefetch.onFocus(v); onFocus(v) }, onMenu = { QuickOptions.forVideo(v, preferArabic) }, onClick = { onClick(v) },
-                    )
-                    else PosterCard(v, preferArabic, progress = progressOf(v.id), showEpisode = showEpisode, focusKey = key, onFocus = { onFocus(v) }, onClick = { onClick(v) })
-                }
+        TvRow(
+            unique, key = { it.id }, frame = if (wide) CardFrames.Wide else CardFrames.Poster, memory = mem,
+            home = home, complete = complete, onNearEnd = onNearEnd,
+        ) { v, index, slot ->
+            val key = focusKeyPrefix?.let { "$it/$slot" }
+            val returning = key != null && FocusRestore.isTarget(key)
+            val reveal = remember { androidx.compose.animation.core.Animatable(if (firstShow.value && index < 8 && !returning) 0f else 1f) }
+            LaunchedEffect(Unit) {
+                if (reveal.value < 1f) { kotlinx.coroutines.delay(index * 45L); reveal.animateTo(1f, androidx.compose.animation.core.tween(220)) }
             }
-            if (trailing != null) item(key = SEE_ALL_KEY) {
-                Box(Modifier.memorized(mem, SEE_ALL_KEY).rowPlace(at, unique.size)) { trailing() }
+            Box(Modifier.graphicsLayer { alpha = reveal.value; translationX = (1f - reveal.value) * 24f }) {
+                if (wide) WideCard(
+                    v.title(preferArabic), v.year, v.poster, progressOf(v.id) ?: 0f, focusKey = key,
+                    fallbackImages = listOf(v.imgMediumThumbObjUrl, v.imgThumbObjUrl), moreFor = v.showId.takeIf { it.isNotBlank() },
+                    onFocus = { Prefetch.onFocus(v); onFocus(v) }, onMenu = { QuickOptions.forVideo(v, preferArabic) }, onClick = { onClick(v) },
+                )
+                else PosterCard(
+                    v, preferArabic, progress = progressOf(v.id), showEpisode = showEpisode, episodePrefix = episodePrefixOf(v),
+                    focusKey = key, onFocus = { onFocus(v) }, onClick = { onClick(v) },
+                )
             }
         }
     }
 }
-
-/** The "See all" card's place in a row's memory (never a title's id). */
-private const val SEE_ALL_KEY = "~see-all~"
 
 /** Title above a row of cards: same size, margin and gap on every page. */
 @Composable
@@ -670,8 +662,11 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
                 .width(width)
                 .background(androidx.compose.ui.graphics.lerp(C.Bg, Color(0xFF050507), open))
                 .onFocusChanged { railFocus = it.hasFocus }
-                // Entering the menu lands straight on the section you're in (no other item lights up first).
-                .focusProperties { enter = { if (KeyLog.navigating()) requesters[currentSelected] ?: FocusRequester.Default else FocusRequester.Default } }
+                // Entering the menu with the arrows lands straight on the section you're in (no other item
+                // lights up first); a request made by the app itself goes exactly where it was asked to.
+                .focusProperties {
+                    enter = { if (it == androidx.compose.ui.focus.FocusDirection.Enter) FocusRequester.Default else requesters[currentSelected] ?: FocusRequester.Default }
+                }
                 .focusGroup()
                 // If the highlight is stuck on the closed menu (the page had nothing to take it back),
                 // any press other than "toward the page" opens the menu instead of moving an invisible highlight.
@@ -752,45 +747,35 @@ fun CollectionsRow(
     onFocus: (com.cinematv.app.data.model.CollectionItem) -> Unit,
     onClick: (com.cinematv.app.data.model.CollectionItem) -> Unit,
 ) {
-    val unique = remember(items) { items.distinctBy { it.id } }
+    val unique = remember(items) { items.filter { !it.id.isNullOrBlank() }.distinctBy { it.id } }
     LaunchedEffect(unique) { PosterWarmer.prefetch(unique.mapNotNull { collectionPictures(it).firstOrNull() }) }
     val mem = rememberFocusMemory("row:$focusKeyPrefix")
-    val rowState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val at = remember { IntArray(1) { -1 } }
     Column(Modifier.fillMaxWidth().padding(bottom = Ui.RowSpace)) {
         RowTitle(title)
-        LazyRow(
-            state = rowState,
-            // ▶ on the last collection goes round to the first
-            modifier = Modifier.wrapAround(rowState, mem, at, { unique.size }) { unique.firstOrNull()?.id.orEmpty() }
-                .enterRemembered(mem) { unique.firstOrNull()?.id },
-            contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
-        ) {
-            itemsIndexed(unique, key = { _, it -> it.id.orEmpty() }) { index, c ->
-                val key = "$focusKeyPrefix/${c.id}"
-                Column(Modifier.width(Ui.Poster).memorized(mem, c.id.orEmpty()).rowPlace(at, index)) {
-                    Box(
-                        Modifier.fillMaxWidth().aspectRatio(2f / 3f).restoreFocus(key)
-                            .tvFocusable(
-                                focusedScale = 1.05f, ringOutside = true,
-                                onFocus = { onFocus(c) },
-                                onClick = { FocusRestore.save(key); onClick(c) },
-                            )
-                            .background(C.Surface)
-                    ) {
-                        FallbackImage(collectionPictures(c), c.name, Modifier.fillMaxSize()) { TitleArt(c.name) }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    // the name on up to two lines, like the posters' titles
-                    CardTextBlock(lines = 3) {
-                        Text(c.name.ifBlank { " " }, style = Txt.cardTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        val count = c.content?.size ?: 0
-                        Text(
-                            if (count > 0) "\u2066$count\u2069 " + com.cinematv.app.ui.t("titles") else com.cinematv.app.ui.t("Collection"),
-                            style = Txt.cardMeta, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        // a Home row: goes round, Back returns to the first collection
+        TvRow(unique, key = { it.id.orEmpty() }, frame = CardFrames.Poster, memory = mem, home = true) { c, _, slot ->
+            val key = "$focusKeyPrefix/$slot"
+            Column(Modifier.width(Ui.Poster)) {
+                Box(
+                    Modifier.fillMaxWidth().aspectRatio(2f / 3f).restoreFocus(key)
+                        .tvFocusable(
+                            focusedScale = 1.05f, ringOutside = true,
+                            onFocus = { onFocus(c) },
+                            onClick = { FocusRestore.save(key); onClick(c) },
                         )
-                    }
+                        .background(C.Surface)
+                ) {
+                    FallbackImage(collectionPictures(c), c.name, Modifier.fillMaxSize()) { TitleArt(c.name) }
+                }
+                Spacer(Modifier.height(12.dp))
+                // the name on up to two lines, like the posters' titles
+                CardTextBlock(lines = 3) {
+                    Text(c.name.ifBlank { " " }, style = Txt.cardTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val count = c.content?.size ?: 0
+                    Text(
+                        if (count > 0) "\u2066$count\u2069 " + com.cinematv.app.ui.t("titles") else com.cinematv.app.ui.t("Collection"),
+                        style = Txt.cardMeta, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

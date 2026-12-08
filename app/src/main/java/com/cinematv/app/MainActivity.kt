@@ -75,7 +75,11 @@ class MainActivity : ComponentActivity() {
                                 if (e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
                                     if (e.type == KeyEventType.KeyUp) onBackPressedDispatcher.onBackPressed()
                                     true
-                                } else false
+                                }
+                                // a pop-up is open but the highlight is on the page behind: the key brings it
+                                // back to the pop-up instead of moving things behind it
+                                else if (e.type == KeyEventType.KeyDown && com.cinematv.app.ui.components.OpenDialogs.reclaim()) true
+                                else false
                             }
                     ) {
                         val nav = rememberNavController()

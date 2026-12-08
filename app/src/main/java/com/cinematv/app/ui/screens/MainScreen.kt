@@ -15,17 +15,14 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -34,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.foundation.focusGroup
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.focus.focusRequester
@@ -278,19 +274,24 @@ fun HomeSection(
                     }
                 })
                 if (history.isNotEmpty()) add(homeRow(HOME_RECENT) {
+                    // a show whose next episode is waiting shows that episode (its season's poster): opening it
+                    // goes on with that episode
+                    val cards = remember(history, progress) { history.map { upNextCard(it, progress) } }
+                    val upNext = remember(cards) { cards.filter { it.second }.mapTo(HashSet()) { it.first.id } }
                     MediaRow(
-                        t("Recently watched"), history.map { it.video }, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
+                        t("Recently watched"), cards.map { it.first }, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
                         onFocus = { heroWanted = it },
                         // a show opens its page already knowing the last episode watched
                         onClick = { openDetails(showWithHint(it.showId, it.id)) }, showEpisode = true,
-                        focusKeyPrefix = "home|recent", wrap = true,
+                        episodePrefixOf = { v -> if (v.id in upNext) t("Up next") + ": " else "" },
+                        focusKeyPrefix = "home|recent", home = true,
                     )
                 })
                 because.forEachIndexed { i, (show, recs) ->
                     add(homeRow(if (i == 0) HOME_BYW1 else HOME_BYW2) {
                         MediaRow(
                             t("Because you watched") + " " + show.title(ar), recs, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
-                            onFocus = { heroWanted = it }, onClick = { openDetails(it.id) }, focusKeyPrefix = "home|byw$i", wrap = true,
+                            onFocus = { heroWanted = it }, onClick = { openDetails(it.id) }, focusKeyPrefix = "home|byw$i", home = true,
                         )
                     })
                 }
@@ -302,16 +303,10 @@ fun HomeSection(
                             // the banner shows the collection's first title (its picture and story)
                             onFocus = { c -> c.content?.firstOrNull()?.let { heroWanted = it } },
                         ) { c -> openGroup(com.cinematv.app.data.repo.COLLECTION_PREFIX + c.id, c.name) }
-                        else {
-                            val seeAll: (@Composable () -> Unit)? =
-                                if (row.pageable && row.id.isNotBlank()) ({ SeeAllCard("home|seeall:${row.title}") { openGroup(row.id, row.title) } }) else null
-                            MediaRow(
-                                if (row.wide) t("Featured") else if (row.builtin) t(row.title) else row.title,
-                                row.items, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
-                                onFocus = { heroWanted = it }, onClick = { openDetails(it.id) },
-                                trailing = seeAll, wide = row.wide, focusKeyPrefix = "home|row:${row.title}", wrap = true,
-                            )
-                        }
+                        else HomeGroupRow(
+                            vm, row, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
+                            onFocus = { heroWanted = it }, onClick = { openDetails(it.id) },
+                        )
                     })
                 }
             } }
@@ -429,6 +424,50 @@ private const val HELD_ROW_STEP_MS = 110L
 
 private object NoVerticalNudge : androidx.compose.foundation.gestures.BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+}
+
+/**
+ * One of Cinemana's Home rows. It holds its whole category: the next titles load as the highlight
+ * nears the end, and the row goes round only once there are no more.
+ */
+@Composable
+private fun HomeGroupRow(
+    vm: HomeViewModel,
+    row: com.cinematv.app.data.repo.Row,
+    ar: Boolean,
+    progressOf: (String) -> Float?,
+    onFocus: (Video) -> Unit,
+    onClick: (Video) -> Unit,
+) {
+    val more by vm.more.collectAsStateWithLifecycle()
+    val extra = more[vm.moreKey(row)]
+    val items = remember(row.items, extra?.items) { if (extra == null) row.items else row.items + extra.items }
+    MediaRow(
+        if (row.wide) t("Featured") else if (row.builtin) t(row.title) else row.title,
+        items, ar, progressOf, onFocus = onFocus, onClick = onClick, wide = row.wide,
+        focusKeyPrefix = "home|row:${row.title}", home = true,
+        complete = !vm.pages(row) || extra?.complete == true,
+        onNearEnd = { vm.loadMore(row) },
+    )
+}
+
+/**
+ * A Recently watched card: when the episode watched last was finished and the next one waits (UP NEXT
+ * in Continue watching), the card shows that next episode — its season's poster and "Up next: S2 · E1"
+ * — since opening the show goes on with it. (Second: whether it does.) The card keeps the watched
+ * episode's id, so the show page still knows what was watched last.
+ */
+private fun upNextCard(w: com.cinematv.app.data.repo.WatchedItem, progress: Map<String, ProgressEntry>): Pair<Video, Boolean> {
+    val v = w.video
+    if (!v.isEpisode) return v to false
+    val next = progress.values.filter { it.seriesId == w.showId }.maxByOrNull { it.updatedAt }
+        ?.takeIf { e ->
+            e.upNext && e.videoId != v.id && (e.season > 0 || e.episode > 0) &&
+                // it follows the episode watched last (not an old one from before other episodes were watched)
+                (e.season > v.seasonNo || (e.season == v.seasonNo && e.episode > v.episodeNo)) &&
+                e.updatedAt >= w.watchedAt - 10 * 60_000L
+        } ?: return v to false
+    return v.copy(season = next.season.toString(), episodeNummer = next.episode.toString()) to true
 }
 
 /** Pairs a home row's key with its content (explicit type keeps the lambda @Composable). */
@@ -659,58 +698,33 @@ fun ContinueRow(
     onClick: (ProgressEntry) -> Unit,
 ) {
     val mem = rememberFocusMemory("row:home|continue")
-    val rowState = rememberLazyListState()
-    val at = remember { IntArray(1) { -1 } }
+    val unique = remember(items) { items.distinctBy { it.videoId } }
     Column(Modifier.fillMaxWidth().padding(bottom = Ui.RowSpace)) {
         RowTitle(t("Continue watching"))
-        LazyRow(
-            state = rowState,
-            // ▶ on the last card goes round to the first
-            modifier = Modifier.wrapAround(rowState, mem, at, { items.size }) { items.firstOrNull()?.videoId }
-                .enterRemembered(mem) { items.firstOrNull()?.videoId },
-            contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
-        ) {
-            itemsIndexed(items, key = { _, e -> e.videoId }) { i, e ->
-                val badge = badges[e.videoId]
-                val episode = com.cinematv.app.ui.Labels.episode(e.season, e.episode)
-                val sub = when {
-                    badge != null || e.upNext -> episode
-                    e.seriesId != null && e.season > 0 -> episode + "  ·  " + com.cinematv.app.ui.Labels.minutesLeft(e)
-                    else -> com.cinematv.app.ui.Labels.minutesLeft(e)
-                }
-                // the episode's own still (TVmaze) when known, else the show's picture
-                val app = CinemaApp.instance
-                val still by produceState(app.repo.cachedStill(e.videoId), e.videoId) {
-                    if (value == null && e.seriesId != null) value = runCatching { app.repo.episodeStill(e.seriesId, e.videoId) }.getOrNull()
-                }
-                WideCard(
-                    e.title, sub, still ?: e.image, if (e.upNext) 0f else e.fraction,
-                    fallbackImages = listOf(e.image),
-                    modifier = Modifier.memorized(mem, e.videoId).rowPlace(at, i),
-                    badge = badge ?: if (e.upNext) t("UP NEXT") else null,
-                    playable = true,
-                    focusKey = "home|continue/${e.videoId}",
-                    onFocus = { Prefetch.onFocus(e.seriesId ?: e.videoId, e.seriesId != null); onFocus(e) },
-                    onMenu = { QuickOptions.forContinue(e) },
-                    onClick = { onClick(e) },
-                )
+        // a Home row: goes round, Back returns to the first card
+        TvRow(unique, key = { it.videoId }, frame = CardFrames.Wide, memory = mem, home = true) { e, _, slot ->
+            val badge = badges[e.videoId]
+            val episode = com.cinematv.app.ui.Labels.episode(e.season, e.episode)
+            val sub = when {
+                badge != null || e.upNext -> episode
+                e.seriesId != null && e.season > 0 -> episode + "  ·  " + com.cinematv.app.ui.Labels.minutesLeft(e)
+                else -> com.cinematv.app.ui.Labels.minutesLeft(e)
             }
-        }
-    }
-}
-
-@Composable
-fun SeeAllCard(focusKey: String? = null, onClick: () -> Unit) {
-    Box(
-        Modifier.width(Ui.Poster).aspectRatio(2f / 3f).restoreFocus(focusKey)
-            .tvFocusable(onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() }).background(C.SurfaceHi),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Color.White, modifier = Modifier.size(36.dp))
-            Spacer(Modifier.height(8.dp))
-            Text(t("See all"), style = MaterialTheme.typography.titleMedium)
+            // the episode's own still (TVmaze) when known, else the show's picture
+            val app = CinemaApp.instance
+            val still by produceState(app.repo.cachedStill(e.videoId), e.videoId) {
+                if (value == null && e.seriesId != null) value = runCatching { app.repo.episodeStill(e.seriesId, e.videoId) }.getOrNull()
+            }
+            WideCard(
+                e.title, sub, still ?: e.image, if (e.upNext) 0f else e.fraction,
+                fallbackImages = listOf(e.image),
+                badge = badge ?: if (e.upNext) t("UP NEXT") else null,
+                playable = true,
+                focusKey = "home|continue/$slot",
+                onFocus = { Prefetch.onFocus(e.seriesId ?: e.videoId, e.seriesId != null); onFocus(e) },
+                onMenu = { QuickOptions.forContinue(e) },
+                onClick = { onClick(e) },
+            )
         }
     }
 }

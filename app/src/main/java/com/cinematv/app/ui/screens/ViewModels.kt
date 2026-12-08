@@ -108,16 +108,95 @@ class HomeViewModel : ViewModel() {
             _rows.value = if (cached != null) Load.Ok(cached) else Load.Loading
             cached?.let { prefetchImages(it) }
         }
+        if (reset) dropMore { false }
         runCatching { app.repo.home() }
             .onSuccess { fresh ->
                 val cur = (_rows.value as? Load.Ok<List<Row>>)?.data
-                if (cur == null || signature(cur) != signature(fresh)) _rows.value = Load.Ok(fresh)
+                if (cur == null || signature(cur) != signature(fresh)) {
+                    // a row keeps the titles it loaded further along only if its own titles didn't change
+                    val same = cur.orEmpty().associate { moreKey(it) to signature(listOf(it)) }
+                    dropMore { k -> fresh.any { r -> moreKey(r) == k && same[k] == signature(listOf(r)) } }
+                    _rows.value = Load.Ok(fresh)
+                }
                 prefetchImages(fresh)
             }
             .onFailure { if (_rows.value !is Load.Ok) _rows.value = Load.Err(it.friendly()) }
         refreshHistory()
         // new season / new episode alerts (cheap: at most every 6 hours per show)
         app.appScope.launch { runCatching { app.repo.checkNewEpisodes() } }
+    }
+
+    // ---------------- Home rows that load the rest of their category ----------------
+
+    /** The titles a Home row has loaded beyond its first ones, as the highlight neared its end. */
+    data class RowMore(
+        val items: List<Video> = emptyList(),
+        val nextPage: Int = 0,
+        val complete: Boolean = false,
+        val loading: Boolean = false,
+        val retryAt: Long = 0L,                 // after a failed try: not before this time
+        val fails: Int = 0,                     // failed tries in a row (after three the row stops asking)
+    )
+
+    private val _more = MutableStateFlow<Map<String, RowMore>>(emptyMap())
+    val more: StateFlow<Map<String, RowMore>> = _more
+    private var moreGeneration = 0             // results of a load started before Home was reloaded are dropped
+
+    fun moreKey(r: Row) = r.id + "|" + r.title
+
+    /** A row that can load more of its category (the others hold everything already). */
+    fun pages(r: Row) = r.pageable && r.id.isNotBlank() && r.collections == null && !r.wide
+
+    /** Forgets what rows loaded further along, except for the rows [keep] names (a load under way is dropped). */
+    private fun dropMore(keep: (String) -> Boolean) {
+        moreGeneration++
+        _more.value = _more.value.filterKeys(keep).mapValues { it.value.copy(loading = false) }
+    }
+
+    /**
+     * Loads the next titles of row [r] (Cinemana's own pages of that category, 12 at a time). A page
+     * may repeat titles the row already has: up to three pages are read until something new turns up.
+     * An empty page means the category is complete (the row then goes round). A failed try leaves it
+     * incomplete and is tried again a little later; after three failures in a row the row makes do
+     * with what it has.
+     */
+    fun loadMore(r: Row) {
+        if (!pages(r)) return
+        val key = moreKey(r)
+        val cur = _more.value[key] ?: RowMore()
+        if (cur.complete || cur.loading || System.currentTimeMillis() < cur.retryAt) return
+        _more.update { it + (key to cur.copy(loading = true)) }
+        val gen = moreGeneration
+        viewModelScope.launch {
+            val known = HashSet<String>().apply { r.items.forEach { add(it.id) }; cur.items.forEach { add(it.id) } }
+            val added = ArrayList<Video>()
+            var page = cur.nextPage
+            var complete = false
+            var failed = false
+            try {
+                var tries = 0
+                while (added.isEmpty() && !complete && tries < 3) {
+                    tries++
+                    val list = app.repo.rowPage(r.id, page)
+                    if (list.isEmpty()) complete = true
+                    else { page++; list.forEach { v -> if (known.add(v.id)) added += v } }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failed = true
+            }
+            if (gen != moreGeneration) return@launch
+            _more.update { m ->
+                val now = m[key] ?: RowMore()
+                val fails = if (failed) now.fails + 1 else 0
+                m + (key to now.copy(
+                    items = now.items + added, nextPage = page, complete = complete || fails >= 3, loading = false,
+                    retryAt = if (failed) System.currentTimeMillis() + 8_000 else 0L, fails = fails,
+                ))
+            }
+            if (added.isNotEmpty()) com.cinematv.app.ui.components.PosterWarmer.warm(added)
+        }
     }
 
     private fun signature(rows: List<Row>) = rows.joinToString("|") { r ->

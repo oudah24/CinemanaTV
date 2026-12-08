@@ -1,4 +1,6 @@
-- Titles under the posters use up to two lines, so they show in full without highlighting the card
-- Posters load faster: smaller sharp posters made for the card size, got ready in the background before you scroll to them
-- No more posters changing a few seconds after they appear
-- Background pictures no longer slow down the posters or push them out of the TV's saved copies
+- Rows on Home and on show pages: the highlight stays put and the posters slide into it
+- Home rows go round smoothly and load the rest of their category as you go (no more "See all")
+- Back inside a Home row takes you to its first poster; ◀ then opens the menu
+- A simpler search keyboard, with suggestions in one row above the results
+- Recently watched shows the next season's poster when its first episode is up next
+- Fixed: pop-ups like this one keep the highlight, so you can always use them

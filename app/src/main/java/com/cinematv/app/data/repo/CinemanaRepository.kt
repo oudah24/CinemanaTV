@@ -9,9 +9,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** id = the list id the official app uses for "See all" (first item's list_id, falling back to groupsID). */
 /**
- * One Home row. [builtin]: the title is the app's own (translated), not Cinemana's. [collections]: a
+ * One Home row. [id]: the list id the official app pages the category with (the first item's list_id,
+ * else groupsID). [builtin]: the title is the app's own (translated), not Cinemana's. [collections]: a
  * row of collections (franchises) instead of titles.
  */
 data class Row(
@@ -22,7 +22,7 @@ data class Row(
 /** Keys of Home's own rows from Cinemana (also their titles, translated on screen). */
 const val HOME_NEW = "Recently added"
 const val HOME_COLLECTIONS = "Collections"
-/** "See all" id of a collection (opens its titles). */
+/** Page id of a collection from Home's collections row (opens its titles). */
 const val COLLECTION_PREFIX = "collection:"
 
 /** A thread-safe map that keeps only the [max] most recently used entries. */
@@ -76,7 +76,7 @@ class CinemanaRepository(
     private val episodesCache = BoundedCache<String, Pair<Long, List<Video>>>(40)
     private val episodesMaxAge = 20 * 60_000L
     private val similarCache = BoundedCache<String, List<Video>>(80)
-    /** Items shown in each home row, so "See all" is never empty even if the server returns nothing. */
+    /** Items shown in each home row (a collection's page falls back on them if the server returns nothing). */
     private val rowItems = java.util.concurrent.ConcurrentHashMap<String, List<Video>>()
 
     suspend fun home(): List<Row> = coroutineScope {
@@ -92,7 +92,7 @@ class CinemanaRepository(
         groups.await().forEach { g ->
             val items = g.content.orEmpty().filter { !it.nb.isNullOrBlank() }
             val listId = items.firstNotNullOfOrNull { it.listId?.takeIf { l -> l.isNotBlank() && l != "0" } } ?: g.groupsID.orEmpty()
-            // every row gets "See all"; the page falls back to the row's own items if the server has nothing more
+            // a row with a list id loads the rest of its category as you scroll along it
             if (items.isNotEmpty()) {
                 groupRows += Row(listId, g.title.orEmpty(), items, pageable = listId.isNotBlank())
                 rowItems[listId] = items
@@ -145,8 +145,9 @@ class CinemanaRepository(
     }
 
     /**
-     * "See all" for a home row, exactly like the official app: videoListPagination with the row's
-     * list_id, pages from 0, 12 per page. Collections that don't page fall back to getCollection.
+     * The titles of a list page by page, exactly like the official app: videoListPagination with the
+     * list id, pages from 0, 12 per page; a collection (Home's collections row) all on one page. Lists
+     * that don't page fall back to getCollection, then to the titles the row showed.
      */
     suspend fun groupPage(listId: String, page: Int): List<Video> {
         val lvl = level()
@@ -163,6 +164,19 @@ class CinemanaRepository(
         val collection = safe { api.collection(listId, lvl).flatMap { it.content.orEmpty() } }
         if (collection.isNotEmpty()) return collection
         return rowItems[listId].orEmpty()
+    }
+
+    /**
+     * A Home row's titles page by page (12 a page, from 0), so the row can load the rest of its
+     * category as you scroll along it. Errors are thrown (the row tries again later, instead of
+     * taking a failed page for the end of the category).
+     */
+    suspend fun rowPage(listId: String, page: Int): List<Video> {
+        val lvl = level()
+        val paged = api.groupPage(listId, lvl, "12", page).filter { !it.nb.isNullOrBlank() }
+        if (paged.isNotEmpty() || page > 0) return paged
+        // some rows are a collection rather than a paged list: all of its titles at once
+        return safe { api.collection(listId, lvl).flatMap { it.content.orEmpty() } }.filter { !it.nb.isNullOrBlank() }
     }
 
     /** kind: "1" movies, "2" series. */
@@ -242,14 +256,20 @@ class CinemanaRepository(
         }
         val personCall = if (movies && q.length >= 3) async { safe { api.search(null, query, "movies", years, 0, lvl) } } else null
 
+        // Titles are matched without punctuation (the keyboard has none): "spider man" and "spiderman"
+        // both find "Spider-Man", "greys" finds "Grey's Anatomy".
+        val plain = com.cinematv.app.ui.components.plainForSearch(query)
+        val joined = plain.replace(" ", "")
         fun matchScore(v: Video): Int {
             val titles = listOf(v.title(false), v.title(true), v.enTitle.orEmpty(), v.arTitle.orEmpty())
-                .filter { it.isNotBlank() }.map { com.cinematv.app.ui.components.normalizeForSearch(it) }
+                .filter { it.isNotBlank() }.map { com.cinematv.app.ui.components.plainForSearch(it) }.distinct()
+            if (plain.isEmpty()) return 9
             return when {
-                titles.any { it == q } -> 0
-                titles.any { it.startsWith(q) } -> 1
-                titles.any { t -> t.split(' ', '-', ':', '.', '\'', '(').any { w -> w.startsWith(q) } } -> 2
-                !short && titles.any { it.contains(q) } -> 3
+                titles.any { it == plain } -> 0
+                titles.any { it.startsWith(plain) } -> 1
+                // from the start of any word of the title, or the title written without spaces
+                titles.any { t -> " $t".contains(" $plain") || (joined.length >= 3 && t.replace(" ", "").startsWith(joined)) } -> 2
+                !short && titles.any { it.contains(plain) } -> 3
                 else -> 9
             }
         }
