@@ -276,7 +276,7 @@ fun HomeSection(
                 if (history.isNotEmpty()) add(homeRow(HOME_RECENT) {
                     // a show whose next episode is waiting shows that episode (its season's poster): opening it
                     // goes on with that episode
-                    val cards = remember(history, progress) { history.map { upNextCard(it, progress) } }
+                    val cards = remember(history, progress, alerts) { history.map { upNextCard(it, progress, alerts) } }
                     val upNext = remember(cards) { cards.filter { it.second }.mapTo(HashSet()) { it.first.id } }
                     MediaRow(
                         t("Recently watched"), cards.map { it.first }, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
@@ -452,20 +452,26 @@ private fun HomeGroupRow(
 }
 
 /**
- * A Recently watched card: when the episode watched last was finished and the next one waits (UP NEXT
- * in Continue watching), the card shows that next episode — its season's poster and "Up next: S2 · E1"
- * — since opening the show goes on with it. (Second: whether it does.) The card keeps the watched
- * episode's id, so the show page still knows what was watched last.
+ * A Recently watched card: when Continue watching has this show's next episode waiting (UP NEXT, or a
+ * NEW EPISODE / NEW SEASON in [alerts]), the card shows that episode — its season's poster and "Up next:
+ * S2 · E1" — since opening the show goes on with it. (Second: whether it does.) The same episode as
+ * Continue watching's card: a new episode first, else the show's latest one under way or up next.
+ * The card keeps the watched episode's id, so the show page still knows what was watched last.
  */
-private fun upNextCard(w: com.cinematv.app.data.repo.WatchedItem, progress: Map<String, ProgressEntry>): Pair<Video, Boolean> {
+private fun upNextCard(
+    w: com.cinematv.app.data.repo.WatchedItem,
+    progress: Map<String, ProgressEntry>,
+    alerts: List<Pair<ProgressEntry, String>>,
+): Pair<Video, Boolean> {
     val v = w.video
     if (!v.isEpisode) return v to false
-    val next = progress.values.filter { it.seriesId == w.showId }.maxByOrNull { it.updatedAt }
+    val next = (alerts.map { it.first }.filter { it.seriesId == w.showId } +
+        progress.values.filter { it.seriesId == w.showId && (it.isInProgress || it.upNext) }.sortedByDescending { it.updatedAt })
+        .firstOrNull()
         ?.takeIf { e ->
             e.upNext && e.videoId != v.id && (e.season > 0 || e.episode > 0) &&
-                // it follows the episode watched last (not an old one from before other episodes were watched)
-                (e.season > v.seasonNo || (e.season == v.seasonNo && e.episode > v.episodeNo)) &&
-                e.updatedAt >= w.watchedAt - 10 * 60_000L
+                // it comes after the episode watched last (not an old one from before later episodes were watched)
+                (e.season > v.seasonNo || (e.season == v.seasonNo && e.episode > v.episodeNo))
         } ?: return v to false
     return v.copy(season = next.season.toString(), episodeNummer = next.episode.toString()) to true
 }

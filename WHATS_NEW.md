@@ -1,6 +1,4 @@
-- Rows on Home and on show pages: the highlight stays put and the posters slide into it
-- Home rows go round smoothly and load the rest of their category as you go (no more "See all")
-- Back inside a Home row takes you to its first poster; ◀ then opens the menu
-- A simpler search keyboard, with suggestions in one row above the results
-- Recently watched shows the next season's poster when its first episode is up next
-- Fixed: pop-ups like this one keep the highlight, so you can always use them
+- Rows: the highlighted poster sits exactly in the highlight, and the one before it is fully hidden
+- Rows that go round no longer pile up copies: Back and ◀ only go back to the real first poster
+- Recently watched shows the next season's poster when its first episode is up next (fixed)
+- Search: the TV keyboard key now opens the TV's keyboard (fixed)

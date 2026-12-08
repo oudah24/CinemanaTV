@@ -531,7 +531,8 @@ fun MediaRow(
             LaunchedEffect(Unit) {
                 if (reveal.value < 1f) { kotlinx.coroutines.delay(index * 45L); reveal.animateTo(1f, androidx.compose.animation.core.tween(220)) }
             }
-            Box(Modifier.graphicsLayer { alpha = reveal.value; translationX = (1f - reveal.value) * 24f }) {
+            // (only a fade: a card that moved while it appeared would be brought to the wrong place)
+            Box(Modifier.graphicsLayer { alpha = reveal.value }) {
                 if (wide) WideCard(
                     v.title(preferArabic), v.year, v.poster, progressOf(v.id) ?: 0f, focusKey = key,
                     fallbackImages = listOf(v.imgMediumThumbObjUrl, v.imgThumbObjUrl), moreFor = v.showId.takeIf { it.isNotBlank() },

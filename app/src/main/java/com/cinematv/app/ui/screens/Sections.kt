@@ -373,13 +373,27 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     val kbMemory = remember { FocusMemory() }
     // Keyboard letters: the ones used last, else the app's language.
     val arabic = when (settings.keyboardLang) { "ar" -> true; "en" -> false; else -> settings.arabicUi }
-    // The TV's own keyboard (voice typing), only from the ⌨ key.
+    // The TV's own keyboard (voice typing), only from the ⌨ key: a text field takes the place of the
+    // typed line, gets the highlight and opens the keyboard; leaving it puts the typed line back.
     var system by remember { mutableStateOf(false) }
+    var fieldHadFocus by remember { mutableStateOf(false) }
     // All / Movies / Series: just a view of the same results (instant, nothing reloads).
     var tab by rememberSaveable { mutableStateOf("all") }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { if (!FocusRestore.pendingFor("search")) { kotlinx.coroutines.delay(60); runCatching { firstKey.requestFocus() } } }
-    LaunchedEffect(system) { if (system) { kotlinx.coroutines.delay(60); runCatching { fieldFocus.requestFocus() } } }
+    LaunchedEffect(system) {
+        if (!system) return@LaunchedEffect
+        fieldHadFocus = false
+        // the field appears on the next frame: it takes the highlight as soon as it's there, then the keyboard opens
+        repeat(20) {
+            kotlinx.coroutines.delay(50)
+            if (runCatching { fieldFocus.requestFocus() }.isSuccess && fieldHadFocus) {
+                keyboard?.show()
+                return@LaunchedEffect
+            }
+        }
+        system = false     // (never happens: the field couldn't take the highlight)
+    }
     fun closeSystem() { keyboard?.hide(); system = false; vm.submit(); runCatching { systemKey.requestFocus() } }
     fun saveRecent(q: String) {
         val clean = q.trim()
@@ -432,7 +446,11 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                             onSearch = { closeSystem() }, onNext = { closeSystem() }, onDone = { closeSystem() }, onGo = { closeSystem() },
                         ),
                         modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus)
-                            .onFocusChanged { if (!it.isFocused && system) { system = false; vm.submit() } },
+                            // (its first report, before it ever had the highlight, isn't a "left the field")
+                            .onFocusChanged {
+                                if (it.isFocused) fieldHadFocus = true
+                                else if (fieldHadFocus && system) { system = false; vm.submit() }
+                            },
                     )
                     else SearchText(query, Modifier.padding(horizontal = 6.dp))
                 }
