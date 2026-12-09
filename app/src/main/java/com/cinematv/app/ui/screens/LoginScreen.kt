@@ -98,7 +98,7 @@ private fun PasswordForm(vm: LoginViewModel, onDone: () -> Unit) {
         keyboardActions = KeyboardActions(onDone = { vm.login(user, pass, onDone) }),
         modifier = Modifier.fillMaxWidth().focusRequester(passFocus),
     )
-    error?.let { Text(it, color = Color(0xFFFF6B6B), style = MaterialTheme.typography.bodyMedium) }
+    error?.let { Text(it, color = C.Error, style = MaterialTheme.typography.bodyMedium) }
     TvButton(if (busy) t("Signing in…") else t("Sign in"), Icons.AutoMirrored.Filled.Login, primary = true) {
         if (!busy) vm.login(user, pass, onDone)
     }

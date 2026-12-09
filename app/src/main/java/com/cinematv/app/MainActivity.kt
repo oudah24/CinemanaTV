@@ -42,6 +42,7 @@ import com.cinematv.app.ui.screens.CrashNotice
 import com.cinematv.app.ui.components.OverlayHost
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.CinemaTheme
+import com.cinematv.app.ui.theme.Motion
 
 object Routes {
     const val LOGIN = "login"
@@ -51,11 +52,15 @@ object Routes {
     fun player(id: String, start: Long = Start.RESUME) = "player/$id/$start"
     fun group(id: String, title: String) = "group/$id/${Uri.encode(title.ifBlank { " " })}"
     fun person(id: String, name: String) = "person/$id/${Uri.encode(name.ifBlank { " " })}"
-    /** A title's trailer (the values come back decoded, so they're read as they are; empty ones are left out). */
-    fun trailer(t: Trailer, title: String) = buildString {
+    /**
+     * A title's trailer, with the title's picture (shown while a YouTube trailer is paused). The values
+     * come back decoded, so they're read as they are; empty ones are left out.
+     */
+    fun trailer(t: Trailer, title: String, picture: String?) = buildString {
         append("trailer?title=").append(Uri.encode(title.ifBlank { " " }))
         t.file?.let { append("&file=").append(Uri.encode(it)) }
         if (t.youtube.isNotEmpty()) append("&yt=").append(Uri.encode(t.youtube.joinToString(",")))
+        picture?.let { append("&pic=").append(Uri.encode(it)) }
     }
 }
 
@@ -97,10 +102,11 @@ class MainActivity : ComponentActivity() {
                             nav, startDestination = if (app.auth.isLoggedIn) Routes.MAIN else Routes.LOGIN,
                             // Pages open with a gentle zoom + fade and close with a fade (one moving layer at a time:
                             // light enough for Fire TV sticks).
-                            enterTransition = { fadeIn(tween(220)) + scaleIn(tween(240), initialScale = 0.97f) },
-                            exitTransition = { fadeOut(tween(160)) },
-                            popEnterTransition = { fadeIn(tween(200)) },
-                            popExitTransition = { fadeOut(tween(180)) },
+                            // the app's own timings (Motion): a page opens with a slight zoom, Back simply fades
+                            enterTransition = { fadeIn(tween(Motion.IN_MS)) + scaleIn(tween(Motion.IN_MS), initialScale = 0.97f) },
+                            exitTransition = { fadeOut(tween(Motion.OUT_MS)) },
+                            popEnterTransition = { fadeIn(tween(Motion.IN_MS)) },
+                            popExitTransition = { fadeOut(tween(Motion.OUT_MS)) },
                         ) {
                             composable(Routes.LOGIN) {
                                 LoginScreen(onDone = {
@@ -138,16 +144,17 @@ class MainActivity : ComponentActivity() {
                                     play = { id, start -> nav.navigate(Routes.player(id, start)) },
                                     openDetails = { nav.navigate(Routes.details(it)) },
                                     openPerson = openPerson,
-                                    openTrailer = { trailer, title -> nav.navigate(Routes.trailer(trailer, title)) },
+                                    openTrailer = { trailer, title, picture -> nav.navigate(Routes.trailer(trailer, title, picture)) },
                                     back = { nav.popBackStack() },
                                 )
                             }
                             composable(
-                                "trailer?file={file}&yt={yt}&title={title}",
+                                "trailer?file={file}&yt={yt}&title={title}&pic={pic}",
                                 arguments = listOf(
                                     navArgument("file") { type = NavType.StringType; nullable = true; defaultValue = null },
                                     navArgument("yt") { type = NavType.StringType; nullable = true; defaultValue = null },
                                     navArgument("title") { type = NavType.StringType; nullable = true; defaultValue = null },
+                                    navArgument("pic") { type = NavType.StringType; nullable = true; defaultValue = null },
                                 ),
                             ) { e ->
                                 // left-to-right like the player (◀ = back in time)
@@ -156,6 +163,7 @@ class MainActivity : ComponentActivity() {
                                         file = e.arguments?.getString("file")?.takeIf { it.isNotBlank() },
                                         youtube = e.arguments?.getString("yt").orEmpty().split(',').filter { it.isNotBlank() },
                                         title = e.arguments?.getString("title").orEmpty().trim(),
+                                        picture = e.arguments?.getString("pic")?.takeIf { it.startsWith("http") },
                                         exit = { nav.popBackStack() },
                                     )
                                 }

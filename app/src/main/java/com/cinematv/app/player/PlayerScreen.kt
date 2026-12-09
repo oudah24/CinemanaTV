@@ -54,6 +54,7 @@ import androidx.media3.ui.PlayerView
 import com.cinematv.app.CinemaApp
 import com.cinematv.app.data.repo.AppSettings
 import com.cinematv.app.ui.components.*
+import com.cinematv.app.ui.theme.Motion
 import com.cinematv.app.ui.theme.Ui
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
@@ -384,7 +385,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                                 ) { returnTo = "subs"; menu = Menu.SUBTITLES }
                             if (ui.streams.size > 1)
                                 ControlButton(
-                                    Icons.Default.HighQuality, t("Quality") + " · ${ui.streams.getOrNull(ui.streamIndex)?.label.orEmpty()}",
+                                    Icons.Default.HighQuality, t("Quality") + com.cinematv.app.ui.Labels.SEP + ui.streams.getOrNull(ui.streamIndex)?.label.orEmpty(),
                                     Modifier.focusRequester(qualityFocus).trackFocus("quality"),
                                 ) { returnTo = "quality"; menu = Menu.QUALITY }
                             ControlButton(
@@ -433,8 +434,8 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
         // ---------- skip intro ----------
         AnimatedVisibility(
             showSkip,
-            enter = slideInHorizontally(tween(260)) { it } + fadeIn(tween(200)),
-            exit = slideOutHorizontally(tween(200)) { it } + fadeOut(tween(160)),
+            enter = slideInHorizontally(tween(Motion.IN_MS)) { it } + fadeIn(tween(Motion.IN_MS)),
+            exit = slideOutHorizontally(tween(Motion.OUT_MS)) { it } + fadeOut(tween(Motion.OUT_MS)),
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = Ui.Edge, bottom = if (controls) 150.dp else 48.dp),
         ) {
             TvButton(t("Skip intro"), Icons.Default.FastForward, Modifier.focusRequester(skipFocus), primary = true) { vm.skipIntro() }
@@ -443,8 +444,8 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
         // ---------- next episode ----------
         AnimatedVisibility(
             showNext,
-            enter = slideInHorizontally(tween(260)) { it } + fadeIn(tween(200)),
-            exit = slideOutHorizontally(tween(200)) { it } + fadeOut(tween(160)),
+            enter = slideInHorizontally(tween(Motion.IN_MS)) { it } + fadeIn(tween(Motion.IN_MS)),
+            exit = slideOutHorizontally(tween(Motion.OUT_MS)) { it } + fadeOut(tween(Motion.OUT_MS)),
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = Ui.Edge, bottom = if (controls) 150.dp else 48.dp),
         ) {
             val secs = (remainingMs / 1000).coerceAtLeast(0)
@@ -468,13 +469,13 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
         }
 
         // ---------- side panels (the same style as Settings; controls are hidden while one is open) ----------
-        AnimatedVisibility(menu != null, enter = fadeIn(tween(180)), exit = fadeOut(tween(150))) {
+        AnimatedVisibility(menu != null, enter = fadeIn(tween(Motion.IN_MS)), exit = fadeOut(tween(Motion.OUT_MS))) {
             Box(Modifier.fillMaxSize().background(startToEndGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))))
         }
         AnimatedVisibility(
             visible = menu != null,
-            enter = slideInHorizontally(tween(220)) { it / 2 } + fadeIn(tween(220)),
-            exit = slideOutHorizontally(tween(160)) { it / 2 } + fadeOut(tween(160)),
+            enter = slideInHorizontally(tween(Motion.IN_MS)) { it / 2 } + fadeIn(tween(Motion.IN_MS)),
+            exit = slideOutHorizontally(tween(Motion.OUT_MS)) { it / 2 } + fadeOut(tween(Motion.OUT_MS)),
             modifier = Modifier.align(Alignment.CenterEnd),
         ) {
             when (menu ?: lastMenu) {
@@ -602,6 +603,8 @@ internal fun SeekBar(
     onSeek: (Long) -> Unit,
     onClick: () -> Unit,
     onUp: () -> Unit = {},
+    /** on the timeline itself (where the highlight goes): a focus requester, a focus watcher… */
+    modifier: Modifier = Modifier,
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
@@ -615,6 +618,7 @@ internal fun SeekBar(
             Spacer(Modifier.width(12.dp))
             var m = Modifier.weight(1f).height(26.dp)
             if (focusable) m = m
+                .then(modifier)
                 .onKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                     when (e.nativeKeyEvent.keyCode) {
@@ -655,10 +659,14 @@ internal fun SeekBar(
 
 /** Round icon button; its name appears under it only while it is highlighted (takes no extra room). */
 @Composable
-private fun ControlButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, busy: Boolean = false, big: Boolean = false, onClick: () -> Unit) {
+internal fun ControlButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, busy: Boolean = false, big: Boolean = false, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    val scale by androidx.compose.animation.core.animateFloatAsState(if (focused) 1.08f else 1f, tween(140), label = "cbS")
+    // lights up and grows like every other round button in the app
+    val scale by androidx.compose.animation.core.animateFloatAsState(if (focused) Motion.GROW_ROUND else 1f, Motion.Grow, label = "cbS")
+    val bg by androidx.compose.animation.animateColorAsState(
+        if (focused) Color.White else Color.White.copy(alpha = 0.12f), tween(Motion.HIGHLIGHT_MS), label = "cbBg",
+    )
     val size = if (big) 48.dp else 40.dp
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(size + 16.dp)) {
         // Same height for every button, so all circles sit on one line; the loading ring goes
@@ -670,7 +678,7 @@ private fun ControlButton(icon: ImageVector, label: String, modifier: Modifier =
                     .size(size)
                     .graphicsLayer { scaleX = scale; scaleY = scale }
                     .clip(CircleShape)
-                    .background(if (focused) Color.White else Color.White.copy(alpha = 0.12f))
+                    .background(bg)
                     .clickable(interactionSource = source, indication = null, onClick = onClick),
                 contentAlignment = Alignment.Center,
             ) {
@@ -910,7 +918,7 @@ private fun EpisodesPanel(
                                     maxLines = if (focused) 4 else 2, overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    listOfNotNull(com.cinematv.app.ui.Labels.episode(ep.seasonNo, ep.episodeNo, withSeason = false), status).joinToString("  ·  "),
+                                    listOfNotNull(com.cinematv.app.ui.Labels.episode(ep.seasonNo, ep.episodeNo, withSeason = false), status).joinToString(com.cinematv.app.ui.Labels.SEP),
                                     color = dim, fontSize = 13.sp, maxLines = 1,
                                 )
                             } else {

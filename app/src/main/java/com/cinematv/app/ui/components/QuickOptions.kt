@@ -5,9 +5,7 @@ package com.cinematv.app.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -34,6 +32,7 @@ import com.cinematv.app.data.model.Video
 import com.cinematv.app.data.repo.ProgressEntry
 import com.cinematv.app.ui.t
 import com.cinematv.app.ui.theme.C
+import com.cinematv.app.ui.theme.Motion
 import com.cinematv.app.ui.theme.Ui
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -175,15 +174,7 @@ fun BoxScope.OverlayHost() {
         if (req != null) wasOpen = true
         else if (wasOpen) { wasOpen = false; QuickOptions.holdingOk = false; PanelFocus.restore() }
     }
-    AnimatedVisibility(req != null, enter = fadeIn(tween(160)), exit = fadeOut(tween(140))) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
-    }
-    AnimatedVisibility(
-        visible = req != null,
-        enter = slideInHorizontally(tween(220)) { it / 2 } + fadeIn(tween(220)),
-        exit = slideOutHorizontally(tween(160)) { it / 2 } + fadeOut(tween(160)),
-        modifier = Modifier.align(Alignment.CenterEnd),
-    ) {
+    PanelLayer(req != null) {
         var last by remember { mutableStateOf<QuickRequest?>(null) }
         if (req != null && req !== last) last = req
         last?.let { r ->
@@ -201,7 +192,8 @@ fun BoxScope.OverlayHost() {
                     } else false
                 },
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // the same rows and gaps as the pickers' lists
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     r.actions.forEachIndexed { i, a ->
                         OptionRow(
                             a.text,
@@ -222,8 +214,8 @@ fun BoxScope.OverlayHost() {
     LaunchedEffect(Toaster.stamp) { if (msg != null) { delay(Toaster.durationMs); Toaster.hide() } }
     AnimatedVisibility(
         visible = msg != null,
-        enter = slideInVertically(tween(220)) { it } + fadeIn(tween(220)),
-        exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(180)),
+        enter = slideInVertically(tween(Motion.IN_MS)) { it } + fadeIn(tween(Motion.IN_MS)),
+        exit = slideOutVertically(tween(Motion.OUT_MS)) { it } + fadeOut(tween(Motion.OUT_MS)),
         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp),
     ) {
         var lastMsg by remember { mutableStateOf("") }

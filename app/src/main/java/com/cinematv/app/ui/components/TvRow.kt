@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.cinematv.app.ui.theme.C
+import com.cinematv.app.ui.theme.Motion
 import com.cinematv.app.ui.theme.Ui
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
@@ -53,10 +54,10 @@ import kotlinx.coroutines.launch
 class CardFrame(val cardWidth: Dp, val width: Dp, val height: Dp, val corner: Dp, val scale: Float, val inset: Dp = 0.dp)
 
 object CardFrames {
-    val Poster = CardFrame(Ui.Poster, Ui.Poster, Ui.Poster * 1.5f, Ui.RadiusM, 1.05f)
-    val Wide = CardFrame(Ui.Wide, Ui.Wide, Ui.Wide * (9f / 16f), Ui.RadiusM, 1.05f)
+    val Poster = CardFrame(Ui.Poster, Ui.Poster, Ui.Poster * 1.5f, Ui.RadiusM, Motion.GROW)
+    val Wide = CardFrame(Ui.Wide, Ui.Wide, Ui.Wide * (9f / 16f), Ui.RadiusM, Motion.GROW)
     /** Cast & crew: a round photo in the middle of a slightly wider card. */
-    val Person = CardFrame(112.dp, 96.dp, 96.dp, 48.dp, 1.1f, inset = 8.dp)
+    val Person = CardFrame(112.dp, 96.dp, 96.dp, 48.dp, Motion.GROW_ROUND, inset = 8.dp)
 }
 
 /** Inside a [TvRow]: the row draws the highlight ring (it stays put while the cards slide); a card only grows. */
@@ -70,8 +71,6 @@ val LocalRowsRestart = compositionLocalOf { 0 }
 
 /** How the cards slide (and how the ring moves at a row's end): quick, smooth, no bounce. */
 private val RowSpring: AnimationSpec<Float> = spring(dampingRatio = 1f, stiffness = 650f)
-/** How a highlighted card grows (the same spring as [tvFocusable]'s). */
-private val CardGrow: AnimationSpec<Float> = spring(dampingRatio = 0.75f, stiffness = 380f)
 
 /**
  * Brings the highlighted card to the row's start (instead of only just into view), so the cards slide
@@ -104,8 +103,8 @@ private const val HELD_STEP_MS = 110L
 private val ROW_PAD = 12.dp
 /** Cards that slid past the highlight are hidden from this far before it (the ring and the grown card still show). */
 private val HIDE_BEFORE = 16.dp
-private val RING_STROKE = 2.5.dp
-private val RING_GAP = 3.dp
+private val RING_STROKE = Ui.Ring       // the same ring as a card's own (tvFocusable)
+private val RING_GAP = Ui.RingGap
 
 /** Keys a row ignores while it slides back to its first card. */
 private val ROW_KEYS = setOf(
@@ -232,7 +231,7 @@ fun <T> TvRow(
         // entering the row, the ring grows with the card (as the card's own ring used to)
         LaunchedEffect(Unit) {
             snapshotFlow { rowFocused.value }.collectLatest { focused ->
-                if (!focused) ringGrow.snapTo(0f) else ringGrow.animateTo(1f, CardGrow)
+                if (!focused) ringGrow.snapTo(0f) else ringGrow.animateTo(1f, Motion.Grow)
             }
         }
         // More cards arrived (or the row now goes round) while the highlight was on its last cards: the

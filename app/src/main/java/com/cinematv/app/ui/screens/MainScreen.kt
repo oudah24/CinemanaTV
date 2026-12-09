@@ -9,9 +9,6 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -55,6 +51,7 @@ import com.cinematv.app.data.model.Video
 import com.cinematv.app.data.repo.ProgressEntry
 import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.C
+import com.cinematv.app.ui.theme.Motion
 import com.cinematv.app.ui.theme.Ui
 import com.cinematv.app.player.Start
 import com.cinematv.app.ui.t
@@ -110,7 +107,7 @@ fun MainScreen(
             Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED)
                 .focusRequester(rail.page).verticalStop()
         ) {
-            Crossfade(section, animationSpec = tween(220), label = "section") { s ->
+            Crossfade(section, animationSpec = tween(Motion.IN_MS), label = "section") { s ->
                 CompositionLocalProvider(LocalSection provides s) {
                 when (s) {
                     "home" -> HomeSection(appState, openDetails, play, playViaDetails, openGroup, restart = homeRestart)
@@ -365,7 +362,7 @@ fun HomeSection(
                     ) {
                         AnimatedContent(
                             targetState = collapsed,
-                            transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) },
+                            transitionSpec = { headerSwap() },
                             label = "hero",
                         ) { isCollapsed ->
                             // What the banner's Play button does for the title shown: Resume / Play S1:E2 for a series.
@@ -679,10 +676,10 @@ fun HeroPanel(
                 )
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(18.dp))     // as on a show's page
         Row(Modifier.fillMaxWidth().endStop(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             TvButton(playLabel, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus), primary = true) { onPlay(video) }
-            TvButton(t("More info"), Icons.Outlined.Info) { onInfo(video) }
+            TvButton(t("More info"), Icons.Default.Info) { onInfo(video) }
             Spacer(Modifier.weight(1f))
             // carousel controls stay inside the safe area on the right
             if (carousel != null) {
@@ -715,7 +712,7 @@ fun MetaLine(video: Video) {
     val parts = buildList {
         video.year?.takeIf { it.isNotBlank() && it != "0" }?.let { add(it) }
         if (video.isSeries) add(t("Series")) else add(t("Movie"))
-        video.durationSeconds.takeIf { it > 0 }?.let { s -> add(if (s >= 3600) "${s / 3600}h ${(s % 3600) / 60}m" else "${s / 60}m") }
+        video.durationSeconds.takeIf { it > 0 }?.let { add(com.cinematv.app.ui.Labels.length(it)) }
         video.rating?.takeIf { r -> r.any { it.isLetter() } }?.let { add(it) }
         addAll(video.displayGenres.take(3))
     }
@@ -724,7 +721,7 @@ fun MetaLine(video: Video) {
             Text(com.cinematv.app.ui.Labels.stars(it), color = C.Gold, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             Spacer(Modifier.width(14.dp))
         }
-        Text(parts.joinToString("  •  "), style = MaterialTheme.typography.bodyMedium.copy(color = C.Text), maxLines = 1)
+        Text(parts.joinToString(com.cinematv.app.ui.Labels.SEP), style = MaterialTheme.typography.bodyMedium.copy(color = C.Text), maxLines = 1)
     }
 }
 
@@ -745,7 +742,7 @@ fun ContinueRow(
             val episode = com.cinematv.app.ui.Labels.episode(e.season, e.episode)
             val sub = when {
                 badge != null || e.upNext -> episode
-                e.seriesId != null && e.season > 0 -> episode + "  ·  " + com.cinematv.app.ui.Labels.minutesLeft(e)
+                e.seriesId != null && e.season > 0 -> episode + com.cinematv.app.ui.Labels.SEP + com.cinematv.app.ui.Labels.minutesLeft(e)
                 else -> com.cinematv.app.ui.Labels.minutesLeft(e)
             }
             // the episode's own still (TVmaze) when known, else the show's picture

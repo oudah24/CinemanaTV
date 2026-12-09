@@ -1,5 +1,7 @@
 package com.cinematv.app.ui.theme
 
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -21,6 +23,7 @@ object C {
     val TextFaint = Color(0xFF6E6E7A)
     val Focus = Color(0xFFFFFFFF)
     val Gold = Color(0xFFF5C518)
+    val Error = Color(0xFFFF6B6B)       // a line that says what went wrong (sign in, updates)
 }
 
 /**
@@ -44,8 +47,33 @@ object Ui {
     val ShapeM = RoundedCornerShape(RadiusM)
     val ShapeL = RoundedCornerShape(RadiusL)
     val Pill = RoundedCornerShape(50)
+    val Ring = 2.5.dp          // the white ring around a highlighted card …
+    val RingGap = 3.dp         // … and the gap between it and the picture
     val PanelBg = Color(0xF7121218)
-    val Scrim = Color(0xB3000000)
+    val Scrim = Color(0xB3000000)       // behind pop-ups
+    val PanelDim = Color(0x8C000000)    // behind side panels (the page stays visible)
+}
+
+/**
+ * Motion shared by every screen, so everything moves the same way: the white highlight fades in
+ * quickly, whatever is highlighted grows with the same soft spring, and pages, panels, pop-ups and
+ * messages come in and go out with the same timings.
+ */
+object Motion {
+    /** The white highlight of buttons, chips, rows and menu items fading in and out (ms). */
+    const val HIGHLIGHT_MS = 140
+    /** The search keyboard's keys: passed over quickly, so a shorter fade (ms). */
+    const val KEY_HIGHLIGHT_MS = 90
+    /** Pages, panels, pop-ups and messages coming in (ms). */
+    const val IN_MS = 220
+    /** … and going away (ms). */
+    const val OUT_MS = 160
+    /** How a highlighted card, button or circle grows: a soft spring with a hint of bounce. */
+    val Grow: AnimationSpec<Float> = spring(dampingRatio = 0.75f, stiffness = 380f)
+    /** How much: cards and buttons 5% … */
+    const val GROW = 1.05f
+    /** … round things (cast photos, round buttons) 10%. */
+    const val GROW_ROUND = 1.1f
 }
 
 object Txt {

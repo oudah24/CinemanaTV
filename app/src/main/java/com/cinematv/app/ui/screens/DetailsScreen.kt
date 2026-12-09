@@ -7,7 +7,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.togetherWith
 import kotlinx.coroutines.delay
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -22,7 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -47,6 +45,7 @@ import com.cinematv.app.data.repo.ProgressEntry
 import com.cinematv.app.data.repo.Trailer
 import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.C
+import com.cinematv.app.ui.theme.Motion
 import com.cinematv.app.ui.theme.Ui
 import com.cinematv.app.player.Start
 import com.cinematv.app.ui.t
@@ -59,7 +58,7 @@ fun DetailsScreen(
     play: (String, Long) -> Unit,
     openDetails: (String) -> Unit,
     openPerson: (String, String) -> Unit,
-    openTrailer: (Trailer, String) -> Unit,
+    openTrailer: (Trailer, String, String?) -> Unit,
     back: () -> Unit,
 ) {
     val vm: DetailsViewModel = viewModel(key = "details_$id") { DetailsViewModel(id, lastHint) }
@@ -119,7 +118,7 @@ fun DetailsScreen(
                     // ---------- text (animates between full and compact) ----------
                     AnimatedContent(
                         targetState = lower,
-                        transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(160)) },
+                        transitionSpec = { headerSwap() },
                         modifier = Modifier.padding(horizontal = Ui.Edge),
                         label = "detailsHeader",
                     ) { compact ->
@@ -138,8 +137,11 @@ fun DetailsScreen(
                             MetaLine(v)
                             if (!compact) {
                                 if (d.episodes.isNotEmpty())
-                                    Text("${seasons.size} " + t(if (seasons.size == 1) "season" else "seasons") + " · ${d.episodes.size} " + t("episodes"),
-                                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+                                    Text(
+                                        "\u2066${seasons.size}\u2069 " + t(if (seasons.size == 1) "season" else "seasons") +
+                                            com.cinematv.app.ui.Labels.SEP + "\u2066${d.episodes.size}\u2069 " + t("episodes"),
+                                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp),
+                                    )
                                 Spacer(Modifier.height(12.dp))
                                 Text(v.description(ar), style = MaterialTheme.typography.bodyLarge, maxLines = 4, overflow = TextOverflow.Ellipsis)
                                 if (v.actors.isNotEmpty()) {
@@ -187,17 +189,21 @@ fun DetailsScreen(
                         AnimatedVisibility(
                             trailer != null,
                             enter = if (System.currentTimeMillis() - shownAt < 600) EnterTransition.None
-                                else fadeIn(tween(220)) + expandHorizontally(tween(260), expandFrom = Alignment.Start),
-                            exit = fadeOut(tween(160)) + shrinkHorizontally(tween(220), shrinkTowards = Alignment.Start),
+                                else fadeIn(tween(Motion.IN_MS)) + expandHorizontally(tween(Motion.IN_MS), expandFrom = Alignment.Start),
+                            exit = fadeOut(tween(Motion.OUT_MS)) + shrinkHorizontally(tween(Motion.OUT_MS), shrinkTowards = Alignment.Start),
                         ) {
                             TvButton(t("Trailer"), Icons.Default.Theaters, Modifier.restoreFocus("$screen|trailer")) {
-                                trailer?.let { FocusRestore.save("$screen|trailer"); openTrailer(it, v.title(ar)) }
+                                // the title's sharp picture (shown while a YouTube trailer is paused)
+                                val picture = if (PictureSettings.hdBackdrops)
+                                    com.cinematv.app.CinemaApp.instance.repo.backdrops.cached(v.id)?.firstOrNull() else null
+                                trailer?.let { FocusRestore.save("$screen|trailer"); openTrailer(it, v.title(ar), picture) }
                             }
                         }
-                        TvButton(if (d.inMyList) t("In My List") else t("My List"), if (d.inMyList) Icons.Default.Check else Icons.Default.Add) {
+                        // the same signs as the side menu and the quick options: a bookmark for My List, a heart for Favourites
+                        TvButton(if (d.inMyList) t("In My List") else t("My List"), if (d.inMyList) Icons.Default.BookmarkAdded else Icons.Default.BookmarkAdd) {
                             vm.toggle(UserListKind.WATCH_LATER)
                         }
-                        TvButton(t("Favourite"), if (d.favorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder) {
+                        TvButton(if (d.favorite) t("In Favourites") else t("Favourite"), if (d.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder) {
                             vm.toggle(UserListKind.FAVORITES)
                         }
                         // a series (signed in): subscribe to its new episodes, as in the official app
@@ -296,13 +302,13 @@ fun DetailsScreen(
                                         focusKey = "$screen|ep/${ep.id}",
                                         // the same signs as Continue watching: a started episode has its bar, the one
                                         // "Play" starts next is UP NEXT, a finished one WATCHED (with the
-                                        // same check icon as "In My List")
+                                        // player's "watched" check)
                                         badge = when {
                                             watched -> t("WATCHED")
                                             ready && ep.id == target.id && !inProgress -> t("UP NEXT")
                                             else -> null
                                         },
-                                        badgeIcon = if (watched) Icons.Default.Check else null,
+                                        badgeIcon = if (watched) Icons.Default.CheckCircle else null,
                                         playable = true,
                                         // ☰ / hold OK: mark as watched or not watched
                                         onMenu = { QuickOptions.forEpisode(ep, eps.getOrNull(i + 1), v, watched, inProgress, ar) },

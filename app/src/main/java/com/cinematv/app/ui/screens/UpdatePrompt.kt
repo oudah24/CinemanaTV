@@ -11,7 +11,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -140,7 +139,7 @@ fun UpdatePrompt() {
                         Text(t("Downloading…") + " \u2066${(pr * 100).toInt()}%\u2069", style = MaterialTheme.typography.bodyMedium)
                         LinearProgressIndicator(progress = { pr }, color = C.Accent, trackColor = C.SurfaceHi, modifier = Modifier.fillMaxWidth())
                     }
-                    error?.let { Text(it, color = Color(0xFFFF6B6B), style = MaterialTheme.typography.bodyMedium) }
+                    error?.let { Text(it, color = C.Error, style = MaterialTheme.typography.bodyMedium) }
                 }
             },
         )

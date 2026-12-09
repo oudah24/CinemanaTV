@@ -5,7 +5,6 @@ package com.cinematv.app.ui.screens
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -44,6 +43,8 @@ import com.cinematv.app.data.repo.AppSettings
 import com.cinematv.app.ui.t
 import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.C
+import com.cinematv.app.ui.theme.Motion
+import com.cinematv.app.ui.theme.Txt
 import com.cinematv.app.ui.theme.Ui
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -144,11 +145,11 @@ private fun CategoryItem(c: SettingsCategory, selected: Boolean, modifier: Modif
     val focused by source.collectIsFocusedAsState()
     LaunchedEffect(focused) { if (focused) onFocus() }
     val bg by animateColorAsState(
-        when { focused -> Color.White; selected -> C.SurfaceHi; else -> Color.Transparent }, tween(150), label = "catBg",
+        when { focused -> Color.White; selected -> C.SurfaceHi; else -> Color.Transparent }, tween(Motion.HIGHLIGHT_MS), label = "catBg",
     )
     val fg = if (focused) Color.Black else if (selected) Color.White else C.TextDim
     Row(
-        modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(10.dp)).background(bg)
+        modifier.fillMaxWidth().padding(vertical = 2.dp).clip(Ui.ShapeM).background(bg)
             .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -201,13 +202,13 @@ private fun SubscriptionsPane(
     }
     val on by repo.subscribedShows.collectAsStateWithLifecycle()
     Text(
-        t("The official Cinemana app announces new episodes of these series.") + "   ·   " + t("OK: on / off"),
+        t("The official Cinemana app announces new episodes of these series.") + com.cinematv.app.ui.Labels.SEP + t("OK: on / off"),
         style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
     )
     when (val st = state) {
         Load.Loading -> Text(t("Loading…"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp))
         is Load.Err -> OptionRow(
-            t("Couldn't load your subscriptions"), rowMod.safeRequester(first), sub = st.message + "  ·  " + t("OK: try again"),
+            t("Couldn't load your subscriptions"), rowMod.safeRequester(first), sub = st.message + com.cinematv.app.ui.Labels.SEP + t("OK: try again"),
         ) { nonce++ }
         is Load.Ok -> {
             if (listed.isEmpty()) Text(
@@ -309,7 +310,7 @@ private fun PicturesPane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
             "nokey" -> t("The TMDB_API_KEY secret didn't reach the build (check build.yml on GitHub)")
             "badkey" -> t("Check the TMDB_API_KEY secret on GitHub")
             "images" -> t("TMDB answers, but its pictures can't be downloaded on this network")
-            else -> st.removePrefix("net:") + " · " + t("OK: check again")
+            else -> st.removePrefix("net:") + com.cinematv.app.ui.Labels.SEP + t("OK: check again")
         },
     ) { nonce++ }
 }
@@ -471,7 +472,7 @@ private fun HomeRowsPane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
     }
 
     Text(
-        t("OK: show / hide") + "   ·   " + t("▲ ▼: move"),
+        t("OK: show / hide") + com.cinematv.app.ui.Labels.SEP + t("▲ ▼: move"),
         style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
     )
     ordered.forEachIndexed { i, key ->
@@ -499,16 +500,16 @@ private fun HomeRowItem(
     var rowFocus by remember { mutableStateOf(false) }
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    val bg by animateColorAsState(if (focused) Color.White else C.Surface, tween(140), label = "hrBg")
+    val bg by animateColorAsState(if (focused) Color.White else C.Surface, tween(Motion.HIGHLIGHT_MS), label = "hrBg")
     val fg = when { focused -> Color.Black; hidden -> C.TextFaint; else -> C.Text }
     Row(
         Modifier.fillMaxWidth().onFocusChanged { rowFocus = it.hasFocus },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(bg)
+            modifier.weight(1f).clip(Ui.ShapeM).background(bg)
                 .pageSpot().clickable(interactionSource = source, indication = null, onClick = onToggle)
-                .padding(horizontal = 18.dp, vertical = 12.dp),
+                .padding(horizontal = 18.dp, vertical = 13.dp),      // as tall as the other option rows
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ToggleSwitch(!hidden, focused)
@@ -519,9 +520,10 @@ private fun HomeRowItem(
             )
             if (isNew) {
                 Spacer(Modifier.width(10.dp))
+                // a badge like the cards' (UP NEXT, NEW EPISODE), in red
                 Text(
-                    t("New"), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.background(C.Accent, RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+                    t("NEW"), style = Txt.badge, color = Color.White, maxLines = 1,
+                    modifier = Modifier.background(C.Accent, Ui.ShapeS).padding(horizontal = 7.dp, vertical = 2.dp),
                 )
             }
         }
@@ -538,10 +540,11 @@ private fun HomeRowItem(
 private fun SmallArrow(icon: ImageVector, description: String, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
+    // like the other round buttons: it lights up and grows the same way
+    val bg by animateColorAsState(if (focused) Color.White else C.SurfaceHi, tween(Motion.HIGHLIGHT_MS), label = "arrowBg")
+    val scale by androidx.compose.animation.core.animateFloatAsState(if (focused) Motion.GROW_ROUND else 1f, Motion.Grow, label = "arrow")
     Box(
-        Modifier.size(34.dp).clip(RoundedCornerShape(50))
-            .background(if (focused) Color.White else C.SurfaceHi)
-            .border(1.dp, if (focused) Color.White else Color.Transparent, RoundedCornerShape(50))
+        Modifier.size(34.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(Ui.Pill).background(bg)
             .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

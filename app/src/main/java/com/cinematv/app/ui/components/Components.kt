@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.ui.theme.C
+import com.cinematv.app.ui.theme.Motion
 import com.cinematv.app.ui.theme.Txt
 import com.cinematv.app.ui.theme.Ui
 
@@ -58,7 +59,7 @@ import com.cinematv.app.ui.theme.Ui
 @Composable
 fun Modifier.tvFocusable(
     shape: RoundedCornerShape = Ui.ShapeM,
-    focusedScale: Float = 1.08f,
+    focusedScale: Float = Motion.GROW,
     ringOutside: Boolean = false,      // the highlight ring around the picture (with a small gap), not over it
     onFocus: (() -> Unit)? = null,
     onMenu: (() -> Unit)? = null,
@@ -70,11 +71,7 @@ fun Modifier.tvFocusable(
     var longFired by remember { mutableStateOf(false) }
     // in a row with a fixed highlight the row draws the ring (it stays put while the cards slide)
     val rowRing = LocalRowRing.current
-    val scale by animateFloatAsState(
-        if (focused) focusedScale else 1f,
-        androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 380f),
-        label = "scale",
-    )
+    val scale by animateFloatAsState(if (focused) focusedScale else 1f, Motion.Grow, label = "scale")
     LaunchedEffect(focused) { if (focused) onFocus?.invoke() }
     return this
         .then(
@@ -109,8 +106,8 @@ fun Modifier.tvFocusable(
             else Modifier.drawWithContent {
                 drawContent()
                 if (focused) {
-                    val stroke = 2.5.dp.toPx()
-                    val out = 3.dp.toPx() + stroke / 2          // gap between the picture and the ring
+                    val stroke = Ui.Ring.toPx()
+                    val out = Ui.RingGap.toPx() + stroke / 2    // gap between the picture and the ring
                     val radius = shape.topStart.toPx(size, this) + out
                     drawRoundRect(
                         C.Focus,
@@ -156,7 +153,7 @@ fun PosterCard(
                 .aspectRatio(2f / 3f)
                 .restoreFocus(focusKey)
                 .tvFocusable(
-                    focusedScale = 1.05f, ringOutside = true,
+                    ringOutside = true,
                     onFocus = { Prefetch.onFocus(video); onFocus() },
                     onMenu = { QuickOptions.forVideo(video, preferArabic) },
                     onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() },
@@ -273,7 +270,7 @@ fun WideCard(
                 .aspectRatio(16f / 9f)
                 .restoreFocus(focusKey)
                 .onFocusChanged { cardFocused = it.hasFocus }
-                .tvFocusable(focusedScale = 1.05f, ringOutside = true, onFocus = onFocus, onMenu = onMenu, onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() })
+                .tvFocusable(ringOutside = true, onFocus = onFocus, onMenu = onMenu, onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() })
                 .background(C.Surface)
         ) {
             if (art != null) art() else FallbackImage(listOf(image) + fallbackImages, title, Modifier.fillMaxSize(), moreFor = moreFor) { if (tile != null) tile() else TitleArt(title) }
@@ -281,11 +278,11 @@ fun WideCard(
             if (badge != null) CardBadge(badge, Modifier.align(Alignment.TopStart).padding(10.dp), icon = badgeIcon)
             if (progress > 0f) ProgressStrip(if (progress >= 0.999f) 1f else progress, Modifier.align(Alignment.BottomStart))
             if (playable) {
-                val shown by animateFloatAsState(if (cardFocused) 1f else 0f, androidx.compose.animation.core.tween(160), label = "play")
+                val shown by animateFloatAsState(if (cardFocused) 1f else 0f, androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "play")
                 if (shown > 0f) Icon(
                     Icons.Default.PlayArrow, null, tint = Color.White,
                     modifier = Modifier.align(Alignment.Center).graphicsLayer { alpha = shown }.size(44.dp)
-                        .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(50)).padding(8.dp)
+                        .background(Color.Black.copy(alpha = 0.45f), Ui.Pill).padding(8.dp)
                 )
             }
         }
@@ -459,13 +456,16 @@ fun TvButton(
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     LaunchedEffect(focused) { if (focused) onFocus?.invoke() }
-    val bg = when {
-        focused -> Color.White
-        primary -> Color.White.copy(alpha = 0.22f)
-        else -> Color.White.copy(alpha = 0.12f)
-    }
+    val bg by androidx.compose.animation.animateColorAsState(
+        when {
+            focused -> Color.White
+            primary -> Color.White.copy(alpha = 0.22f)
+            else -> Color.White.copy(alpha = 0.12f)
+        },
+        androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "btnBg",
+    )
     val fg = if (focused) Color.Black else Color.White
-    val scale by animateFloatAsState(if (focused) 1.05f else 1f, label = "btn")
+    val scale by animateFloatAsState(if (focused) Motion.GROW else 1f, Motion.Grow, label = "btn")
     Row(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
@@ -488,7 +488,7 @@ fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val bg by androidx.compose.animation.animateColorAsState(
-        when { focused -> Color.White; selected -> C.Accent; else -> C.SurfaceHi }, androidx.compose.animation.core.tween(140), label = "chip",
+        when { focused -> Color.White; selected -> C.Accent; else -> C.SurfaceHi }, androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "chip",
     )
     val fg = if (focused) Color.Black else Color.White
     Text(
@@ -542,7 +542,7 @@ fun MediaRow(
             val returning = key != null && FocusRestore.isTarget(key)
             val reveal = remember { androidx.compose.animation.core.Animatable(if (firstShow.value && index < 8 && !returning) 0f else 1f) }
             LaunchedEffect(Unit) {
-                if (reveal.value < 1f) { kotlinx.coroutines.delay(index * 45L); reveal.animateTo(1f, androidx.compose.animation.core.tween(220)) }
+                if (reveal.value < 1f) { kotlinx.coroutines.delay(index * 45L); reveal.animateTo(1f, androidx.compose.animation.core.tween(Motion.IN_MS)) }
             }
             // (only a fade: a card that moved while it appeared would be brought to the wrong place)
             Box(Modifier.graphicsLayer { alpha = reveal.value }) {
@@ -717,12 +717,14 @@ fun SideRail(
                 val source = remember { MutableInteractionSource() }
                 val focused by source.collectIsFocusedAsState()
                 val isSel = item.key == selected
-                val bg by androidx.compose.animation.animateColorAsState(if (focused) Color.White else Color.Transparent, label = "railBg")
+                val bg by androidx.compose.animation.animateColorAsState(
+                    if (focused) Color.White else Color.Transparent, androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "railBg",
+                )
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .focusRequester(requesters.getValue(item.key))
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(Ui.ShapeM)
                         .background(bg)
                         .clickable(interactionSource = source, indication = null) { choose(item.key) }
                         .padding(start = 10.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
@@ -744,7 +746,7 @@ fun SideRail(
                     }
                     androidx.compose.animation.AnimatedVisibility(
                         visible = hasFocus,
-                        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, delayMillis = 60)),
+                        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(Motion.IN_MS, delayMillis = 60)),
                         exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90)),
                     ) {
                         Text(
@@ -783,7 +785,7 @@ fun CollectionsRow(
                 Box(
                     Modifier.fillMaxWidth().aspectRatio(2f / 3f).restoreFocus(key)
                         .tvFocusable(
-                            focusedScale = 1.05f, ringOutside = true,
+                            ringOutside = true,
                             onFocus = { onFocus(c) },
                             onClick = { FocusRestore.save(key); onClick(c) },
                         )
@@ -818,13 +820,16 @@ fun collectionPictures(c: com.cinematv.app.data.model.CollectionItem): List<Stri
 fun RoundIconButton(icon: ImageVector, description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    val scale by animateFloatAsState(if (focused) 1.12f else 1f, label = "rib")
+    val scale by animateFloatAsState(if (focused) Motion.GROW_ROUND else 1f, Motion.Grow, label = "rib")
+    val bg by androidx.compose.animation.animateColorAsState(
+        if (focused) Color.White else Color.White.copy(alpha = 0.12f), androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "ribBg",
+    )
     Box(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .size(40.dp)
-            .clip(RoundedCornerShape(50))
-            .background(if (focused) Color.White else Color.White.copy(alpha = 0.12f))
+            .clip(Ui.Pill)
+            .background(bg)
             .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -841,8 +846,8 @@ fun PersonCard(person: com.cinematv.app.data.model.Person, focusKey: String? = n
             Modifier.size(96.dp)
                 .restoreFocus(focusKey)
                 .onFocusChanged { cardFocused = it.hasFocus }
-                .tvFocusable(shape = RoundedCornerShape(50), focusedScale = 1.1f, onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() })
-                .background(C.SurfaceHi, RoundedCornerShape(50)),
+                .tvFocusable(shape = Ui.Pill, focusedScale = Motion.GROW_ROUND, onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() })
+                .background(C.SurfaceHi, Ui.Pill),
             contentAlignment = Alignment.Center,
         ) {
             Text(person.name.take(1).uppercase(), color = C.TextDim, fontSize = 32.sp, fontWeight = FontWeight.Bold)
@@ -850,7 +855,7 @@ fun PersonCard(person: com.cinematv.app.data.model.Person, focusKey: String? = n
             if (!person.image.isNullOrBlank() && !failed) AsyncImage(
                 model = person.image, contentDescription = person.name, contentScale = ContentScale.Crop,
                 onError = { failed = true },
-                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(50)),
+                modifier = Modifier.fillMaxSize().clip(Ui.Pill),
             )
         }
         Spacer(Modifier.height(8.dp))

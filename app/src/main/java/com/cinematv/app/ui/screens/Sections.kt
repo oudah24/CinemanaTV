@@ -11,6 +11,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.bringIntoViewResponder
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -46,6 +48,7 @@ import com.cinematv.app.data.model.UserListKind
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.C
+import com.cinematv.app.ui.theme.Motion
 import com.cinematv.app.ui.theme.Ui
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
@@ -66,9 +69,12 @@ import androidx.compose.animation.core.animateFloat
 private class GridPivot(private val roomAbove: Float, private val roomBelow: Float) : androidx.compose.foundation.gestures.BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         val fullyVisible = offset >= roomAbove && offset + size + roomBelow <= containerSize
-        return if (fullyVisible) 0f else offset - maxOf(containerSize * 0.12f, roomAbove)
+        return if (fullyVisible) 0f else offset - gridPark(containerSize, roomAbove)
     }
 }
+
+/** Where a grid parks what it brings into view: 12 % down from its top, at least the room above a card. */
+private fun gridPark(containerSize: Float, roomAbove: Float) = maxOf(containerSize * 0.12f, roomAbove)
 
 @Composable
 private fun rememberGridPivot(): androidx.compose.foundation.gestures.BringIntoViewSpec {
@@ -80,6 +86,31 @@ private fun rememberGridPivot(): androidx.compose.foundation.gestures.BringIntoV
 private val GRID_ROOM_ABOVE = 24.dp
 /** Room it needs below its picture: up to three lines of title and episode, and the same margin. */
 private val GRID_ROOM_BELOW = 88.dp
+/** A grid page's top padding above its header. */
+private val GRID_PAD_TOP = 12.dp
+
+/**
+ * The top of a grid page comes back whole. When the page's header (its title and buttons) or a card
+ * of the first row asks to be brought into view, the grid is asked for the page itself, from its top
+ * ([pageTop]: where the page's top is, from this item's top): it glides right back to where the page
+ * started, and eases out exactly there. The grid parks what it brings into view a little way down
+ * ([park]: that place, less the grid's top padding), so the rect starts that far below the page's
+ * top; it's taller than the screen, so it never counts as already in view (except at the very top,
+ * where there's nothing to move). Without it the grid parked the buttons or the first row like any
+ * other card, a little higher than where they start, and the title stayed cut off.
+ */
+private class FromPageTop(private val pageTop: () -> Float, private val park: () -> Float) : androidx.compose.foundation.relocation.BringIntoViewResponder {
+    override fun calculateRectForParent(localRect: androidx.compose.ui.geometry.Rect): androidx.compose.ui.geometry.Rect {
+        val top = pageTop() + park()
+        return androidx.compose.ui.geometry.Rect(localRect.left, top, localRect.right, top + 100_000f)
+    }
+
+    // nothing to scroll here: the grid above does it
+    override suspend fun bringChildIntoView(localRect: () -> androidx.compose.ui.geometry.Rect?) {}
+}
+
+/** A grid's sizes its top needs (the header's height, the grid's size), kept as they're measured. */
+private class GridTop { var headerPx = 0; var heightPx = 0; var widthPx by mutableIntStateOf(0) }
 
 @Composable
 fun VideoGrid(
@@ -159,21 +190,43 @@ fun VideoGrid(
             runCatching { top.requestFocus() }
         }
     }
+    // The header and the first row always bring the page back to its very top (see FromPageTop).
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val top0 = remember { GridTop() }
+    val headerTop = remember(density) {
+        val park = { with(density) { gridPark(top0.heightPx.toFloat(), GRID_ROOM_ABOVE.toPx()) - GRID_PAD_TOP.toPx() } }
+        FromPageTop(pageTop = { 0f }, park = park)
+    }
+    val rowTop = remember(density) {
+        val park = { with(density) { gridPark(top0.heightPx.toFloat(), GRID_ROOM_ABOVE.toPx()) - GRID_PAD_TOP.toPx() } }
+        // the page's top is the header and one gap above the first row
+        FromPageTop(pageTop = { -(top0.headerPx + with(density) { Ui.RowGap.toPx() }) }, park = park)
+    }
+    // as many cards in the first row as the grid has columns (the same sums as PosterCells)
+    val firstRow = remember(top0.widthPx, edgeStart, density) {
+        if (top0.widthPx <= 0) 0 else with(density) {
+            PosterCells.columns(top0.widthPx - edgeStart.roundToPx() - Ui.Edge.roundToPx(), Ui.Gap.roundToPx(), Ui.Poster.roundToPx())
+        }
+    }
     CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rememberGridPivot()) {
     LazyVerticalGrid(
         // About the Home poster size, as many columns as fit, filling the whole width.
         columns = PosterCells,
         state = state,
-        modifier = modifier.fillMaxSize().onFocusChanged { gridHasFocus = it.hasFocus },
+        modifier = modifier.fillMaxSize().onFocusChanged { gridHasFocus = it.hasFocus }
+            .onSizeChanged { top0.widthPx = it.width; top0.heightPx = it.height },
         // (without a header the first row is at the very top: room for its ring and the TV's edge)
-        contentPadding = PaddingValues(start = edgeStart, end = Ui.Edge, top = if (header != null) 12.dp else 24.dp, bottom = 48.dp),
+        contentPadding = PaddingValues(start = edgeStart, end = Ui.Edge, top = if (header != null) GRID_PAD_TOP else 24.dp, bottom = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
         verticalArrangement = Arrangement.spacedBy(Ui.RowGap),
     ) {
-        if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
+        if (header != null) item(span = { GridItemSpan(maxLineSpan) }) {
+            Box(Modifier.onSizeChanged { top0.headerPx = it.height }.bringIntoViewResponder(headerTop)) { header() }
+        }
         itemsIndexed(items, key = { _, v -> v.id }) { i, v ->
             var m: Modifier = Modifier.animateItem(fadeInSpec = null)
-                .onFocusChanged { if (it.hasFocus) { focusedId = v.id; focusedIndex = i } }
+            if (header != null && i < firstRow) m = m.bringIntoViewResponder(rowTop)
+            m = m.onFocusChanged { if (it.hasFocus) { focusedId = v.id; focusedIndex = i } }
             if (i == 0) { m = m.focusRequester(top); if (firstFocus != null) m = m.focusRequester(firstFocus) }
             if (i == refocusIndex) m = m.focusRequester(refocus)
             // ▶ on the very last card stays (else it climbs to a card of the line above)
@@ -288,8 +341,11 @@ private fun SuggestionChip(text: String, typed: String, recent: Boolean, modifie
             pop()
         }
     }
+    val bg by androidx.compose.animation.animateColorAsState(
+        if (focused) Color.White else C.SurfaceHi, androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "suggestionBg",
+    )
     Row(
-        modifier.clip(Ui.Pill).background(if (focused) Color.White else C.SurfaceHi)
+        modifier.clip(Ui.Pill).background(bg)
             .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -310,13 +366,16 @@ private fun SuggestionChip(text: String, typed: String, recent: Boolean, modifie
 private fun FilterTab(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
+    val bg by androidx.compose.animation.animateColorAsState(
+        if (focused) Color.White else Color.Transparent, androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "tabBg",
+    )
     Text(
         text, maxLines = 1, softWrap = false,
         color = when { focused -> Color.Black; selected -> C.Text; else -> C.TextDim },
         style = MaterialTheme.typography.titleSmall.copy(
             fontWeight = if (selected || focused) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium,
         ),
-        modifier = modifier.clip(Ui.Pill).background(if (focused) Color.White else Color.Transparent)
+        modifier = modifier.clip(Ui.Pill).background(bg)
             .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
     )
@@ -535,7 +594,7 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                         val count = when (k) { "movies" -> movies.size; "series" -> series.size; else -> items.size }
                         FilterTab("$label \u2066$count\u2069", tab == k) { tab = k }
                     }
-                    if (results.loading) androidx.compose.material3.CircularProgressIndicator(color = C.Accent, strokeWidth = 2.dp, modifier = Modifier.padding(start = 6.dp).size(16.dp))
+                    if (results.loading) InlineSpinner(Modifier.padding(start = 6.dp))
                 }
             }
             Box(Modifier.weight(1f)) {
@@ -595,7 +654,7 @@ fun BrowseSection(kind: String, title: String, appState: AppStateViewModel, open
                     picker = Picker(t("Genre"), genres, selected) { vm.select(it) }
                 }
                 FilterButton(t("Sort by"), t(sort.label)) { picker = sortPicker(sort, true) { vm.setSort(it) } }
-                if (refreshing) androidx.compose.material3.CircularProgressIndicator(color = C.Accent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                if (refreshing) InlineSpinner()
             }
         })
         PickerOverlay(picker) { picker = null }
@@ -705,6 +764,6 @@ private fun historyState(v: Video, showId: String, progress: Map<String, com.cin
     return when {
         latest == null -> null to null
         latest.upNext -> (t("Up next") + ": " + ep) to null
-        else -> (ep + "  ·  " + com.cinematv.app.ui.Labels.minutesLeft(latest)) to latest.fraction
+        else -> (ep + com.cinematv.app.ui.Labels.SEP + com.cinematv.app.ui.Labels.minutesLeft(latest)) to latest.fraction
     }
 }

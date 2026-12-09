@@ -2,7 +2,6 @@ package com.cinematv.app.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -19,9 +18,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.cinematv.app.CinemaApp
 import com.cinematv.app.data.model.StaffPage
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Movie
+import com.cinematv.app.ui.components.EmptyState
 import com.cinematv.app.ui.components.ErrorState
+import com.cinematv.app.ui.components.SkeletonGrid
 import com.cinematv.app.ui.t
 import com.cinematv.app.ui.theme.C
+import com.cinematv.app.ui.theme.Ui
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -51,51 +55,59 @@ fun PersonScreen(personId: String, name: String, openDetails: (String) -> Unit) 
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         when (val s = st) {
-            is Load.Loading -> Box(Modifier.padding(start = com.cinematv.app.ui.theme.Ui.Edge, end = com.cinematv.app.ui.theme.Ui.Edge, top = 120.dp)) { com.cinematv.app.ui.components.SkeletonGrid() }
             is Load.Err -> ErrorState(s.message) { vm.load() }
-            is Load.Ok -> {
-                val p = s.data
-                val emptyFooter: @Composable () -> Unit = {
-                    Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                        Text(t("Nothing here yet"), style = MaterialTheme.typography.bodyLarge)
-                    }
+            // The page is laid out as on the grid pages: while it loads, the name (already known) heads
+            // the page and placeholders stand where the titles will be.
+            else -> {
+                val p = if (s is Load.Ok) s.data else null
+                val items = remember(p) {
+                    p?.items.orEmpty().filter { !it.nb.isNullOrBlank() }.distinctBy { it.id }.sortedByDescending { it.year?.toIntOrNull() ?: 0 }
                 }
-                val items = remember(p) { p.items.orEmpty().filter { !it.nb.isNullOrBlank() }.distinctBy { it.id }.sortedByDescending { it.year?.toIntOrNull() ?: 0 } }
                 VideoGrid(
                     items, settings.preferArabicTitles, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction }, { openDetails(it.id) },
-                    header = {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 20.dp, bottom = 12.dp)) {
-                            val img = p.imgMediumThumbObjUrl?.takeIf { it.isNotBlank() } ?: p.imgObjUrl?.takeIf { it.isNotBlank() }
-                            val shownName = p.title?.takeIf { it.isNotBlank() } ?: name
-                            // The initial shows when there's no photo (or while it loads / if it fails).
-                            Box(
-                                Modifier.size(88.dp).clip(RoundedCornerShape(50)).background(C.SurfaceHi),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    shownName.take(1).uppercase(), color = C.TextDim, fontSize = 34.sp,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                )
-                                var failed by remember(img) { mutableStateOf(false) }
-                                if (img != null && !failed) AsyncImage(
-                                    img, null, contentScale = ContentScale.Crop, onError = { failed = true },
-                                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(50)),
-                                )
-                            }
-                            Spacer(Modifier.width(20.dp))
-                            Column {
-                                Text(p.title?.takeIf { it.isNotBlank() } ?: name, style = MaterialTheme.typography.headlineSmall)
-                                Text(
-                                    listOfNotNull(com.cinematv.app.data.model.roleLabel(p.role)?.let { t(it) }, "${items.size} " + t("titles")).joinToString("  ·  "),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                            }
-                        }
+                    header = { PersonHeader(p, name, items.size) },
+                    footer = when {
+                        p == null -> ({ SkeletonGrid() })
+                        items.isEmpty() -> ({ EmptyState(Icons.Default.Movie, t("Nothing here yet")) })
+                        else -> null
                     },
-                    footer = if (items.isEmpty()) emptyFooter else null,
                     focusKeyPrefix = "person/$personId|grid",
                 )
             }
+        }
+    }
+}
+
+/** The person's photo (or initial), name, and what they are with how many titles. */
+@Composable
+private fun PersonHeader(p: StaffPage?, name: String, count: Int) {
+    // the same room as the grid pages' title (and nothing moves when the photo and the count arrive)
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 20.dp, bottom = 6.dp)) {
+        val img = p?.imgMediumThumbObjUrl?.takeIf { it.isNotBlank() } ?: p?.imgObjUrl?.takeIf { it.isNotBlank() }
+        val shownName = p?.title?.takeIf { it.isNotBlank() } ?: name
+        // The initial shows when there's no photo (or while it loads / if it fails).
+        Box(Modifier.size(88.dp).clip(Ui.Pill).background(C.SurfaceHi), contentAlignment = Alignment.Center) {
+            Text(
+                shownName.take(1).uppercase(), color = C.TextDim, fontSize = 34.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            )
+            var failed by remember(img) { mutableStateOf(false) }
+            if (img != null && !failed) AsyncImage(
+                img, null, contentScale = ContentScale.Crop, onError = { failed = true },
+                modifier = Modifier.fillMaxSize().clip(Ui.Pill),
+            )
+        }
+        Spacer(Modifier.width(20.dp))
+        Column {
+            Text(shownName, style = MaterialTheme.typography.headlineSmall)
+            Text(
+                if (p == null) " "
+                else listOfNotNull(
+                    com.cinematv.app.data.model.roleLabel(p.role)?.let { t(it) },
+                    "\u2066$count\u2069 " + t("titles"),
+                ).joinToString(com.cinematv.app.ui.Labels.SEP),
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
     }
 }

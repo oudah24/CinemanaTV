@@ -1,2 +1,4 @@
-- Trailers: a Trailer button on a title's page plays its trailer right here in the app (Cinemana's own, else YouTube's). OK pauses, ◀ ▶ skip, Back returns to the title
-- Grids (Movies, Series, History, lists, search): a highlighted poster is never cut off at the top, and its title never hides below the screen
+- Trailers: the trailer page now has the player's own controls, all reachable with the remote. ▲ ▼ OK ◀ ▶ bring them up: the trailer keeps playing in a smaller frame above them, with the title, the timeline and ⟲10 / Play / 10⟳; it grows back to the whole screen after a few seconds. OK pauses, Back hides them, then returns to the title
+- Movies, Series, lists and History: going back up returns the page exactly to where it started, its title never cut off
+- One look across the app: buttons, cards and menus light up, grow and move the same way, with matching icons and spacing
+- Arabic: side panels now slide in from their own side of the screen

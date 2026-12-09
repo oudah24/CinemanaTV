@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -47,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cinematv.app.ui.theme.C
+import com.cinematv.app.ui.theme.Motion
 import com.cinematv.app.ui.theme.Txt
 import com.cinematv.app.ui.theme.Ui
 import kotlinx.coroutines.delay
@@ -97,7 +99,7 @@ fun OptionRow(
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val self = remember { FocusRequester() }
-    val bg by animateColorAsState(if (focused) Color.White else background, tween(140), label = "rowBg")
+    val bg by animateColorAsState(if (focused) Color.White else background, tween(Motion.HIGHLIGHT_MS), label = "rowBg")
     val fg = if (focused) Color.Black else C.Text
     val dim = if (focused) Color.Black.copy(alpha = 0.65f) else C.TextDim
     val interactive = onClick != null || onAdjust != null
@@ -295,21 +297,33 @@ fun BoxScope.PickerOverlay(picker: Picker?, onClose: () -> Unit) {
         if (picker != null) wasOpen = true
         else if (wasOpen) { wasOpen = false; PanelFocus.restore() }
     }
-    AnimatedVisibility(picker != null, enter = fadeIn(tween(160)), exit = fadeOut(tween(140))) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
-    }
-    AnimatedVisibility(
-        visible = picker != null,
-        enter = slideInHorizontally(tween(220)) { it / 2 } + fadeIn(tween(220)),
-        exit = slideOutHorizontally(tween(160)) { it / 2 } + fadeOut(tween(160)),
-        modifier = Modifier.align(Alignment.CenterEnd),
-    ) {
+    PanelLayer(picker != null) {
         var last by remember { mutableStateOf<Picker?>(null) }
         if (picker != null && picker !== last) last = picker
         last?.let { p ->
             SidePanel(p.title, onDismiss = onClose) { ChoiceList(p.options, p.selected, onPick = { v -> p.onPick(v); onClose() }) }
         }
     }
+}
+
+/**
+ * Every side panel's way in and out (pickers, quick options): the page dims and the panel slides in
+ * from the screen's edge, from the right (from the left in Arabic, where panels sit on the left).
+ * Place it last inside a full-screen Box.
+ */
+@Composable
+fun BoxScope.PanelLayer(visible: Boolean, content: @Composable () -> Unit) {
+    AnimatedVisibility(visible, enter = fadeIn(tween(Motion.IN_MS)), exit = fadeOut(tween(Motion.OUT_MS))) {
+        Box(Modifier.fillMaxSize().background(Ui.PanelDim))
+    }
+    // a slide is measured on the screen (never mirrored), so in Arabic it comes from the other side
+    val side = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) -1 else 1
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInHorizontally(tween(Motion.IN_MS)) { side * it / 2 } + fadeIn(tween(Motion.IN_MS)),
+        exit = slideOutHorizontally(tween(Motion.OUT_MS)) { side * it / 2 } + fadeOut(tween(Motion.OUT_MS)),
+        modifier = Modifier.align(Alignment.CenterEnd),
+    ) { content() }
 }
 
 /**
@@ -369,7 +383,7 @@ fun AppDialog(
     }
     val shown = remember { MutableTransitionState(false).apply { targetState = true } }
     Box(Modifier.fillMaxSize().background(Ui.Scrim), contentAlignment = Alignment.Center) {
-        AnimatedVisibility(shown, enter = fadeIn(tween(200)) + scaleIn(tween(240), initialScale = 0.94f)) {
+        AnimatedVisibility(shown, enter = fadeIn(tween(Motion.IN_MS)) + scaleIn(tween(Motion.IN_MS), initialScale = 0.94f)) {
             Column(
                 Modifier.width(480.dp)
                     .onFocusChanged { holder.focused = it.hasFocus }
@@ -425,13 +439,23 @@ fun EmptyState(icon: ImageVector, message: String, actionLabel: String? = null, 
     }
 }
 
+/** How a page's header changes between its full and compact forms (Home's banner, a show's page). */
+fun headerSwap(): androidx.compose.animation.ContentTransform =
+    fadeIn(tween(Motion.IN_MS)) togetherWith fadeOut(tween(Motion.OUT_MS))
+
+/** The small ring beside a page's title or tabs while it refreshes (Movies / Series, search). */
+@Composable
+fun InlineSpinner(modifier: Modifier = Modifier) {
+    androidx.compose.material3.CircularProgressIndicator(color = C.Accent, strokeWidth = 2.dp, modifier = modifier.size(18.dp))
+}
+
 /** "Genre: Action ▾" style button that opens a side panel. */
 @Composable
 fun FilterButton(label: String, value: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val self = remember { FocusRequester() }
-    val bg by animateColorAsState(if (focused) Color.White else C.SurfaceHi, tween(140), label = "filterBg")
+    val bg by animateColorAsState(if (focused) Color.White else C.SurfaceHi, tween(Motion.HIGHLIGHT_MS), label = "filterBg")
     Row(
         modifier.focusRequester(self).clip(Ui.Pill).background(bg)
             .pageSpot().clickable(interactionSource = source, indication = null) { PanelFocus.set(self) { focused }; onClick() }
@@ -446,7 +470,7 @@ fun FilterButton(label: String, value: String, modifier: Modifier = Modifier, on
 
 /**
  * Small label on a card (UP NEXT, NEW EPISODE, WATCHED). [icon] is drawn before the words with the
- * same Material icons as the buttons (the WATCHED check is the "In My List" check), never a text ✓.
+ * same Material icons as everywhere else (WATCHED has the player's "watched" check), never a text ✓.
  */
 @Composable
 fun CardBadge(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null) {

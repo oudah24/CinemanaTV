@@ -9,7 +9,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Keyboard
@@ -34,6 +33,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cinematv.app.ui.t
+import com.cinematv.app.ui.theme.Motion
+import com.cinematv.app.ui.theme.Ui
 
 private const val COLS = 6
 // English: a–z, then 1–0, six to a row (as on Prime Video).
@@ -49,7 +50,7 @@ private val AR_KEYS = (
 private val KEY_W = 44.dp
 private val KEY_H = 40.dp
 private val KEY_GAP = 2.dp
-private val KEY_SHAPE = RoundedCornerShape(10.dp)
+private val KEY_SHAPE = Ui.ShapeM      // the same corners as every other highlight
 
 /** How wide the search keyboard is (the typed line above it is as wide). */
 val KEYBOARD_WIDTH = KEY_W * COLS + KEY_GAP * (COLS - 1)
@@ -147,7 +148,7 @@ private fun KeyCap(
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    val bg by animateColorAsState(if (focused) Color.White else Color.Transparent, tween(90), label = "key")
+    val bg by animateColorAsState(if (focused) Color.White else Color.Transparent, tween(Motion.KEY_HIGHLIGHT_MS), label = "key")
     val fg = if (focused) Color.Black else Color.White
     Box(
         modifier.clip(KEY_SHAPE).background(bg).pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick),

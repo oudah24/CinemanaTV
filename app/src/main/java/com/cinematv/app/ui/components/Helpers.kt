@@ -105,9 +105,9 @@ object Prefetch {
     fun onFocus(v: Video) = onFocus(v.showId, v.isSeries || v.isEpisode)
 }
 
-/** Grey placeholder block that gently pulses while content loads. */
+/** Grey placeholder block that gently pulses while content loads (with the cards' corners). */
 @Composable
-fun Skeleton(modifier: Modifier, radius: Dp = 10.dp) {
+fun Skeleton(modifier: Modifier, radius: Dp = com.cinematv.app.ui.theme.Ui.RadiusM) {
     val pulse = rememberInfiniteTransition(label = "skeleton")
     val a by pulse.animateFloat(0.45f, 0.9f, infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "skA")
     Box(modifier.graphicsLayer { alpha = a }.background(C.SurfaceHi, RoundedCornerShape(radius)))
@@ -158,16 +158,21 @@ fun SkeletonGrid(rows: Int = 2) {
         val gap = com.cinematv.app.ui.theme.Ui.Gap
         val n = PosterCells.columns(maxWidth.value.toInt(), gap.value.toInt(), com.cinematv.app.ui.theme.Ui.Poster.value.toInt())
         val cardW = (maxWidth - gap * (n - 1)) / n
+        val line = with(androidx.compose.ui.platform.LocalDensity.current) { com.cinematv.app.ui.theme.Txt.cardTitle.lineHeight.toDp() }
     Column(Modifier.fillMaxWidth().clipToBounds(), verticalArrangement = Arrangement.spacedBy(com.cinematv.app.ui.theme.Ui.RowGap)) {
         repeat(rows) {
             Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                 repeat(n) {
                     Column(Modifier.width(cardW)) {
                         Skeleton(Modifier.fillMaxWidth().aspectRatio(2f / 3f))
-                        Spacer(Modifier.height(9.dp))
-                        Skeleton(Modifier.width(110.dp).height(14.dp), 4.dp)
-                        Spacer(Modifier.height(5.dp))
-                        Skeleton(Modifier.width(70.dp).height(12.dp), 4.dp)
+                        // the title's two lines, as far below the poster and as tall as a card's
+                        Spacer(Modifier.height(12.dp))
+                        Box(Modifier.height(line), contentAlignment = Alignment.CenterStart) {
+                            Skeleton(Modifier.width(110.dp).height(14.dp), 4.dp)
+                        }
+                        Box(Modifier.height(line), contentAlignment = Alignment.CenterStart) {
+                            Skeleton(Modifier.width(70.dp).height(12.dp), 4.dp)
+                        }
                     }
                 }
             }
