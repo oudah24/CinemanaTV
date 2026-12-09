@@ -27,8 +27,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.cinematv.app.data.repo.AppSettings
+import com.cinematv.app.data.repo.Trailer
 import com.cinematv.app.player.PlayerScreen
 import com.cinematv.app.player.Start
+import com.cinematv.app.player.TrailerScreen
 import com.cinematv.app.ui.Strings
 import com.cinematv.app.ui.screens.DetailsScreen
 import com.cinematv.app.ui.screens.GroupGridScreen
@@ -49,6 +51,12 @@ object Routes {
     fun player(id: String, start: Long = Start.RESUME) = "player/$id/$start"
     fun group(id: String, title: String) = "group/$id/${Uri.encode(title.ifBlank { " " })}"
     fun person(id: String, name: String) = "person/$id/${Uri.encode(name.ifBlank { " " })}"
+    /** A title's trailer (the values come back decoded, so they're read as they are; empty ones are left out). */
+    fun trailer(t: Trailer, title: String) = buildString {
+        append("trailer?title=").append(Uri.encode(title.ifBlank { " " }))
+        t.file?.let { append("&file=").append(Uri.encode(it)) }
+        if (t.youtube.isNotEmpty()) append("&yt=").append(Uri.encode(t.youtube.joinToString(",")))
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -130,8 +138,27 @@ class MainActivity : ComponentActivity() {
                                     play = { id, start -> nav.navigate(Routes.player(id, start)) },
                                     openDetails = { nav.navigate(Routes.details(it)) },
                                     openPerson = openPerson,
+                                    openTrailer = { trailer, title -> nav.navigate(Routes.trailer(trailer, title)) },
                                     back = { nav.popBackStack() },
                                 )
+                            }
+                            composable(
+                                "trailer?file={file}&yt={yt}&title={title}",
+                                arguments = listOf(
+                                    navArgument("file") { type = NavType.StringType; nullable = true; defaultValue = null },
+                                    navArgument("yt") { type = NavType.StringType; nullable = true; defaultValue = null },
+                                    navArgument("title") { type = NavType.StringType; nullable = true; defaultValue = null },
+                                ),
+                            ) { e ->
+                                // left-to-right like the player (◀ = back in time)
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    TrailerScreen(
+                                        file = e.arguments?.getString("file")?.takeIf { it.isNotBlank() },
+                                        youtube = e.arguments?.getString("yt").orEmpty().split(',').filter { it.isNotBlank() },
+                                        title = e.arguments?.getString("title").orEmpty().trim(),
+                                        exit = { nav.popBackStack() },
+                                    )
+                                }
                             }
                             composable(
                                 "group/{id}/{title}",

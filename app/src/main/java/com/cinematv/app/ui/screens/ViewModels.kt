@@ -458,6 +458,9 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
     val selectedSeason = MutableStateFlow(-1)
     /** "More like this"; stays empty — row hidden — if there aren't enough good matches. */
     val similar = MutableStateFlow<List<Video>>(emptyList())
+    /** The title's trailer (null: none, or not known yet); the page has a Trailer button while there is one. */
+    val trailer = MutableStateFlow<com.cinematv.app.data.repo.Trailer?>(null)
+    private var trailerOf: String? = null
 
     init {
         seed(); load()
@@ -488,6 +491,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
         val eps = if (series) app.repo.cachedEpisodes(rootId ?: v.id) else emptyList()
         val loggedIn = app.stores.cachedSession != null
         val watched = if (loggedIn) app.repo.cachedList(UserListKind.WATCHED) else emptyList()
+        findTrailer(show, series)
         val d = withLists(
             DetailsState(
                 show, eps.orEmpty(), focusEpisodeId = if (isEpisode) v.id else null,
@@ -508,6 +512,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
             val series = v.isSeries || show.isSeries || isEpisode
             // episode names / stills start loading now, alongside Cinemana's own episode list
             if (series) app.repo.episodeInfo.warm(show)
+            findTrailer(show, series)
             val eps = if (series) runCatching { app.repo.episodes(rootId ?: v.id) }.getOrDefault(emptyList()) else emptyList()
             val focusEp = if (isEpisode) v.id else null
             val prev = (_state.value as? Load.Ok<DetailsState>)?.data
@@ -548,6 +553,19 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
             throw e
         } catch (e: Exception) {
             if (_state.value !is Load.Ok) _state.value = Load.Err(e.friendly())
+        }
+    }
+
+    /**
+     * Looks for the title's trailer once (what's known already shows at once). A button that is on
+     * screen stays: a later look that finds nothing never takes it away from under the highlight.
+     */
+    private fun findTrailer(show: Video, series: Boolean) {
+        if (trailerOf == show.id) return
+        trailerOf = show.id
+        app.repo.trailers.cached(show)?.let { trailer.value = it }
+        viewModelScope.launch {
+            runCatching { app.repo.trailers.forTitle(show, series) }.getOrNull()?.let { trailer.value = it }
         }
     }
 

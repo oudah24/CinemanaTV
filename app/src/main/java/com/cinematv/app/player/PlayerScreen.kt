@@ -580,7 +580,7 @@ private val NAV_KEYS = setOf(
 )
 
 /** Holding left/right accelerates seeking: 10s → 20s → 30s → 60s. */
-private fun seekStep(repeat: Int): Long = when {
+internal fun seekStep(repeat: Int): Long = when {
     repeat > 30 -> 60_000
     repeat > 15 -> 30_000
     repeat > 5 -> 20_000
@@ -594,7 +594,7 @@ private fun fmt(ms: Long): String {
 }
 
 @Composable
-private fun SeekBar(
+internal fun SeekBar(
     positionMs: Long,
     durationMs: Long,
     bufferedMs: Long,
@@ -688,7 +688,7 @@ private fun ControlButton(icon: ImageVector, label: String, modifier: Modifier =
 }
 
 @Composable
-private fun CenterFlash(playing: Boolean, at: Long, modifier: Modifier) {
+internal fun CenterFlash(playing: Boolean, at: Long, modifier: Modifier) {
     val k = remember(at) { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(at) { k.animateTo(1f, tween(480, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
     if (k.value >= 1f) return
@@ -707,7 +707,7 @@ private fun CenterFlash(playing: Boolean, at: Long, modifier: Modifier) {
 }
 
 @Composable
-private fun SeekRipple(dir: Int, at: Long, modifier: Modifier) {
+internal fun SeekRipple(dir: Int, at: Long, modifier: Modifier) {
     val k = remember(at) { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(at) { k.animateTo(1f, tween(520, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) }
     if (k.value >= 1f) return

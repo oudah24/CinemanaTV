@@ -55,13 +55,31 @@ import androidx.compose.animation.core.animateFloat
 
 // ------------------------------------------------------------------ shared grid
 
-/** Scrolls only when the focused card isn't fully on screen, then parks it near the top: no bobbing. */
-private object GridPivot : androidx.compose.foundation.gestures.BringIntoViewSpec {
+/**
+ * How a grid follows the highlight: it scrolls only when the highlighted card isn't fully on screen,
+ * then parks it near the top (no bobbing). "Fully on screen" counts the room the card needs above its
+ * picture (it grows when highlighted, with the ring around it, and TVs often hide a sliver of the
+ * screen's edges) and below it (its title and episode line): it's the picture that asks to be brought
+ * into view, so without that room a card on the top row lost the top of its ring, and one on the
+ * bottom row its title.
+ */
+private class GridPivot(private val roomAbove: Float, private val roomBelow: Float) : androidx.compose.foundation.gestures.BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-        val fullyVisible = offset >= 0f && offset + size <= containerSize
-        return if (fullyVisible) 0f else offset - containerSize * 0.12f
+        val fullyVisible = offset >= roomAbove && offset + size + roomBelow <= containerSize
+        return if (fullyVisible) 0f else offset - maxOf(containerSize * 0.12f, roomAbove)
     }
 }
+
+@Composable
+private fun rememberGridPivot(): androidx.compose.foundation.gestures.BringIntoViewSpec {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    return remember(density) { with(density) { GridPivot(GRID_ROOM_ABOVE.toPx(), GRID_ROOM_BELOW.toPx()) } }
+}
+
+/** Room a highlighted grid card needs above its picture: its growth, the ring, and a margin for the TV's edge. */
+private val GRID_ROOM_ABOVE = 24.dp
+/** Room it needs below its picture: up to three lines of title and episode, and the same margin. */
+private val GRID_ROOM_BELOW = 88.dp
 
 @Composable
 fun VideoGrid(
@@ -141,13 +159,14 @@ fun VideoGrid(
             runCatching { top.requestFocus() }
         }
     }
-    CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides GridPivot) {
+    CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rememberGridPivot()) {
     LazyVerticalGrid(
         // About the Home poster size, as many columns as fit, filling the whole width.
         columns = PosterCells,
         state = state,
         modifier = modifier.fillMaxSize().onFocusChanged { gridHasFocus = it.hasFocus },
-        contentPadding = PaddingValues(start = edgeStart, end = Ui.Edge, top = 12.dp, bottom = 48.dp),
+        // (without a header the first row is at the very top: room for its ring and the TV's edge)
+        contentPadding = PaddingValues(start = edgeStart, end = Ui.Edge, top = if (header != null) 12.dp else 24.dp, bottom = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
         verticalArrangement = Arrangement.spacedBy(Ui.RowGap),
     ) {
@@ -529,12 +548,12 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                     items.isEmpty() -> EmptyState(Icons.Default.SearchOff, t("No results for") + " “$typed”")
                     // the chosen tab has nothing while the others do: say so (the heading shows the counts)
                     shown.isEmpty() -> EmptyState(Icons.Default.SearchOff, (if (tab == "movies") t("No movies for") else t("No series for")) + " “$typed”")
-                    else -> CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides GridPivot) {
+                    else -> CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rememberGridPivot()) {
                         LazyVerticalGrid(
                             columns = PosterCells,
                             state = gridState,
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(end = Ui.Edge, bottom = Ui.Edge, top = 12.dp),     // room for the highlight ring
+                            contentPadding = PaddingValues(end = Ui.Edge, bottom = Ui.Edge, top = 16.dp),     // room for the highlight ring
                             horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
                             verticalArrangement = Arrangement.spacedBy(Ui.RowGap),
                         ) {

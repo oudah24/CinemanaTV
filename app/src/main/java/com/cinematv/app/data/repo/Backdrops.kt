@@ -161,9 +161,9 @@ class Backdrops(
      * (language_lighttigerNb 9; English is 7) — often with the same English name as the original.
      * Arabic films and shows are marked the same way; a title named only in Arabic counts too.
      * Their cards show TMDB's Arabic poster, or else Cinemana's own one (the Arabic copy's), never
-     * the English poster.
+     * the English poster (and their trailers are looked for in Arabic first).
      */
-    private fun isArabicVersion(v: Video) = v.isArabicAudio || (v.enTitle.isNullOrBlank() && !v.arTitle.isNullOrBlank())
+    fun isArabicVersion(v: Video) = v.isArabicAudio || (v.enTitle.isNullOrBlank() && !v.arTitle.isNullOrBlank())
 
     private fun keyFor(video: Video, season: Int): String {
         val id = video.showId
@@ -372,6 +372,41 @@ class Backdrops(
             .minByOrNull { o -> kotlin.math.abs((yearOf(o) ?: 0) - year) }
     }
 
+    // ------------------------------------------------------------ trailers (TMDB)
+
+    /**
+     * The title's trailers and teasers on YouTube, as TMDB lists them: in English or Arabic, else (when
+     * there are none of those) in the title's own language (a Korean or Turkish show…).
+     * Empty = none; null = no key in this build, or TMDB not reachable (asked again next time).
+     */
+    suspend fun trailerVideos(video: Video, isShow: Boolean): List<TmdbVideo>? {
+        if (key.isBlank()) return null
+        return gate.withPermit { withContext(Dispatchers.IO) { runCatching { tmdbVideos(video, isShow) }.getOrNull() } }
+    }
+
+    private fun tmdbVideos(video: Video, isShow: Boolean): List<TmdbVideo> {
+        val (kind, tmdbId) = findOnTmdb(video, isShow)
+            ?: video.takeIf { !it.isEpisode && imdbOf(it) == null }?.let { findOnTmdb(it, !isShow) }
+            ?: return emptyList()
+        val base = "https://api.themoviedb.org/3/$kind/$tmdbId"
+        // the details come along: they say the title's own language
+        val j = JSONObject(get("$base?append_to_response=videos&include_video_language=en,ar,null") ?: return emptyList())
+        youtubeTrailers(j.optJSONObject("videos")).takeIf { it.isNotEmpty() }?.let { return it }
+        val own = j.optString("original_language").takeIf { it.length == 2 && it != "en" && it != "ar" } ?: return emptyList()
+        return youtubeTrailers(JSONObject(get("$base/videos?language=$own") ?: return emptyList()))
+    }
+
+    private fun youtubeTrailers(j: JSONObject?): List<TmdbVideo> {
+        val arr = j?.optJSONArray("results") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.mapNotNull { o ->
+            val type = o.optString("type")
+            val id = o.optString("key")
+            if (!o.optString("site").equals("YouTube", ignoreCase = true) || (type != "Trailer" && type != "Teaser") ||
+                !YOUTUBE_ID.matches(id)) null
+            else TmdbVideo(id, o.optString("iso_639_1"), type == "Trailer", o.optBoolean("official"), o.optInt("size"), o.optString("published_at"))
+        }
+    }
+
     // ------------------------------------------------------------ TMDB
 
     /**
@@ -428,4 +463,13 @@ class Backdrops(
             return r.body?.string()
         }
     }
+
+    private companion object {
+        val YOUTUBE_ID = Regex("""[A-Za-z0-9_-]{11}""")
+    }
 }
+
+/** One of a title's YouTube trailers or teasers, as TMDB lists it ([published]: an ISO date). */
+class TmdbVideo(
+    val key: String, val language: String, val trailer: Boolean, val official: Boolean, val size: Int, val published: String,
+)

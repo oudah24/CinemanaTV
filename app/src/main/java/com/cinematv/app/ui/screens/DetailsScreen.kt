@@ -3,13 +3,19 @@
 package com.cinematv.app.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
 import kotlinx.coroutines.delay
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -30,6 +36,7 @@ import androidx.compose.ui.draw.clipToBounds
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -37,6 +44,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.cinematv.app.data.model.UserListKind
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.data.repo.ProgressEntry
+import com.cinematv.app.data.repo.Trailer
 import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.Ui
@@ -51,6 +59,7 @@ fun DetailsScreen(
     play: (String, Long) -> Unit,
     openDetails: (String) -> Unit,
     openPerson: (String, String) -> Unit,
+    openTrailer: (Trailer, String) -> Unit,
     back: () -> Unit,
 ) {
     val vm: DetailsViewModel = viewModel(key = "details_$id") { DetailsViewModel(id, lastHint) }
@@ -61,6 +70,7 @@ fun DetailsScreen(
     val settings by appState.settings.collectAsStateWithLifecycle()
     val pickedSeason by vm.selectedSeason.collectAsStateWithLifecycle()
     val similar by vm.similar.collectAsStateWithLifecycle()
+    val trailer by vm.trailer.collectAsStateWithLifecycle()
     val ar = settings.preferArabicTitles
 
     when (val st = state) {
@@ -70,6 +80,8 @@ fun DetailsScreen(
             val d = st.data
             val v = d.video
             val playFocus = remember { FocusRequester() }
+            // a Trailer button known as the page shows is simply there; one found later slides in
+            val shownAt = remember { System.currentTimeMillis() }
 
             val hintId = d.lastHint
             val target: Video = remember(d, progress) {
@@ -152,19 +164,36 @@ fun DetailsScreen(
                         isEp -> t("Play") + " $epLabel"
                         else -> t("Play")
                     }
+                    // However many buttons there are, all stay reachable: the row slides along when one
+                    // would come too close to the screen's edge.
+                    val edgePx = with(LocalDensity.current) { Ui.Edge.toPx() }
+                    val keepClear = remember(edgePx) { KeepClear(edgePx) }
+                    CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides keepClear) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         // ▶ on the last button stays (never drops into a row below)
-                        modifier = Modifier.padding(horizontal = Ui.Edge).endStop().onFocusChanged {
-                            if (it.hasFocus) { lower = false; scope.launch { runCatching { lowerState.scrollToItem(0) } } }
-                        },
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                            .padding(horizontal = Ui.Edge).endStop().onFocusChanged {
+                                if (it.hasFocus) { lower = false; scope.launch { runCatching { lowerState.scrollToItem(0) } } }
+                            },
                     ) {
                         TvButton(playLabel, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus), primary = true) {
                             if (ready) play(target.id, Start.RESUME)   // the page itself offers Resume / Start over
                         }
                         if (ready && targetProgress?.isInProgress == true)
                             TvButton(t("Start over"), Icons.Default.Replay) { play(target.id, 0) }
+                        // the title's trailer, played here (Cinemana's own copy, else YouTube's); Back returns to it
+                        AnimatedVisibility(
+                            trailer != null,
+                            enter = if (System.currentTimeMillis() - shownAt < 600) EnterTransition.None
+                                else fadeIn(tween(220)) + expandHorizontally(tween(260), expandFrom = Alignment.Start),
+                            exit = fadeOut(tween(160)) + shrinkHorizontally(tween(220), shrinkTowards = Alignment.Start),
+                        ) {
+                            TvButton(t("Trailer"), Icons.Default.Theaters, Modifier.restoreFocus("$screen|trailer")) {
+                                trailer?.let { FocusRestore.save("$screen|trailer"); openTrailer(it, v.title(ar)) }
+                            }
+                        }
                         TvButton(if (d.inMyList) t("In My List") else t("My List"), if (d.inMyList) Icons.Default.Check else Icons.Default.Add) {
                             vm.toggle(UserListKind.WATCH_LATER)
                         }
@@ -181,6 +210,7 @@ fun DetailsScreen(
                         if (ready && targetProgress?.isInProgress == true) {
                             Box(Modifier.width(160.dp)) { ProgressStrip(targetProgress.fraction) }
                         }
+                    }
                     }
 
                     // ---------- lower area: episodes, cast, more like this ----------
@@ -343,6 +373,22 @@ private fun castKey(p: com.cinematv.app.data.model.Person) = (p.id ?: "") + "|" 
 
 private object NoNudge : androidx.compose.foundation.gestures.BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+}
+
+/**
+ * The buttons' row slides only when the highlighted button would come closer than [margin] (the page's
+ * edge) to either side of the screen, and then just enough (the same in Arabic: sides, not directions).
+ */
+private class KeepClear(private val margin: Float) : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val before = offset - margin                          // < 0: too close to the left side
+        val after = offset + size + margin - containerSize    // > 0: too close to the right side
+        return when {
+            before < 0f -> before
+            after > 0f -> minOf(after, before)
+            else -> 0f
+        }
+    }
 }
 
 /** Placeholder while a show page loads for the first time. */

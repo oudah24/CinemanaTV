@@ -55,6 +55,8 @@ class CinemanaRepository(
     val episodeInfo by lazy { EpisodeTitles(net.mediaHttp, cacheDir) }
     /** Sharp background pictures for movies and shows (TMDB + TVmaze, see [Backdrops]). */
     val backdrops by lazy { Backdrops(net.mediaHttp, cacheDir, episodeInfo) }
+    /** Trailers: Cinemana's own, else YouTube's (found through TMDB, see [Trailers]). */
+    val trailers by lazy { Trailers(backdrops, cacheDir) }
 
     /** Episode id -> its TVmaze still ("" = none), for Continue watching on Home. */
     private val stills = java.util.concurrent.ConcurrentHashMap<String, String>()

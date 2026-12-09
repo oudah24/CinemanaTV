@@ -1,3 +1,2 @@
-- Rows: the highlighted poster now sits exactly inside the highlight, and the one before it is hidden
-- Back on the first poster met again by going round takes you to the first poster, not the top of Home
-- Home in the side menu while on Home: Home starts over, fresh, back at the top with every row at its start
+- Trailers: a Trailer button on a title's page plays its trailer right here in the app (Cinemana's own, else YouTube's). OK pauses, ◀ ▶ skip, Back returns to the title
+- Grids (Movies, Series, History, lists, search): a highlighted poster is never cut off at the top, and its title never hides below the screen

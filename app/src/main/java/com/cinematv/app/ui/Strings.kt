@@ -176,6 +176,8 @@ object Strings {
         // v1.20
         "Mark as watched" to "تحديد كمُشاهَدة", "Mark as not watched" to "تحديد كغير مُشاهَدة",
         "Marked as watched" to "تم التحديد كمُشاهَدة", "Marked as not watched" to "تم التحديد كغير مُشاهَدة",
+        // v1.27: trailers
+        "Trailer" to "الإعلان", "Couldn't play the trailer" to "تعذّر تشغيل الإعلان", "Opening YouTube…" to "جارٍ فتح يوتيوب…",
         // login
         "for Android TV" to "لأجهزة أندرويد TV", "Sign in with your Shabakaty account." to "سجّل الدخول بحساب شبكتي.",
         "Username" to "اسم المستخدم", "Password" to "كلمة المرور", "Skip for now" to "تخطٍ الآن", "Signing in…" to "جارٍ تسجيل الدخول…",
