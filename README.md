@@ -15,9 +15,14 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
   optional **Skip inappropriate scenes** (Cinemana's own family markings).
 - **Collections** and **Recently added** on Home, **Subscribe** to a series (Cinemana's new-episode announcements).
 - **Trailers** on a title's page, played inside the app with the player's own controls (Cinemana's own trailer, else YouTube's, found through TMDB).
-- **Sleep timer**, subtitle timing, and **typing on your phone** (search and sign-in, with a QR code).
+- **Sleep timer** and subtitle timing in the player.
 - **Continue watching on the TV's home screen** (Android TV / Google TV "Play Next").
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
+
+## New in 1.31
+- Scrolling up and down works as it did in 1.29 again. 1.30's way (grids drawing their own highlight ring and keeping it still while the page slid under it, `GridGlide`, and Home's and a title's rows doing the same through `PageGlide`) put the ring in the wrong place on the TV, so it's gone: grids bring the highlighted card into view themselves again (`GridPivot`, `FromPageTop`), Home and a title's page follow the highlight with `followFocus`, and Settings scrolls as before.
+- Typing on your phone is removed (the QR code on the search line and the sign-in page, `PhoneTyping`, and the QR code generator). The phone's page opened, but on some phones nothing it sent reached the TV. The search line's ⌨ key still opens the TV's own keyboard (with voice typing).
+- Kept from 1.30: More like this going round both ways, Home rows keeping their place, episode lengths sooner, pictures on the TV without a fade, and the logo only with the menu open.
 
 ## New in 1.30
 - Scrolling up and down now feels like Home's rows going sideways: the highlight stays where it is and the page slides the next line under it. Grids (Movies, Series, My List, Favourites, History, a collection's or a person's titles, search results) draw the highlight ring themselves (`GridGlide`; the cards only grow): every line comes to rest at the same height (12 % down, the first line at the page's top), the ring stays put while the page slides, and along a line it glides to the next card. Home's rows and a title's sections slide up under the ring the same way (`PageGlide`, given to the rows as `LocalPageGlide`: a row's ring is drawn where the row comes to rest, carries on from the row before without growing in again, and starts from that row's place). The glide keeps its speed when the next press comes before it ends, so holding ▲/▼ slides the page along evenly instead of starting again at every step (or jumping, as Home did while an arrow was held). Settings' long lists keep the highlighted option in the middle (`CenterPivot`, as the side panels).

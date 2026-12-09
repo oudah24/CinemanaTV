@@ -153,7 +153,6 @@ fun <T> TvRow(
     val outerSpec = LocalBringIntoViewSpec.current
     val scope = rememberCoroutineScope()
     val nearEnd = rememberUpdatedState(onNearEnd)
-    val page = LocalPageGlide.current
     val density = LocalDensity.current
     // Both ways: the row starts in its middle round (decided before it's measured, from the screen's
     // width: rows going both ways span the screen).
@@ -247,13 +246,10 @@ fun <T> TvRow(
         }
 
         // The ring appears on the card you enter the row on, stays put while the cards slide, and only
-        // moves at the end of a row (or in a row whose cards all fit), gliding like the cards do. Coming
-        // from the row above or below, it carries on from where that row's ring was (it doesn't grow in
-        // again), and stays where it is while the page slides this row under it.
+        // moves at the end of a row (or in a row whose cards all fit), gliding like the cards do.
         LaunchedEffect(count, widthPx, stepPx) {
             snapshotFlow { rowFocused.value to ringTarget() }.collectLatest { (focused, target) ->
-                var from = ringAt.floatValue
-                if (focused && from.isNaN() && page?.ringContinues() == true) from = page.ringX
+                val from = ringAt.floatValue
                 when {
                     !focused -> ringAt.floatValue = Float.NaN
                     from.isNaN() || kotlin.math.abs(from - target) < 0.5f -> ringAt.floatValue = target
@@ -264,11 +260,7 @@ fun <T> TvRow(
         // entering the row, the ring grows with the card (as the card's own ring used to)
         LaunchedEffect(Unit) {
             snapshotFlow { rowFocused.value }.collectLatest { focused ->
-                when {
-                    !focused -> ringGrow.snapTo(0f)
-                    page?.ringContinues() == true -> ringGrow.snapTo(1f)
-                    else -> ringGrow.animateTo(1f, Motion.Grow)
-                }
+                if (!focused) ringGrow.snapTo(0f) else ringGrow.animateTo(1f, Motion.Grow)
             }
         }
         // More cards arrived (or the row now goes round) while the highlight was on its last cards: the
@@ -341,21 +333,17 @@ fun <T> TvRow(
                         if (rtl) clipRect(-far, -far, size.width - hideAt, size.height + far) { this@drawWithContent.drawContent() }
                         else clipRect(hideAt, -far, size.width + far, size.height + far) { this@drawWithContent.drawContent() }
                         if (!rowFocused.value) return@drawWithContent
-                        // (the first frame on a row entered from the one above or below: that row's ring)
-                        val continues = ringAt.floatValue.isNaN() && page?.ringContinues() == true
-                        val x = ringAt.floatValue.takeUnless { it.isNaN() } ?: if (continues) page!!.ringX else ringTarget()
-                        page?.ringDrawn(x)
+                        val x = ringAt.floatValue.takeUnless { it.isNaN() } ?: ringTarget()
                         val fw = frame.width.toPx()
                         val fh = frame.height.toPx()
-                        val scale = 1f + (frame.scale - 1f) * (if (continues && ringGrow.value == 0f) 1f else ringGrow.value)
+                        val scale = 1f + (frame.scale - 1f) * ringGrow.value
                         val sw = fw * scale
                         val sh = fh * scale
                         val stroke = RING_STROKE.toPx()
                         val out = RING_GAP.toPx() + stroke / 2
                         val left = if (rtl) size.width - x - fw else x
                         val cx = left + fw / 2
-                        // (where the row comes to rest while the page still slides it there)
-                        val cy = ROW_PAD.toPx() + fh / 2 - (page?.remaining ?: 0f)
+                        val cy = ROW_PAD.toPx() + fh / 2
                         val r = frame.corner.toPx() * scale + out
                         drawRoundRect(
                             C.Focus,

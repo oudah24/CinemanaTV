@@ -8,7 +8,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
-import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,10 +24,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.cinematv.app.ui.components.PhoneEvent
-import com.cinematv.app.ui.components.PhoneKind
-import com.cinematv.app.ui.components.PhoneRequest
-import com.cinematv.app.ui.components.PhoneTyping
 import com.cinematv.app.ui.components.TvButton
 import com.cinematv.app.ui.theme.C
 
@@ -106,19 +101,5 @@ private fun PasswordForm(vm: LoginViewModel, onDone: () -> Unit) {
     error?.let { Text(it, color = C.Error, style = MaterialTheme.typography.bodyMedium) }
     TvButton(if (busy) t("Signing in…") else t("Sign in"), Icons.AutoMirrored.Filled.Login, primary = true) {
         if (!busy) vm.login(user, pass, onDone)
-    }
-    // typing a password with the remote is slow: the phone's keyboard instead (a QR code to scan)
-    val phoneButton = remember { FocusRequester() }
-    TvButton(t("Sign in with your phone"), Icons.Default.Smartphone, Modifier.focusRequester(phoneButton)) {
-        PhoneTyping.open(PhoneRequest(PhoneKind.SIGN_IN, returnTo = phoneButton, onEvent = { e ->
-            if (e is PhoneEvent.SignIn) {
-                user = e.user; pass = e.pass
-                PhoneTyping.status = t("Signing in…")
-                vm.login(e.user, e.pass, onDone = { PhoneTyping.close(); onDone() }) { ok, message ->
-                    e.reply(ok, message)
-                    if (!ok) PhoneTyping.status = message
-                }
-            }
-        }))
     }
 }

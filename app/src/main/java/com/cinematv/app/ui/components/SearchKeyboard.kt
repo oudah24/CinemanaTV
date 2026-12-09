@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Keyboard
-import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.SpaceBar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -117,8 +116,8 @@ fun SearchKeyboard(
 }
 
 /**
- * The keys at the end of the typed line: the keyboard's letters (ع / EN), the TV's own keyboard
- * (voice typing) and typing on a phone (a QR code to scan). ▲ from them stays.
+ * The two keys at the end of the typed line: the keyboard's letters (ع / EN) and the TV's own
+ * keyboard (voice typing). ▲ from them stays.
  */
 @Composable
 fun SearchLineKeys(
@@ -127,8 +126,6 @@ fun SearchLineKeys(
     onSystemKeyboard: () -> Unit,
     systemKey: FocusRequester,
     memory: FocusMemory,
-    onPhone: () -> Unit,
-    phoneKey: FocusRequester,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(KEY_GAP), modifier = Modifier.focusProperties { up = FocusRequester.Cancel }) {
         KeyCap(if (arabic) "EN" else "ع", Modifier.size(KEY_W, KEY_H).memorized(memory, "T0"), big = !arabic) { onToggleLanguage() }
@@ -136,10 +133,6 @@ fun SearchLineKeys(
             null, Modifier.size(KEY_W, KEY_H).focusRequester(systemKey).memorized(memory, "T1"),
             icon = Icons.Default.Keyboard, description = t("System keyboard"),
         ) { onSystemKeyboard() }
-        KeyCap(
-            null, Modifier.size(KEY_W, KEY_H).focusRequester(phoneKey).memorized(memory, "T2"),
-            icon = Icons.Default.Smartphone, description = t("Type on your phone"),
-        ) { onPhone() }
     }
 }
 

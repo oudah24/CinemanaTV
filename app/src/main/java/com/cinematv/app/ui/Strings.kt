@@ -118,19 +118,6 @@ object Strings {
         "Couldn't update, try again" to "تعذّر التحديث، حاول مجدداً", "Genre" to "التصنيف", "Sort by" to "الترتيب",
         "Show" to "عرض", "Space" to "مسافة", "Delete" to "حذف",
         "Clear" to "مسح", "System keyboard" to "لوحة مفاتيح النظام", "What's new" to "ما الجديد",
-        // typing on a phone
-        "Type on your phone" to "اكتب من هاتفك", "Sign in on your phone" to "سجّل الدخول من هاتفك",
-        "Sign in with your phone" to "تسجيل الدخول من الهاتف", "Close" to "إغلاق", "Or open" to "أو افتح",
-        "Scan the code with the phone's camera. The phone must be on the same Wi-Fi as the TV." to
-            "امسح الرمز بكاميرا الهاتف. يجب أن يكون الهاتف على شبكة Wi-Fi نفسها التي يتصل بها التلفاز.",
-        "Connect the TV to your home network (Wi-Fi or cable) first" to "صِل التلفاز بشبكة المنزل أولاً (Wi-Fi أو كابل)",
-        "Phone connected: type on it" to "الهاتف متصل: اكتب عليه", "Waiting for your phone…" to "بانتظار هاتفك…",
-        "Search on the TV" to "البحث على التلفاز", "Sign in on the TV" to "تسجيل الدخول على التلفاز",
-        "What you type shows on the TV as you type." to "ما تكتبه يظهر على التلفاز أثناء الكتابة.",
-        "Name of a movie or series" to "اسم فيلم أو مسلسل", "Sent to the TV" to "أُرسل إلى التلفاز",
-        "The TV can't be reached. Is the phone on the same Wi-Fi?" to "تعذّر الوصول إلى التلفاز. هل الهاتف على شبكة Wi-Fi نفسها؟",
-        "Your Shabakaty account, as on the website." to "حساب شبكتي، كما في الموقع.",
-        "Signed in. You can close this page." to "تم تسجيل الدخول. يمكنك إغلاق هذه الصفحة.", "Couldn't sign in" to "تعذّر تسجيل الدخول",
         // v1.7
         "Stop download" to "إيقاف التنزيل",
         "Couldn't check for updates. Check the connection and try again." to "تعذّر البحث عن تحديثات. تحقّق من الاتصال وحاول مجدداً.",

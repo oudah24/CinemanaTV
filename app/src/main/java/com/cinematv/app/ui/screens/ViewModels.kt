@@ -682,17 +682,13 @@ class LoginViewModel : ViewModel() {
     val busy = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
 
-    /** [onResult]: how it went, for a sign-in sent from a phone (shown on it). */
-    fun login(user: String, pass: String, onDone: () -> Unit, onResult: ((Boolean, String?) -> Unit)? = null) {
-        if (user.isBlank() || pass.isBlank()) {
-            val m = com.cinematv.app.ui.t("Enter your Shabakaty username and password")
-            error.value = m; onResult?.invoke(false, m); return
-        }
+    fun login(user: String, pass: String, onDone: () -> Unit) {
+        if (user.isBlank() || pass.isBlank()) { error.value = com.cinematv.app.ui.t("Enter your Shabakaty username and password"); return }
         viewModelScope.launch {
             busy.value = true; error.value = null
             app.auth.login(user, pass)
-                .onSuccess { onResult?.invoke(true, null); onDone() }
-                .onFailure { val m = it.friendly(); error.value = m; onResult?.invoke(false, m) }
+                .onSuccess { onDone() }
+                .onFailure { error.value = it.friendly() }
             busy.value = false
         }
     }

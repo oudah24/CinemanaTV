@@ -1,6 +1,6 @@
-- Smoother scrolling: the highlight stays in place while the page slides under it, as in Home's rows
+- Scrolling up and down works as it did in 1.29 again
+- Typing on your phone is removed (the ⌨ key still opens the TV's keyboard and voice typing)
 - More like this goes round both ways, and Back works as usual there
 - Home rows stay where you left them after you open a title
 - Episode lengths show sooner, and pictures already on the TV show at once
-- Type on your phone: a sturdier connection between the phone's page and the TV
 - The logo shows only while the side menu is open

@@ -159,9 +159,6 @@ fun DetailsScreen(
 
                     val lowerState = rememberLazyListState()
                     val scope = rememberCoroutineScope()
-                    // the sections slide up under the highlight, which stays where it is (as on Home)
-                    val sectionGlide = remember { PageGlide() }
-                    val focusedSection = remember { intArrayOf(-1) }
                     // ---------- buttons (always present, never wrap) ----------
                     val isEp = d.episodes.isNotEmpty() && target.id != v.id
                     val epLabel = com.cinematv.app.ui.Labels.episode(target.seasonNo, target.episodeNo)
@@ -184,7 +181,7 @@ fun DetailsScreen(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
                             .padding(horizontal = Ui.Edge).endStop().onFocusChanged {
                                 // (the rows below glide back to the first one while the description opens)
-                                if (it.hasFocus) { lower = false; focusedSection[0] = -1; scope.launch { lowerState.glideToTop() } }
+                                if (it.hasFocus) { lower = false; scope.launch { lowerState.glideToTop() } }
                             },
                     ) {
                         TvButton(playLabel, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus), primary = true) {
@@ -237,11 +234,7 @@ fun DetailsScreen(
                     val pageH = (maxHeight - 46.dp).coerceAtLeast(0.dp)
                     val sectionModifier: (Int) -> Modifier = { index ->
                         Modifier.padding(bottom = Ui.RowSpace).onFocusChanged { f ->
-                            if (f.hasFocus) {
-                                if (focusedSection[0] >= 0 && focusedSection[0] != index) sectionGlide.lineChanged()
-                                focusedSection[0] = index
-                                sectionGlide.follow(scope, lowerState, index)
-                            }
+                            if (f.hasFocus) scope.launch { runCatching { lowerState.followFocus(index) } }
                         }
                     }
                     LazyColumn(
@@ -257,7 +250,7 @@ fun DetailsScreen(
                             }
                         }
                         if (d.episodes.isNotEmpty()) { val idx = section++; item(key = "episodes") {
-                            CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec, LocalPageGlide provides sectionGlide) {
+                            CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec) {
                             Column(sectionModifier(idx)) {
                                 // which season the highlighted episode is in (the season tabs are under the episodes)
                                 SectionLabel(if (seasons.size > 1) com.cinematv.app.ui.Labels.season(season) else t("Episodes"))
@@ -356,7 +349,7 @@ fun DetailsScreen(
                             }
                         } }
                         if (cast.isNotEmpty()) { val idx = section++; item(key = "cast") {
-                            CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec, LocalPageGlide provides sectionGlide) {
+                            CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec) {
                             Column(sectionModifier(idx)) {
                                 SectionLabel(t("Cast & crew"))
                                 val castMem = rememberFocusMemory("$screen|cast")
@@ -367,7 +360,7 @@ fun DetailsScreen(
                             }
                         } }
                         if (similar.isNotEmpty()) { val idx = section++; item(key = "similar") {
-                            CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec, LocalPageGlide provides sectionGlide) {
+                            CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec) {
                             Box(sectionModifier(idx)) {
                                 // no first or last title here: it goes round both ways (◀ on the title it starts
                                 // with goes on to the last one), and Back is the page's own

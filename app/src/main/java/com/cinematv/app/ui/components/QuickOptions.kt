@@ -231,8 +231,6 @@ object QuickOptions {
 /** Draws the quick-options panel and the toast above everything. Place last in the root Box. */
 @Composable
 fun BoxScope.OverlayHost() {
-    // typing on a phone (search, sign-in): over everything but the messages
-    PhoneTyping.request?.let { key(it) { PhoneTypingDialog(it) } }
     val req = QuickOptions.request
     if (req != null) androidx.activity.compose.BackHandler { QuickOptions.request = null }
     var wasOpen by remember { mutableStateOf(false) }

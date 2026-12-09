@@ -207,7 +207,6 @@ fun HomeSection(
             val playFocus = remember { FocusRequester() }
             val listState = rememberLazyListState()
             val scope = rememberCoroutineScope()
-            val rowGlide = remember { PageGlide() }
             val lastRowStep = remember { LongArray(1) }   // when a held ▲/▼ last moved to another row
 
             val seriesWatch by appState.seriesWatch.collectAsStateWithLifecycle()
@@ -442,19 +441,16 @@ fun HomeSection(
                         itemsIndexed(rowEntries, key = { _, row -> row.first }) { i, (_, content) ->
                             Box(Modifier.onFocusChanged {
                                 if (it.hasFocus) {
-                                    if (focusedRow >= 0 && focusedRow != i) rowGlide.lineChanged()
                                     focusedRow = i
                                     collapsed = true
-                                    // the row slides up under the highlight, which stays where it is (as a row's
-                                    // cards slide under it); holding ▲/▼ slides the rows along evenly
-                                    rowGlide.follow(scope, listState, i)
+                                    // glides for a press; while ▲/▼ is held the list goes straight to the row
+                                    scope.launch { runCatching { listState.followFocus(i) } }
                                 }
                             }) {
                                 // rows still follow focus horizontally; they go back to their first card when Home starts over
                                 CompositionLocalProvider(
                                     androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec,
                                     LocalRowsRestart provides rowsRestart.intValue,
-                                    LocalPageGlide provides rowGlide,
                                 ) { content() }
                             }
                         }

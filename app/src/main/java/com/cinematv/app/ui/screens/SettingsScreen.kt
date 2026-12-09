@@ -67,7 +67,6 @@ private val categories = listOf(
  * Two panes, like the system settings on Fire TV: categories on the left, that category's options
  * on the right (one slim row each, current value on the right). Choices open in a side panel.
  */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: () -> Unit) {
     val s by appState.settings.collectAsStateWithLifecycle()
@@ -118,9 +117,6 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
                 if (cat == "subtitles") { SubtitlePreview(s); Spacer(Modifier.height(12.dp)) }
                 val rowMod = Modifier.focusProperties { start = back }
                 val open: (Picker) -> Unit = { picker = it }
-                // a long list keeps the highlighted option in the middle and slides under it (as the side
-                // panels do), instead of the highlight running to the bottom and the list jumping
-                CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides CenterPivot) {
                 Column(
                     Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(bottom = Ui.Edge),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -135,7 +131,6 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
                         "language" -> LanguagePane(s, panelFirst, rowMod, appState, open)
                         "about" -> AboutPane(panelFirst, rowMod)
                     }
-                }
                 }
             }
         }

@@ -11,8 +11,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.animation.core.VectorConverter
+import androidx.compose.foundation.relocation.bringIntoViewResponder
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -65,131 +64,57 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 // ------------------------------------------------------------------ shared grid
 
 /**
- * How a grid of posters follows the highlight, the way Home's rows do. The grid draws the highlight
- * ring itself (the cards only grow): moving to another line, the page slides that line under the
- * ring, which stays where it is (every line comes to rest at the same height, [park]; the first line
- * brings the page back to its very top); along a line, the ring glides to the next card. Holding
- * ▲/▼ slides the page along evenly ([PageGlide]). (The grid used to move only when the highlighted
- * card wasn't fully on screen: the highlight jumped down a line, then the page jumped up.)
+ * How a grid follows the highlight: it scrolls only when the highlighted card isn't fully on screen,
+ * then parks it near the top (no bobbing). "Fully on screen" counts the room the card needs above its
+ * picture (it grows when highlighted, with the ring around it, and TVs often hide a sliver of the
+ * screen's edges) and below it (its title and episode line): it's the picture that asks to be brought
+ * into view, so without that room a card on the top row lost the top of its ring, and one on the
+ * bottom row its title.
  */
-@Stable
-private class GridGlide(
-    /** Where a line comes to rest, from the grid's top (px). */
-    val park: () -> Float,
-    /** Where the first line of cards is with the page at its top (px). */
-    val firstTop: () -> Float,
-    /** Where the page's header is with the page at its top (px). */
-    val headerTop: () -> Float,
-) {
-    val page = PageGlide()
-    var grid: androidx.compose.ui.layout.LayoutCoordinates? = null
-    private var focusedKey: Any? = null
-    /** The highlighted card's picture, where it is now (in the grid). */
-    private val card = mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
-    /** How far the ring still is from its place (it glides there along a line). Set at once, then animated. */
-    private var error by mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
-    /** 0..1: the ring grows with the card you enter the grid on. */
-    private var grow by mutableFloatStateOf(0f)
-    private var shown by mutableStateOf(false)
-    private var drawnAt: androidx.compose.ui.geometry.Offset? = null
-    private var ringJob: kotlinx.coroutines.Job? = null
-
-    /** A poster card's picture: the top of its cell, as wide as the cell, 3:2 tall. */
-    private fun pictureOf(c: androidx.compose.ui.layout.LayoutCoordinates): androidx.compose.ui.geometry.Rect? {
-        val g = grid ?: return null
-        if (!g.isAttached || !c.isAttached) return null
-        val r = g.localBoundingBoxOf(c, clipBounds = false)
-        return androidx.compose.ui.geometry.Rect(r.left, r.top, r.right, r.top + r.width * 1.5f)
-    }
-
-    /** A highlighted card not laid out yet when it got the highlight: what to do once it is. */
-    private var arrival: ((androidx.compose.ui.geometry.Rect) -> Unit)? = null
-
-    /** A card was laid out (each frame while the page moves): the highlighted one is followed. */
-    fun placed(key: Any, c: androidx.compose.ui.layout.LayoutCoordinates) {
-        if (key != focusedKey) return
-        val r = pictureOf(c) ?: return
-        card.value = r
-        arrival?.let { arrival = null; it(r) }
-    }
-
-    /** The highlight came to a card: the page slides its line to its place, the ring goes to it. */
-    fun focused(key: Any, c: androidx.compose.ui.layout.LayoutCoordinates?, firstLine: Boolean, state: androidx.compose.foundation.lazy.grid.LazyGridState, scope: kotlinx.coroutines.CoroutineScope) {
-        focusedKey = key
-        val go: (androidx.compose.ui.geometry.Rect) -> Unit = { r -> arrive(r, firstLine, state, scope) }
-        val r = c?.let { pictureOf(it) }
-        if (r == null) arrival = go else { arrival = null; go(r) }
-    }
-
-    private fun arrive(r: androidx.compose.ui.geometry.Rect, firstLine: Boolean, state: androidx.compose.foundation.lazy.grid.LazyGridState, scope: kotlinx.coroutines.CoroutineScope) {
-        val before = drawnAt.takeIf { shown }
-        card.value = r
-        page.glide(scope, state, r.top - if (firstLine) firstTop() else park())
-        val rest = androidx.compose.ui.geometry.Offset(r.left, r.top - page.remaining)
-        ringJob?.cancel()
-        // (set here, so the very next frame already draws the ring where it was)
-        if (before == null) { error = androidx.compose.ui.geometry.Offset.Zero; grow = 0f; shown = true }
-        else error = before - rest
-        ringJob = scope.launch {
-            launch { if (grow < 1f) androidx.compose.animation.core.animate(grow, 1f, animationSpec = Motion.Grow) { v, _ -> grow = v } }
-            val from = error
-            if (from != androidx.compose.ui.geometry.Offset.Zero) androidx.compose.animation.core.animate(
-                androidx.compose.ui.geometry.Offset.VectorConverter, from, androidx.compose.ui.geometry.Offset.Zero, animationSpec = Motion.GlideOffset,
-            ) { v, _ -> error = v }
-        }
-    }
-
-    /** The highlight went to the page's header: no ring, and the page glides back to its top. */
-    fun toHeader(c: androidx.compose.ui.layout.LayoutCoordinates?, state: androidx.compose.foundation.lazy.grid.LazyGridState, scope: kotlinx.coroutines.CoroutineScope) {
-        hide()
-        val g = grid ?: return
-        if (c == null || !c.isAttached || !g.isAttached) return
-        page.glide(scope, state, g.localBoundingBoxOf(c, clipBounds = false).top - headerTop())
-    }
-
-    /** No card of the grid is highlighted. */
-    fun hide() {
-        shown = false
-        drawnAt = null
-        focusedKey = null
-        arrival = null
-        ringJob?.cancel()
-    }
-
-    fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRing() {
-        if (!shown) return
-        val r = card.value ?: return
-        val at = androidx.compose.ui.geometry.Offset(r.left, r.top - page.remaining) + error
-        drawnAt = at
-        val scale = 1f + (Motion.GROW - 1f) * grow
-        val stroke = Ui.Ring.toPx()
-        val out = Ui.RingGap.toPx() + stroke / 2
-        val w = r.width * scale
-        val h = r.height * scale
-        val cx = at.x + r.width / 2
-        val cy = at.y + r.height / 2
-        val radius = Ui.RadiusM.toPx() * scale + out
-        drawRoundRect(
-            C.Focus,
-            topLeft = androidx.compose.ui.geometry.Offset(cx - w / 2 - out, cy - h / 2 - out),
-            size = androidx.compose.ui.geometry.Size(w + 2 * out, h + 2 * out),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius),
-            style = androidx.compose.ui.graphics.drawscope.Stroke(stroke),
-        )
+private class GridPivot(private val roomAbove: Float, private val roomBelow: Float) : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    // the same glide as Home's rows (the toolkit's own was a quicker, stiffer one)
+    @Suppress("DEPRECATION")
+    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> get() = Motion.Glide
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val fullyVisible = offset >= roomAbove && offset + size + roomBelow <= containerSize
+        return if (fullyVisible) 0f else offset - gridPark(containerSize, roomAbove)
     }
 }
 
-/** Where a grid's lines come to rest: 12 % down from its top, at least the room above a card. */
+/** Where a grid parks what it brings into view: 12 % down from its top, at least the room above a card. */
 private fun gridPark(containerSize: Float, roomAbove: Float) = maxOf(containerSize * 0.12f, roomAbove)
+
+@Composable
+private fun rememberGridPivot(): androidx.compose.foundation.gestures.BringIntoViewSpec {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    return remember(density) { with(density) { GridPivot(GRID_ROOM_ABOVE.toPx(), GRID_ROOM_BELOW.toPx()) } }
+}
 
 /** Room a highlighted grid card needs above its picture: its growth, the ring, and a margin for the TV's edge. */
 private val GRID_ROOM_ABOVE = 24.dp
+/** Room it needs below its picture: up to three lines of title and episode, and the same margin. */
+private val GRID_ROOM_BELOW = 88.dp
 /** A grid page's top padding above its header. */
 private val GRID_PAD_TOP = 12.dp
 
-/** A grid moves only as its [GridGlide] says (the toolkit's own "bring into view" would move it too). */
-private object GridStill : androidx.compose.foundation.gestures.BringIntoViewSpec {
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+/**
+ * The top of a grid page comes back whole. When the page's header (its title and buttons) or a card
+ * of the first row asks to be brought into view, the grid is asked for the page itself, from its top
+ * ([pageTop]: where the page's top is, from this item's top): it glides right back to where the page
+ * started, and eases out exactly there. The grid parks what it brings into view a little way down
+ * ([park]: that place, less the grid's top padding), so the rect starts that far below the page's
+ * top; it's taller than the screen, so it never counts as already in view (except at the very top,
+ * where there's nothing to move). Without it the grid parked the buttons or the first row like any
+ * other card, a little higher than where they start, and the title stayed cut off.
+ */
+private class FromPageTop(private val pageTop: () -> Float, private val park: () -> Float) : androidx.compose.foundation.relocation.BringIntoViewResponder {
+    override fun calculateRectForParent(localRect: androidx.compose.ui.geometry.Rect): androidx.compose.ui.geometry.Rect {
+        val top = pageTop() + park()
+        return androidx.compose.ui.geometry.Rect(localRect.left, top, localRect.right, top + 100_000f)
+    }
+
+    // nothing to scroll here: the grid above does it
+    override suspend fun bringChildIntoView(localRect: () -> androidx.compose.ui.geometry.Rect?) {}
 }
 
 /** Back glides over at most this many lines of cards; from further down the grid first jumps to [GLIDE_FROM_LINE]. */
@@ -301,21 +226,17 @@ fun VideoGrid(
         snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
             .collect { last -> if (count > 0 && last >= count - 12) nearEnd() }
     }
-    // The page follows the highlight as Home's rows do (see GridGlide); the header and the first line
-    // bring it back to its very top.
+    // The header and the first row always bring the page back to its very top (see FromPageTop).
     val density = androidx.compose.ui.platform.LocalDensity.current
     val top0 = remember { GridTop() }
-    val hasHeader = header != null
-    val padTop = if (hasHeader) GRID_PAD_TOP else 24.dp
-    val gg = remember(density, hasHeader) {
-        with(density) {
-            GridGlide(
-                park = { gridPark(top0.heightPx.toFloat(), GRID_ROOM_ABOVE.toPx()) },
-                // the first line sits under the header and one gap
-                firstTop = { padTop.toPx() + if (hasHeader) top0.headerPx + Ui.RowGap.toPx() else 0f },
-                headerTop = { padTop.toPx() },
-            )
-        }
+    val headerTop = remember(density) {
+        val park = { with(density) { gridPark(top0.heightPx.toFloat(), GRID_ROOM_ABOVE.toPx()) - GRID_PAD_TOP.toPx() } }
+        FromPageTop(pageTop = { 0f }, park = park)
+    }
+    val rowTop = remember(density) {
+        val park = { with(density) { gridPark(top0.heightPx.toFloat(), GRID_ROOM_ABOVE.toPx()) - GRID_PAD_TOP.toPx() } }
+        // the page's top is the header and one gap above the first row
+        FromPageTop(pageTop = { -(top0.headerPx + with(density) { Ui.RowGap.toPx() }) }, park = park)
     }
     // as many cards in the first row as the grid has columns (the same sums as PosterCells)
     val firstRow = remember(top0.widthPx, edgeStart, density) {
@@ -330,7 +251,6 @@ fun VideoGrid(
     androidx.activity.compose.BackHandler(enabled = (scrolled || returning) && items.isNotEmpty()) {
         if (returning) return@BackHandler
         returning = true
-        gg.hide()      // (the ring comes back on the first card)
         scope.launch {
             try {
                 state.glideToTop(lead = if (header != null) 1 else 0, columns = firstRow, headerPx = top0.headerPx)
@@ -343,56 +263,38 @@ fun VideoGrid(
             }
         }
     }
-    CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides GridStill) {
+    CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rememberGridPivot()) {
     LazyVerticalGrid(
         // About the Home poster size, as many columns as fit, filling the whole width.
         columns = PosterCells,
         state = state,
-        modifier = modifier.fillMaxSize()
-            .onPlaced { gg.grid = it }
-            .onFocusChanged { gridHasFocus = it.hasFocus; if (!it.hasFocus) gg.hide() }
+        modifier = modifier.fillMaxSize().onFocusChanged { gridHasFocus = it.hasFocus }
             .onSizeChanged { top0.widthPx = it.width; top0.heightPx = it.height }
-            // the grid's highlight ring, over the cards
-            .drawWithContent { drawContent(); with(gg) { drawRing() } }
             // (while it glides back up, the arrows and OK wait: the highlight is about to land on the first card)
             .onPreviewKeyEvent { returning && it.nativeKeyEvent.keyCode in GLIDE_KEYS }
             .steadyHold(),
         // (without a header the first row is at the very top: room for its ring and the TV's edge)
-        contentPadding = PaddingValues(start = edgeStart, end = Ui.Edge, top = padTop, bottom = 48.dp),
+        contentPadding = PaddingValues(start = edgeStart, end = Ui.Edge, top = if (header != null) GRID_PAD_TOP else 24.dp, bottom = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
         verticalArrangement = Arrangement.spacedBy(Ui.RowGap),
     ) {
         if (header != null) item(span = { GridItemSpan(maxLineSpan) }) {
-            val at = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
-            Box(
-                Modifier.onSizeChanged { top0.headerPx = it.height }
-                    .onPlaced { at[0] = it }
-                    .onFocusChanged { if (it.hasFocus) gg.toHeader(at[0], state, scope) }
-            ) { header() }
+            Box(Modifier.onSizeChanged { top0.headerPx = it.height }.bringIntoViewResponder(headerTop)) { header() }
         }
         itemsIndexed(items, key = { _, v -> v.id }) { i, v ->
-            val at = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
             var m: Modifier = Modifier.animateItem(fadeInSpec = null)
-                .onPlaced { at[0] = it; gg.placed(v.id, it) }
-            m = m.onFocusChanged {
-                if (it.hasFocus) {
-                    focusedId = v.id; focusedIndex = i
-                    gg.focused(v.id, at[0], firstLine = i < firstRow.coerceAtLeast(1), state, scope)
-                }
-            }
+            if (header != null && i < firstRow) m = m.bringIntoViewResponder(rowTop)
+            m = m.onFocusChanged { if (it.hasFocus) { focusedId = v.id; focusedIndex = i } }
             if (i == 0) { m = m.focusRequester(top); if (firstFocus != null) m = m.focusRequester(firstFocus) }
             if (i == refocusIndex) m = m.focusRequester(refocus)
             // ▶ on the very last card stays (else it climbs to a card of the line above)
             if (i == items.lastIndex) m = m.focusProperties { end = FocusRequester.Cancel }
-            // (the grid draws the ring: the card only grows)
-            CompositionLocalProvider(LocalRowRing provides true) {
-                PosterCard(
-                    v, ar, modifier = m, width = null,
-                    progress = progressOf(v.id), showEpisode = showEpisode, episodePrefix = episodePrefix,
-                    subtitle = subtitleOf?.invoke(v),
-                    focusKey = focusKeyPrefix?.let { "$it/${v.id}" }, onClick = { onClick(v) },
-                )
-            }
+            PosterCard(
+                v, ar, modifier = m, width = null,
+                progress = progressOf(v.id), showEpisode = showEpisode, episodePrefix = episodePrefix,
+                subtitle = subtitleOf?.invoke(v),
+                focusKey = focusKeyPrefix?.let { "$it/${v.id}" }, onClick = { onClick(v) },
+            )
         }
         if (footer != null) item(span = { GridItemSpan(maxLineSpan) }) { footer() }
     }
@@ -724,24 +626,12 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                     else SearchText(query, Modifier.padding(horizontal = 6.dp))
                 }
                 Spacer(Modifier.width(8.dp))
-                val phoneKey = remember { FocusRequester() }
                 SearchLineKeys(
                     arabic = arabic,
                     onToggleLanguage = { appState.update { it.copy(keyboardLang = if (arabic) "en" else "ar") } },
                     onSystemKeyboard = { system = true },
                     systemKey = systemKey,
                     memory = kbMemory,
-                    // what's typed on the phone shows here as it's typed; its Search key searches
-                    onPhone = {
-                        PhoneTyping.open(PhoneRequest(PhoneKind.SEARCH, returnTo = phoneKey, onEvent = { e ->
-                            when (e) {
-                                is PhoneEvent.Text -> vm.onQuery(e.text)
-                                PhoneEvent.Done -> { PhoneTyping.close(); vm.submit() }
-                                else -> Unit
-                            }
-                        }))
-                    },
-                    phoneKey = phoneKey,
                 )
             }
             Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(1.dp).background(C.TextFaint.copy(alpha = 0.6f)))
@@ -810,45 +700,21 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                     items.isEmpty() -> EmptyState(Icons.Default.SearchOff, t("No results for") + " “$typed”")
                     // the chosen tab has nothing while the others do: say so (the heading shows the counts)
                     shown.isEmpty() -> EmptyState(Icons.Default.SearchOff, (if (tab == "movies") t("No movies for") else t("No series for")) + " “$typed”")
-                    else -> CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides GridStill) {
-                        // the results follow the highlight as every grid does (see GridGlide)
-                        val density = androidx.compose.ui.platform.LocalDensity.current
-                        val scope = rememberCoroutineScope()
-                        val size = remember { intArrayOf(0, 0) }
-                        val gg = remember(density) {
-                            with(density) {
-                                GridGlide(park = { gridPark(size[1].toFloat(), GRID_ROOM_ABOVE.toPx()) }, firstTop = { 16.dp.toPx() }, headerTop = { 16.dp.toPx() })
-                            }
-                        }
-                        // how many cards a line holds (the same sums as PosterCells)
-                        fun columns() = with(density) {
-                            if (size[0] <= 0) 1 else PosterCells.columns(size[0] - Ui.Edge.roundToPx(), Ui.Gap.roundToPx(), Ui.Poster.roundToPx())
-                        }
+                    else -> CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rememberGridPivot()) {
                         LazyVerticalGrid(
                             columns = PosterCells,
                             state = gridState,
-                            modifier = Modifier.fillMaxSize()
-                                .onPlaced { gg.grid = it }
-                                .onSizeChanged { size[0] = it.width; size[1] = it.height }
-                                .onFocusChanged { if (!it.hasFocus) gg.hide() }
-                                .drawWithContent { drawContent(); with(gg) { drawRing() } }
-                                .steadyHold(),
+                            modifier = Modifier.fillMaxSize().steadyHold(),
                             contentPadding = PaddingValues(end = Ui.Edge, bottom = Ui.Edge, top = 16.dp),     // room for the highlight ring
                             horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
                             verticalArrangement = Arrangement.spacedBy(Ui.RowGap),
                         ) {
                             itemsIndexed(shown, key = { _, v -> v.id }) { i, v ->
-                                val at = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
-                                CompositionLocalProvider(LocalRowRing provides true) {
-                                    PosterCard(
-                                        v, ar, width = null, progress = prog(v.id),
-                                        modifier = Modifier
-                                            .onPlaced { at[0] = it; gg.placed(v.id, it) }
-                                            .onFocusChanged { if (it.hasFocus) gg.focused(v.id, at[0], firstLine = i < columns(), gridState, scope) }
-                                            .then(if (i == shown.lastIndex) Modifier.focusProperties { end = FocusRequester.Cancel } else Modifier),
-                                        focusKey = "search|grid/${v.id}", onClick = { open(v.id) },
-                                    )
-                                }
+                                PosterCard(
+                                    v, ar, width = null, progress = prog(v.id),
+                                    modifier = if (i == shown.lastIndex) Modifier.focusProperties { end = FocusRequester.Cancel } else Modifier,
+                                    focusKey = "search|grid/${v.id}", onClick = { open(v.id) },
+                                )
                             }
                         }
                     }
