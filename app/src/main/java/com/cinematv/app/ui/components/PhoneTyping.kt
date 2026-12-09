@@ -27,6 +27,8 @@ import com.cinematv.app.ui.Strings
 import com.cinematv.app.ui.t
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.Ui
+// (imported: written out in full, the build can't find classes that only exist as .java files)
+import io.nayuki.qrcodegen.QrCode
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Inet4Address
@@ -240,7 +242,7 @@ button:disabled{opacity:.6}.s{margin-top:14px;font-size:15px;color:#A0A0AB;min-h
 /** A QR code drawn black on white, with the quiet margin phones need to read it. */
 @Composable
 fun QrCodeImage(text: String, modifier: Modifier = Modifier) {
-    val qr = remember(text) { runCatching { io.nayuki.qrcodegen.QrCode.encodeText(text, io.nayuki.qrcodegen.QrCode.Ecc.MEDIUM) }.getOrNull() }
+    val qr = remember(text) { runCatching { QrCode.encodeText(text, QrCode.Ecc.MEDIUM) }.getOrNull() }
     Canvas(modifier.background(Color.White, Ui.ShapeM)) {
         val code = qr ?: return@Canvas
         val n = code.size
