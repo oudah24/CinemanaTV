@@ -54,7 +54,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.layout
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 
 // ------------------------------------------------------------------ shared grid
 
@@ -67,6 +72,9 @@ import androidx.compose.animation.core.animateFloat
  * bottom row its title.
  */
 private class GridPivot(private val roomAbove: Float, private val roomBelow: Float) : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    // the same glide as Home's rows (the toolkit's own was a quicker, stiffer one)
+    @Suppress("DEPRECATION")
+    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> get() = Motion.Glide
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         val fullyVisible = offset >= roomAbove && offset + size + roomBelow <= containerSize
         return if (fullyVisible) 0f else offset - gridPark(containerSize, roomAbove)
@@ -107,6 +115,43 @@ private class FromPageTop(private val pageTop: () -> Float, private val park: ()
 
     // nothing to scroll here: the grid above does it
     override suspend fun bringChildIntoView(localRect: () -> androidx.compose.ui.geometry.Rect?) {}
+}
+
+/** Back glides over at most this many lines of cards; from further down the grid first jumps to [GLIDE_FROM_LINE]. */
+private const val GLIDE_LINES_MAX = 8
+private const val GLIDE_FROM_LINE = 4
+/** Keys that wait while a grid glides back to its top. */
+private val GLIDE_KEYS = setOf(
+    android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_DPAD_LEFT,
+    android.view.KeyEvent.KEYCODE_DPAD_RIGHT, android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER,
+    android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
+)
+
+/**
+ * Glides a grid back to its top the way a Home row glides back to its first card: quickly, slowing down
+ * at the top (from far down it first jumps to a few lines from the top: no blur of dozens of rows).
+ * [lead]: the lines before the cards (the header's), [columns]: cards in a line, [headerPx]: the
+ * header's height. It ends exactly at the top.
+ */
+private suspend fun androidx.compose.foundation.lazy.grid.LazyGridState.glideToTop(lead: Int, columns: Int, headerPx: Int) {
+    val cols = columns.coerceAtLeast(1)
+    fun lineOf(index: Int) = if (index < lead) index else lead + (index - lead) / cols
+    fun firstOf(line: Int) = if (line < lead) line else lead + (line - lead) * cols
+    if (lineOf(firstVisibleItemIndex) > GLIDE_LINES_MAX) runCatching { scrollToItem(firstOf(GLIDE_FROM_LINE)) }
+    val info = layoutInfo
+    val spacing = info.mainAxisItemSpacing
+    val cardH = info.visibleItemsInfo.firstOrNull { it.index >= lead }?.size?.height ?: 0
+    val line = lineOf(firstVisibleItemIndex)
+    // everything above the first line on screen, and the part of that line already scrolled past
+    val above = (if (lead > 0 && line >= lead) headerPx + spacing else 0) + (line - lead).coerceAtLeast(0) * (cardH + spacing)
+    val distance = above + firstVisibleItemScrollOffset
+    if (distance > 0) runCatching {
+        animateScrollBy(
+            -distance.toFloat(),
+            androidx.compose.animation.core.tween((260 + line * 40).coerceAtMost(600), easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        )
+    }
+    runCatching { scrollToItem(0) }
 }
 
 /** A grid's sizes its top needs (the header's height, the grid's size), kept as they're measured. */
@@ -181,15 +226,6 @@ fun VideoGrid(
         snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
             .collect { last -> if (count > 0 && last >= count - 12) nearEnd() }
     }
-    // Back while scrolled down: jump to the top first (the next Back goes Home).
-    val scrolled by remember { derivedStateOf { state.firstVisibleItemIndex > 2 } }
-    androidx.activity.compose.BackHandler(enabled = scrolled && items.isNotEmpty()) {
-        scope.launch {
-            runCatching { state.scrollToItem(0) }
-            kotlinx.coroutines.delay(60)
-            runCatching { top.requestFocus() }
-        }
-    }
     // The header and the first row always bring the page back to its very top (see FromPageTop).
     val density = androidx.compose.ui.platform.LocalDensity.current
     val top0 = remember { GridTop() }
@@ -208,13 +244,35 @@ fun VideoGrid(
             PosterCells.columns(top0.widthPx - edgeStart.roundToPx() - Ui.Edge.roundToPx(), Ui.Gap.roundToPx(), Ui.Poster.roundToPx())
         }
     }
+    // Back while scrolled down: the page glides back up to its top (as a Home row glides back to its
+    // first card) and the highlight lands on the first card; the next Back goes Home.
+    val scrolled by remember { derivedStateOf { state.firstVisibleItemIndex > 2 } }
+    var returning by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = (scrolled || returning) && items.isNotEmpty()) {
+        if (returning) return@BackHandler
+        returning = true
+        scope.launch {
+            try {
+                state.glideToTop(lead = if (header != null) 1 else 0, columns = firstRow, headerPx = top0.headerPx)
+                repeat(10) {
+                    if (runCatching { top.requestFocus() }.isSuccess) return@launch
+                    androidx.compose.runtime.withFrameNanos { }
+                }
+            } finally {
+                returning = false
+            }
+        }
+    }
     CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rememberGridPivot()) {
     LazyVerticalGrid(
         // About the Home poster size, as many columns as fit, filling the whole width.
         columns = PosterCells,
         state = state,
         modifier = modifier.fillMaxSize().onFocusChanged { gridHasFocus = it.hasFocus }
-            .onSizeChanged { top0.widthPx = it.width; top0.heightPx = it.height },
+            .onSizeChanged { top0.widthPx = it.width; top0.heightPx = it.height }
+            // (while it glides back up, the arrows and OK wait: the highlight is about to land on the first card)
+            .onPreviewKeyEvent { returning && it.nativeKeyEvent.keyCode in GLIDE_KEYS }
+            .steadyHold(),
         // (without a header the first row is at the very top: room for its ring and the TV's edge)
         contentPadding = PaddingValues(start = edgeStart, end = Ui.Edge, top = if (header != null) GRID_PAD_TOP else 24.dp, bottom = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
@@ -313,14 +371,49 @@ private fun SearchText(query: String, modifier: Modifier = Modifier) {
             t("Search"), color = C.TextFaint, fontSize = 22.sp, maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
         )
-        else Text(
-            query, color = C.Text, fontSize = 22.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.titleLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
-            modifier = Modifier.weight(1f, fill = false),
-        )
+        else {
+            // A long search shows its end (the letters being typed), faded where it's cut off.
+            val rtlText = remember(query) { startsRightToLeft(query) }
+            val cut = remember { IntArray(1) }
+            val fade = with(androidx.compose.ui.platform.LocalDensity.current) { 28.dp.toPx() }
+            Text(
+                query, color = C.Text, fontSize = 22.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                maxLines = 1, softWrap = false,
+                style = MaterialTheme.typography.titleLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
+                modifier = Modifier.weight(1f, fill = false)
+                    .graphicsLayer { clip = true; compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        if (cut[0] > 0 && size.width > 0f) {
+                            val f = (fade / size.width).coerceIn(0f, 1f)
+                            drawRect(
+                                if (rtlText) Brush.horizontalGradient(0f to Color.Black, 1f - f to Color.Black, 1f to Color.Transparent)
+                                else Brush.horizontalGradient(0f to Color.Transparent, f to Color.Black, 1f to Color.Black),
+                                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                            )
+                        }
+                    }
+                    // measured at its full length; what doesn't fit is cut at the start (the left for
+                    // English, the right for Arabic)
+                    .layout { m, c ->
+                        val p = m.measure(c.copy(minWidth = 0, maxWidth = androidx.compose.ui.unit.Constraints.Infinity))
+                        val w = minOf(p.width, c.maxWidth)
+                        cut[0] = p.width - w
+                        layout(w, p.height) { p.place(if (rtlText) 0 else w - p.width, 0) }
+                    },
+            )
+        }
         Box(Modifier.padding(start = 2.dp).width(2.dp).height(24.dp).graphicsLayer { alpha = a }.background(C.Accent))
     }
+}
+
+/** Whether a text reads right to left: its first letter is Arabic (as the text's own direction is decided). */
+private fun startsRightToLeft(s: String): Boolean {
+    for (ch in s) when (Character.getDirectionality(ch)) {
+        Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> return true
+        Character.DIRECTIONALITY_LEFT_TO_RIGHT -> return false
+    }
+    return false
 }
 
 /**
@@ -533,12 +626,24 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                     else SearchText(query, Modifier.padding(horizontal = 6.dp))
                 }
                 Spacer(Modifier.width(8.dp))
+                val phoneKey = remember { FocusRequester() }
                 SearchLineKeys(
                     arabic = arabic,
                     onToggleLanguage = { appState.update { it.copy(keyboardLang = if (arabic) "en" else "ar") } },
                     onSystemKeyboard = { system = true },
                     systemKey = systemKey,
                     memory = kbMemory,
+                    // what's typed on the phone shows here as it's typed; its Search key searches
+                    onPhone = {
+                        PhoneTyping.open(PhoneRequest(PhoneKind.SEARCH, returnTo = phoneKey, onEvent = { e ->
+                            when (e) {
+                                is PhoneEvent.Text -> vm.onQuery(e.text)
+                                PhoneEvent.Done -> { PhoneTyping.close(); vm.submit() }
+                                else -> Unit
+                            }
+                        }))
+                    },
+                    phoneKey = phoneKey,
                 )
             }
             Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(1.dp).background(C.TextFaint.copy(alpha = 0.6f)))
@@ -611,7 +716,7 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                         LazyVerticalGrid(
                             columns = PosterCells,
                             state = gridState,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().steadyHold(),
                             contentPadding = PaddingValues(end = Ui.Edge, bottom = Ui.Edge, top = 16.dp),     // room for the highlight ring
                             horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
                             verticalArrangement = Arrangement.spacedBy(Ui.RowGap),
@@ -639,6 +744,7 @@ fun BrowseSection(kind: String, title: String, appState: AppStateViewModel, open
     val cats by vm.categories.collectAsStateWithLifecycle()
     val selected by vm.selected.collectAsStateWithLifecycle()
     val sort by vm.sort.collectAsStateWithLifecycle()
+    val lang by vm.lang.collectAsStateWithLifecycle()
     val settings by appState.settings.collectAsStateWithLifecycle()
     val refreshing by vm.paged.refreshing.collectAsStateWithLifecycle()
     val ar = settings.preferArabicTitles
@@ -648,12 +754,17 @@ fun BrowseSection(kind: String, title: String, appState: AppStateViewModel, open
             .map { c -> c.nb!! to (if (ar) c.arTitle ?: c.enTitle else c.enTitle ?: c.arTitle).orEmpty() }
     }
     Box(Modifier.fillMaxSize()) {
-        PagedGrid(vm.paged, appState, openDetails, focusKeyPrefix = (if (kind == "2") "series" else "movies") + "|grid", emptyText = if (selected == "0") t("Nothing here yet") else t("No titles in this genre yet"), header = {
+        PagedGrid(vm.paged, appState, openDetails, focusKeyPrefix = (if (kind == "2") "series" else "movies") + "|grid", emptyText = if (selected == "0" && lang.isEmpty()) t("Nothing here yet") else t("No titles in this genre yet"), header = {
             GridHeader(title) {
                 FilterButton(t("Genre"), genres.firstOrNull { it.first == selected }?.second ?: t("All")) {
                     picker = Picker(t("Genre"), genres, selected) { vm.select(it) }
                 }
                 FilterButton(t("Sort by"), t(sort.label)) { picker = sortPicker(sort, true) { vm.setSort(it) } }
+                // the titles you can watch in Arabic: Arabic-dubbed copies (handy for children) and Arabic titles
+                val langs = listOf("" to t("All"), "9" to t("Arabic (dubbed and Arabic titles)"))
+                FilterButton(t("Audio"), if (lang.isEmpty()) t("All") else t("Arabic")) {
+                    picker = Picker(t("Audio"), langs, lang) { vm.setLang(it) }
+                }
                 if (refreshing) InlineSpinner()
             }
         })

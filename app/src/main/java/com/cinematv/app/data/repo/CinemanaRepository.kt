@@ -192,10 +192,10 @@ class CinemanaRepository(
      *  - movies: only AdvancedSearch with category_id returns results
      *  - series: video/V/2 by categoryNb (AdvancedSearch merged in as a safety net)
      */
-    suspend fun browse(kind: String, category: String, page: Int, sort: SortOption = SortOption.ADDED): List<Video> = coroutineScope {
+    suspend fun browse(kind: String, category: String, page: Int, sort: SortOption = SortOption.ADDED, lang: String = ""): List<Video> = coroutineScope {
         val lvl = level()
         if (category.isBlank() || category == "0") {
-            return@coroutineScope api.browse("", kind, "", "30", page.toString(), lvl, sort.server)
+            return@coroutineScope api.browse("", kind, lang, "30", page.toString(), lvl, sort.server)
         }
         val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
         val type = if (kind == "2") "series" else "movies"
@@ -636,6 +636,27 @@ class CinemanaRepository(
             if (ok) { invalidate(UserListKind.WATCHED); forgetShowWatched(); return }
             kotlinx.coroutines.delay(wait); wait = (wait * 2).coerceAtMost(60_000)
         }
+    }
+
+    /**
+     * A season or a whole show marked as watched: every episode into the Cinemana history, one after
+     * another, then one refresh. (This TV's own History lists the show once, at its last episode.)
+     */
+    suspend fun logWatchedAll(videoIds: List<String>) {
+        if (videoIds.isEmpty()) return
+        stores.logWatched(videoIds.last())
+        val uid = userId() ?: return
+        var any = false
+        for (id in videoIds) {
+            var wait = 2_000L
+            for (attempt in 0 until 3) {
+                val ok = try { api.addToList(uid, id, UserListKind.WATCHED.code); true }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }
+                if (ok) { any = true; break }
+                kotlinx.coroutines.delay(wait); wait *= 2
+            }
+        }
+        if (any) { invalidate(UserListKind.WATCHED); forgetShowWatched() }
     }
 
     // ---------------- people & recommendations ----------------

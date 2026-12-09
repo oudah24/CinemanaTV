@@ -7,7 +7,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -70,7 +69,7 @@ val LocalRowRing = staticCompositionLocalOf { false }
 val LocalRowsRestart = compositionLocalOf { 0 }
 
 /** How the cards slide (and how the ring moves at a row's end): quick, smooth, no bounce. */
-private val RowSpring: AnimationSpec<Float> = spring(dampingRatio = 1f, stiffness = 650f)
+private val RowSpring: AnimationSpec<Float> = Motion.Glide
 
 /**
  * Brings the highlighted card to the row's start (instead of only just into view), so the cards slide
@@ -97,8 +96,6 @@ private const val GLIDE_MAX = 24
 private const val GLIDE_FROM = 8
 /** A row loads more of its category when the highlight is this many cards from the end. */
 private const val NEAR_END = 8
-/** Holding ◀/▶: one card this often (ms), a pace the sliding row keeps up with. */
-private const val HELD_STEP_MS = 110L
 /** Room above and below the cards (they grow when highlighted). */
 private val ROW_PAD = 12.dp
 /** Cards that slid past the highlight are hidden from this far before it (the ring and the grown card still show). */
@@ -333,7 +330,7 @@ fun <T> TvRow(
                         if (code == toEnd && !complete && focusedAt.intValue >= count - 1) nearEnd.value?.invoke()
                         // holding ◀/▶: one card at a steady pace (no pile of moves that carries on after you let go)
                         val now = android.os.SystemClock.uptimeMillis()
-                        if (e.nativeKeyEvent.repeatCount > 0 && now - lastStep[0] < HELD_STEP_MS) return@onPreviewKeyEvent true
+                        if (e.nativeKeyEvent.repeatCount > 0 && now - lastStep[0] < Motion.HELD_STEP_MS) return@onPreviewKeyEvent true
                         lastStep[0] = now
                         false
                     }

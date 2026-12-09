@@ -161,6 +161,7 @@ fun PosterCard(
                 .background(C.Surface)
         ) {
             PosterPicture(video, preferArabic)
+            DubbedBadge(video, Modifier.align(Alignment.TopStart).padding(8.dp))
             if (progress != null && progress > 0f) ProgressStrip(progress, Modifier.align(Alignment.BottomStart))
         }
         Spacer(Modifier.height(12.dp))
@@ -198,6 +199,16 @@ fun CardTextBlock(lines: Int, content: @Composable ColumnScope.() -> Unit) {
         Text("", style = Txt.cardTitle, minLines = lines)        // keeps the room
         Column(Modifier.fillMaxWidth(), content = content)
     }
+}
+
+/** DUBBED on an Arabic-dubbed copy's poster (known from its name, or once its sharp poster was looked up). */
+@Composable
+private fun DubbedBadge(video: Video, modifier: Modifier) {
+    if (!video.isArabicAudio) return
+    val backdrops = com.cinematv.app.CinemaApp.instance.repo.backdrops
+    val learnt by backdrops.languagesChanged.collectAsState()
+    val dubbed = remember(video.id, learnt) { backdrops.isDubbed(video) }
+    if (dubbed) CardBadge(com.cinematv.app.ui.t("DUBBED"), modifier)
 }
 
 /** A sharp poster found after its card appeared replaces Cinemana's only within this time (ms). */
@@ -251,6 +262,7 @@ fun WideCard(
     modifier: Modifier = Modifier,
     badge: String? = null,
     badgeIcon: ImageVector? = null,            // drawn before the badge's words (the WATCHED check)
+    note: String? = null,                      // a detail in the opposite top corner (an episode's length)
     playable: Boolean = false,
     focusKey: String? = null,
     onFocus: () -> Unit = {},
@@ -276,6 +288,7 @@ fun WideCard(
             if (art != null) art() else FallbackImage(listOf(image) + fallbackImages, title, Modifier.fillMaxSize(), moreFor = moreFor) { if (tile != null) tile() else TitleArt(title) }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))))
             if (badge != null) CardBadge(badge, Modifier.align(Alignment.TopStart).padding(10.dp), icon = badgeIcon)
+            if (note != null) CardNote(note, Modifier.align(Alignment.TopEnd).padding(10.dp))
             if (progress > 0f) ProgressStrip(if (progress >= 0.999f) 1f else progress, Modifier.align(Alignment.BottomStart))
             if (playable) {
                 val shown by animateFloatAsState(if (cardFocused) 1f else 0f, androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "play")

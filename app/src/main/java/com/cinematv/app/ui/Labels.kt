@@ -33,6 +33,28 @@ object Labels {
         }
     }
 
+    /**
+     * When an episode airs on TV, the way people say it: "today", "tomorrow", "yesterday", a weekday
+     * within the coming week ("Thursday"), else the date ("Thu 12 Dec"; in Arabic with Iraq's month
+     * names). Always the TV's own time zone.
+     */
+    fun airDate(at: Long): String {
+        val zone = java.util.TimeZone.getDefault()
+        val day = 86_400_000L
+        fun dayOf(ms: Long) = (ms + zone.getOffset(ms)) / day
+        val diff = dayOf(at) - dayOf(System.currentTimeMillis())
+        val locale = if (Strings.arabic) java.util.Locale.forLanguageTag("ar-IQ-u-nu-latn") else java.util.Locale.UK
+        val text = when (diff) {
+            0L -> return t("today")
+            1L -> return t("tomorrow")
+            -1L -> return t("yesterday")
+            in 2L..6L -> java.text.SimpleDateFormat("EEEE", locale).format(java.util.Date(at))
+            else -> java.text.SimpleDateFormat(if (Strings.arabic) "EEEE d MMMM" else "EEE d MMM", locale).format(java.util.Date(at))
+        }
+        // (some TVs write Arabic dates with Arabic-Indic digits; the app's numbers are 0–9 everywhere)
+        return text.map { c -> if (c in '\u0660'..'\u0669') '0' + (c - '\u0660') else c }.joinToString("")
+    }
+
     /** "★ 8.6" */
     fun stars(value: Double): String = "\u2066★ ${"%.1f".format(java.util.Locale.US, value)}\u2069"
 }

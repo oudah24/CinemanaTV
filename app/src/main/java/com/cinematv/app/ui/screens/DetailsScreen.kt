@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -142,6 +143,8 @@ fun DetailsScreen(
                                             com.cinematv.app.ui.Labels.SEP + "\u2066${d.episodes.size}\u2069 " + t("episodes"),
                                         style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp),
                                     )
+                                // a show still on air: its next episode's date on TV (Cinemana adds it when it can)
+                                d.extras.airing?.let { a -> AiringLine(a) }
                                 Spacer(Modifier.height(12.dp))
                                 Text(v.description(ar), style = MaterialTheme.typography.bodyLarge, maxLines = 4, overflow = TextOverflow.Ellipsis)
                                 if (v.actors.isNotEmpty()) {
@@ -177,7 +180,8 @@ fun DetailsScreen(
                         // ▶ on the last button stays (never drops into a row below)
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
                             .padding(horizontal = Ui.Edge).endStop().onFocusChanged {
-                                if (it.hasFocus) { lower = false; scope.launch { runCatching { lowerState.scrollToItem(0) } } }
+                                // (the rows below glide back to the first one while the description opens)
+                                if (it.hasFocus) { lower = false; scope.launch { lowerState.glideToTop() } }
                             },
                     ) {
                         TvButton(playLabel, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus), primary = true) {
@@ -235,7 +239,7 @@ fun DetailsScreen(
                     }
                     LazyColumn(
                         state = lowerState,
-                        modifier = Modifier.fillMaxSize().clipToBounds().onFocusChanged { if (it.hasFocus) lower = true },
+                        modifier = Modifier.fillMaxSize().clipToBounds().onFocusChanged { if (it.hasFocus) lower = true }.steadyHold(),
                         contentPadding = PaddingValues(bottom = pageH * 0.6f),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
@@ -285,11 +289,11 @@ fun DetailsScreen(
                                         scrollTitle = true,
                                         // with several seasons in one row, the season is part of the number ("S3 · E1")
                                         title = (com.cinematv.app.ui.Labels.episode(ep.seasonNo, ep.episodeNo, withSeason = seasons.size > 1) + "  $epTitle").trim(),
-                                        // watched shows once: the WATCHED badge and a full bar (no third "Watched" line)
-                                        subtitle = when {
-                                            inProgress -> com.cinematv.app.ui.Labels.minutesLeft(p!!)
-                                            else -> ep.durationSeconds.takeIf { it > 0 }?.let { com.cinematv.app.ui.Labels.length(it) } ?: " "
-                                        },
+                                        // watched shows once: the WATCHED badge and a full bar (no third "Watched" line);
+                                        // a started one says how much is left
+                                        subtitle = if (inProgress) com.cinematv.app.ui.Labels.minutesLeft(p!!) else " ",
+                                        // the episode's whole length, on its picture: seen before choosing it
+                                        note = d.lengthOf(ep, progress).takeIf { it > 0 }?.let { com.cinematv.app.ui.Labels.length(it) },
                                         image = picture,
                                         modifier = Modifier.onFocusChanged {
                                             if (it.hasFocus && vm.selectedSeason.value != ep.seasonNo) vm.selectedSeason.value = ep.seasonNo
@@ -311,7 +315,7 @@ fun DetailsScreen(
                                         badgeIcon = if (watched) Icons.Default.CheckCircle else null,
                                         playable = true,
                                         // ☰ / hold OK: mark as watched or not watched
-                                        onMenu = { QuickOptions.forEpisode(ep, eps.getOrNull(i + 1), v, watched, inProgress, ar) },
+                                        onMenu = { QuickOptions.forEpisode(ep, eps.getOrNull(i + 1), v, watched, inProgress, ar, eps) { e -> d.isWatched(e, progress) } },
                                         // started episodes ask "Resume or start over?"
                                         onClick = { play(ep.id, Start.ASK) },
                                     )
@@ -358,9 +362,12 @@ fun DetailsScreen(
                         if (similar.isNotEmpty()) { val idx = section++; item(key = "similar") {
                             CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec) {
                             Box(sectionModifier(idx)) {
+                                // like Home's rows: it goes round (after the last title the first comes again),
+                                // and Back glides it back to its first title
                                 MediaRow(
                                     t("More like this"), similar, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
                                     onFocus = {}, onClick = { openDetails(it.id) }, focusKeyPrefix = "$screen|similar",
+                                    home = true, complete = true,
                                 )
                             }
                             }
@@ -371,6 +378,27 @@ fun DetailsScreen(
                 }
             }
         }
+    }
+}
+
+/**
+ * "S2 · E6 aired on TV Thursday  ·  not on Cinemana yet", or "Next episode S2 · E7 airs on TV Thursday":
+ * the TV's own date, said as such (Cinemana often adds an episode later than it airs).
+ */
+@Composable
+private fun AiringLine(a: com.cinematv.app.data.repo.Airing) {
+    val L = com.cinematv.app.ui.Labels
+    val ep = L.episode(a.season, a.episode)
+    val text = if (a.aired) {
+        val more = if (a.count > 1) " " + t("and") + " \u2066${a.count - 1}\u2069 " + t("more") else ""
+        ep + more + " " + t("aired on TV") + " " + L.airDate(a.at) + L.SEP + t("not on Cinemana yet")
+    } else {
+        t("Next episode") + " " + ep + " " + t("airs on TV") + " " + L.airDate(a.at)
+    }
+    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Default.Event, null, tint = C.TextDim, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium.copy(color = C.TextDim), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -386,6 +414,8 @@ private object NoNudge : androidx.compose.foundation.gestures.BringIntoViewSpec 
  * edge) to either side of the screen, and then just enough (the same in Arabic: sides, not directions).
  */
 private class KeepClear(private val margin: Float) : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    @Suppress("DEPRECATION")
+    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> get() = Motion.Glide   // as the rows
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         val before = offset - margin                          // < 0: too close to the left side
         val after = offset + size + margin - containerSize    // > 0: too close to the right side

@@ -248,14 +248,25 @@ fun HomeSection(
                 showFeatured(featuredIndex + 1)
             }
 
+            // (while the rows glide back up, the arrows and OK wait: the highlight is about to land on Play)
+            var gliding by remember { mutableStateOf(false) }
             fun expandHero() {
                 collapsed = false
                 focusedRow = -1
                 showFeatured(featuredIndex)
+                if (gliding) return
+                gliding = true
                 scope.launch {
-                    runCatching { listState.scrollToItem(0) }
-                    delay(60)
-                    runCatching { playFocus.requestFocus() }
+                    try {
+                        // the rows glide back up under the opening banner, as a row glides back to its first card
+                        listState.glideToTop()
+                        repeat(10) {
+                            if (runCatching { playFocus.requestFocus() }.isSuccess) return@launch
+                            androidx.compose.runtime.withFrameNanos { }
+                        }
+                    } finally {
+                        gliding = false
+                    }
                 }
             }
             // Back while browsing the rows: back to the top (banner) first; the next Back asks to exit.
@@ -274,7 +285,7 @@ fun HomeSection(
                 collapsed = false
                 focusedRow = -1
                 showFeatured(0)
-                launch { runCatching { listState.animateScrollToItem(0) } }
+                launch { listState.glideToTop() }
                 // the highlight goes to the banner's Play as soon as the banner has opened
                 repeat(20) {
                     delay(if (it == 0) 30 else 50)
@@ -409,8 +420,9 @@ fun HomeSection(
                         modifier = Modifier
                             .weight(1f)
                             .onPreviewKeyEvent { e ->
-                                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                 val code = e.nativeKeyEvent.keyCode
+                                if (gliding) return@onPreviewKeyEvent code in GLIDE_WAIT_KEYS
+                                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                 when {
                                     // Up from the first row always brings the full hero back
                                     code == AndroidKeyEvent.KEYCODE_DPAD_UP && focusedRow == 0 -> { expandHero(); true }
@@ -418,7 +430,7 @@ fun HomeSection(
                                     // Holding ▲/▼: one row at a steady pace the list keeps up with (no pile of
                                     // queued moves that carries on after you let go)
                                     e.nativeKeyEvent.repeatCount > 0 &&
-                                        android.os.SystemClock.uptimeMillis() - lastRowStep[0] < HELD_ROW_STEP_MS -> true
+                                        android.os.SystemClock.uptimeMillis() - lastRowStep[0] < Motion.HELD_STEP_MS -> true
                                     else -> { lastRowStep[0] = android.os.SystemClock.uptimeMillis(); false }
                                 }
                             },
@@ -448,8 +460,12 @@ fun HomeSection(
     }
 }
 
-/** Holding ▲/▼ on Home moves one row this often (ms): quick, and the rows keep up on a Fire TV stick. */
-private const val HELD_ROW_STEP_MS = 110L
+/** Keys that wait while Home's rows glide back up to the banner. */
+private val GLIDE_WAIT_KEYS = setOf(
+    AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN, AndroidKeyEvent.KEYCODE_DPAD_LEFT,
+    AndroidKeyEvent.KEYCODE_DPAD_RIGHT, AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER,
+    AndroidKeyEvent.KEYCODE_NUMPAD_ENTER,
+)
 
 private object NoVerticalNudge : androidx.compose.foundation.gestures.BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f

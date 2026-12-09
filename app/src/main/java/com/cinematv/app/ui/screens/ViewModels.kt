@@ -412,8 +412,34 @@ class BrowseViewModel(val kind: String) : ViewModel() {
     val categories = MutableStateFlow<List<Category>>(emptyList())
     val selected = MutableStateFlow("0")
     val sort = MutableStateFlow(SortOption.ADDED)
-    var paged = PagedViewModel({ p -> app.repo.browse(kind, selected.value, p, sort.value) }, firstPage = 0)
+    /** "" every language, "9" titles in Arabic (Arabic-dubbed copies and Arabic titles). */
+    val lang = MutableStateFlow("")
+    /** With a language chosen, Cinemana's pages are read one after another here (some don't filter themselves). */
+    private var serverPage = 0
+    var paged = PagedViewModel({ p -> load(p) }, firstPage = 0)
         private set
+
+    private suspend fun load(p: Int): List<Video> {
+        val l = lang.value
+        if (l.isEmpty()) return app.repo.browse(kind, selected.value, p, sort.value)
+        if (p == 0) serverPage = 0
+        // enough titles in that language for a good part of a screen, or the end of the list
+        val out = ArrayList<Video>()
+        var asked = 0
+        while (out.size < 12 && asked < 8) {
+            val raw = app.repo.browse(kind, selected.value, serverPage, sort.value, lang = l)
+            serverPage++; asked++
+            if (raw.isEmpty()) break
+            out += raw.filter { it.isArabicAudio }
+        }
+        return out
+    }
+
+    fun setLang(l: String) {
+        if (l == lang.value) return
+        lang.value = l
+        paged.resetAndLoad()
+    }
 
     fun setSort(s: SortOption) {
         if (s == sort.value) return
@@ -443,7 +469,15 @@ data class DetailsState(
     val lastHint: String? = null,           // last watched episode, passed in from History / Recently watched
     val subscribed: Boolean? = null,        // a series: subscribed to its new episodes (null = not known / signed out)
     val extras: com.cinematv.app.data.repo.EpisodeExtras = com.cinematv.app.data.repo.EpisodeExtras(),   // TVmaze names / stills
+    val minutes: Map<String, Int> = emptyMap(),    // episode id -> its length in minutes (TMDB), where Cinemana gives none
 ) {
+    /** An episode's length in seconds: Cinemana's, else as measured when it was played here, else TMDB's. 0 = not known. */
+    fun lengthOf(ep: Video, progress: Map<String, com.cinematv.app.data.repo.ProgressEntry>): Long =
+        ep.durationSeconds.takeIf { it > 0 }
+            ?: progress[ep.id]?.durationMs?.takeIf { it > 60_000 }?.div(1000)
+            ?: minutes[ep.id]?.takeIf { it > 0 }?.times(60L)
+            ?: 0L
+
     fun isWatchedOnServer(ep: Video): Boolean =
         ep.id in watchedIds || (ep.episodeNo > 0 && "${ep.seasonNo}:${ep.episodeNo}" in watchedEpisodes)
 
@@ -529,6 +563,14 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
                     _state.value = Load.Ok(cur.data.copy(extras = found))
                 }
             }
+            // How long the episodes run, when Cinemana doesn't say (TMDB, by season); not waited for either.
+            if (eps.any { it.durationSeconds <= 0 }) launch {
+                val found = runCatching { app.repo.backdrops.episodeMinutes(show, eps.map { it.seasonNo }.toSet()) }.getOrNull()
+                val mins = episodeMinutes(eps, found.orEmpty())
+                if (mins.isNotEmpty()) (_state.value as? Load.Ok<DetailsState>)?.let { cur ->
+                    _state.value = Load.Ok(cur.data.copy(minutes = mins))
+                }
+            }
             // Lists come afterwards (from a recent copy when possible) so the page shows instantly.
             launch { similar.value = runCatching { app.repo.similar(show) }.getOrDefault(emptyList()) }
             val lists = kotlinx.coroutines.coroutineScope {
@@ -554,6 +596,21 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
         } catch (e: Exception) {
             if (_state.value !is Load.Ok) _state.value = Load.Err(e.friendly())
         }
+    }
+
+    /**
+     * Cinemana episode id -> minutes, from TMDB's lengths ("season:episode"), season by season only where
+     * the numbering lines up (most of Cinemana's episodes of the season are there with the same numbers).
+     */
+    private fun episodeMinutes(eps: List<Video>, byKey: Map<String, Int>): Map<String, Int> {
+        if (byKey.isEmpty()) return emptyMap()
+        val out = HashMap<String, Int>()
+        for ((season, list) in eps.filter { it.episodeNo > 0 && it.seasonNo > 0 }.groupBy { it.seasonNo }) {
+            val hits = list.count { "$season:${it.episodeNo}" in byKey }
+            if (hits == 0 || hits < list.size * 0.8f) continue
+            list.forEach { e -> byKey["$season:${e.episodeNo}"]?.let { out[e.id] = it } }
+        }
+        return out
     }
 
     /**
@@ -618,13 +675,17 @@ class LoginViewModel : ViewModel() {
     val busy = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
 
-    fun login(user: String, pass: String, onDone: () -> Unit) {
-        if (user.isBlank() || pass.isBlank()) { error.value = com.cinematv.app.ui.t("Enter your Shabakaty username and password"); return }
+    /** [onResult]: how it went, for a sign-in sent from a phone (shown on it). */
+    fun login(user: String, pass: String, onDone: () -> Unit, onResult: ((Boolean, String?) -> Unit)? = null) {
+        if (user.isBlank() || pass.isBlank()) {
+            val m = com.cinematv.app.ui.t("Enter your Shabakaty username and password")
+            error.value = m; onResult?.invoke(false, m); return
+        }
         viewModelScope.launch {
             busy.value = true; error.value = null
             app.auth.login(user, pass)
-                .onSuccess { onDone() }
-                .onFailure { error.value = it.friendly() }
+                .onSuccess { onResult?.invoke(true, null); onDone() }
+                .onFailure { val m = it.friendly(); error.value = m; onResult?.invoke(false, m) }
             busy.value = false
         }
     }

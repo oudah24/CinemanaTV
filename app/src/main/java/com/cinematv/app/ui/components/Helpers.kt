@@ -8,6 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -20,6 +21,8 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cinematv.app.CinemaApp
@@ -246,13 +249,74 @@ class FocusMemory(
 }
 
 /**
- * Brings item [index] of a list to its top when the highlight moves into it: a smooth glide for a
- * single press, straight there while an arrow is held. (A new glide started for every repeated press
- * never got going before the next one cancelled it, so the list stood still while the highlight raced
- * on below the screen and only the title at the top changed.)
+ * Brings item [index] of a list to its top when the highlight moves into it: the rows' own glide
+ * ([com.cinematv.app.ui.theme.Motion.Glide]) for a single press, straight there while an arrow is held.
+ * (A new glide started for every repeated press never got going before the next one cancelled it, so
+ * the list stood still while the highlight raced on below the screen and only the title at the top
+ * changed.)
  */
 suspend fun androidx.compose.foundation.lazy.LazyListState.followFocus(index: Int) {
-    if (KeyLog.holding()) scrollToItem(index) else animateScrollToItem(index)
+    if (KeyLog.holding()) { scrollToItem(index); return }
+    // (an item on screen, as the next one nearly always is: the exact distance, at the rows' pace)
+    val item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+    if (item == null) animateScrollToItem(index)
+    else if (item.offset != 0) animateScrollBy(item.offset.toFloat(), com.cinematv.app.ui.theme.Motion.Glide)
+}
+
+/** Back glides over at most this many items of a list; from further down it first jumps to [LIST_GLIDE_FROM]. */
+private const val LIST_GLIDE_MAX = 6
+private const val LIST_GLIDE_FROM = 3
+
+/**
+ * Glides a list back to its top the way a Home row glides back to its first card: quickly, slowing
+ * down at the top (from far down it first jumps to a few items from the top: no blur of rows racing
+ * past). Each frame covers its share of the way still to go as now measured, so it lands exactly on
+ * the top however tall the items it passes turn out to be.
+ */
+suspend fun androidx.compose.foundation.lazy.LazyListState.glideToTop() {
+    if (firstVisibleItemIndex > LIST_GLIDE_MAX) runCatching { scrollToItem(LIST_GLIDE_FROM) }
+    val items = firstVisibleItemIndex
+    fun stillToGo(): Float {
+        val info = layoutInfo
+        val seen = info.visibleItemsInfo
+        val average = if (seen.isEmpty()) 0f else seen.sumOf { it.size }.toFloat() / seen.size
+        return firstVisibleItemIndex * (average + info.mainAxisItemSpacing) + firstVisibleItemScrollOffset
+    }
+    if (stillToGo() > 0.5f) runCatching {
+        val progress = androidx.compose.animation.core.Animatable(0f)
+        var done = 0f
+        scroll {
+            progress.animateTo(
+                1f,
+                tween((260 + items * 60).coerceAtMost(600), easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            ) {
+                val share = if (done >= 1f) 1f else (value - done) / (1f - done)
+                scrollBy(-stillToGo() * share)
+                done = value
+            }
+        }
+    }
+    runCatching { scrollToItem(0) }
+}
+
+/** ▲ and ▼ (see [steadyHold]). */
+val VERTICAL_ARROWS = setOf(android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+
+/**
+ * Holding an arrow in [codes] moves one step every [com.cinematv.app.ui.theme.Motion.HELD_STEP_MS]
+ * (the remote's quicker repeats are dropped): the page glides along at a pace it keeps up with, and
+ * stops when you let go, as Home's rows do.
+ */
+@Composable
+fun Modifier.steadyHold(codes: Set<Int> = VERTICAL_ARROWS): Modifier {
+    val last = remember { LongArray(1) }
+    return onPreviewKeyEvent { e ->
+        if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown || e.nativeKeyEvent.keyCode !in codes) return@onPreviewKeyEvent false
+        val now = android.os.SystemClock.uptimeMillis()
+        if (e.nativeKeyEvent.repeatCount > 0 && now - last[0] < com.cinematv.app.ui.theme.Motion.HELD_STEP_MS) return@onPreviewKeyEvent true
+        last[0] = now
+        false
+    }
 }
 
 object FocusMemories {

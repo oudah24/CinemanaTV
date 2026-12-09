@@ -313,6 +313,36 @@ class Stores(private val context: Context) {
         }
     }
 
+    /**
+     * [markEpisode] for many episodes of one show at once (a season, the whole show), in one change.
+     * Watched: the episode after them ([next]) comes up next if one of them was the one being watched.
+     * Not watched: the first of them comes up next instead of a later one.
+     */
+    suspend fun markEpisodes(entries: List<ProgressEntry>, watched: Boolean, next: ProgressEntry?) {
+        if (entries.isEmpty()) return
+        context.prefs.edit { p ->
+            val map = parseProgress(p[K.progress])?.toMutableMap() ?: mutableMapOf()
+            val ids = entries.map { it.videoId }.toSet()
+            val sid = entries.first().seriesId
+            if (watched) {
+                val wasCurrent = entries.any { e -> map[e.videoId]?.let { it.upNext || it.isInProgress } == true }
+                entries.forEach { e -> map[e.videoId] = e.copy(positionMs = e.durationMs, upNext = false) }
+                if (wasCurrent && next != null && next.videoId !in ids && map[next.videoId]?.let { it.isInProgress || it.isFinished } != true) {
+                    map[next.videoId] = next
+                }
+            } else {
+                val first = entries.minWithOrNull(compareBy({ it.season }, { it.episode }))!!
+                val later = if (sid == null) emptyList() else map.values.filter {
+                    it.upNext && it.seriesId == sid && it.videoId !in ids &&
+                        (it.season > first.season || (it.season == first.season && it.episode > first.episode))
+                }
+                later.forEach { map.remove(it.videoId) }
+                entries.forEach { e -> map[e.videoId] = e.copy(positionMs = 0, upNext = e.videoId == first.videoId && later.isNotEmpty()) }
+            }
+            putProgress(p, map)
+        }
+    }
+
     /** Removes every saved position matching [which] (used by "Remove from Continue watching"). */
     suspend fun clearProgressWhere(which: (ProgressEntry) -> Boolean) {
         context.prefs.edit { p ->

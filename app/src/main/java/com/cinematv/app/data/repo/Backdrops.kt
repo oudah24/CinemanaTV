@@ -132,6 +132,10 @@ class Backdrops(
 
     /** Title id -> sharp poster address ("" = none found). All kept in one small file on the TV. */
     private val posters = ConcurrentHashMap<String, String>()
+    /** A title's own language on TMDB ("en", "ar"…), by Cinemana id: learnt with its sharp poster, kept with them. */
+    private val languages = ConcurrentHashMap<String, String>()
+    /** Goes up when a title's language is learnt (cards showing DUBBED look again). */
+    val languagesChanged = kotlinx.coroutines.flow.MutableStateFlow(0)
     private val posterFile = cacheDir?.resolve("posters2.json")
     private val readStarted = java.util.concurrent.atomic.AtomicBoolean(false)
     private val savedRead = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -164,6 +168,26 @@ class Backdrops(
      * the English poster (and their trailers are looked for in Arabic first).
      */
     fun isArabicVersion(v: Video) = v.isArabicAudio || (v.enTitle.isNullOrBlank() && !v.arTitle.isNullOrBlank())
+
+    /**
+     * An Arabic-dubbed copy of a foreign title: its name says so, or it's in Arabic on Cinemana while the
+     * title's own language isn't (TMDB, learnt with its sharp poster). Arabic films and shows never are.
+     */
+    fun isDubbed(v: Video): Boolean {
+        if (v.saysDubbed) return true
+        if (v.languageNb?.trim() != "9") return false
+        val own = languages[v.showId] ?: return false
+        return own != "ar"
+    }
+
+    private fun noteLanguage(video: Video, found: JSONObject) {
+        val lang = found.optString("original_language").takeIf { it.length in 2..3 } ?: return
+        if (languages.put(video.showId, lang) != lang) {
+            postersDirty = true
+            languagesChanged.value = languagesChanged.value + 1
+            saveSoon()
+        }
+    }
 
     private fun keyFor(video: Video, season: Int): String {
         val id = video.showId
@@ -204,6 +228,7 @@ class Backdrops(
             // titles not found before are asked again (the search gets better)
             // (an Arabic version without a TMDB Arabic poster keeps Cinemana's: remembered)
             m.keys().forEach { k -> m.optString(k).takeIf { it.isNotEmpty() || k.endsWith(":ar") }?.let { posters.putIfAbsent(k, it) } }
+            j.optJSONObject("l")?.let { l -> l.keys().forEach { k -> l.optString(k).takeIf { it.isNotEmpty() }?.let { languages.putIfAbsent(k, it) } } }
         }
     }
 
@@ -273,7 +298,8 @@ class Backdrops(
                 postersDirty = false
                 runCatching {
                     val m = JSONObject(); posters.entries.toList().takeLast(6000).forEach { (k, v) -> m.put(k, v) }
-                    posterFile?.writeText(JSONObject().put("at", System.currentTimeMillis()).put("p", m).toString())
+                    val l = JSONObject(); languages.entries.toList().takeLast(6000).forEach { (k, v) -> l.put(k, v) }
+                    posterFile?.writeText(JSONObject().put("at", System.currentTimeMillis()).put("p", m).put("l", l).toString())
                 }
             }
             if (firstDirty) {
@@ -372,6 +398,55 @@ class Backdrops(
             .minByOrNull { o -> kotlin.math.abs((yearOf(o) ?: 0) - year) }
     }
 
+    // ------------------------------------------------------------ episode lengths (TMDB)
+
+    private val minutes = ConcurrentHashMap<String, Map<String, Int>>()
+    private val minutesDir = cacheDir?.resolve("lengths")?.apply { mkdirs() }
+
+    /**
+     * How long a show's episodes run, in minutes ("season:episode"), as TMDB lists them, for its
+     * [seasons] (one question per season, kept on the TV for a week). Empty = none known; null = no
+     * key in this build, or TMDB not reachable (asked again next time).
+     */
+    suspend fun episodeMinutes(show: Video, seasons: Set<Int>): Map<String, Int>? {
+        val wanted = seasons.filter { it > 0 }.toSet()
+        if (key.isBlank() || wanted.isEmpty()) return null
+        minutes[show.id]?.let { return it }
+        return withContext(Dispatchers.IO) {
+            val f = minutesDir?.resolve("${show.id}.json")
+            val saved = runCatching { f?.takeIf { it.exists() }?.let { JSONObject(it.readText()) } }.getOrNull()
+            val asked = saved?.optJSONArray("s")?.let { a -> (0 until a.length()).map { a.optInt(it) }.toSet() }.orEmpty()
+            val savedMap = saved?.optJSONObject("m")?.let { o -> o.keys().asSequence().associateWith { o.optInt(it) } }.orEmpty()
+            val fresh = saved != null && System.currentTimeMillis() - saved.optLong("at") < 7 * 24 * 3600_000L
+            if (fresh && asked.containsAll(wanted)) { minutes[show.id] = savedMap; return@withContext savedMap }
+            val got = gate.withPermit { runCatching { fetchMinutes(show, wanted) }.getOrNull() }
+                ?: return@withContext savedMap.takeIf { saved != null }
+            minutes[show.id] = got
+            runCatching {
+                f?.writeText(
+                    JSONObject().put("at", System.currentTimeMillis()).put("s", JSONArray(wanted.toList()))
+                        .put("m", JSONObject(got as Map<*, *>)).toString(),
+                )
+            }
+            got
+        }
+    }
+
+    private fun fetchMinutes(show: Video, seasons: Set<Int>): Map<String, Int> {
+        val (kind, tmdbId) = findOnTmdb(show, true) ?: return emptyMap()
+        if (kind != "tv") return emptyMap()
+        val out = HashMap<String, Int>()
+        for (s in seasons.sorted().take(40)) {
+            val arr = JSONObject(get("https://api.themoviedb.org/3/tv/$tmdbId/season/$s") ?: continue).optJSONArray("episodes") ?: continue
+            for (i in 0 until arr.length()) {
+                val e = arr.optJSONObject(i) ?: continue
+                val n = e.optInt("episode_number"); val r = e.optInt("runtime")
+                if (n > 0 && r > 0) out["$s:$n"] = r
+            }
+        }
+        return out
+    }
+
     // ------------------------------------------------------------ trailers (TMDB)
 
     /**
@@ -433,17 +508,21 @@ class Backdrops(
         val imdb = imdbOf(video)
         if (imdb != null) {
             val j = JSONObject(get("https://api.themoviedb.org/3/find/$imdb?external_source=imdb_id") ?: return null)
-            val tv = j.optJSONArray("tv_results")?.optJSONObject(0)?.optInt("id")?.takeIf { it > 0 }
-            val movie = j.optJSONArray("movie_results")?.optJSONObject(0)?.optInt("id")?.takeIf { it > 0 }
-            return when {
+            val tv = j.optJSONArray("tv_results")?.optJSONObject(0)?.takeIf { it.optInt("id") > 0 }
+            val movie = j.optJSONArray("movie_results")?.optJSONObject(0)?.takeIf { it.optInt("id") > 0 }
+            val pick = when {
                 isShow && tv != null -> "tv" to tv
                 !isShow && movie != null -> "movie" to movie
                 tv != null -> "tv" to tv
                 movie != null -> "movie" to movie
-                else -> showOf(j)?.let { "tv" to it }          // an episode's IMDb id: its show
+                else -> return showOf(j)?.let { "tv" to it }          // an episode's IMDb id: its show
             }
+            noteLanguage(video, pick.second)
+            return pick.first to pick.second.optInt("id")
         }
-        val found = searchByName(video, isShow)?.optInt("id")?.takeIf { it > 0 } ?: return null
+        val o = searchByName(video, isShow) ?: return null
+        val found = o.optInt("id").takeIf { it > 0 } ?: return null
+        noteLanguage(video, o)
         return (if (isShow) "tv" else "movie") to found
     }
 

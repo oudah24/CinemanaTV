@@ -1,4 +1,7 @@
-- Trailers: the trailer page now has the player's own controls, all reachable with the remote. ▲ ▼ OK ◀ ▶ bring them up: the trailer keeps playing in a smaller frame above them, with the title, the timeline and ⟲10 / Play / 10⟳; it grows back to the whole screen after a few seconds. OK pauses, Back hides them, then returns to the title
-- Movies, Series, lists and History: going back up returns the page exactly to where it started, its title never cut off
-- One look across the app: buttons, cards and menus light up, grow and move the same way, with matching icons and spacing
-- Arabic: side panels now slide in from their own side of the screen
+- Smoother scrolling on every page, and Back now glides up to the top instead of jumping
+- More like this goes round like Home's rows, and episode cards show each episode's length
+- Player: a sleep timer, subtitle timing (earlier / later), and a one-press lower quality when the connection is slow
+- Mark a whole season or series as watched (☰ or hold OK on an episode)
+- Shows say when the next episode airs on TV, and when an aired one isn't on Cinemana yet
+- A DUBBED badge on dubbed titles, and an Audio filter for Arabic in Movies and Series
+- Type on your phone with a QR code (search and sign-in); Continue watching also shows on the Android TV / Google TV home screen

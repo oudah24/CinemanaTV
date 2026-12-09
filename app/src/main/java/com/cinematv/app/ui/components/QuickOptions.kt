@@ -83,6 +83,10 @@ object QuickOptions {
             actions += listToggle(UserListKind.WATCH_LATER, v, t("Add to My List"), t("Remove from My List"), t("Added to My List"), t("Removed from My List"), Icons.Default.BookmarkAdd, Icons.Default.BookmarkRemove)
             actions += listToggle(UserListKind.FAVORITES, v, t("Add to Favourites"), t("Remove from Favourites"), t("Added to Favourites"), t("Removed from Favourites"), Icons.Default.FavoriteBorder, Icons.Default.HeartBroken)
         }
+        // a series: all of it, watched elsewhere
+        if (v.isSeries && !v.isEpisode) actions += DialogAction(t("Mark") + " " + t("the whole series") + " " + t("as watched"), Icons.Default.PlaylistAddCheck) {
+            markSeriesWatched(v, ar)
+        }
         request = QuickRequest(v.title(ar), v.year, actions)
     }
 
@@ -110,25 +114,32 @@ object QuickOptions {
         request = QuickRequest(e.title, if (e.season > 0) com.cinematv.app.ui.Labels.episode(e.season, e.episode) else null, actions)
     }
 
+    /** An episode's own record (watched or not) for "Mark as…". */
+    private fun entryFor(ep: Video, show: Video, ar: Boolean, at: Long) = ProgressEntry(
+        videoId = ep.id, positionMs = 0, durationMs = (ep.durationSeconds * 1000L).takeIf { it > 0 } ?: 1L,
+        updatedAt = at, title = show.title(ar).ifBlank { ep.title(ar) }, image = show.thumb ?: ep.thumb,
+        seriesId = show.id, season = ep.seasonNo, episode = ep.episodeNo,
+    )
+
+    private fun upNextFor(ep: Video, show: Video, ar: Boolean, at: Long) = ProgressEntry(
+        videoId = ep.id, updatedAt = at, title = show.title(ar).ifBlank { ep.title(ar) }, image = show.thumb ?: ep.thumb,
+        seriesId = show.id, season = ep.seasonNo, episode = ep.episodeNo, upNext = true,
+    )
+
     /**
      * An episode on the show page: mark it as watched or not watched (fixes an episode marked by
-     * mistake; watched on another device without the app knowing; or to watch one again).
+     * mistake; watched on another device without the app knowing; or to watch one again), and the same
+     * for its whole season or the whole show (every episode Cinemana has).
      */
-    fun forEpisode(ep: Video, next: Video?, show: Video, watched: Boolean, started: Boolean, ar: Boolean) {
+    fun forEpisode(
+        ep: Video, next: Video?, show: Video, watched: Boolean, started: Boolean, ar: Boolean,
+        all: List<Video> = emptyList(), isWatched: (Video) -> Boolean = { false },
+    ) {
         val now = System.currentTimeMillis()
-        val entry = ProgressEntry(
-            videoId = ep.id, positionMs = 0, durationMs = (ep.durationSeconds * 1000L).takeIf { it > 0 } ?: 1L,
-            updatedAt = now, title = show.title(ar).ifBlank { ep.title(ar) }, image = show.thumb ?: ep.thumb,
-            seriesId = show.id, season = ep.seasonNo, episode = ep.episodeNo,
-        )
-        val nextEntry = next?.let {
-            ProgressEntry(
-                videoId = it.id, updatedAt = now + 1, title = entry.title, image = entry.image,
-                seriesId = show.id, season = it.seasonNo, episode = it.episodeNo, upNext = true,
-            )
-        }
+        val entry = entryFor(ep, show, ar, now)
+        val nextEntry = next?.let { upNextFor(it, show, ar, now + 1) }
         val actions = mutableListOf<DialogAction>()
-        if (!watched) actions += DialogAction(t("Mark as watched"), Icons.Default.DoneAll) {
+        if (!watched) actions += DialogAction(t("Mark as watched"), Icons.Default.Check) {
             request = null
             app.appScope.launch {
                 app.stores.markEpisode(entry, watched = true, next = nextEntry)
@@ -142,8 +153,61 @@ object QuickOptions {
             app.appScope.launch { app.stores.markEpisode(entry, watched = false, next = null) }
             Toaster.show(t("Marked as not watched"))
         }
+        // its season, and the whole show
+        val eps = all.filter { it.episodeNo > 0 }.distinctBy { it.id }.sortedWith(compareBy({ it.seasonNo }, { it.episodeNo }))
+        val seasons = eps.map { it.seasonNo }.distinct()
+        val season = eps.filter { it.seasonNo == ep.seasonNo }
+        if (seasons.size > 1 && season.size > 1) {
+            val label = com.cinematv.app.ui.Labels.season(ep.seasonNo)
+            val after = eps.firstOrNull { it.seasonNo > ep.seasonNo }
+            if (season.any { !isWatched(it) }) actions += DialogAction(t("Mark") + " " + label + " " + t("as watched"), Icons.Default.DoneAll) {
+                markAll(show, season, watched = true, next = after, ar = ar)
+            }
+            if (season.any { isWatched(it) }) actions += DialogAction(t("Mark") + " " + label + " " + t("as not watched"), Icons.Default.RemoveDone) {
+                markAll(show, season, watched = false, next = null, ar = ar)
+            }
+        }
+        if (eps.size > 1) {
+            val label = if (seasons.size > 1) t("the whole series") else t("all episodes")
+            if (eps.any { !isWatched(it) }) actions += DialogAction(t("Mark") + " " + label + " " + t("as watched"), Icons.Default.PlaylistAddCheck) {
+                markAll(show, eps, watched = true, next = null, ar = ar)
+            }
+            if (eps.any { isWatched(it) }) actions += DialogAction(t("Mark") + " " + label + " " + t("as not watched"), Icons.Default.RemoveDone) {
+                markAll(show, eps, watched = false, next = null, ar = ar)
+            }
+        }
         val name = com.cinematv.app.ui.Labels.episode(ep.seasonNo, ep.episodeNo)
         request = QuickRequest(show.title(ar), name, actions)
+    }
+
+    /**
+     * Marks [eps] of [show] as watched (each into the Cinemana history too) or not watched, in one go;
+     * [next]: the episode after them, which then comes up next.
+     */
+    private fun markAll(show: Video, eps: List<Video>, watched: Boolean, next: Video?, ar: Boolean) {
+        request = null
+        val now = System.currentTimeMillis()
+        val entries = eps.mapIndexed { i, e -> entryFor(e, show, ar, now + i) }
+        val nextEntry = next?.let { upNextFor(it, show, ar, now + eps.size + 1) }
+        app.appScope.launch {
+            app.stores.markEpisodes(entries, watched, nextEntry)
+            if (watched) {
+                eps.forEach { runCatching { app.repo.clearNewEpisode(it.id) } }
+                runCatching { app.repo.logWatchedAll(eps.map { it.id }) }
+            }
+        }
+        Toaster.show("\u2066${eps.size}\u2069 " + t(if (watched) "episodes marked as watched" else "episodes marked as not watched"))
+    }
+
+    /** A series' card anywhere: every episode Cinemana has, marked as watched (looked up first). */
+    private fun markSeriesWatched(show: Video, ar: Boolean) {
+        request = null
+        app.appScope.launch {
+            val eps = runCatching { app.repo.episodes(show.id) }.getOrDefault(emptyList())
+                .filter { it.episodeNo > 0 }.distinctBy { it.id }.sortedWith(compareBy({ it.seasonNo }, { it.episodeNo }))
+            if (eps.isEmpty()) { Toaster.error(t("Couldn't update, try again")); return@launch }
+            markAll(app.repo.cachedInfo(show.id) ?: show, eps, watched = true, next = null, ar = ar)
+        }
     }
 
     private fun listToggle(
@@ -167,6 +231,8 @@ object QuickOptions {
 /** Draws the quick-options panel and the toast above everything. Place last in the root Box. */
 @Composable
 fun BoxScope.OverlayHost() {
+    // typing on a phone (search, sign-in): over everything but the messages
+    PhoneTyping.request?.let { key(it) { PhoneTypingDialog(it) } }
     val req = QuickOptions.request
     if (req != null) androidx.activity.compose.BackHandler { QuickOptions.request = null }
     var wasOpen by remember { mutableStateOf(false) }

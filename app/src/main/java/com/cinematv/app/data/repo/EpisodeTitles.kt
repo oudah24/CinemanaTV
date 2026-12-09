@@ -17,13 +17,21 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
-/** Names and stills of a show's episodes, by Cinemana episode id. */
+/** Names and stills of a show's episodes, by Cinemana episode id, and what comes next on TV. */
 data class EpisodeExtras(
     val names: Map<String, String> = emptyMap(),
     val images: Map<String, String> = emptyMap(),
+    val airing: Airing? = null,
 ) {
-    fun isEmpty() = names.isEmpty() && images.isEmpty()
+    fun isEmpty() = names.isEmpty() && images.isEmpty() && airing == null
 }
+
+/**
+ * The next episode of a show still on air, as TVmaze lists it: [season] / [episode] in Cinemana's own
+ * numbering, [at] when it airs on TV (ms). [aired]: it aired already but isn't on Cinemana yet
+ * ([count] such episodes). The date is the TV's own; Cinemana adds episodes when it can, often later.
+ */
+data class Airing(val season: Int, val episode: Int, val at: Long, val aired: Boolean, val count: Int = 1)
 
 /**
  * Episode names and stills from TVmaze (free, no key), found through the show's IMDb id that
@@ -58,6 +66,8 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
         val backdrops: List<Pic> = emptyList(),
         /** false for copies saved before background pictures were looked up this way */
         val picsChecked: Boolean = true,
+        /** "season:number" -> when it airs or aired on TV (ms), announced episodes included */
+        val airs: Map<String, Long> = emptyMap(),
     ) {
         val keys: Set<String> get() = names.keys + images.keys
     }
@@ -94,12 +104,42 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
     }
 
     private fun extras(data: ShowEpisodes, episodes: List<Video>): EpisodeExtras {
-        if (data.keys.isEmpty()) return EpisodeExtras()
-        val keyOf = match(data.keys, episodes)
+        if (data.keys.isEmpty() && data.airs.isEmpty()) return EpisodeExtras()
+        val keyOf = match(data.keys + data.airs.keys, episodes)
         return EpisodeExtras(
             names = keyOf.mapNotNull { (id, k) -> data.names[k]?.let { id to it } }.toMap(),
             images = keyOf.mapNotNull { (id, k) -> data.images[k]?.let { id to it } }.toMap(),
+            airing = airing(data, episodes, keyOf),
         )
+    }
+
+    /**
+     * What comes after Cinemana's last episode: an episode that aired on TV but isn't on Cinemana yet,
+     * else the next one announced. Only when Cinemana's numbering lines up with TVmaze's (else nothing
+     * is said), and only for news: aired within the last two months, or announced for the next four.
+     */
+    private fun airing(data: ShowEpisodes, episodes: List<Video>, keyOf: Map<String, String>): Airing? {
+        if (data.airs.isEmpty()) return null
+        val last = episodes.filter { it.episodeNo > 0 && it.seasonNo > 0 }
+            .maxWithOrNull(compareBy({ it.seasonNo }, { it.episodeNo })) ?: return null
+        val lastKey = keyOf[last.id] ?: return null
+        val ls = lastKey.substringBefore(':').toIntOrNull() ?: return null
+        val le = lastKey.substringAfter(':').toIntOrNull() ?: return null
+        val now = System.currentTimeMillis()
+        val day = 24 * 3600_000L
+        val after = data.airs.mapNotNull { (k, at) ->
+            val s = k.substringBefore(':').toIntOrNull() ?: return@mapNotNull null
+            val n = k.substringAfter(':').toIntOrNull() ?: return@mapNotNull null
+            if (s > ls || (s == ls && n > le)) Triple(s, n, at) else null
+        }.sortedWith(compareBy({ it.third }, { it.first }, { it.second }))
+        // shown in Cinemana's numbering: the same as TVmaze's when the seasons line up
+        val aired = after.filter { it.third <= now }
+        if (aired.isNotEmpty()) {
+            val first = aired.first()
+            return if (now - first.third <= 60 * day) Airing(first.first, first.second, first.third, aired = true, count = aired.size) else null
+        }
+        val next = after.firstOrNull() ?: return null
+        return if (next.third - now <= 120 * day) Airing(next.first, next.second, next.third, aired = false) else null
     }
 
     /** Cinemana episode id -> TVmaze "season:number", where the numbering lines up. */
@@ -176,16 +216,19 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
         val age = System.currentTimeMillis() - j.optLong("at")
         val names = (j.optJSONObject("names") ?: JSONObject()).toStringMap()
         val images = (j.optJSONObject("images") ?: JSONObject()).toStringMap()
-        // found: refreshed after a week; "nothing found": asked again after 3 days (TVmaze may add it)
+        // found: refreshed after a week (a show still on air: after a day, for its next episode);
+        // "nothing found": asked again after 3 days (TVmaze may add it)
         val found = names.isNotEmpty() || images.isNotEmpty()
-        // copies saved before background pictures were looked up this way are refreshed once
+        val airs = (j.optJSONObject("air") ?: JSONObject()).let { o -> o.keys().asSequence().associateWith { o.optLong(it) } }
+        val onAir = airs.values.any { it > System.currentTimeMillis() - 14 * 24 * 3600_000L }
+        // copies saved before background pictures (or air dates) were looked up this way are refreshed once
         val picsChecked = !found || j.has("bg2")
-        val old = age > (if (found) 7 else 3) * 24 * 3600_000L || !picsChecked
+        val old = age > (if (!found) 3 * 24 else if (onAir) 20 else 7 * 24) * 3600_000L || !picsChecked || (found && !j.has("air"))
         val bgs = j.optJSONArray("bg2")?.let { a ->
             (0 until a.length()).mapNotNull { a.optJSONObject(it) }
                 .mapNotNull { o -> o.optString("u").takeIf { it.startsWith("http") }?.let { Pic(it, o.optInt("w")) } }
         }.orEmpty()
-        ShowEpisodes(names, images, j.optInt("tv"), bgs, picsChecked) to old
+        ShowEpisodes(names, images, j.optInt("tv"), bgs, picsChecked, airs) to old
     }.getOrNull()
 
     private fun writeFile(file: File?, data: ShowEpisodes) {
@@ -196,6 +239,7 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
                 .put("tv", data.tvId)
                 .put("names", JSONObject(data.names as Map<*, *>))
                 .put("images", JSONObject(data.images as Map<*, *>))
+                .put("air", JSONObject(data.airs as Map<*, *>))
             if (data.picsChecked) j.put("bg2", JSONArray(data.backdrops.map { JSONObject().put("u", it.url).put("w", it.width) }))
             file.writeText(j.toString())
         }
@@ -208,6 +252,7 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
         val arr = JSONArray(get("https://api.tvmaze.com/shows/$tvId/episodes") ?: return none)
         val names = LinkedHashMap<String, String>()
         val images = LinkedHashMap<String, String>()
+        val airs = LinkedHashMap<String, Long>()
         val generic = Regex("""(?i)^(episode|chapter|part)\s*\d+$""")
         for (i in 0 until arr.length()) {
             val e = arr.optJSONObject(i) ?: continue
@@ -217,6 +262,7 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
             val key = "$season:$number"
             val name = e.optString("name").trim()
             if (name.isNotBlank() && name != "null" && !generic.matches(name)) names[key] = name
+            airedAt(e)?.let { airs[key] = it }
             e.optJSONObject("image")?.let { img ->
                 (img.optString("original").takeIf { it.startsWith("http") } ?: img.optString("medium").takeIf { it.startsWith("http") })
                     ?.let { images[key] = it.replace("http://", "https://") }
@@ -224,7 +270,23 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
         }
         // only the show's own background pictures: however few there are, nothing else is added
         val backgrounds = runCatching { findBackdrops(tvId) }        // failed: asked again next time
-        return ShowEpisodes(names, images, tvId, backgrounds.getOrDefault(emptyList()), picsChecked = backgrounds.isSuccess)
+        return ShowEpisodes(names, images, tvId, backgrounds.getOrDefault(emptyList()), picsChecked = backgrounds.isSuccess, airs = airs)
+    }
+
+    /** When an episode airs on TV (ms): its exact time ("airstamp"), else noon UTC of its day. */
+    private fun airedAt(e: JSONObject): Long? {
+        val stamp = e.optString("airstamp").takeIf { it.length >= 19 && it != "null" }
+        if (stamp != null) runCatching {
+            // "2024-12-12T01:00:00+00:00" (the offset's colon removed for every Android version)
+            val fixed = Regex("""([+-]\d{2}):?(\d{2})$""").replace(stamp.replace("Z", "+00:00")) { m -> m.groupValues[1] + m.groupValues[2] }
+            val f = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", java.util.Locale.US)
+            return f.parse(fixed)?.time
+        }
+        val date = e.optString("airdate").takeIf { it.length == 10 } ?: return null
+        return runCatching {
+            java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+                .parse("$date 12:00")?.time
+        }.getOrNull()
     }
 
     /**

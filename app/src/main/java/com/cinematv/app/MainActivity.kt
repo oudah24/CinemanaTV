@@ -1,5 +1,6 @@
 package com.cinematv.app
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -12,8 +13,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -31,6 +36,7 @@ import com.cinematv.app.data.repo.Trailer
 import com.cinematv.app.player.PlayerScreen
 import com.cinematv.app.player.Start
 import com.cinematv.app.player.TrailerScreen
+import com.cinematv.app.tv.WatchNext
 import com.cinematv.app.ui.Strings
 import com.cinematv.app.ui.screens.DetailsScreen
 import com.cinematv.app.ui.screens.GroupGridScreen
@@ -65,9 +71,14 @@ object Routes {
 }
 
 class MainActivity : ComponentActivity() {
+    /** A card picked in the TV's own Continue watching row, waiting to be opened (see [WatchNext]). */
+    private var link by mutableStateOf<WatchNext.Link?>(null)
+
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as CinemaApp
+        if (savedInstanceState == null) link = WatchNext.linkFrom(intent)
         // Read the settings once before the first frame, so an Arabic app is right-to-left from the
         // start (no first frame in English layout that is then drawn all over again).
         val initial = kotlinx.coroutines.runBlocking { runCatching { app.stores.currentSettings() }.getOrDefault(AppSettings()) }
@@ -75,7 +86,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by app.stores.settings.collectAsStateWithLifecycle(initial)
             SideEffect { Strings.arabic = settings.arabicUi }
-            CompositionLocalProvider(LocalLayoutDirection provides if (settings.arabicUi) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+            // every list glides like Home's rows (pages with a way of their own set it themselves)
+            val toolkitSpec = androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current
+            val glide = remember(toolkitSpec) { com.cinematv.app.ui.components.GlideInView(toolkitSpec) }
+            CompositionLocalProvider(
+                LocalLayoutDirection provides if (settings.arabicUi) LayoutDirection.Rtl else LayoutDirection.Ltr,
+                androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides glide,
+            ) {
                 CinemaTheme {
                     Box(
                         Modifier
@@ -211,6 +228,15 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                        // A card picked in the TV's own Continue watching row: the title's page, then playing on
+                        // from where it was left (Back returns to the page, then Home).
+                        LaunchedEffect(link) {
+                            val l = link ?: return@LaunchedEffect
+                            link = null
+                            nav.popBackStack(Routes.MAIN, inclusive = false)
+                            nav.navigate(Routes.details(l.detailsId))
+                            nav.navigate(Routes.player(l.videoId, Start.RESUME))
+                        }
                         UpdatePrompt()
                         CrashNotice()
                         // quick options (☰ / hold OK) and confirmations, above every screen
@@ -219,5 +245,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        WatchNext.linkFrom(intent)?.let { link = it }
+    }
+
+    /** The app is left: the TV's own Continue watching row catches up. */
+    override fun onStop() {
+        super.onStop()
+        WatchNext.sync(application as CinemaApp)
     }
 }

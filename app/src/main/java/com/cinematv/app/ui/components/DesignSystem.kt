@@ -211,10 +211,22 @@ fun SidePanel(
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 object CenterPivot : androidx.compose.foundation.gestures.BringIntoViewSpec {
     @Suppress("DEPRECATION")
-    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> =
-        androidx.compose.animation.core.spring(stiffness = 900f)
+    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> = Motion.Glide   // as the rows
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
         offset - (containerSize - size) / 2f
+}
+
+/**
+ * The toolkit's own way of bringing the highlight into view, with the rows' glide instead of its own
+ * quicker, stiffer one. Given to the whole app (MainActivity), so every list and page that has no way
+ * of its own (Settings' options, pop-ups…) moves like Home's rows.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+class GlideInView(private val base: androidx.compose.foundation.gestures.BringIntoViewSpec) : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    @Suppress("DEPRECATION")
+    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> get() = Motion.Glide
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        base.calculateScrollDistance(offset, size, containerSize)
 }
 
 /**
@@ -482,6 +494,18 @@ fun CardBadge(text: String, modifier: Modifier = Modifier, icon: ImageVector? = 
         if (icon != null) Icon(icon, null, tint = Color.Black, modifier = Modifier.padding(end = 3.dp).size(14.dp))
         Text(text, style = Txt.badge, color = Color.Black, maxLines = 1)
     }
+}
+
+/**
+ * A short detail on a card's picture, in the top corner opposite its badge (an episode's length): the
+ * badge's size and shape, dark, so it reads as a detail and not as a sign.
+ */
+@Composable
+fun CardNote(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text, style = Txt.badge, color = Color.White, maxLines = 1,
+        modifier = modifier.background(Color.Black.copy(alpha = 0.62f), Ui.ShapeS).padding(horizontal = 7.dp, vertical = 2.dp),
+    )
 }
 
 /** A left→right gradient written for left-to-right layouts; mirrored automatically in Arabic (right-to-left). */

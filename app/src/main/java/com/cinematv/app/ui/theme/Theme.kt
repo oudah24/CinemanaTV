@@ -68,6 +68,13 @@ object Motion {
     const val IN_MS = 220
     /** … and going away (ms). */
     const val OUT_MS = 160
+    /**
+     * How a page or a row slides to follow the highlight: Home's rows, the grids, a title's page, panel
+     * lists. Quick and smooth, no bounce.
+     */
+    val Glide: AnimationSpec<Float> = spring(dampingRatio = 1f, stiffness = 650f)
+    /** Holding an arrow: one step this often (ms), a pace the sliding page keeps up with. */
+    const val HELD_STEP_MS = 110L
     /** How a highlighted card, button or circle grows: a soft spring with a hint of bounce. */
     val Grow: AnimationSpec<Float> = spring(dampingRatio = 0.75f, stiffness = 380f)
     /** How much: cards and buttons 5% … */

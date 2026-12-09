@@ -100,6 +100,11 @@ data class PlayerUi(
     val hasMarkedScenes: Boolean = false,  // Cinemana marks scenes in this title as unsuitable for families
     val sceneSkippedAt: Long = 0L,         // when such a scene was just skipped ("Skip inappropriate scenes")
     val extras: com.cinematv.app.data.repo.EpisodeExtras = com.cinematv.app.data.repo.EpisodeExtras(),   // TVmaze names / stills
+    val subDelayMs: Long = 0L,             // the subtitles moved later (+) or earlier (−), for this title only
+    val sleepAt: Long = 0L,                // sleep timer: when playback stops (clock time; 0 = off)
+    val sleepAtEnd: Boolean = false,       // sleep timer: stop when this title ends
+    val sleepMinutes: Int = 0,             // the sleep timer chosen: minutes, -1 = the end of this title, 0 = off
+    val slowOffer: Int = -1,               // a lower quality offered because playback keeps stopping to load (-1 = none)
 )
 
 class PlayerViewModel(initialId: String, private val initialStartMs: Long) : ViewModel() {
@@ -185,6 +190,18 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     /** Bumped by every [prepare]: a slower, older one (still fetching subtitles) then gives way. */
     private var prepareGen = 0
 
+    // subtitle timing: the chosen subtitle's own lines, shown by the app while their timing is moved
+    private var ownLines: List<TimedText>? = null
+    private var ownLinesFor = ""
+    private var timingJob: Job? = null
+    // sleep timer
+    private var sleepJob: Job? = null
+    // a slow connection: when playback had to stop to load (not after a seek or a start), once per title
+    private val stalls = ArrayList<Long>()
+    private var stallSince = 0L
+    private var lastSeekAt = 0L
+    private var slowOffered = false
+
     // "Still watching?" / sleep bookkeeping
     private var lastInteraction = System.currentTimeMillis()
     // reconnecting after the connection dropped
@@ -202,8 +219,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         viewModelScope.launch { app.stores.settings.collect { settings = it } }
         player.addListener(object : Player.Listener {
             override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
-                _cues.value = cueGroup.cues.mapNotNull { it.text?.toString()?.trim()?.takeIf { t -> t.isNotEmpty() } }
-                    .joinToString("\n")
+                if (timingJob?.isActive == true) return          // moved: the app shows the lines itself
+                _cues.value = cueText(cueGroup.cues)
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -217,6 +234,14 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             }
 
             override fun onPlaybackStateChanged(state: Int) {
+                // playback stopping to load while it was playing (not a seek, a start or a new quality)
+                val now = System.currentTimeMillis()
+                if (state == Player.STATE_BUFFERING && started && player.playWhenReady && now - lastSeekAt > 3_000) {
+                    stallSince = now
+                    stalls += now
+                    stalls.removeAll { now - it > 120_000 }
+                    if (stalls.size >= 3) offerLowerQuality()      // three stops within two minutes
+                } else if (state != Player.STATE_BUFFERING) stallSince = 0L
                 if (state == Player.STATE_READY) started = true
                 _ui.value = _ui.value.copy(
                     buffering = state == Player.STATE_BUFFERING,
@@ -297,7 +322,12 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         skippedRanges = HashSet()
         passedRanges = HashSet()
         markedScenes = emptyList()
-        _ui.value = PlayerUi(loading = true, speed = _ui.value.speed, episodes = _ui.value.episodes, currentId = id)
+        // (a sleep timer carries on into the next title; "at the end of this one" was for that one)
+        _ui.value = _ui.value.let { o ->
+            PlayerUi(loading = true, speed = o.speed, episodes = o.episodes, currentId = id, sleepAt = o.sleepAt, sleepMinutes = if (o.sleepAt > 0) o.sleepMinutes else 0)
+        }
+        timingJob?.cancel(); ownLines = null; ownLinesFor = ""
+        stalls.clear(); stallSince = 0L; slowOffered = false
         // Picking episodes quickly one after another: only the last one loads (an older, slower answer
         // can never replace it).
         loadJob?.cancel()
@@ -552,6 +582,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
      */
     fun seekBy(deltaMs: Long) {
         interaction()
+        lastSeekAt = System.currentTimeMillis()
         val dur = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
         val base = _ui.value.scrubMs ?: player.currentPosition
         val target = (base + deltaMs).coerceIn(0, dur)
@@ -566,6 +597,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     }
 
     fun seekTo(ms: Long) {
+        lastSeekAt = System.currentTimeMillis()
         scrubJob?.cancel()
         _ui.value = _ui.value.copy(scrubMs = null)
         player.seekTo(ms.coerceAtLeast(0)); tick()
@@ -587,7 +619,9 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
 
     fun switchStream(index: Int, userChoice: Boolean = true) {
         val pos = player.currentPosition
-        _ui.value = _ui.value.copy(streamIndex = index, error = null)
+        lastSeekAt = System.currentTimeMillis()
+        stalls.clear(); stallSince = 0L
+        _ui.value = _ui.value.copy(streamIndex = index, error = null, slowOffer = -1)
         if (userChoice) {
             val h = _ui.value.streams.getOrNull(index)?.height ?: 0
             seriesRoot?.id?.let { root -> app.appScope.launch { app.stores.saveShowPrefs(root) { it.copy(qualityHeight = h) } } }
@@ -602,13 +636,109 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             app.appScope.launch { app.stores.saveShowPrefs(root) { it.copy(subtitle = label) } }
         }
         if (index == s.subtitleIndex) return
-        _ui.value = s.copy(subtitleIndex = index)
+        // another subtitle has its own timing: back to the file's
+        timingJob?.cancel()
+        _ui.value = s.copy(subtitleIndex = index, subDelayMs = 0L)
         // Already attached to the video: switch instantly. Otherwise (its file failed earlier) reload.
         if (!applySubtitleChoice()) {
             val pos = player.currentPosition
             viewModelScope.launch { prepare(pos, player.playWhenReady) }
         }
     }
+
+    /** The text of the player's own subtitle lines. */
+    private fun cueText(cues: List<androidx.media3.common.text.Cue>): String =
+        cues.mapNotNull { it.text?.toString()?.trim()?.takeIf { t -> t.isNotEmpty() } }.joinToString("\n")
+
+    /**
+     * Moves the subtitles [steps] half-seconds later (+) or earlier (−), for this title. The app then
+     * shows the chosen file's lines itself at the moved times (the player can't show a line before its
+     * time); back at 0 the player shows them again.
+     */
+    fun shiftSubtitles(steps: Int) {
+        interaction()
+        val s = _ui.value
+        if (s.subtitleIndex < 0) return
+        val delay = (s.subDelayMs + steps * 500L).coerceIn(-60_000L, 60_000L)
+        _ui.value = s.copy(subDelayMs = delay)
+        timingJob?.cancel()
+        if (delay == 0L) { _cues.value = cueText(player.currentCues.cues); return }
+        val sub = s.subtitles.getOrNull(s.subtitleIndex) ?: return
+        timingJob = viewModelScope.launch {
+            val lines = ownLines.takeIf { ownLinesFor == sub.url } ?: readLines(sub)?.also { ownLines = it; ownLinesFor = sub.url }
+            if (lines == null) {
+                _ui.value = _ui.value.copy(subDelayMs = 0L)
+                com.cinematv.app.ui.components.Toaster.show(t("This subtitle's timing can't be changed"))
+                return@launch
+            }
+            while (isActive) {
+                _cues.value = SubtitleLines.at(lines, player.currentPosition - _ui.value.subDelayMs)
+                delay(60)
+            }
+        }
+    }
+
+    /** The subtitle file's lines (the copy kept on the TV, downloaded if need be); null = not a .srt / .vtt. */
+    private suspend fun readLines(sub: Subtitle): List<TimedText>? = withContext(Dispatchers.IO) {
+        runCatching {
+            val uri = localSubtitle(sub) ?: return@runCatching null
+            if (uri.scheme != "file") return@runCatching null
+            SubtitleLines.parse(File(uri.path!!).readText(Charsets.UTF_8))
+        }.getOrNull()
+    }
+
+    /**
+     * Sleep timer: [minutes] from now the sound fades out and playback pauses (the TV can then sleep);
+     * -1 = when this title ends (nothing plays next by itself); 0 = off.
+     */
+    fun setSleep(minutes: Int) {
+        interaction()
+        sleepJob?.cancel()
+        _ui.value = when {
+            minutes == 0 -> _ui.value.copy(sleepAt = 0L, sleepAtEnd = false, sleepMinutes = 0)
+            minutes < 0 -> _ui.value.copy(sleepAt = 0L, sleepAtEnd = true, sleepMinutes = -1)
+            else -> _ui.value.copy(sleepAt = System.currentTimeMillis() + minutes * 60_000L, sleepAtEnd = false, sleepMinutes = minutes)
+        }
+        if (minutes > 0) sleepJob = viewModelScope.launch {
+            while (isActive) {
+                val left = _ui.value.sleepAt - System.currentTimeMillis()
+                if (_ui.value.sleepAt == 0L) return@launch
+                if (left <= 0) break
+                delay(left.coerceAtMost(30_000L))
+            }
+            fallAsleep()
+        }
+    }
+
+    /** The sleep timer ran out: the sound fades out over a few seconds, then the video pauses. */
+    private suspend fun fallAsleep() {
+        val volume = player.volume
+        repeat(20) { i -> player.volume = volume * (1f - (i + 1) / 20f); delay(150) }
+        player.pause()
+        player.volume = volume
+        _ui.value = _ui.value.copy(sleepAt = 0L, sleepAtEnd = false, sleepMinutes = 0)
+        saveProgress(force = true)
+    }
+
+    /** Playback keeps stopping to load: offer the next lower quality, once per title. */
+    private fun offerLowerQuality() {
+        if (slowOffered) return
+        val s = _ui.value
+        val cur = s.streams.getOrNull(s.streamIndex) ?: return
+        val lower = s.streams.indices.filter { s.streams[it].height in 1 until cur.height }.maxByOrNull { s.streams[it].height } ?: return
+        slowOffered = true
+        _ui.value = s.copy(slowOffer = lower)
+    }
+
+    /** The offer taken: that quality from the same spot (kept for this show, like a quality you pick). */
+    fun acceptSlowOffer() {
+        val i = _ui.value.slowOffer
+        if (i < 0) return
+        interaction()
+        switchStream(i)
+    }
+
+    fun dismissSlowOffer() { if (_ui.value.slowOffer >= 0) _ui.value = _ui.value.copy(slowOffer = -1) }
 
     fun setSpeed(speed: Float) {
         player.setPlaybackSpeed(speed)
@@ -669,6 +799,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         val dur = player.duration
         if (dur > 0 && player.currentPosition < dur * 0.9) { saveProgress(force = true); return }
         saveFinished(); onFinishedOnce(); logToHistory()     // (each happens once per title)
+        // sleep timer "at the end of this one": nothing plays next by itself
+        if (_ui.value.sleepAtEnd) { _ui.value = _ui.value.copy(sleepAtEnd = false, sleepMinutes = 0); player.pause(); return }
         viewModelScope.launch {
             if (_ui.value.next != null && settings.autoplayNext) {
                 delay(800)
@@ -736,6 +868,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             val needed = if (dur > 0) minOf(120_000L, dur / 3) else 120_000L
             if (playedMs >= needed) logToHistory()
         }
+        // one long stop to load (over 8 seconds) is enough to offer a lower quality
+        if (stallSince > 0 && _ui.value.buffering && System.currentTimeMillis() - stallSince > 8_000) offerLowerQuality()
         if (player.isPlaying) {
             if (netRetries > 0 && System.currentTimeMillis() - lastNetError > 30_000) netRetries = 0
             if (current && (pos - lastSaved > 10_000 || lastSaved - pos > 10_000)) saveProgress()

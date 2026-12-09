@@ -73,9 +73,18 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 
-private enum class Menu { SUBTITLES, SUB_STYLE, QUALITY, MORE, SPEED, AUDIO, EPISODES }
+private enum class Menu { SUBTITLES, SUB_STYLE, QUALITY, MORE, SPEED, AUDIO, SLEEP, EPISODES }
 
 private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f)
+/** The sleep timer's choices (minutes). */
+private val SLEEP_MINUTES = listOf(15, 30, 45, 60, 90)
+
+/** A sleep timer that is on: how long is left ("28 min left"), or "End of this episode"; null when off. */
+private fun sleepLabel(ui: PlayerUi): String? = when {
+    ui.sleepAtEnd -> t(if (ui.episodes.size > 1) "End of this episode" else "End of this title")
+    ui.sleepAt > 0 -> "\u2066${((ui.sleepAt - System.currentTimeMillis()) / 60_000 + 1).coerceAtLeast(1)}\u2069 " + t("min left")
+    else -> null
+}
 private fun speedLabel(s: Float) = if (s == 1f) t("Normal") else "${"%.2f".format(s).trimEnd('0').trimEnd('.')}×"
 
 @Composable
@@ -120,6 +129,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
     }
     val skipFocus = remember { FocusRequester() }
     val nextFocus = remember { FocusRequester() }
+    val slowFocus = remember { FocusRequester() }
 
     fun poke() { controls = true; lastPoke = System.currentTimeMillis() }
     fun toggle() {
@@ -135,6 +145,9 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
     // Also with auto-skip on: it only acts as playback reaches an intro, so a resume or a seek into the
     // middle of one gets the button (where auto-skip acts, the intro is gone before the button shows).
     val showSkip = ui.skipRange != null && menu == null && !showNext && ui.error == null && !ui.loading && !dialog
+    // playback keeps stopping to load: a lower quality, one press away (it goes by itself after a while)
+    val showSlow = ui.slowOffer >= 0 && menu == null && !showNext && !showSkip && ui.error == null && !dialog
+    LaunchedEffect(ui.slowOffer) { if (ui.slowOffer >= 0) { delay(15_000); vm.dismissSlowOffer() } }
 
     LaunchedEffect(ui.exit) { if (ui.exit) exit() }
 
@@ -190,13 +203,14 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
         if (ui.sceneSkippedAt > 0) com.cinematv.app.ui.components.Toaster.show(t("Scene skipped"), 2_500)
     }
     // With the controls hidden, Skip intro / Next episode take focus so OK presses them.
-    LaunchedEffect(controls, showSkip, showNext, menu, dialog) {
+    LaunchedEffect(controls, showSkip, showNext, showSlow, menu, dialog) {
         if (controls || menu != null || dialog) return@LaunchedEffect
         delay(50)
         runCatching {
             when {
                 showNext -> nextFocus.requestFocus()
                 showSkip -> skipFocus.requestFocus()
+                showSlow -> slowFocus.requestFocus()
                 else -> rootFocus.requestFocus()
             }
         }.onFailure { runCatching { rootFocus.requestFocus() } }
@@ -216,8 +230,9 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
             ui.askResumeAt != null -> exit()
             ui.stillWatching -> exit()
             menu == Menu.SUB_STYLE -> menu = Menu.SUBTITLES
-            menu == Menu.SPEED || menu == Menu.AUDIO -> menu = Menu.MORE
+            menu == Menu.SPEED || menu == Menu.AUDIO || menu == Menu.SLEEP -> menu = Menu.MORE
             menu != null -> menu = null
+            showSlow && !controls -> vm.dismissSlowOffer()
             controls && ui.isPlaying -> controls = false
             else -> exit()
         }
@@ -362,6 +377,19 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
+                // a sleep timer that is on, in the top corner
+                sleepLabel(ui)?.let { label ->
+                    Row(
+                        Modifier.align(Alignment.TopEnd)
+                            .animateEnterExit(enter = slideInVertically(tween(260)) { -it / 2 }, exit = slideOutVertically(tween(200)) { -it / 2 })
+                            .padding(end = Ui.Edge, top = Ui.EdgeTop + 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Default.Bedtime, null, tint = Palette.TextDim, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(label, style = MaterialTheme.typography.bodyMedium, color = Palette.TextDim)
+                    }
+                }
                 // bottom: timeline with the times beside it, then three groups of buttons
                 Column(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -441,6 +469,20 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
             TvButton(t("Skip intro"), Icons.Default.FastForward, Modifier.focusRequester(skipFocus), primary = true) { vm.skipIntro() }
         }
 
+        // ---------- slow connection: a lower quality ----------
+        AnimatedVisibility(
+            showSlow,
+            enter = slideInHorizontally(tween(Motion.IN_MS)) { it } + fadeIn(tween(Motion.IN_MS)),
+            exit = slideOutHorizontally(tween(Motion.OUT_MS)) { it } + fadeOut(tween(Motion.OUT_MS)),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = Ui.Edge, bottom = if (controls) 150.dp else 48.dp),
+        ) {
+            var shown by remember { mutableStateOf("") }
+            ui.streams.getOrNull(ui.slowOffer)?.label?.let { shown = it }       // (kept while it slides away)
+            TvButton(
+                t("Slow connection? Switch to") + " " + shown, Icons.Default.NetworkCheck, Modifier.focusRequester(slowFocus), primary = true,
+            ) { vm.acceptSlowOffer() }
+        }
+
         // ---------- next episode ----------
         AnimatedVisibility(
             showNext,
@@ -462,7 +504,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                 }
                 Spacer(Modifier.height(10.dp))
                 TvButton(
-                    if (settings.autoplayNext && !ui.ended) t("Next episode in") + " ${secs}s" else t("Play next episode"),
+                    if (settings.autoplayNext && !ui.ended && !ui.sleepAtEnd) t("Next episode in") + " ${secs}s" else t("Play next episode"),
                     Icons.Default.SkipNext, Modifier.focusRequester(nextFocus), primary = true,
                 ) { vm.playNext() }
             }
@@ -506,9 +548,13 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                             if (last) down = FocusRequester.Cancel
                         }
                         OptionRow(
-                            t("Speed"), Modifier.focusRequester(first).then(keep(!hasAudio && !skipRow && !scenesRow, top = true)),
+                            t("Speed"), Modifier.focusRequester(first).then(keep(false, top = true)),
                             value = speedLabel(ui.speed), chevron = true, icon = Icons.Default.Speed, background = Color.Transparent,
                         ) { menu = Menu.SPEED }
+                        OptionRow(
+                            t("Sleep timer"), keep(!hasAudio && !skipRow && !scenesRow),
+                            value = sleepLabel(ui) ?: t("Off"), chevron = true, icon = Icons.Default.Bedtime, background = Color.Transparent,
+                        ) { menu = Menu.SLEEP }
                         if (hasAudio) OptionRow(
                             t("Audio"), keep(!skipRow && !scenesRow),
                             value = ui.audioTracks.getOrNull(ui.audioIndex).orEmpty(), chevron = true, icon = Icons.Default.Audiotrack, background = Color.Transparent,
@@ -533,12 +579,25 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                         vm.setSpeed(v.toFloat()); menu = null; poke()
                     })
                 }
+                Menu.SLEEP -> SidePanel(t("Sleep timer"), onDismiss = { menu = Menu.MORE }, subtitle = t("The sound fades out, then the video pauses")) {
+                    val current = ui.sleepMinutes.toString()
+                    ChoiceList(
+                        listOf("0" to t("Off"), "-1" to t(if (ui.episodes.size > 1) "At the end of this episode" else "At the end of this title")) +
+                            SLEEP_MINUTES.map { it.toString() to "\u2066$it\u2069 " + t("minutes") },
+                        current,
+                        onPick = { v -> vm.setSleep(v.toInt()); menu = null; poke() },
+                    )
+                }
                 Menu.AUDIO -> SidePanel(t("Audio"), onDismiss = { menu = Menu.MORE }) {
                     ChoiceList(ui.audioTracks.mapIndexed { i, a -> i.toString() to a }, ui.audioIndex.toString(), onPick = { v ->
                         vm.selectAudio(v.toInt()); menu = null; poke()
                     })
                 }
-                Menu.SUB_STYLE -> SubtitleStylePanel(settings) { t ->
+                Menu.SUB_STYLE -> SubtitleStylePanel(
+                    settings,
+                    delayMs = ui.subDelayMs.takeIf { ui.subtitleIndex >= 0 },
+                    onTiming = { vm.shiftSubtitles(it) },
+                ) { t ->
                     CinemaApp.instance.appScope.launch { CinemaApp.instance.stores.updateSettings(t) }
                 }
                 Menu.EPISODES -> EpisodesPanel(ui.episodes, ui.currentId, progressMap, settings.preferArabicTitles, ui.title, ui.video?.showId.orEmpty(), ui.extras) { id ->
@@ -762,7 +821,7 @@ private fun step(v: Float, delta: Float, min: Float, max: Float): Float =
  * screen update live (a sample line shows if nothing is being said).
  */
 @Composable
-private fun SubtitleStylePanel(s: AppSettings, update: ((AppSettings) -> AppSettings) -> Unit) {
+private fun SubtitleStylePanel(s: AppSettings, delayMs: Long?, onTiming: (Int) -> Unit, update: ((AppSettings) -> AppSettings) -> Unit) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(80); runCatching { first.requestFocus() } }
     val colors = listOf("white", "yellow", "cyan")
@@ -773,7 +832,17 @@ private fun SubtitleStylePanel(s: AppSettings, update: ((AppSettings) -> AppSett
     }
     SidePanel(t("Subtitle style"), width = 460.dp, subtitle = t("◀ ▶ to change")) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            OptionRow(t("Text size"), Modifier.focusRequester(first).then(trap(firstRow = true)), value = "${Math.round(s.subtitleScale * 100)}%", background = Color.Transparent,
+            // for this title only: subtitles that come too early or too late, half a second at a time
+            if (delayMs != null) OptionRow(
+                t("Timing"), Modifier.focusRequester(first).then(trap(firstRow = true)),
+                value = when {
+                    delayMs == 0L -> t("As in the file")
+                    delayMs > 0 -> "%.1f ".format(java.util.Locale.US, delayMs / 1000f) + t("s later")
+                    else -> "%.1f ".format(java.util.Locale.US, -delayMs / 1000f) + t("s earlier")
+                },
+                background = Color.Transparent, onAdjust = { d -> onTiming(d) },
+            )
+            OptionRow(t("Text size"), (if (delayMs == null) Modifier.focusRequester(first) else Modifier).then(trap(firstRow = delayMs == null)), value = "${Math.round(s.subtitleScale * 100)}%", background = Color.Transparent,
                 onAdjust = { d -> update { it.copy(subtitleScale = step(it.subtitleScale, 0.05f * d, 0.5f, 1.4f)) } })
             OptionRow(t("Background"), trap(), value = if (s.subBgOpacity <= 0f) t("Off") else "${Math.round(s.subBgOpacity * 100)}%", background = Color.Transparent,
                 onAdjust = { d -> update { it.copy(subBgOpacity = step(it.subBgOpacity, 0.1f * d, 0f, 1f)) } })
