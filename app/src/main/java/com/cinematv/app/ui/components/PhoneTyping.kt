@@ -108,56 +108,116 @@ class PhoneLink(private val kind: PhoneKind, private val listener: (PhoneEvent) 
 
     private fun serve(s: ServerSocket) {
         while (!s.isClosed) {
-            val c = runCatching { s.accept() }.getOrNull() ?: break
-            Thread({ runCatching { handle(c) }; runCatching { c.close() } }, "phone-link-c").apply { isDaemon = true }.start()
+            val c = try {
+                s.accept()
+            } catch (e: Exception) {
+                // (a phone that gave up on a connection before it was taken: keep answering)
+                if (s.isClosed) break
+                Thread.sleep(20)
+                continue
+            }
+            Thread({
+                try { handle(c) } catch (_: Exception) {} finally { closeGently(c) }
+            }, "phone-link-c").apply { isDaemon = true }.start()
         }
+    }
+
+    /**
+     * Closes a connection once its answer has gone: the TV says it's done, reads whatever the phone
+     * still sends, then closes. (Closing at once can reach the phone as a reset that throws away the
+     * answer on its way, which the phone's page takes for "the TV can't be reached".)
+     */
+    private fun closeGently(c: Socket) {
+        runCatching { c.shutdownOutput() }
+        runCatching {
+            c.soTimeout = 1_000
+            val input = c.getInputStream()
+            val buf = ByteArray(512)
+            while (input.read(buf) >= 0) Unit
+        }
+        runCatching { c.close() }
     }
 
     private fun post(e: PhoneEvent) { main.post { if (server != null) listener(e) } }
 
+    /** Texts from the phone in the order they were typed (a late one never replaces a newer one). */
+    @Volatile private var lastTyped = 0L
+
     private fun handle(c: Socket) {
-        c.soTimeout = 15_000
+        c.soTimeout = 30_000
+        c.tcpNoDelay = true
         val input = c.getInputStream().buffered()
         val request = readLine(input) ?: return
         var length = 0
+        var chunked = false
         while (true) {
             val h = readLine(input) ?: return
             if (h.isEmpty()) break
             if (h.startsWith("Content-Length:", ignoreCase = true)) length = h.substringAfter(':').trim().toIntOrNull()?.coerceIn(0, 16_000) ?: 0
+            if (h.startsWith("Transfer-Encoding:", ignoreCase = true) && h.contains("chunked", ignoreCase = true)) chunked = true
         }
-        val body = ByteArray(length)
-        var read = 0
-        while (read < length) { val n = input.read(body, read, length - read); if (n < 0) break; read += n }
+        val body = if (chunked) readChunked(input) else readBytes(input, length)
         val method = request.substringBefore(' ')
-        val path = request.substringAfter(' ').substringBefore(' ').substringBefore('?')
+        val target = request.substringAfter(' ').substringBefore(' ')
+        val path = target.substringBefore('?')
+        val query = form(target.substringAfter('?', ""))
         val out = c.getOutputStream()
         when {
             method == "GET" && path == "/$token" -> {
                 post(PhoneEvent.Opened)
                 respond(out, 200, "text/html; charset=utf-8", page().toByteArray(Charsets.UTF_8))
             }
-            method == "POST" && path == "/$token/text" -> {
-                post(PhoneEvent.Text(String(body, Charsets.UTF_8).replace('\n', ' ').take(120)))
-                respond(out, 204, null, ByteArray(0))
+            // the page checking it can reach the TV
+            method == "GET" && path == "/$token/hi" -> {
+                post(PhoneEvent.Opened)
+                respond(out, 200, "text/plain; charset=utf-8", OK)
             }
-            method == "POST" && path == "/$token/done" -> {
-                post(PhoneEvent.Done)
-                respond(out, 204, null, ByteArray(0))
+            // the search as typed so far (t), or the phone's Search key (go)
+            method == "GET" && (path == "/$token/t" || path == "/$token/go") && kind == PhoneKind.SEARCH -> {
+                val at = query["n"]?.toLongOrNull() ?: 0L
+                if (at >= lastTyped) {
+                    lastTyped = at
+                    post(PhoneEvent.Text(query["v"].orEmpty().replace('\n', ' ').take(120)))
+                }
+                if (path.endsWith("/go")) post(PhoneEvent.Done)
+                respond(out, 200, "text/plain; charset=utf-8", OK)
             }
             method == "POST" && path == "/$token/signin" && kind == PhoneKind.SIGN_IN -> {
-                val form = String(body, Charsets.UTF_8).split('&').filter { '=' in it }.associate { kv ->
-                    URLDecoder.decode(kv.substringBefore('='), "UTF-8") to URLDecoder.decode(kv.substringAfter('='), "UTF-8")
-                }
+                val f = form(String(body, Charsets.UTF_8))
                 // the phone waits for the answer (shown on it)
                 val done = CountDownLatch(1)
                 var result = false to (null as String?)
-                post(PhoneEvent.SignIn(form["u"].orEmpty().trim(), form["p"].orEmpty()) { ok, msg -> result = ok to msg; done.countDown() })
+                post(PhoneEvent.SignIn(f["u"].orEmpty().trim(), f["p"].orEmpty()) { ok, msg -> result = ok to msg; done.countDown() })
                 done.await(40, TimeUnit.SECONDS)
                 val json = "{\"ok\":${result.first},\"msg\":\"" + (result.second ?: "").replace("\\", "\\\\").replace("\"", "\\\"") + "\"}"
                 respond(out, 200, "application/json; charset=utf-8", json.toByteArray(Charsets.UTF_8))
             }
             else -> respond(out, 404, "text/plain", "Not found".toByteArray())
         }
+    }
+
+    private fun form(s: String): Map<String, String> = s.split('&').filter { '=' in it }.associate { kv ->
+        val k = runCatching { URLDecoder.decode(kv.substringBefore('='), "UTF-8") }.getOrDefault("")
+        k to runCatching { URLDecoder.decode(kv.substringAfter('='), "UTF-8") }.getOrDefault("")
+    }
+
+    private fun readBytes(input: InputStream, length: Int): ByteArray {
+        val body = ByteArray(length)
+        var read = 0
+        while (read < length) { val n = input.read(body, read, length - read); if (n < 0) break; read += n }
+        return if (read == length) body else body.copyOf(read)
+    }
+
+    /** A body sent in pieces (each with its size first). */
+    private fun readChunked(input: InputStream): ByteArray {
+        val all = java.io.ByteArrayOutputStream()
+        while (all.size() < 16_000) {
+            val size = readLine(input)?.substringBefore(';')?.trim()?.toIntOrNull(16) ?: break
+            if (size <= 0) { while (!readLine(input).isNullOrEmpty()) Unit; break }
+            all.write(readBytes(input, size.coerceAtMost(16_000)))
+            readLine(input)
+        }
+        return all.toByteArray()
     }
 
     private fun readLine(input: InputStream): String? {
@@ -172,15 +232,14 @@ class PhoneLink(private val kind: PhoneKind, private val listener: (PhoneEvent) 
     }
 
     private fun respond(out: OutputStream, code: Int, type: String?, body: ByteArray) {
-        val reason = when (code) { 200 -> "OK"; 204 -> "No Content"; else -> "Not Found" }
+        val reason = if (code == 200) "OK" else "Not Found"
         val head = buildString {
             append("HTTP/1.1 $code $reason\r\n")
             if (type != null) append("Content-Type: $type\r\n")
             append("Content-Length: ${body.size}\r\n")
             append("Cache-Control: no-store\r\nConnection: close\r\n\r\n")
         }
-        out.write(head.toByteArray(Charsets.US_ASCII))
-        out.write(body)
+        out.write(head.toByteArray(Charsets.US_ASCII) + body)
         out.flush()
     }
 
@@ -198,9 +257,12 @@ class PhoneLink(private val kind: PhoneKind, private val listener: (PhoneEvent) 
 <div class="s" id="s"></div>
 <script>
 const b=location.pathname,q=document.getElementById('q'),s=document.getElementById('s');let tm=null,last=null;
-function send(p,v){return fetch(b+p,{method:'POST',body:v,headers:{'Content-Type':'text/plain;charset=utf-8'}}).then(()=>{s.textContent=''}).catch(()=>{s.textContent='${js(t("The TV can't be reached. Is the phone on the same Wi-Fi?"))}'})}
-q.addEventListener('input',()=>{clearTimeout(tm);tm=setTimeout(()=>{if(q.value!==last){last=q.value;send('/text',q.value)}},120)});
-document.getElementById('f').addEventListener('submit',e=>{e.preventDefault();clearTimeout(tm);last=q.value;send('/text',q.value).then(()=>send('/done','')).then(()=>{s.textContent='${js(t("Sent to the TV"))}'})});
+const lost='${js(t("The TV can't be reached. Is the phone on the same Wi-Fi?"))}';
+function call(p,v,tries){return fetch(b+p+'?n='+Date.now()+'&v='+encodeURIComponent(v),{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;if(s.textContent===lost)s.textContent=''})
+.catch(()=>{if(tries>0)return new Promise(r=>setTimeout(r,500)).then(()=>call(p,v,tries-1));s.textContent=lost;throw 0})}
+call('/hi','',3).then(()=>{s.textContent='${js(t("Connected to the TV"))}'}).catch(()=>{});
+q.addEventListener('input',()=>{clearTimeout(tm);tm=setTimeout(()=>{if(q.value!==last){last=q.value;call('/t',q.value,2).catch(()=>{})}},150)});
+document.getElementById('f').addEventListener('submit',e=>{e.preventDefault();clearTimeout(tm);last=q.value;call('/go',q.value,2).then(()=>{s.textContent='${js(t("Sent to the TV"))}'}).catch(()=>{})});
 </script>""" else """
 <p>${h(t("Your Shabakaty account, as on the website."))}</p>
 <form id="f"><input id="u" autocomplete="username" autocapitalize="off" autofocus placeholder="${h(t("Username"))}">
@@ -209,10 +271,16 @@ document.getElementById('f').addEventListener('submit',e=>{e.preventDefault();cl
 <div class="s" id="s"></div>
 <script>
 const b=location.pathname,s=document.getElementById('s'),go=document.getElementById('go');
+const lost='${js(t("The TV can't be reached. Is the phone on the same Wi-Fi?"))}';
+function hi(tries){return fetch(b+'/hi?n='+Date.now(),{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;s.textContent='${js(t("Connected to the TV"))}'})
+.catch(()=>{if(tries>0)return new Promise(r=>setTimeout(r,500)).then(()=>hi(tries-1));s.textContent=lost})}
+hi(3);
 document.getElementById('f').addEventListener('submit',e=>{e.preventDefault();go.disabled=true;s.textContent='${js(t("Signing in…"))}';
 const d=new URLSearchParams();d.set('u',document.getElementById('u').value);d.set('p',document.getElementById('p').value);
-fetch(b+'/signin',{method:'POST',body:d}).then(r=>r.json()).then(j=>{go.disabled=false;s.textContent=j.ok?'${js(t("Signed in. You can close this page."))}':(j.msg||'${js(t("Couldn't sign in"))}')})
-.catch(()=>{go.disabled=false;s.textContent='${js(t("The TV can't be reached. Is the phone on the same Wi-Fi?"))}'})});
+const send=()=>fetch(b+'/signin',{method:'POST',body:d,cache:'no-store'});
+// (a connection the phone kept from before may have been closed by then: once more on a new one)
+send().catch(()=>new Promise(r=>setTimeout(r,400)).then(send)).then(r=>r.json()).then(j=>{go.disabled=false;s.textContent=j.ok?'${js(t("Signed in. You can close this page."))}':(j.msg||'${js(t("Couldn't sign in"))}')})
+.catch(()=>{go.disabled=false;s.textContent=lost})});
 </script>"""
         return """<!doctype html><html lang="${if (ar) "ar" else "en"}" dir="${if (ar) "rtl" else "ltr"}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Cinemana TV</title><style>
@@ -236,6 +304,7 @@ button:disabled{opacity:.6}.s{margin-top:14px;font-size:15px;color:#A0A0AB;min-h
 
     private companion object {
         const val TOKEN_CHARS = "abcdefghjkmnpqrstuvwxyz23456789"
+        val OK = "ok".toByteArray()
     }
 }
 

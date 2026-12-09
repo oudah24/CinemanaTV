@@ -346,8 +346,14 @@ class CinemanaRepository(
         val eps = if (isSeries) async { runCatching { episodes(id) } } else null
         val w = async { runCatching { watchedServer() } }
         // sharp background pictures too, so the page opens with them
-        v.await()?.let { video -> launch { runCatching { backdrops.forTitle(video, isSeries) } } }
-        eps?.await(); w.await()
+        val video = v.await()
+        video?.let { launch { runCatching { backdrops.forTitle(it, isSeries) } } }
+        // and the episodes' lengths, where Cinemana gives none (the cards show them as the page opens)
+        val list = eps?.await()?.getOrNull()
+        if (video != null && list != null && list.any { it.durationSeconds <= 0 }) launch {
+            runCatching { backdrops.episodeMinutes(video, list.map { it.seasonNo }.toSet()) }
+        }
+        w.await()
     }
 
     /** Streams for a video, best quality first. */

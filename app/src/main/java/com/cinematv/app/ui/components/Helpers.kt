@@ -8,7 +8,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -228,6 +227,17 @@ class FocusMemory(
     private val live = HashMap<Any, FocusRequester>()
     var last: Any? = null
 
+    /**
+     * A row's own place: the card it shows first, how far along, its rounds, and which start of Home
+     * it belongs to ([TvRow]). Kept here because a page keeps the places of only the rows on screen
+     * when you open a title: a row further up came back at its first card, and entering it then
+     * jumped to the card remembered in [last].
+     */
+    var rowIndex: Int? = null
+    var rowOffset = 0
+    var rowShift = 0
+    var rowRestart = 0
+
     internal fun register(key: Any, r: FocusRequester) { live[key] = r }
     internal fun unregister(key: Any, r: FocusRequester) { if (live[key] === r) live.remove(key) }
 
@@ -249,19 +259,83 @@ class FocusMemory(
 }
 
 /**
- * Brings item [index] of a list to its top when the highlight moves into it: the rows' own glide
- * ([com.cinematv.app.ui.theme.Motion.Glide]) for a single press, straight there while an arrow is held.
- * (A new glide started for every repeated press never got going before the next one cancelled it, so
- * the list stood still while the highlight raced on below the screen and only the title at the top
- * changed.)
+ * How a page follows the highlight from one line to the next (Home's rows, a title's sections, a grid's
+ * lines): the rows' own glide ([com.cinematv.app.ui.theme.Motion.Glide]), which carries on smoothly
+ * when the next press comes before it ends: its speed is kept, so holding ▲/▼ slides the page along
+ * evenly instead of starting again at every step. It also says how far it still has to go
+ * ([remaining]), so the highlight can stay where it is while the page slides the next line under it,
+ * as a row slides its cards under its highlight.
  */
-suspend fun androidx.compose.foundation.lazy.LazyListState.followFocus(index: Int) {
-    if (KeyLog.holding()) { scrollToItem(index); return }
-    // (an item on screen, as the next one nearly always is: the exact distance, at the rows' pace)
-    val item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
-    if (item == null) animateScrollToItem(index)
-    else if (item.offset != 0) animateScrollBy(item.offset.toFloat(), com.cinematv.app.ui.theme.Motion.Glide)
+@Stable
+class PageGlide {
+    private val anim = androidx.compose.animation.core.Animatable(0f)
+    /** Where the glide under way has got to, and where it goes (counted from where it started). */
+    private var current by mutableFloatStateOf(0f)
+    private var target by mutableFloatStateOf(0f)
+    private var job: Job? = null
+
+    /** How far the page still has to move (px; more than 0 while its content still moves up). */
+    val remaining: Float get() = target - current
+
+    /** When the highlight last went from one line to another, and when a row last drew its ring. */
+    private var movedAt = 0L
+    private var ringAt = 0L
+    /** Where a row last drew its ring, from the row's start (the next row's ring starts there). */
+    var ringX = Float.NaN
+        private set
+
+    /** The highlight went from one line to another (not in from elsewhere). */
+    fun lineChanged() { movedAt = android.os.SystemClock.uptimeMillis() }
+
+    /** A row drew its ring at [x]. */
+    fun ringDrawn(x: Float) { ringX = x; ringAt = android.os.SystemClock.uptimeMillis() }
+
+    /** The ring goes on from the line before (it was showing a moment ago): no growing in again. */
+    fun ringContinues(): Boolean {
+        val now = android.os.SystemClock.uptimeMillis()
+        return now - movedAt < 150 && now - ringAt < 150 && !ringX.isNaN()
+    }
+
+    /** Glides the page by [delta] px from where it is now (from where the glide under way has got to). */
+    fun glide(scope: kotlinx.coroutines.CoroutineScope, state: androidx.compose.foundation.gestures.ScrollableState, delta: Float) {
+        val running = job?.isActive == true
+        if (!running) { current = 0f; target = 0f }                       // a new glide counts from here
+        val from = current
+        val to = from + delta
+        if (running && kotlin.math.abs(to - target) < 0.5f) return       // already on its way there
+        if (!running && kotlin.math.abs(delta) < 0.5f) return           // already there
+        val speed = if (running) anim.velocity else 0f
+        target = to
+        job?.cancel()
+        job = scope.launch {
+            val me = coroutineContext[Job]
+            try {
+                state.scroll {
+                    var last = from
+                    anim.snapTo(from)
+                    anim.animateTo(to, com.cinematv.app.ui.theme.Motion.Glide, initialVelocity = speed) {
+                        scrollBy(value - last)
+                        last = value
+                        current = value
+                    }
+                }
+            } finally {
+                // stopped by anything else (Back's glide to the top, a jump): nothing left to go
+                if (job === me) target = current
+            }
+        }
+    }
+
+    /** Brings item [index] of a list to its top. */
+    fun follow(scope: kotlinx.coroutines.CoroutineScope, state: androidx.compose.foundation.lazy.LazyListState, index: Int) {
+        val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+        if (item == null) scope.launch { runCatching { state.animateScrollToItem(index) } }
+        else glide(scope, state, item.offset.toFloat())
+    }
 }
+
+/** The page's [PageGlide], for the rows on it (their ring stays put while the page slides). */
+val LocalPageGlide = staticCompositionLocalOf<PageGlide?> { null }
 
 /** Back glides over at most this many items of a list; from further down it first jumps to [LIST_GLIDE_FROM]. */
 private const val LIST_GLIDE_MAX = 6

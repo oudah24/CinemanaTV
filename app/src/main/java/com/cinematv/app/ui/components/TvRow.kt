@@ -89,6 +89,8 @@ private class PinToStart(private val startPx: Float, private val widthPx: Float,
 
 /** Rounds a going-round row holds (far more than anyone scrolls in one go; see "Going round" below). */
 private const val ROUNDS = 1000
+/** A row that goes round both ways starts in this round (as many rounds before it as after). */
+private const val MIDDLE_ROUND = ROUNDS / 2
 /** The most cards a going-round row moves back by at a time (see "Going round"). */
 private const val MOVE_BACK_MAX = 90
 /** Back glides over at most this many cards; from further along it first jumps to [GLIDE_FROM]. */
@@ -120,10 +122,15 @@ private val ROW_KEYS = setOf(
  *  - load the rest of their category as the highlight nears the end ([onNearEnd]);
  *  - Back slides the row back to its first card (the next ◀ then opens the side menu).
  *
- * [key] must be unique within [entries]. [card] draws one card: [index] is its place in the row and
- * [slot] a key unique to that place (a title met again in a later round has its own), for the card's
- * way back to it from another page. Entering the row lands on the card you left, else on [entry]
- * (by default the first card).
+ * A row that goes round [bothWays] (a title's More like this: no first or last title there) goes
+ * round to the left as well: ◀ on the card it starts with goes on to the last one, and Back is the
+ * page's own (no first card to go back to).
+ *
+ * [key] must be unique within [entries]. [card] draws one card: [index] is its place in the row (from
+ * the card it starts with) and [slot] a key unique to that place (a title met again in another round
+ * has its own), for the card's way back to it from another page. Entering the row lands on the card
+ * you left, else on [entry] (by default the first card). A row shows where you left it, even after
+ * the page itself was left (its place is kept in [memory]).
  */
 @Composable
 fun <T> TvRow(
@@ -132,8 +139,9 @@ fun <T> TvRow(
     frame: CardFrame,
     memory: FocusMemory,
     modifier: Modifier = Modifier,
-    state: LazyListState = rememberLazyListState(),
+    state: LazyListState? = null,
     home: Boolean = false,
+    bothWays: Boolean = false,
     complete: Boolean = true,
     onNearEnd: (() -> Unit)? = null,
     entry: (() -> Any?)? = null,
@@ -145,6 +153,22 @@ fun <T> TvRow(
     val outerSpec = LocalBringIntoViewSpec.current
     val scope = rememberCoroutineScope()
     val nearEnd = rememberUpdatedState(onNearEnd)
+    val page = LocalPageGlide.current
+    val density = LocalDensity.current
+    // Both ways: the row starts in its middle round (decided before it's measured, from the screen's
+    // width: rows going both ways span the screen).
+    val screenPx = with(density) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.toPx() }
+    fun contentWidthOf(count: Int) = with(density) { 2 * Ui.Edge.toPx() + count * (frame.cardWidth.toPx() + Ui.Gap.toPx()) - Ui.Gap.toPx() }
+    val bothLoop = bothWays && complete && n > 1 && contentWidthOf(n) > screenPx + 1f
+    val base = if (bothLoop) MIDDLE_ROUND * n else 0
+    // The row's place: kept by the page while the row is on screen, else in [memory] (unless Home started
+    // over since: then the row starts again at its first card, and so does entering it).
+    val restartNow = LocalRowsRestart.current
+    val kept = remember {
+        if (memory.rowIndex != null && memory.rowRestart != restartNow) { memory.rowIndex = null; memory.last = null }
+        memory.rowIndex?.let { Triple(it, memory.rowOffset, memory.rowShift) }
+    }
+    val st = state ?: rememberLazyListState(kept?.first ?: base, kept?.second ?: 0)
 
     // Read only where they're needed (drawing, effects), so moving along the row never recomposes it.
     val rowFocused = remember { mutableStateOf(false) }
@@ -154,10 +178,15 @@ fun <T> TvRow(
     val ringGrow = remember { Animatable(0f) }                // 0..1: grows with the card you enter on
     val lastStep = remember { LongArray(1) }
     // How many rounds a going-round row was quietly moved back by (see "Going round"); kept with its place.
-    val shift = rememberSaveable { mutableIntStateOf(0) }
+    val shift = rememberSaveable { mutableIntStateOf(kept?.third ?: 0) }
+    val restartSeenNow = rememberUpdatedState(restartNow)
+    LaunchedEffect(st, memory) {
+        snapshotFlow { Triple(st.firstVisibleItemIndex, st.firstVisibleItemScrollOffset, shift.intValue) }.collect { (i, o, s) ->
+            memory.rowIndex = i; memory.rowOffset = o; memory.rowShift = s; memory.rowRestart = restartSeenNow.value
+        }
+    }
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val density = LocalDensity.current
         val widthPx = if (constraints.hasBoundedWidth) constraints.maxWidth.toFloat() else Float.MAX_VALUE / 4
         val edgePx = with(density) { Ui.Edge.toPx() }
         val gapPx = with(density) { Ui.Gap.toPx() }
@@ -165,13 +194,14 @@ fun <T> TvRow(
         val insetPx = with(density) { frame.inset.toPx() }
         val pictureWidthPx = with(density) { frame.width.toPx() }
         fun contentWidth(count: Int) = 2 * edgePx + count * stepPx - gapPx
-        val loops = home && complete && n > 1 && contentWidth(n) > widthPx + 1f
+        val loops = if (bothWays) bothLoop else home && complete && n > 1 && contentWidth(n) > widthPx + 1f
         val count = if (loops) n * ROUNDS else n
         // A card's key: its title's, plus its round in a going-round row (counted from the rounds the
-        // row was moved back by, so a card keeps its key when the row moves back).
+        // row was moved back by, so a card keeps its key when the row moves back; both ways, from the
+        // middle round).
         fun slot(i: Int): String {
             val k = key(entries[i % n])
-            val round = if (loops) i / n + shift.intValue else 0
+            val round = if (loops) i / n - (if (bothWays) MIDDLE_ROUND else 0) + shift.intValue else 0
             return if (round == 0) k else "$round:$k"
         }
         // Where the highlighted card's picture comes to rest, from the row's start: the row's start
@@ -192,32 +222,38 @@ fun <T> TvRow(
         // screen. The rounds never pile up: ◀ and Back only ever go back to the real first card.
         // The first card reached by going round stays one round in: it comes after the last card, so ◀
         // steps back to that one, and Back glides back from it to the real first card.
+        // Both ways, the row starts in its middle round and moves back (or on) to it the same way.
         // (The list keeps each card in place by its key; it finds a card that moved up to about 100
         // places, so a row moves back at most [MOVE_BACK_MAX] cards at a time, a few times if needed.)
+        val home0 = base       // where the row's own round starts (the middle one when it goes round both ways)
+        fun outsideOwnRound(i: Int) = if (bothWays) i !in home0 until home0 + n else i >= n
         fun moveBackRounds(): Boolean {
             val i = focusedAt.intValue
-            if (!loops || i < n) return false
-            val target = if (i % n == 0) n else i % n
-            val rounds = minOf((i - target) / n, MOVE_BACK_MAX / n)
-            if (rounds <= 0) return false
+            if (!loops || !outsideOwnRound(i)) return false
+            val rounds = if (bothWays) ((i - (home0 + i % n)) / n).coerceIn(-MOVE_BACK_MAX / n, MOVE_BACK_MAX / n)
+                else minOf((i - (if (i % n == 0) n else i % n)) / n, MOVE_BACK_MAX / n)
+            if (rounds == 0 || (!bothWays && rounds < 0)) return false
             // only while the highlighted card sits at the row's start (as it does when the row is still)
-            val at = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == i } ?: return false
+            val at = st.layoutInfo.visibleItemsInfo.firstOrNull { it.index == i } ?: return false
             if (kotlin.math.abs(at.offset) > 2) return false
             shift.intValue += rounds
             focusedAt.intValue = i - rounds * n
             return true
         }
         if (loops) LaunchedEffect(n) {
-            snapshotFlow { !state.isScrollInProgress && !returning.value && focusedAt.intValue >= n }
+            snapshotFlow { !st.isScrollInProgress && !returning.value && outsideOwnRound(focusedAt.intValue) }
                 .filter { it }
                 .collect { while (moveBackRounds()) repeat(2) { withFrameNanos { } } }
         }
 
         // The ring appears on the card you enter the row on, stays put while the cards slide, and only
-        // moves at the end of a row (or in a row whose cards all fit), gliding like the cards do.
+        // moves at the end of a row (or in a row whose cards all fit), gliding like the cards do. Coming
+        // from the row above or below, it carries on from where that row's ring was (it doesn't grow in
+        // again), and stays where it is while the page slides this row under it.
         LaunchedEffect(count, widthPx, stepPx) {
             snapshotFlow { rowFocused.value to ringTarget() }.collectLatest { (focused, target) ->
-                val from = ringAt.floatValue
+                var from = ringAt.floatValue
+                if (focused && from.isNaN() && page?.ringContinues() == true) from = page.ringX
                 when {
                     !focused -> ringAt.floatValue = Float.NaN
                     from.isNaN() || kotlin.math.abs(from - target) < 0.5f -> ringAt.floatValue = target
@@ -228,13 +264,17 @@ fun <T> TvRow(
         // entering the row, the ring grows with the card (as the card's own ring used to)
         LaunchedEffect(Unit) {
             snapshotFlow { rowFocused.value }.collectLatest { focused ->
-                if (!focused) ringGrow.snapTo(0f) else ringGrow.animateTo(1f, Motion.Grow)
+                when {
+                    !focused -> ringGrow.snapTo(0f)
+                    page?.ringContinues() == true -> ringGrow.snapTo(1f)
+                    else -> ringGrow.animateTo(1f, Motion.Grow)
+                }
             }
         }
         // More cards arrived (or the row now goes round) while the highlight was on its last cards: the
         // highlighted card slides to the start, where the ring now is.
         LaunchedEffect(count) {
-            if (rowFocused.value && !returning.value) runCatching { state.animateScrollToItem(focusedAt.intValue) }
+            if (rowFocused.value && !returning.value) runCatching { st.animateScrollToItem(focusedAt.intValue) }
         }
         // the rest of the category is asked for as the highlight nears the end
         if (!complete) LaunchedEffect(n) {
@@ -242,13 +282,13 @@ fun <T> TvRow(
         }
         /** Glides the row back to its first card (over at most [GLIDE_MAX] cards: from further along it jumps first). */
         suspend fun glideToStart() {
-            if (state.firstVisibleItemIndex > GLIDE_MAX) runCatching { state.scrollToItem(GLIDE_FROM) }
-            val cards = state.firstVisibleItemIndex
-            val distance = cards * stepPx + state.firstVisibleItemScrollOffset
+            if (st.firstVisibleItemIndex > GLIDE_MAX) runCatching { st.scrollToItem(GLIDE_FROM) }
+            val cards = st.firstVisibleItemIndex
+            val distance = cards * stepPx + st.firstVisibleItemScrollOffset
             if (distance > 0.5f) runCatching {
-                state.animateScrollBy(-distance, tween((260 + cards * 20).coerceAtMost(600), easing = FastOutSlowInEasing))
+                st.animateScrollBy(-distance, tween((260 + cards * 20).coerceAtMost(600), easing = FastOutSlowInEasing))
             }
-            runCatching { state.scrollToItem(0) }
+            runCatching { st.scrollToItem(0) }
         }
         // Home starting over: the row goes back to its first card (gliding there if it's on screen; a row
         // that comes on screen later is simply there), and entering it lands on that card.
@@ -262,7 +302,7 @@ fun <T> TvRow(
             restartSeen.intValue = restart
             memory.last = null
             focusedAt.intValue = 0
-            if (onScreen) glideToStart() else runCatching { state.scrollToItem(0) }
+            if (onScreen && !bothWays) glideToStart() else runCatching { st.scrollToItem(home0) }
         }
         // Back in a Home row: the row glides back to its first card and the highlight lands on it (also
         // from the first card met again by going round). On the real first card Back goes on up the page.
@@ -273,7 +313,7 @@ fun <T> TvRow(
             scope.launch {
                 try {
                     // the row stops sliding first, and counts from the current round's first card
-                    snapshotFlow { state.isScrollInProgress }.first { !it }
+                    snapshotFlow { st.isScrollInProgress }.first { !it }
                     while (moveBackRounds()) repeat(2) { withFrameNanos { } }   // (laid out at its new place)
                     // a quick glide back over the cards in between (from far along, the row first jumps to
                     // a few cards from the start: no blur of dozens of cards)
@@ -292,7 +332,7 @@ fun <T> TvRow(
 
         CompositionLocalProvider(LocalBringIntoViewSpec provides pin) {
             LazyRow(
-                state = state,
+                state = st,
                 modifier = Modifier
                     .drawWithContent {
                         // the cards that slid past the highlight are hidden just before it
@@ -301,17 +341,21 @@ fun <T> TvRow(
                         if (rtl) clipRect(-far, -far, size.width - hideAt, size.height + far) { this@drawWithContent.drawContent() }
                         else clipRect(hideAt, -far, size.width + far, size.height + far) { this@drawWithContent.drawContent() }
                         if (!rowFocused.value) return@drawWithContent
-                        val x = ringAt.floatValue.takeUnless { it.isNaN() } ?: ringTarget()
+                        // (the first frame on a row entered from the one above or below: that row's ring)
+                        val continues = ringAt.floatValue.isNaN() && page?.ringContinues() == true
+                        val x = ringAt.floatValue.takeUnless { it.isNaN() } ?: if (continues) page!!.ringX else ringTarget()
+                        page?.ringDrawn(x)
                         val fw = frame.width.toPx()
                         val fh = frame.height.toPx()
-                        val scale = 1f + (frame.scale - 1f) * ringGrow.value
+                        val scale = 1f + (frame.scale - 1f) * (if (continues && ringGrow.value == 0f) 1f else ringGrow.value)
                         val sw = fw * scale
                         val sh = fh * scale
                         val stroke = RING_STROKE.toPx()
                         val out = RING_GAP.toPx() + stroke / 2
                         val left = if (rtl) size.width - x - fw else x
                         val cx = left + fw / 2
-                        val cy = ROW_PAD.toPx() + fh / 2
+                        // (where the row comes to rest while the page still slides it there)
+                        val cy = ROW_PAD.toPx() + fh / 2 - (page?.remaining ?: 0f)
                         val r = frame.corner.toPx() * scale + out
                         drawRoundRect(
                             C.Focus,
@@ -335,7 +379,7 @@ fun <T> TvRow(
                         false
                     }
                     .onFocusChanged { rowFocused.value = it.hasFocus }
-                    .enterRemembered(memory) { entry?.invoke() ?: slot(0) },
+                    .enterRemembered(memory) { entry?.invoke() ?: slot(home0) },
                 contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = ROW_PAD),
                 horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
             ) {
@@ -344,7 +388,7 @@ fun <T> TvRow(
                     Box(Modifier.memorized(memory, s).onFocusChanged { if (it.hasFocus) focusedAt.intValue = i }) {
                         // a card's own contents scroll as usual; the row draws the ring
                         CompositionLocalProvider(LocalBringIntoViewSpec provides outerSpec, LocalRowRing provides true) {
-                            card(entries[i % n], i, s)
+                            card(entries[i % n], i - home0, s)
                         }
                     }
                 }

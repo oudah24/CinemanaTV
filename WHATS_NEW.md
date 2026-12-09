@@ -1,7 +1,6 @@
-- Smoother scrolling on every page, and Back now glides up to the top instead of jumping
-- More like this goes round like Home's rows, and episode cards show each episode's length
-- Player: a sleep timer, subtitle timing (earlier / later), and a one-press lower quality when the connection is slow
-- Mark a whole season or series as watched (☰ or hold OK on an episode)
-- Shows say when the next episode airs on TV, and when an aired one isn't on Cinemana yet
-- A DUBBED badge on dubbed titles, and an Audio filter for Arabic in Movies and Series
-- Type on your phone with a QR code (search and sign-in); Continue watching also shows on the Android TV / Google TV home screen
+- Smoother scrolling: the highlight stays in place while the page slides under it, as in Home's rows
+- More like this goes round both ways, and Back works as usual there
+- Home rows stay where you left them after you open a title
+- Episode lengths show sooner, and pictures already on the TV show at once
+- Type on your phone: a sturdier connection between the phone's page and the TV
+- The logo shows only while the side menu is open

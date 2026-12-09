@@ -419,7 +419,7 @@ class Backdrops(
             val savedMap = saved?.optJSONObject("m")?.let { o -> o.keys().asSequence().associateWith { o.optInt(it) } }.orEmpty()
             val fresh = saved != null && System.currentTimeMillis() - saved.optLong("at") < 7 * 24 * 3600_000L
             if (fresh && asked.containsAll(wanted)) { minutes[show.id] = savedMap; return@withContext savedMap }
-            val got = gate.withPermit { runCatching { fetchMinutes(show, wanted) }.getOrNull() }
+            val got = runCatching { fetchMinutes(show, wanted) }.getOrNull()
                 ?: return@withContext savedMap.takeIf { saved != null }
             minutes[show.id] = got
             runCatching {
@@ -432,19 +432,26 @@ class Backdrops(
         }
     }
 
-    private fun fetchMinutes(show: Video, seasons: Set<Int>): Map<String, Int> {
-        val (kind, tmdbId) = findOnTmdb(show, true) ?: return emptyMap()
-        if (kind != "tv") return emptyMap()
-        val out = HashMap<String, Int>()
-        for (s in seasons.sorted().take(40)) {
-            val arr = JSONObject(get("https://api.themoviedb.org/3/tv/$tmdbId/season/$s") ?: continue).optJSONArray("episodes") ?: continue
-            for (i in 0 until arr.length()) {
-                val e = arr.optJSONObject(i) ?: continue
-                val n = e.optInt("episode_number"); val r = e.optInt("runtime")
-                if (n > 0 && r > 0) out["$s:$n"] = r
+    /** Known now (no waiting): the lengths already looked up for [showId] while the app runs. */
+    fun cachedMinutes(showId: String): Map<String, Int>? = minutes[showId]
+
+    /** TMDB's lengths, all seasons at once (a few at a time), so a show with many seasons isn't slower. */
+    private suspend fun fetchMinutes(show: Video, seasons: Set<Int>): Map<String, Int> = kotlinx.coroutines.coroutineScope {
+        val (kind, tmdbId) = gate.withPermit { findOnTmdb(show, true) } ?: return@coroutineScope emptyMap()
+        if (kind != "tv") return@coroutineScope emptyMap()
+        seasons.sorted().take(40).map { s ->
+            async(Dispatchers.IO) {
+                val body = gate.withPermit { get("https://api.themoviedb.org/3/tv/$tmdbId/season/$s") }
+                val arr = body?.let { runCatching { JSONObject(it).optJSONArray("episodes") }.getOrNull() }
+                val out = HashMap<String, Int>()
+                if (arr != null) for (i in 0 until arr.length()) {
+                    val e = arr.optJSONObject(i) ?: continue
+                    val n = e.optInt("episode_number"); val r = e.optInt("runtime")
+                    if (n > 0 && r > 0) out["$s:$n"] = r
+                }
+                out
             }
-        }
-        return out
+        }.fold(HashMap<String, Int>()) { all, part -> all.apply { putAll(part.await()) } }
     }
 
     // ------------------------------------------------------------ trailers (TMDB)

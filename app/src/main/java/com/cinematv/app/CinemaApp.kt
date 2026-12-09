@@ -60,7 +60,9 @@ class CinemaApp : Application(), ImageLoaderFactory {
         .okHttpClient { network.mediaHttp }
         .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.22).build() }
         .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(220L * 1024 * 1024).build() }
-        .crossfade(180)
+        // a picture coming over the network fades in; one already on the TV shows at once (a fade there
+        // only looked like a picture still loading)
+        .transitionFactory(NetworkFade(180))
         // Posters in the lighter 16-bit format where it looks the same: half the memory, faster to decode.
         .allowRgb565(true)
         // Cinemana's image server sends no-cache headers; images never change, so keep them anyway.
@@ -87,4 +89,12 @@ class CinemaApp : Application(), ImageLoaderFactory {
     companion object {
         lateinit var instance: CinemaApp; private set
     }
+}
+
+/** Fades in only pictures that came over the network (not those kept on the TV). */
+private class NetworkFade(ms: Int) : coil.transition.Transition.Factory {
+    private val fade = coil.transition.CrossfadeTransition.Factory(ms)
+    override fun create(target: coil.transition.TransitionTarget, result: coil.request.ImageResult): coil.transition.Transition =
+        if (result is coil.request.SuccessResult && result.dataSource == coil.decode.DataSource.NETWORK) fade.create(target, result)
+        else coil.transition.Transition.Factory.NONE.create(target, result)
 }

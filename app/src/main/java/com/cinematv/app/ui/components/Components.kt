@@ -517,8 +517,9 @@ fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick
 
 /**
  * A titled row of titles with a fixed highlight (see [TvRow]). [home]: a Home row (goes round, loads
- * the rest of its category as you near the end, Back returns to its first card). [episodePrefixOf]:
- * words before a card's episode line ("Up next: ").
+ * the rest of its category as you near the end, Back returns to its first card). [bothWays]: goes round
+ * to the left too (More like this: no first or last title). [episodePrefixOf]: words before a card's
+ * episode line ("Up next: ").
  */
 @Composable
 fun MediaRow(
@@ -533,6 +534,7 @@ fun MediaRow(
     episodePrefixOf: (Video) -> String = { "" },
     focusKeyPrefix: String? = null,
     home: Boolean = false,
+    bothWays: Boolean = false,
     complete: Boolean = true,
     onNearEnd: (() -> Unit)? = null,
 ) {
@@ -549,11 +551,11 @@ fun MediaRow(
         RowTitle(title)
         TvRow(
             unique, key = { it.id }, frame = if (wide) CardFrames.Wide else CardFrames.Poster, memory = mem,
-            home = home, complete = complete, onNearEnd = onNearEnd,
+            home = home, bothWays = bothWays, complete = complete, onNearEnd = onNearEnd,
         ) { v, index, slot ->
             val key = focusKeyPrefix?.let { "$it/$slot" }
             val returning = key != null && FocusRestore.isTarget(key)
-            val reveal = remember { androidx.compose.animation.core.Animatable(if (firstShow.value && index < 8 && !returning) 0f else 1f) }
+            val reveal = remember { androidx.compose.animation.core.Animatable(if (firstShow.value && index in 0 until 8 && !returning) 0f else 1f) }
             LaunchedEffect(Unit) {
                 if (reveal.value < 1f) { kotlinx.coroutines.delay(index * 45L); reveal.animateTo(1f, androidx.compose.animation.core.tween(Motion.IN_MS)) }
             }

@@ -6,6 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -72,7 +73,9 @@ object Motion {
      * How a page or a row slides to follow the highlight: Home's rows, the grids, a title's page, panel
      * lists. Quick and smooth, no bounce.
      */
-    val Glide: AnimationSpec<Float> = spring(dampingRatio = 1f, stiffness = 650f)
+    val Glide: AnimationSpec<Float> = spring(dampingRatio = 1f, stiffness = GLIDE_STIFFNESS)
+    /** [Glide] for a place on the screen (a grid's highlight ring moving along a line). */
+    val GlideOffset: AnimationSpec<Offset> = spring(dampingRatio = 1f, stiffness = GLIDE_STIFFNESS, visibilityThreshold = Offset(0.5f, 0.5f))
     /** Holding an arrow: one step this often (ms), a pace the sliding page keeps up with. */
     const val HELD_STEP_MS = 110L
     /** How a highlighted card, button or circle grows: a soft spring with a hint of bounce. */
@@ -81,6 +84,7 @@ object Motion {
     const val GROW = 1.05f
     /** … round things (cast photos, round buttons) 10%. */
     const val GROW_ROUND = 1.1f
+    private const val GLIDE_STIFFNESS = 650f
 }
 
 object Txt {

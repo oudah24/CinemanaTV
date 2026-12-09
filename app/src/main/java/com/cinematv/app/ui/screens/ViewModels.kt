@@ -530,6 +530,8 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
             DetailsState(
                 show, eps.orEmpty(), focusEpisodeId = if (isEpisode) v.id else null,
                 complete = eps != null, lastHint = lastHint,
+                // the episodes' lengths, when already looked up (usually while the show's card was highlighted)
+                minutes = eps?.let { knownMinutes(show, it) }.orEmpty(),
             ),
             rootId, watched, app.repo.cachedList(UserListKind.WATCH_LATER), app.repo.cachedList(UserListKind.FAVORITES),
         )
@@ -554,6 +556,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
                 (prev ?: DetailsState(show)).copy(
                     video = show, episodes = eps, focusEpisodeId = focusEp, complete = true, lastHint = lastHint,
                     extras = prev?.extras?.takeIf { !it.isEmpty() } ?: app.repo.episodeInfo.cached(show, eps),
+                    minutes = prev?.minutes?.takeIf { it.isNotEmpty() } ?: knownMinutes(show, eps),
                 )
             )
             // Episode names (looked up once per show, kept on the TV); the page doesn't wait for them.
@@ -597,6 +600,10 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
             if (_state.value !is Load.Ok) _state.value = Load.Err(e.friendly())
         }
     }
+
+    /** The episodes' lengths already known (no waiting). */
+    private fun knownMinutes(show: Video, eps: List<Video>): Map<String, Int> =
+        app.repo.backdrops.cachedMinutes(show.id)?.let { episodeMinutes(eps, it) }.orEmpty()
 
     /**
      * Cinemana episode id -> minutes, from TMDB's lengths ("season:episode"), season by season only where
