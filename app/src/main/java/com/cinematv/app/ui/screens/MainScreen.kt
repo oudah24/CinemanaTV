@@ -83,6 +83,9 @@ fun MainScreen(
 ) {
     var section by rememberSaveable { mutableStateOf("home") }
     var askExit by remember { mutableStateOf(false) }
+    // goes up each time Home is chosen again in the side menu while on Home (Home then starts over);
+    // kept like the page's own place, so coming back from a title never counts as starting over
+    var homeRestart by rememberSaveable { mutableIntStateOf(0) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val rail = remember { RailController() }
     // Back (pages handle their own first: close a panel, back to the top, back to the keyboard…):
@@ -110,7 +113,7 @@ fun MainScreen(
             Crossfade(section, animationSpec = tween(220), label = "section") { s ->
                 CompositionLocalProvider(LocalSection provides s) {
                 when (s) {
-                    "home" -> HomeSection(appState, openDetails, play, playViaDetails, openGroup)
+                    "home" -> HomeSection(appState, openDetails, play, playViaDetails, openGroup, restart = homeRestart)
                     "search" -> SearchSection(appState, openDetails)
                     "movies" -> BrowseSection("1", t("Movies"), appState, openDetails)
                     "series" -> BrowseSection("2", t("Series"), appState, openDetails)
@@ -122,7 +125,10 @@ fun MainScreen(
                 }
             }
         }
-        SideRail(railItems, section, onSelect = { section = it }, controller = rail) { expanded ->
+        SideRail(
+            railItems, section, onSelect = { section = it }, controller = rail,
+            onReselect = { key -> if (key == "home") { homeRestart++; true } else false },
+        ) { expanded ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 10.dp)) {
                 androidx.compose.foundation.Image(
                     androidx.compose.ui.res.painterResource(com.cinematv.app.R.mipmap.ic_launcher), contentDescription = "Cinemana",
@@ -169,6 +175,7 @@ fun HomeSection(
     play: (String, Long) -> Unit,
     playViaDetails: (String, String) -> Unit,
     openGroup: (String, String) -> Unit,
+    restart: Int = 0,                       // goes up when Home is chosen again in the side menu: Home starts over
 ) {
     val vm: HomeViewModel = viewModel()
     val rows by vm.rows.collectAsStateWithLifecycle()
@@ -256,6 +263,28 @@ fun HomeSection(
             }
             // Back while browsing the rows: back to the top (banner) first; the next Back asks to exit.
             androidx.activity.compose.BackHandler(enabled = collapsed) { expandHero() }
+
+            // Home chosen again in the side menu: Home starts over. Everything loads fresh, every row goes
+            // back to its first card ([LocalRowsRestart]), and the page glides back up to the banner, open
+            // on its first title, with the highlight on Play.
+            var restartsDone by rememberSaveable { mutableIntStateOf(restart) }
+            val rowsRestart = rememberSaveable { mutableIntStateOf(0) }     // (kept with the rows' own places)
+            LaunchedEffect(restart) {
+                if (restart == restartsDone) return@LaunchedEffect
+                restartsDone = restart
+                vm.refresh()
+                rowsRestart.intValue++
+                collapsed = false
+                focusedRow = -1
+                showFeatured(0)
+                launch { runCatching { listState.animateScrollToItem(0) } }
+                // the highlight goes to the banner's Play as soon as the banner has opened
+                repeat(20) {
+                    delay(if (it == 0) 30 else 50)
+                    KeyLog.moving()
+                    if (runCatching { playFocus.requestFocus() }.isSuccess) return@LaunchedEffect
+                }
+            }
 
             // (key, row) in the default order; the user's order and hidden rows (Settings → Home rows) apply on top.
             val allRows = remember(continueWatching, badges, history, because, r.data, progress, ar) { buildList<Pair<String, @Composable () -> Unit>> {
@@ -407,8 +436,11 @@ fun HomeSection(
                                     scope.launch { runCatching { listState.followFocus(i) } }
                                 }
                             }) {
-                                // rows still follow focus horizontally
-                                CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec) { content() }
+                                // rows still follow focus horizontally; they go back to their first card when Home starts over
+                                CompositionLocalProvider(
+                                    androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec,
+                                    LocalRowsRestart provides rowsRestart.intValue,
+                                ) { content() }
                             }
                         }
                     }

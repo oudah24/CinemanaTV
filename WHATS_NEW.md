@@ -1,4 +1,3 @@
-- Rows: the highlighted poster sits exactly in the highlight, and the one before it is fully hidden
-- Rows that go round no longer pile up copies: Back and ◀ only go back to the real first poster
-- Recently watched shows the next season's poster when its first episode is up next (fixed)
-- Search: the TV keyboard key now opens the TV's keyboard (fixed)
+- Rows: the highlighted poster now sits exactly inside the highlight, and the one before it is hidden
+- Back on the first poster met again by going round takes you to the first poster, not the top of Home
+- Home in the side menu while on Home: Home starts over, fresh, back at the top with every row at its start

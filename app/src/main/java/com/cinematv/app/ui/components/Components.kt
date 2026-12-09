@@ -77,6 +77,26 @@ fun Modifier.tvFocusable(
     )
     LaunchedEffect(focused) { if (focused) onFocus?.invoke() }
     return this
+        .then(
+            // ☰ (Menu) or holding OK opens the quick options for this card
+            if (onMenu == null) Modifier else Modifier.focusRequester(self).onPreviewKeyEvent { e ->
+                val code = e.nativeKeyEvent.keyCode
+                val ok = code == android.view.KeyEvent.KEYCODE_DPAD_CENTER || code == android.view.KeyEvent.KEYCODE_ENTER
+                when {
+                    e.type == KeyEventType.KeyDown && code == android.view.KeyEvent.KEYCODE_MENU -> { PanelFocus.set(self) { focused }; onMenu(); true }
+                    e.type == KeyEventType.KeyDown && ok && e.nativeKeyEvent.repeatCount == 0 -> { longFired = false; false }
+                    e.type == KeyEventType.KeyDown && ok && e.nativeKeyEvent.repeatCount == 3 -> { longFired = true; QuickOptions.holdingOk = true; PanelFocus.set(self) { focused }; onMenu(); true }
+                    e.type == KeyEventType.KeyDown && ok && longFired -> true
+                    e.type == KeyEventType.KeyUp && ok && longFired -> { longFired = false; true }
+                    else -> false
+                }
+            }
+        )
+        .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
+        // The card grows inside this step: where the card is, as the rows and pages see it (to bring it
+        // into view, to move the highlight), stays its normal size and place. (Measured after growing, a
+        // row placed every highlighted card a few dp too far in.)
+        .then(LayoutStep)
         .graphicsLayer {
             scaleX = scale; scaleY = scale
             // the highlighted card lifts slightly off the page (a light shadow: cheaper to draw on Fire TV)
@@ -103,22 +123,15 @@ fun Modifier.tvFocusable(
             }
         )
         .clip(shape)
-        .then(
-            // ☰ (Menu) or holding OK opens the quick options for this card
-            if (onMenu == null) Modifier else Modifier.focusRequester(self).onPreviewKeyEvent { e ->
-                val code = e.nativeKeyEvent.keyCode
-                val ok = code == android.view.KeyEvent.KEYCODE_DPAD_CENTER || code == android.view.KeyEvent.KEYCODE_ENTER
-                when {
-                    e.type == KeyEventType.KeyDown && code == android.view.KeyEvent.KEYCODE_MENU -> { PanelFocus.set(self) { focused }; onMenu(); true }
-                    e.type == KeyEventType.KeyDown && ok && e.nativeKeyEvent.repeatCount == 0 -> { longFired = false; false }
-                    e.type == KeyEventType.KeyDown && ok && e.nativeKeyEvent.repeatCount == 3 -> { longFired = true; QuickOptions.holdingOk = true; PanelFocus.set(self) { focused }; onMenu(); true }
-                    e.type == KeyEventType.KeyDown && ok && longFired -> true
-                    e.type == KeyEventType.KeyUp && ok && longFired -> { longFired = false; true }
-                    else -> false
-                }
-            }
-        )
-        .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
+}
+
+/**
+ * A plain layout step (measures and places what follows as it is). Whatever comes before it in a
+ * chain sees the card at its normal size, however what follows is drawn (grown, see [tvFocusable]).
+ */
+private val LayoutStep = Modifier.layout { measurable, constraints ->
+    val p = measurable.measure(constraints)
+    layout(p.width, p.height) { p.place(0, 0) }
 }
 
 @Composable
@@ -580,7 +593,14 @@ class RailController {
 }
 
 @Composable
-fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit, controller: RailController? = null, header: @Composable (Boolean) -> Unit) {
+fun SideRail(
+    items: List<RailItem>,
+    selected: String,
+    onSelect: (String) -> Unit,
+    controller: RailController? = null,
+    onReselect: (String) -> Boolean = { false },     // the page you're on, chosen again: true when it starts over by itself
+    header: @Composable (Boolean) -> Unit,
+) {
     var railFocus by remember { mutableStateOf(false) }
     // The menu only opens when you press ◀ into it (▶ in Arabic). If the highlight lands on it any
     // other way (app starting, a page reloading, a card disappearing) it is handed straight back to
@@ -619,7 +639,10 @@ fun SideRail(items: List<RailItem>, selected: String, onSelect: (String) -> Unit
      */
     fun choose(key: String) {
         userOpened = false
-        if (key == selected && FocusMemories.page.requestLast()) return
+        // The page you're on, chosen again: Home starts over (back to its top, where it puts the highlight
+        // itself); any other page gets the highlight back where you were.
+        val startsOver = key == selected && onReselect(key)
+        if (key == selected && !startsOver && FocusMemories.page.requestLast()) return
         PageEntry.request(key)
         if (key != selected) onSelect(key)
         handOver?.cancel()

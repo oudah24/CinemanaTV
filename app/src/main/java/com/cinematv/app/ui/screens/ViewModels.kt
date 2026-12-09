@@ -199,6 +199,15 @@ class HomeViewModel : ViewModel() {
         }
     }
 
+    /**
+     * Home chosen again in the side menu: everything loads fresh (the rows as Cinemana has them now,
+     * holding only their first titles again; what's on screen stays until the fresh rows arrive).
+     */
+    fun refresh() {
+        dropMore { false }
+        load()
+    }
+
     private fun signature(rows: List<Row>) = rows.joinToString("|") { r ->
         r.id + ":" + r.title + ":" + r.items.joinToString(",") { it.id } + ":" + r.collections?.joinToString(",") { it.id.orEmpty() }.orEmpty()
     }

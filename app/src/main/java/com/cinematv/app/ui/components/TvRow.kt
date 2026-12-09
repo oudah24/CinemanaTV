@@ -62,6 +62,12 @@ object CardFrames {
 /** Inside a [TvRow]: the row draws the highlight ring (it stays put while the cards slide); a card only grows. */
 val LocalRowRing = staticCompositionLocalOf { false }
 
+/**
+ * Goes up each time Home starts over (Home chosen again in the side menu): the [TvRow]s under it go
+ * back to their first card.
+ */
+val LocalRowsRestart = compositionLocalOf { 0 }
+
 /** How the cards slide (and how the ring moves at a row's end): quick, smooth, no bounce. */
 private val RowSpring: AnimationSpec<Float> = spring(dampingRatio = 1f, stiffness = 650f)
 /** How a highlighted card grows (the same spring as [tvFocusable]'s). */
@@ -188,14 +194,14 @@ fun <T> TvRow(
         // moves back to the same card of the first round: the same titles all around, and the cards
         // keep their keys (the same cards stay on screen, highlight and all), so nothing changes on
         // screen. The rounds never pile up: ◀ and Back only ever go back to the real first card.
-        // The first card reached by going round stays one round in, so ◀ still steps back to the last
-        // card you came from ([all]: Back moves it to the real start too).
+        // The first card reached by going round stays one round in: it comes after the last card, so ◀
+        // steps back to that one, and Back glides back from it to the real first card.
         // (The list keeps each card in place by its key; it finds a card that moved up to about 100
         // places, so a row moves back at most [MOVE_BACK_MAX] cards at a time, a few times if needed.)
-        fun moveBackRounds(all: Boolean): Boolean {
+        fun moveBackRounds(): Boolean {
             val i = focusedAt.intValue
             if (!loops || i < n) return false
-            val target = if (!all && i % n == 0) n else i % n
+            val target = if (i % n == 0) n else i % n
             val rounds = minOf((i - target) / n, MOVE_BACK_MAX / n)
             if (rounds <= 0) return false
             // only while the highlighted card sits at the row's start (as it does when the row is still)
@@ -208,7 +214,7 @@ fun <T> TvRow(
         if (loops) LaunchedEffect(n) {
             snapshotFlow { !state.isScrollInProgress && !returning.value && focusedAt.intValue >= n }
                 .filter { it }
-                .collect { while (moveBackRounds(all = false)) repeat(2) { withFrameNanos { } } }
+                .collect { while (moveBackRounds()) repeat(2) { withFrameNanos { } } }
         }
 
         // The ring appears on the card you enter the row on, stays put while the cards slide, and only
@@ -238,9 +244,33 @@ fun <T> TvRow(
         if (!complete) LaunchedEffect(n) {
             snapshotFlow { rowFocused.value && focusedAt.intValue >= n - NEAR_END }.filter { it }.collect { nearEnd.value?.invoke() }
         }
-        // Back in a Home row: the row glides back to its first card and the highlight lands on it. (On a
-        // first card, also one reached by going round, Back goes on up the page as usual.)
-        val canReturn = remember(home, n) { derivedStateOf { home && rowFocused.value && focusedAt.intValue % n != 0 } }
+        /** Glides the row back to its first card (over at most [GLIDE_MAX] cards: from further along it jumps first). */
+        suspend fun glideToStart() {
+            if (state.firstVisibleItemIndex > GLIDE_MAX) runCatching { state.scrollToItem(GLIDE_FROM) }
+            val cards = state.firstVisibleItemIndex
+            val distance = cards * stepPx + state.firstVisibleItemScrollOffset
+            if (distance > 0.5f) runCatching {
+                state.animateScrollBy(-distance, tween((260 + cards * 20).coerceAtMost(600), easing = FastOutSlowInEasing))
+            }
+            runCatching { state.scrollToItem(0) }
+        }
+        // Home starting over: the row goes back to its first card (gliding there if it's on screen; a row
+        // that comes on screen later is simply there), and entering it lands on that card.
+        val restart = LocalRowsRestart.current
+        val restartSeen = rememberSaveable { mutableIntStateOf(restart) }
+        val shownBefore = remember { BooleanArray(1) }
+        LaunchedEffect(restart) {
+            val onScreen = shownBefore[0]
+            shownBefore[0] = true
+            if (restart == restartSeen.intValue) return@LaunchedEffect
+            restartSeen.intValue = restart
+            memory.last = null
+            focusedAt.intValue = 0
+            if (onScreen) glideToStart() else runCatching { state.scrollToItem(0) }
+        }
+        // Back in a Home row: the row glides back to its first card and the highlight lands on it (also
+        // from the first card met again by going round). On the real first card Back goes on up the page.
+        val canReturn = remember(home) { derivedStateOf { home && rowFocused.value && focusedAt.intValue > 0 } }
         BackWhen(canReturn) {
             if (returning.value) return@BackWhen
             returning.value = true
@@ -248,16 +278,10 @@ fun <T> TvRow(
                 try {
                     // the row stops sliding first, and counts from the current round's first card
                     snapshotFlow { state.isScrollInProgress }.first { !it }
-                    while (moveBackRounds(all = true)) repeat(2) { withFrameNanos { } }   // (laid out at its new place)
-                    // a quick glide back over the cards in between, then exactly to the start (from far
-                    // along, the row first jumps to a few cards from the start: no blur of dozens of cards)
-                    if (state.firstVisibleItemIndex > GLIDE_MAX) runCatching { state.scrollToItem(GLIDE_FROM) }
-                    val cards = state.firstVisibleItemIndex
-                    val distance = cards * stepPx + state.firstVisibleItemScrollOffset
-                    if (distance > 0.5f) runCatching {
-                        state.animateScrollBy(-distance, tween((260 + cards * 20).coerceAtMost(600), easing = FastOutSlowInEasing))
-                    }
-                    runCatching { state.scrollToItem(0) }
+                    while (moveBackRounds()) repeat(2) { withFrameNanos { } }   // (laid out at its new place)
+                    // a quick glide back over the cards in between (from far along, the row first jumps to
+                    // a few cards from the start: no blur of dozens of cards)
+                    glideToStart()
                     val first = slot(0)
                     repeat(8) {
                         KeyLog.moving()          // (the side menu then brings you back to this first card)
