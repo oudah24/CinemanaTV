@@ -5,6 +5,7 @@ package com.cinematv.app.ui.components
 import androidx.compose.animation.core.animateDpAsState
 import com.cinematv.app.ui.t
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -459,13 +460,19 @@ fun ProgressStrip(progress: Float, modifier: Modifier = Modifier) {
     }
 }
 
-/** Pill button – solid white when focused, like Netflix / Prime. */
+/**
+ * Pill button – solid white when focused, like Netflix / Prime. [compact] (with an icon): just the icon,
+ * its words showing while it's highlighted (a title page's smaller buttons, so they all fit).
+ * [progress]: how far a title was watched, as a thin line along the button's bottom.
+ */
 @Composable
 fun TvButton(
     text: String,
     icon: ImageVector? = null,
     modifier: Modifier = Modifier,
     primary: Boolean = false,
+    compact: Boolean = false,
+    progress: Float? = null,
     onFocus: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
@@ -482,20 +489,37 @@ fun TvButton(
     )
     val fg = if (focused) Color.Black else Color.White
     val scale by animateFloatAsState(if (focused) Motion.GROW else 1f, Motion.Grow, label = "btn")
+    val iconOnly = compact && icon != null
+    val words = !iconOnly || focused
     Row(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(Ui.Pill)
             .background(bg)
+            .then(
+                if (progress == null) Modifier else Modifier.drawWithContent {
+                    drawContent()
+                    // a thin line along the bottom, inside the pill's round ends
+                    val h = 4.dp.toPx()
+                    val inset = size.height / 2
+                    val w = (size.width - 2 * inset).coerceAtLeast(0f)
+                    val y = size.height - h - 5.dp.toPx()
+                    val r = androidx.compose.ui.geometry.CornerRadius(h / 2, h / 2)
+                    drawRoundRect(if (focused) Color.Black.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.25f),
+                        topLeft = androidx.compose.ui.geometry.Offset(inset, y), size = androidx.compose.ui.geometry.Size(w, h), cornerRadius = r)
+                    drawRoundRect(C.Accent, topLeft = androidx.compose.ui.geometry.Offset(inset, y), size = androidx.compose.ui.geometry.Size(w * progress.coerceIn(0f, 1f), h), cornerRadius = r)
+                }
+            )
             .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 12.dp),
+            .animateContentSize(androidx.compose.animation.core.tween(Motion.IN_MS))
+            .padding(horizontal = if (iconOnly && !focused) 13.dp else 22.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
             Icon(icon, null, tint = fg, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(8.dp))
+            if (words) Spacer(Modifier.width(8.dp))
         }
-        Text(text, color = fg, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+        if (words) Text(text, color = fg, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
     }
 }
 

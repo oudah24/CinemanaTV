@@ -1,8 +1,5 @@
-- Videos keep downloading to the TV while you watch or pause, so they play on smoothly, even if the internet drops for a while
-- Skipping with ◀/▶ is quicker
-- Subtitles are fetched ahead and show at once
-- Continue watching shows each episode's name
-- Recently watched: ☰ (or hold OK) on a title takes it off that row (it isn't marked as not watched)
-- Films can be marked as watched or not watched from their poster
-- Nothing is lost without internet: what you watch and My List changes are sent when it's back
-- Smaller fixes: the slow-connection message goes sooner, the update message scrolls, no logo in the side menu, Home no longer jumps a row after "Add to My List"
+- A title's page: the smaller buttons show just their icon (their name shows when highlighted), so they all fit on the screen
+- How far you got now shows as a line on the Resume button (it used to be cut off at the screen's edge)
+- An episode only started on the phone or the website is no longer shown as watched: Play offers it again
+- Continue watching shows how long the up-next and new episodes are
+- The season buttons follow along as you move through the episodes, so the season you're in always shows

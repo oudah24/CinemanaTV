@@ -67,28 +67,61 @@ class CinemanaRepository(
     private fun nameKey(videoId: String, ar: Boolean) = (if (ar) "a:" else "e:") + videoId
     fun cachedEpisodeName(videoId: String, ar: Boolean): String? = episodeNames[nameKey(videoId, ar)]?.takeIf { it.isNotEmpty() }
 
+    /** Episode id -> its length in seconds for Continue watching (0 = not known). */
+    private val episodeLengths = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    fun cachedEpisodeLength(videoId: String): Long? = episodeLengths[videoId]?.takeIf { it > 0 }
+
+    /** What a Continue watching card shows of an episode: its still, name and length (null = not known). */
+    data class EpisodeLook(val still: String?, val name: String?, val seconds: Long?)
+
+    fun cachedEpisodeLook(videoId: String, ar: Boolean) = EpisodeLook(cachedStill(videoId), cachedEpisodeName(videoId, ar), cachedEpisodeLength(videoId))
+
     /**
-     * The episode's own still and name (looked up once per show, then remembered): the name Cinemana
-     * gives it, else TVmaze's, as on the show's page. null = none / not known.
+     * The episode's own still, name and length (looked up once per show, then remembered): the name
+     * Cinemana gives it, else TVmaze's; its length Cinemana's, else TMDB's — as on the show's page.
      */
-    suspend fun episodeLook(showId: String, videoId: String, ar: Boolean): Pair<String?, String?> {
+    suspend fun episodeLook(showId: String, videoId: String, ar: Boolean): EpisodeLook {
         val key = nameKey(videoId, ar)
-        if (stills.containsKey(videoId) && episodeNames.containsKey(key)) return cachedStill(videoId) to cachedEpisodeName(videoId, ar)
-        val show = runCatching { info(showId) }.getOrNull() ?: return cachedStill(videoId) to cachedEpisodeName(videoId, ar)
+        if (stills.containsKey(videoId) && episodeNames.containsKey(key) && episodeLengths.containsKey(videoId)) return cachedEpisodeLook(videoId, ar)
+        val show = runCatching { info(showId) }.getOrNull() ?: return cachedEpisodeLook(videoId, ar)
         episodeInfo.warm(show)
         val eps = runCatching { episodes(showId) }.getOrNull().orEmpty()
-        if (eps.isEmpty()) return cachedStill(videoId) to cachedEpisodeName(videoId, ar)
+        if (eps.isEmpty()) return cachedEpisodeLook(videoId, ar)
+        // lengths: Cinemana's, else TMDB's (kept on the TV, so this is quick after the first time)
+        if (!episodeLengths.containsKey(videoId)) {
+            val tmdb = if (eps.any { it.durationSeconds <= 0 }) {
+                (backdrops.cachedMinutes(show.id) ?: runCatching { backdrops.episodeMinutes(show, eps.map { it.seasonNo }.toSet()) }.getOrNull())
+                    ?.let { minutesById(eps, it) }.orEmpty()
+            } else emptyMap()
+            eps.forEach { e -> episodeLengths[e.id] = e.durationSeconds.takeIf { it > 0 } ?: tmdb[e.id]?.times(60L) ?: 0L }
+        }
         // Nothing from TVmaze (yet): Cinemana's own names for now, kept only once TVmaze has answered
         // (it's asked again next time, as the stills always were).
         val found = runCatching { episodeInfo.forShow(show, eps) }.getOrNull()
         val showTitle = show.title(ar)
         val names = eps.associate { e -> e.id to episodeName(e.title(ar).takeIf { it != showTitle }, found?.names?.get(e.id), ar).orEmpty() }
-        if (found == null || (found.names.isEmpty() && found.images.isEmpty())) return cachedStill(videoId) to names[videoId]?.ifEmpty { null }
+        if (found == null || (found.names.isEmpty() && found.images.isEmpty()))
+            return EpisodeLook(cachedStill(videoId), names[videoId]?.ifEmpty { null }, cachedEpisodeLength(videoId))
         found.images.forEach { (id, url) -> stills[id] = url }
         if (found.images.isNotEmpty() && videoId !in found.images) stills[videoId] = ""
         names.forEach { (id, name) -> episodeNames[nameKey(id, ar)] = name }
         if (videoId !in names) episodeNames[key] = ""
-        return cachedStill(videoId) to cachedEpisodeName(videoId, ar)
+        return cachedEpisodeLook(videoId, ar)
+    }
+
+    /**
+     * Cinemana episode id -> minutes, from TMDB's lengths ("season:episode"), season by season only where
+     * the numbering lines up (most of Cinemana's episodes of the season are there with the same numbers).
+     */
+    fun minutesById(eps: List<Video>, byKey: Map<String, Int>): Map<String, Int> {
+        if (byKey.isEmpty()) return emptyMap()
+        val out = HashMap<String, Int>()
+        for ((season, list) in eps.filter { it.episodeNo > 0 && it.seasonNo > 0 }.groupBy { it.seasonNo }) {
+            val hits = list.count { "$season:${it.episodeNo}" in byKey }
+            if (hits == 0 || hits < list.size * 0.8f) continue
+            list.forEach { e -> byKey["$season:${e.episodeNo}"]?.let { out[e.id] = it } }
+        }
+        return out
     }
     /** Episodes per show, with when they were loaded (refreshed after a while so new episodes show up). */
     private val episodesCache = BoundedCache<String, Pair<Long, List<Video>>>(40)

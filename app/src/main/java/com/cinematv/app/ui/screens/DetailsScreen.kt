@@ -85,7 +85,9 @@ fun DetailsScreen(
 
             val hintId = d.lastHint
             val target: Video = remember(d, progress) {
-                nextUp(v, d.episodes, progress, { it.id == hintId || d.isWatched(it, progress) }, d.focusEpisodeId)
+                // (the last episode in the history counts as watched only if it wasn't just started elsewhere)
+                val elsewhere = d.startedElsewhere(progress)
+                nextUp(v, d.episodes, progress, { (it.id == hintId && it.id != elsewhere) || d.isWatched(it, progress) }, d.focusEpisodeId)
             }
             // "Play" only points at an episode once we know what was watched (never the wrong one).
             val ready = d.complete && (d.episodes.isEmpty() || d.watchedLoaded || d.focusEpisodeId != null ||
@@ -186,7 +188,12 @@ fun DetailsScreen(
                                 if (it.hasFocus) { lower = false; scope.launch { lowerState.glideToTop() } }
                             },
                     ) {
-                        TvButton(playLabel, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus), primary = true) {
+                        // how far it was watched: a thin line along the Resume button (it used to sit after the
+                        // last button, cut off at the screen's edge)
+                        TvButton(
+                            playLabel, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus), primary = true,
+                            progress = targetProgress?.takeIf { ready && it.isInProgress }?.fraction,
+                        ) {
                             if (ready) play(target.id, Start.RESUME)   // the page itself offers Resume / Start over
                         }
                         if (ready && targetProgress?.isInProgress == true)
@@ -198,7 +205,7 @@ fun DetailsScreen(
                                 else fadeIn(tween(Motion.IN_MS)) + expandHorizontally(tween(Motion.IN_MS), expandFrom = Alignment.Start),
                             exit = fadeOut(tween(Motion.OUT_MS)) + shrinkHorizontally(tween(Motion.OUT_MS), shrinkTowards = Alignment.Start),
                         ) {
-                            TvButton(t("Trailer"), Icons.Default.Theaters, Modifier.restoreFocus("$screen|trailer")) {
+                            TvButton(t("Trailer"), Icons.Default.Theaters, Modifier.restoreFocus("$screen|trailer"), compact = true) {
                                 // the title's sharp picture (shown while a YouTube trailer is paused)
                                 val picture = if (PictureSettings.hdBackdrops)
                                     com.cinematv.app.CinemaApp.instance.repo.backdrops.cached(v.id)?.firstOrNull() else null
@@ -206,21 +213,19 @@ fun DetailsScreen(
                             }
                         }
                         // the same signs as the side menu and the quick options: a bookmark for My List, a heart for Favourites
-                        TvButton(if (d.inMyList) t("In My List") else t("My List"), if (d.inMyList) Icons.Default.BookmarkAdded else Icons.Default.BookmarkAdd) {
+                        // (these smaller ones show their words while highlighted, so every button fits on the screen)
+                        TvButton(if (d.inMyList) t("In My List") else t("My List"), if (d.inMyList) Icons.Default.BookmarkAdded else Icons.Default.BookmarkAdd, compact = true) {
                             vm.toggle(UserListKind.WATCH_LATER)
                         }
-                        TvButton(if (d.favorite) t("In Favourites") else t("Favourite"), if (d.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder) {
+                        TvButton(if (d.favorite) t("In Favourites") else t("Favourite"), if (d.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, compact = true) {
                             vm.toggle(UserListKind.FAVORITES)
                         }
                         // a series (signed in): subscribe to its new episodes, as in the official app
                         d.subscribed?.let { on ->
                             TvButton(
                                 if (on) t("Subscribed") else t("Subscribe"),
-                                if (on) Icons.Default.NotificationsActive else Icons.Default.NotificationsNone,
+                                if (on) Icons.Default.NotificationsActive else Icons.Default.NotificationsNone, compact = true,
                             ) { vm.toggleSubscription() }
-                        }
-                        if (ready && targetProgress?.isInProgress == true) {
-                            Box(Modifier.width(160.dp)) { ProgressStrip(targetProgress.fraction) }
                         }
                     }
                     }
@@ -326,8 +331,23 @@ fun DetailsScreen(
                                 if (seasons.size > 1) {
                                     val seasonMem = rememberFocusMemory("$screen|seasons")
                                     LaunchedEffect(season) { seasonMem.last = season }   // entering lands on the season shown
+                                    // Moving along the episodes into another season: the season buttons glide so the
+                                    // season shown stays in view (with the one before it), highlighted.
+                                    val chipState = rememberLazyListState((seasons.indexOf(season) - 1).coerceAtLeast(0))
+                                    var chipsFocused by remember { mutableStateOf(false) }
+                                    LaunchedEffect(season) {
+                                        if (chipsFocused) return@LaunchedEffect
+                                        val i = seasons.indexOf(season)
+                                        if (i < 0) return@LaunchedEffect
+                                        val info = chipState.layoutInfo
+                                        val room = info.viewportSize.width - info.beforeContentPadding - info.afterContentPadding
+                                        val at = info.visibleItemsInfo.firstOrNull { it.index == i }
+                                        if (at == null || at.offset < 0 || at.offset + at.size > room)
+                                            runCatching { chipState.animateScrollToItem((i - 1).coerceAtLeast(0)) }
+                                    }
                                     LazyRow(
-                                        modifier = Modifier.enterRemembered(seasonMem) { season },
+                                        state = chipState,
+                                        modifier = Modifier.onFocusChanged { chipsFocused = it.hasFocus }.enterRemembered(seasonMem) { season },
                                         contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 4.dp),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {

@@ -492,9 +492,32 @@ data class DetailsState(
     fun isWatchedOnServer(ep: Video): Boolean =
         ep.id in watchedIds || (ep.episodeNo > 0 && "${ep.seasonNo}:${ep.episodeNo}" in watchedEpisodes)
 
-    /** The shared rule: this TV's own record first, the Cinemana history otherwise. */
+    /**
+     * The shared rule: this TV's own record first, the Cinemana history otherwise — except the episode
+     * [startedElsewhere] gives back.
+     */
     fun isWatched(ep: Video, progress: Map<String, com.cinematv.app.data.repo.ProgressEntry>): Boolean =
-        com.cinematv.app.data.repo.WatchedRule.isWatched(progress[ep.id], isWatchedOnServer(ep))
+        ep.id != startedElsewhere(progress) && com.cinematv.app.data.repo.WatchedRule.isWatched(progress[ep.id], isWatchedOnServer(ep))
+
+    private var elsewhereFor: Any? = null
+    private var elsewhereId: String? = null
+
+    /**
+     * The furthest episode in the Cinemana history when this TV has no record of it, nor of any later
+     * one. Cinemana adds an episode to the history as soon as it starts playing (on the phone or the
+     * website), not when it's finished, and keeps no position: so it isn't counted as watched, and Play
+     * offers it again. The ones before it stay watched.
+     */
+    fun startedElsewhere(progress: Map<String, com.cinematv.app.data.repo.ProgressEntry>): String? {
+        if (elsewhereFor === progress) return elsewhereId
+        val i = episodes.indexOfLast { isWatchedOnServer(it) }
+        val found = if (i < 0) null else {
+            val ownLater = (i until episodes.size).any { k -> progress[episodes[k].id]?.let { it.durationMs > 0 } == true }
+            episodes[i].id.takeIf { !ownLater }
+        }
+        elsewhereFor = progress; elsewhereId = found
+        return found
+    }
 }
 
 class DetailsViewModel(private val id: String, private val lastHint: String? = null) : ViewModel() {
@@ -616,20 +639,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
     private fun knownMinutes(show: Video, eps: List<Video>): Map<String, Int> =
         app.repo.backdrops.cachedMinutes(show.id)?.let { episodeMinutes(eps, it) }.orEmpty()
 
-    /**
-     * Cinemana episode id -> minutes, from TMDB's lengths ("season:episode"), season by season only where
-     * the numbering lines up (most of Cinemana's episodes of the season are there with the same numbers).
-     */
-    private fun episodeMinutes(eps: List<Video>, byKey: Map<String, Int>): Map<String, Int> {
-        if (byKey.isEmpty()) return emptyMap()
-        val out = HashMap<String, Int>()
-        for ((season, list) in eps.filter { it.episodeNo > 0 && it.seasonNo > 0 }.groupBy { it.seasonNo }) {
-            val hits = list.count { "$season:${it.episodeNo}" in byKey }
-            if (hits == 0 || hits < list.size * 0.8f) continue
-            list.forEach { e -> byKey["$season:${e.episodeNo}"]?.let { out[e.id] = it } }
-        }
-        return out
-    }
+    private fun episodeMinutes(eps: List<Video>, byKey: Map<String, Int>): Map<String, Int> = app.repo.minutesById(eps, byKey)
 
     /**
      * Looks for the title's trailer once (what's known already shows at once). A button that is on

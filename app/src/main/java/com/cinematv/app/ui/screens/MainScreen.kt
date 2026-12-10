@@ -755,12 +755,13 @@ fun ContinueRow(
             val badge = badges[e.videoId]
             // the episode's own still (TVmaze) and name when known, else the show's picture and the number
             val app = CinemaApp.instance
-            val look by produceState(app.repo.cachedStill(e.videoId) to app.repo.cachedEpisodeName(e.videoId, ar), e.videoId, ar) {
-                if (e.seriesId != null && (value.first == null || value.second == null)) {
+            val look by produceState(app.repo.cachedEpisodeLook(e.videoId, ar), e.videoId, ar) {
+                if (e.seriesId != null && (value.still == null || value.name == null || value.seconds == null)) {
                     runCatching { app.repo.episodeLook(e.seriesId, e.videoId, ar) }.getOrNull()?.let { value = it }
                 }
             }
-            val (still, name) = look
+            val still = look.still
+            val name = look.name
             // An episode: its number and name under the picture, and how much is left on the picture. A
             // film: how much is left.
             val episodic = badge != null || e.upNext || (e.seriesId != null && e.season > 0)
@@ -770,7 +771,12 @@ fun ContinueRow(
                 e.title, sub, still ?: e.image, if (e.upNext) 0f else e.fraction,
                 fallbackImages = listOf(e.image),
                 badge = badge ?: if (e.upNext) t("UP NEXT") else null,
-                note = if (episodic && badge == null && !e.upNext && e.isInProgress) com.cinematv.app.ui.Labels.minutesLeft(e) else null,
+                // started: how much is left; not started yet (up next, a new episode): its length
+                note = when {
+                    episodic && badge == null && !e.upNext && e.isInProgress -> com.cinematv.app.ui.Labels.minutesLeft(e)
+                    episodic && (badge != null || e.upNext) -> look.seconds?.let { com.cinematv.app.ui.Labels.length(it) }
+                    else -> null
+                },
                 scrollSubtitle = true,
                 playable = true,
                 focusKey = "home|continue/$slot",
