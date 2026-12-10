@@ -100,7 +100,7 @@ fun UpdatePrompt() {
     // "What's new": the release notes, one short line per change.
     val notes = remember(info) {
         info.notes.lines().map { it.trim().removePrefix("-").removePrefix("*").removePrefix("•").trim() }
-            .filter { it.isNotBlank() && !it.startsWith("#") }.take(7)
+            .filter { it.isNotBlank() && !it.startsWith("#") }.take(20)
     }
     val actions = when {
         // while it downloads the pop-up keeps a button, so the highlight stays in it (never on the page behind)
@@ -127,7 +127,7 @@ fun UpdatePrompt() {
                         notes.forEach { n ->
                             Row {
                                 Text("•  ", color = C.Accent, style = MaterialTheme.typography.bodyMedium)
-                                Text(n, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+                                Text(n, style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                     }

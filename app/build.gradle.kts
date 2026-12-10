@@ -15,7 +15,7 @@ android {
         // GitHub builds pass -PbuildNumber=<run number>; every build gets a higher version (needed for updates).
         val build = (project.findProperty("buildNumber") as String?)?.toIntOrNull()
         versionCode = build?.plus(100) ?: 3
-        versionName = "1.31" + (build?.let { ".$it" } ?: "")
+        versionName = "1.32" + (build?.let { ".$it" } ?: "")
         // TMDB key from the GitHub secret TMDB_API_KEY (never written in the code); empty = TMDB pictures off.
         val tmdbKey = (System.getenv("TMDB_API_KEY") ?: "").trim().replace("\"", "")
         buildConfigField("String", "TMDB_API_KEY", "\"$tmdbKey\"")
@@ -78,6 +78,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
     implementation("androidx.media3:media3-ui:1.4.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.4.1")
+    // the videos kept on the TV (the cache's index)
+    implementation("androidx.media3:media3-database:1.4.1")
 
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
     implementation("com.squareup.retrofit2:converter-gson:2.11.0")

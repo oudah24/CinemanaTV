@@ -1,6 +1,8 @@
-- Scrolling up and down works as it did in 1.29 again
-- Typing on your phone is removed (the ⌨ key still opens the TV's keyboard and voice typing)
-- More like this goes round both ways, and Back works as usual there
-- Home rows stay where you left them after you open a title
-- Episode lengths show sooner, and pictures already on the TV show at once
-- The logo shows only while the side menu is open
+- Videos keep downloading to the TV while you watch or pause, so they play on smoothly, even if the internet drops for a while
+- Skipping with ◀/▶ is quicker
+- Subtitles are fetched ahead and show at once
+- Continue watching shows each episode's name
+- Recently watched: ☰ (or hold OK) on a title takes it off that row (it isn't marked as not watched)
+- Films can be marked as watched or not watched from their poster
+- Nothing is lost without internet: what you watch and My List changes are sent when it's back
+- Smaller fixes: the slow-connection message goes sooner, the update message scrolls, no logo in the side menu, Home no longer jumps a row after "Add to My List"

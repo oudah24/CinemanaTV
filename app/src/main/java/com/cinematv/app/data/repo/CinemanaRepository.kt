@@ -62,17 +62,33 @@ class CinemanaRepository(
     private val stills = java.util.concurrent.ConcurrentHashMap<String, String>()
     fun cachedStill(videoId: String): String? = stills[videoId]?.takeIf { it.isNotEmpty() }
 
-    /** The episode's own still (looked up once per show, then remembered). null = none / not known. */
-    suspend fun episodeStill(showId: String, videoId: String): String? {
-        stills[videoId]?.let { return it.ifEmpty { null } }
-        val show = runCatching { info(showId) }.getOrNull() ?: return null
+    /** Episode id -> its name for Continue watching ("" = none), per title language ("a:"/"e:" first). */
+    private val episodeNames = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private fun nameKey(videoId: String, ar: Boolean) = (if (ar) "a:" else "e:") + videoId
+    fun cachedEpisodeName(videoId: String, ar: Boolean): String? = episodeNames[nameKey(videoId, ar)]?.takeIf { it.isNotEmpty() }
+
+    /**
+     * The episode's own still and name (looked up once per show, then remembered): the name Cinemana
+     * gives it, else TVmaze's, as on the show's page. null = none / not known.
+     */
+    suspend fun episodeLook(showId: String, videoId: String, ar: Boolean): Pair<String?, String?> {
+        val key = nameKey(videoId, ar)
+        if (stills.containsKey(videoId) && episodeNames.containsKey(key)) return cachedStill(videoId) to cachedEpisodeName(videoId, ar)
+        val show = runCatching { info(showId) }.getOrNull() ?: return cachedStill(videoId) to cachedEpisodeName(videoId, ar)
         episodeInfo.warm(show)
         val eps = runCatching { episodes(showId) }.getOrNull().orEmpty()
-        if (eps.isEmpty()) return null
-        val found = runCatching { episodeInfo.forShow(show, eps) }.getOrNull() ?: return null
+        if (eps.isEmpty()) return cachedStill(videoId) to cachedEpisodeName(videoId, ar)
+        // Nothing from TVmaze (yet): Cinemana's own names for now, kept only once TVmaze has answered
+        // (it's asked again next time, as the stills always were).
+        val found = runCatching { episodeInfo.forShow(show, eps) }.getOrNull()
+        val showTitle = show.title(ar)
+        val names = eps.associate { e -> e.id to episodeName(e.title(ar).takeIf { it != showTitle }, found?.names?.get(e.id), ar).orEmpty() }
+        if (found == null || (found.names.isEmpty() && found.images.isEmpty())) return cachedStill(videoId) to names[videoId]?.ifEmpty { null }
         found.images.forEach { (id, url) -> stills[id] = url }
         if (found.images.isNotEmpty() && videoId !in found.images) stills[videoId] = ""
-        return found.images[videoId]
+        names.forEach { (id, name) -> episodeNames[nameKey(id, ar)] = name }
+        if (videoId !in names) episodeNames[key] = ""
+        return cachedStill(videoId) to cachedEpisodeName(videoId, ar)
     }
     /** Episodes per show, with when they were loaded (refreshed after a while so new episodes show up). */
     private val episodesCache = BoundedCache<String, Pair<Long, List<Video>>>(40)
@@ -403,8 +419,9 @@ class CinemanaRepository(
     fun isInListNow(kind: UserListKind, id: String): Boolean? = live(kind).value?.any { it.id == id }
 
     /**
-     * Adds or removes a title. The change is shown everywhere straight away and undone again
-     * (with false returned) if Cinemana refuses it.
+     * Adds or removes a title. The change is shown everywhere straight away. Without internet it stays
+     * done and is sent when the connection is back (kept on the TV meanwhile, also if the app closes);
+     * only when Cinemana refuses it is it undone again (false returned).
      */
     suspend fun setInList(kind: UserListKind, video: Video, add: Boolean): Boolean {
         val uid = userId() ?: return false
@@ -415,17 +432,107 @@ class CinemanaRepository(
         val entry = if (video.id == id) video
             else video.copy(nb = id, rootSeries = null, season = null, episodeNummer = null, kind = "2")
         before?.let { cur -> flow.value = if (add) listOf(entry) + cur.filter { it.id != id } else cur.filter { it.id != id } }
-        val ok = runCatching { if (add) api.addToList(uid, id, kind.code) else api.removeFromList(uid, id, kind.code); true }.getOrDefault(false)
-        val key = uid + ":" + kind.code
-        if (ok) {
-            // keep the saved copy in step instead of throwing it away (screens keep knowing the answer)
-            val now = flow.value
-            if (now != null) listCache[key]?.let { c -> listCache[key] = c.copy(items = now) }
-            else listCache.remove(key)               // not loaded yet: the next load fetches it fresh
-        } else {
+        val change = PendingChange(
+            PendingChange.LIST, id, kind.code, add, uid, System.currentTimeMillis(),
+            video = if (add) runCatching { gson.toJson(entry) }.getOrNull() else null,
+        )
+        stores.outboxPut(change)                    // kept first: never lost, even if the app closes now
+        val sent = send(change)
+        if (sent == Sent.DROP) {
+            stores.outboxDone(change)
             flow.value = before
+            return false
         }
-        return ok
+        if (sent == Sent.OK) stores.outboxDone(change) else retryLater()   // shown as done meanwhile
+        // keep the saved copy in step instead of throwing it away (screens keep knowing the answer)
+        val key = uid + ":" + kind.code
+        val now = flow.value
+        if (now != null) listCache[key]?.let { c -> listCache[key] = c.copy(items = now) }
+        else listCache.remove(key)                   // not loaded yet: the next load fetches it fresh
+        return true
+    }
+
+    // ---------------- changes waiting for the internet ----------------
+    private enum class Sent { OK, DROP, LATER, OFFLINE }
+
+    /**
+     * Sends one kept change: OK; refused for good (DROP); Cinemana had trouble with it (LATER); or no
+     * internet (OFFLINE).
+     */
+    private suspend fun send(c: PendingChange): Sent = try {
+        when (c.what) {
+            PendingChange.WATCHED -> api.addToList(c.user, c.videoId, UserListKind.WATCHED.code)
+            PendingChange.LIST -> if (c.add) api.addToList(c.user, c.videoId, c.list) else api.removeFromList(c.user, c.videoId, c.list)
+            else -> Unit
+        }
+        Sent.OK
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e
+    } catch (e: retrofit2.HttpException) {
+        val code = e.code()
+        if (code in 400..499 && code != 401 && code != 408 && code != 429) Sent.DROP else Sent.LATER
+    } catch (e: Exception) { Sent.OFFLINE }
+
+    private val flushLock = Mutex()
+    @Volatile private var flushAgain = false
+    @Volatile private var retryJob: kotlinx.coroutines.Job? = null
+    @Volatile private var retryWait = 20_000L
+
+    /**
+     * Sends the changes kept on the TV, oldest first (one at a time, each once). Without internet it
+     * stops and tries again later; also when the connection comes back and when the app starts. One
+     * Cinemana has trouble with waits for the next round (never holding up the rest); after a month
+     * it's given up.
+     */
+    suspend fun flushOutbox() {
+        if (!flushLock.tryLock()) { flushAgain = true; return }
+        var history = false
+        try {
+            do {
+                flushAgain = false
+                val uid = userId() ?: return
+                var later = false
+                for (c in stores.outbox().filter { it.user == uid }) {
+                    if (stores.outbox().none { it == c }) continue          // replaced by a newer change meanwhile
+                    if (System.currentTimeMillis() - c.at > 30L * 24 * 3600_000) { stores.outboxDone(c); continue }
+                    when (send(c)) {
+                        Sent.OK -> { stores.outboxDone(c); if (c.what == PendingChange.WATCHED) history = true }
+                        Sent.DROP -> stores.outboxDone(c)
+                        Sent.LATER -> later = true
+                        Sent.OFFLINE -> { retryLater(); return }
+                    }
+                }
+                if (later) retryLater() else retryWait = 20_000L
+            } while (flushAgain)
+        } finally {
+            if (history) { invalidate(UserListKind.WATCHED); forgetShowWatched() }
+            flushLock.unlock()
+            // a change kept while this round was finishing goes too
+            if (flushAgain) com.cinematv.app.CinemaApp.instance.appScope.launch { flushOutbox() }
+        }
+    }
+
+    /** Another go in a while (waiting longer each time, at most 10 minutes) while the app is open. */
+    private fun retryLater() {
+        if (retryJob?.isActive == true) return
+        val wait = retryWait
+        retryWait = (retryWait * 2).coerceAtMost(10 * 60_000L)
+        retryJob = com.cinematv.app.CinemaApp.instance.appScope.launch { kotlinx.coroutines.delay(wait); flushOutbox() }
+    }
+
+    /** My List / Favourites as Cinemana sent them, with the changes not sent yet applied on top. */
+    private suspend fun withPending(kind: UserListKind, list: List<Video>): List<Video> {
+        if (kind == UserListKind.WATCHED) return list
+        val uid = userId() ?: return list
+        val pending = runCatching { stores.outbox() }.getOrDefault(emptyList())
+            .filter { it.user == uid && it.what == PendingChange.LIST && it.list == kind.code }
+        if (pending.isEmpty()) return list
+        var out = list
+        for (c in pending) {
+            if (!c.add) { out = out.filter { it.id != c.videoId }; continue }
+            val v = c.video?.let { runCatching { gson.fromJson(it, Video::class.java) }.getOrNull() } ?: continue
+            out = listOf(v) + out.filter { it.id != c.videoId }
+        }
+        return out
     }
 
     // ---------------- subscriptions (new-episode announcements, as in the official app) ----------------
@@ -595,7 +702,7 @@ class CinemanaRepository(
             if (done) break
             page += batch
         }
-        return out.values.toList()
+        return withPending(kind, out.values.toList())
     }
 
 
@@ -631,18 +738,11 @@ class CinemanaRepository(
     /** One card per show (newest episode of each), movies as they are. */
     fun groupByShow(items: List<WatchedItem>): List<WatchedItem> = items.distinctBy { it.showId }
 
-    /** Logs a play to the Cinemana history, retrying until the server accepts it. */
-    suspend fun logWatched(videoId: String) {
-        stores.logWatched(videoId)
-        val uid = userId() ?: return
-        var wait = 2_000L
-        repeat(6) {
-            val ok = try { api.addToList(uid, videoId, UserListKind.WATCHED.code); true }
-                catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }
-            if (ok) { invalidate(UserListKind.WATCHED); forgetShowWatched(); return }
-            kotlinx.coroutines.delay(wait); wait = (wait * 2).coerceAtMost(60_000)
-        }
-    }
+    /**
+     * Logs a play to the Cinemana history. Kept on the TV first, so it reaches Cinemana even if the
+     * internet is down now (sent when it's back, also after the app was closed).
+     */
+    suspend fun logWatched(videoId: String) = logWatchedAll(listOf(videoId))
 
     /**
      * A season or a whole show marked as watched: every episode into the Cinemana history, one after
@@ -652,17 +752,9 @@ class CinemanaRepository(
         if (videoIds.isEmpty()) return
         stores.logWatched(videoIds.last())
         val uid = userId() ?: return
-        var any = false
-        for (id in videoIds) {
-            var wait = 2_000L
-            for (attempt in 0 until 3) {
-                val ok = try { api.addToList(uid, id, UserListKind.WATCHED.code); true }
-                    catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }
-                if (ok) { any = true; break }
-                kotlinx.coroutines.delay(wait); wait *= 2
-            }
-        }
-        if (any) { invalidate(UserListKind.WATCHED); forgetShowWatched() }
+        val now = System.currentTimeMillis()
+        stores.outboxPut(*videoIds.mapIndexed { i, id -> PendingChange(PendingChange.WATCHED, id, user = uid, at = now + i) }.toTypedArray())
+        flushOutbox()
     }
 
     // ---------------- people & recommendations ----------------

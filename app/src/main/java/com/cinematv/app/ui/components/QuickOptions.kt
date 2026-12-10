@@ -74,7 +74,15 @@ object QuickOptions {
     /** The list page that is open (My List / Favourites): its titles are obviously in it. */
     var onListPage: UserListKind? = null
 
-    fun forVideo(v: Video, ar: Boolean) {
+    /** Taken off Home's Recently watched only (nothing else changes; it comes back once watched again). */
+    fun hideFromRecent(v: Video) = DialogAction(t("Remove from Recently watched"), Icons.Default.VisibilityOff) {
+        request = null
+        val id = v.showId
+        app.appScope.launch { app.stores.hideFromRecent(id) }
+        Toaster.show(t("Removed from Recently watched"))
+    }
+
+    fun forVideo(v: Video, ar: Boolean, extra: List<DialogAction> = emptyList()) {
         val showId = v.showId
         val actions = mutableListOf<DialogAction>()
         val isShowPart = v.isEpisode && showId != v.id
@@ -87,7 +95,30 @@ object QuickOptions {
         if (v.isSeries && !v.isEpisode) actions += DialogAction(t("Mark") + " " + t("the whole series") + " " + t("as watched"), Icons.Default.PlaylistAddCheck) {
             markSeriesWatched(v, ar)
         }
+        // a film: watched elsewhere, marked by mistake, or to watch it again (the same rule as episodes)
+        if (!v.isSeries && !v.isEpisode && v.id.isNotBlank()) {
+            val own = app.stores.progressNow()[v.id]
+            val watched = com.cinematv.app.data.repo.WatchedRule.isWatched(own, app.repo.watchedList.value?.any { it.id == v.id } == true)
+            val started = own?.isInProgress == true
+            if (!watched) actions += DialogAction(t("Mark as watched"), Icons.Default.Check) { markFilm(v, ar, watched = true) }
+            if (watched || started) actions += DialogAction(t("Mark as not watched"), Icons.Default.RemoveDone) { markFilm(v, ar, watched = false) }
+        }
+        actions += extra
         request = QuickRequest(v.title(ar), v.year, actions)
+    }
+
+    /** A film marked as watched (also into the Cinemana history) or not watched: this TV's record decides. */
+    private fun markFilm(v: Video, ar: Boolean, watched: Boolean) {
+        request = null
+        val entry = ProgressEntry(
+            videoId = v.id, positionMs = 0, durationMs = (v.durationSeconds * 1000L).takeIf { it > 0 } ?: 1L,
+            updatedAt = System.currentTimeMillis(), title = v.title(ar), image = v.thumb,
+        )
+        app.appScope.launch {
+            app.stores.markEpisode(entry, watched, next = null)
+            if (watched) runCatching { app.repo.logWatched(v.id) }
+        }
+        Toaster.show(t(if (watched) "Marked as watched" else "Marked as not watched"))
     }
 
     fun forContinue(e: ProgressEntry) {
@@ -266,7 +297,10 @@ fun BoxScope.OverlayHost() {
                                 if (i == 0) up = FocusRequester.Cancel
                                 if (i == r.actions.lastIndex) down = FocusRequester.Cancel
                             },
-                            icon = a.icon, background = Color.Transparent, onClick = a.onClick,
+                            icon = a.icon, background = Color.Transparent, opensPanel = false,
+                            // the highlight goes back to the card first: it's never left without a place
+                            // while the panel closes (it used to land on a card of the row above)
+                            onClick = { PanelFocus.giveBack(); a.onClick() },
                         )
                     }
                 }

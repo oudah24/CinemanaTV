@@ -115,6 +115,7 @@ object Strings {
         "Add to Favourites" to "إضافة إلى المفضلة", "Remove from Favourites" to "إزالة من المفضلة",
         "Added to Favourites" to "أضيف إلى المفضلة", "Removed from Favourites" to "أزيل من المفضلة",
         "Remove from Continue watching" to "إزالة من متابعة المشاهدة", "Removed from Continue watching" to "أزيل من متابعة المشاهدة",
+        "Remove from Recently watched" to "إزالة من شوهد مؤخراً", "Removed from Recently watched" to "أزيل من شوهد مؤخراً",
         "Couldn't update, try again" to "تعذّر التحديث، حاول مجدداً", "Genre" to "التصنيف", "Sort by" to "الترتيب",
         "Show" to "عرض", "Space" to "مسافة", "Delete" to "حذف",
         "Clear" to "مسح", "System keyboard" to "لوحة مفاتيح النظام", "What's new" to "ما الجديد",

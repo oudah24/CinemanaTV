@@ -46,6 +46,21 @@ class CinemaApp : Application(), ImageLoaderFactory {
         // Settings → Pictures follow the saved settings; saved sharp posters are ready for the first cards
         appScope.launch { stores.settings.collect { com.cinematv.app.ui.components.PictureSettings.apply(it) } }
         appScope.launch { runCatching { repo.backdrops.loadPosters() } }
+        // the videos kept on the TV: opened now, so the first video doesn't wait for it
+        com.cinematv.app.player.MediaCache.warm()
+        // changes made without internet (history, My List) go to Cinemana now, and whenever the
+        // connection comes back
+        appScope.launch { kotlinx.coroutines.delay(5_000); runCatching { repo.flushOutbox() } }
+        runCatching {
+            getSystemService(android.net.ConnectivityManager::class.java)?.registerNetworkCallback(
+                android.net.NetworkRequest.Builder().addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),
+                object : android.net.ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: android.net.Network) {
+                        appScope.launch { kotlinx.coroutines.delay(3_000); runCatching { repo.flushOutbox() } }
+                    }
+                },
+            )
+        }
         appScope.launch {
             runCatching {
                 Class.forName("androidx.media3.exoplayer.ExoPlayer")

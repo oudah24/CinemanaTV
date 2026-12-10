@@ -126,19 +126,12 @@ fun MainScreen(
             railItems, section, onSelect = { section = it }, controller = rail,
             onReselect = { key -> if (key == "home") { homeRestart++; true } else false },
         ) { expanded ->
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 10.dp)) {
-                // the logo only shows with the menu open (its place is kept, so the icons never move)
-                val logo by animateFloatAsState(if (expanded) 1f else 0f, tween(Motion.IN_MS), label = "logo")
-                androidx.compose.foundation.Image(
-                    androidx.compose.ui.res.painterResource(com.cinematv.app.R.mipmap.ic_launcher), contentDescription = "Cinemana",
-                    modifier = Modifier.size(40.dp).graphicsLayer { alpha = logo },
-                )
-                if (expanded) {
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text("CINEMANA", color = C.Text, fontWeight = FontWeight.Black, fontSize = 16.sp, maxLines = 1)
-                        Text(session?.displayName ?: t("Guest"), style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                    }
+            // No logo: the app's name and the account show with the menu open. The header keeps its
+            // height closed too, so the icons never move.
+            Box(Modifier.height(40.dp).padding(start = 10.dp), contentAlignment = Alignment.CenterStart) {
+                if (expanded) Column {
+                    Text("CINEMANA", color = C.Text, fontWeight = FontWeight.Black, fontSize = 16.sp, maxLines = 1)
+                    Text(session?.displayName ?: t("Guest"), style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
             }
         }
@@ -299,7 +292,7 @@ fun HomeSection(
             // (key, row) in the default order; the user's order and hidden rows (Settings → Home rows) apply on top.
             val allRows = remember(continueWatching, badges, history, because, r.data, progress, ar) { buildList<Pair<String, @Composable () -> Unit>> {
                 if (continueWatching.isNotEmpty()) add(homeRow(HOME_CONTINUE) {
-                    ContinueRow(continueWatching, badges, onFocus = { e ->
+                    ContinueRow(continueWatching, badges, ar = ar, onFocus = { e ->
                         // The banner shows the show's real details (series, rating, genres), not a bare title.
                         val sid = e.seriesId ?: e.videoId
                         heroWanted = CinemaApp.instance.repo.cachedInfo(sid) ?: videoFromProgress(e)
@@ -324,6 +317,8 @@ fun HomeSection(
                         onClick = { openDetails(showWithHint(it.showId, it.id)) }, showEpisode = true,
                         episodePrefixOf = { v -> if (v.id in upNext) t("Up next") + ": " else "" },
                         focusKeyPrefix = "home|recent", home = true,
+                        // ☰ / hold OK: take it off this row only (it isn't marked as not watched)
+                        menuExtra = { v -> listOf(QuickOptions.hideFromRecent(v)) },
                     )
                 })
                 because.forEachIndexed { i, (show, recs) ->
@@ -747,6 +742,7 @@ fun MetaLine(video: Video) {
 fun ContinueRow(
     items: List<ProgressEntry>,
     badges: Map<String, String> = emptyMap(),
+    ar: Boolean = false,
     onFocus: (ProgressEntry) -> Unit = {},
     onClick: (ProgressEntry) -> Unit,
 ) {
@@ -757,21 +753,25 @@ fun ContinueRow(
         // a Home row: goes round, Back returns to the first card
         TvRow(unique, key = { it.videoId }, frame = CardFrames.Wide, memory = mem, home = true) { e, _, slot ->
             val badge = badges[e.videoId]
-            val episode = com.cinematv.app.ui.Labels.episode(e.season, e.episode)
-            val sub = when {
-                badge != null || e.upNext -> episode
-                e.seriesId != null && e.season > 0 -> episode + com.cinematv.app.ui.Labels.SEP + com.cinematv.app.ui.Labels.minutesLeft(e)
-                else -> com.cinematv.app.ui.Labels.minutesLeft(e)
-            }
-            // the episode's own still (TVmaze) when known, else the show's picture
+            // the episode's own still (TVmaze) and name when known, else the show's picture and the number
             val app = CinemaApp.instance
-            val still by produceState(app.repo.cachedStill(e.videoId), e.videoId) {
-                if (value == null && e.seriesId != null) value = runCatching { app.repo.episodeStill(e.seriesId, e.videoId) }.getOrNull()
+            val look by produceState(app.repo.cachedStill(e.videoId) to app.repo.cachedEpisodeName(e.videoId, ar), e.videoId, ar) {
+                if (e.seriesId != null && (value.first == null || value.second == null)) {
+                    runCatching { app.repo.episodeLook(e.seriesId, e.videoId, ar) }.getOrNull()?.let { value = it }
+                }
             }
+            val (still, name) = look
+            // An episode: its number and name under the picture, and how much is left on the picture. A
+            // film: how much is left.
+            val episodic = badge != null || e.upNext || (e.seriesId != null && e.season > 0)
+            val sub = if (episodic) com.cinematv.app.ui.Labels.episode(e.season, e.episode) + (name?.let { com.cinematv.app.ui.Labels.SEP + it } ?: "")
+                else com.cinematv.app.ui.Labels.minutesLeft(e)
             WideCard(
                 e.title, sub, still ?: e.image, if (e.upNext) 0f else e.fraction,
                 fallbackImages = listOf(e.image),
                 badge = badge ?: if (e.upNext) t("UP NEXT") else null,
+                note = if (episodic && badge == null && !e.upNext && e.isInProgress) com.cinematv.app.ui.Labels.minutesLeft(e) else null,
+                scrollSubtitle = true,
                 playable = true,
                 focusKey = "home|continue/$slot",
                 onFocus = { Prefetch.onFocus(e.seriesId ?: e.videoId, e.seriesId != null); onFocus(e) },

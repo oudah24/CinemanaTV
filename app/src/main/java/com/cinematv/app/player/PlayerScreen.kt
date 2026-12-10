@@ -145,9 +145,11 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
     // Also with auto-skip on: it only acts as playback reaches an intro, so a resume or a seek into the
     // middle of one gets the button (where auto-skip acts, the intro is gone before the button shows).
     val showSkip = ui.skipRange != null && menu == null && !showNext && ui.error == null && !ui.loading && !dialog
-    // playback keeps stopping to load: a lower quality, one press away (it goes by itself after a while)
+    // playback keeps stopping to load: a lower quality, one press away. It goes once the video is moving
+    // again (a moment later, so it never flickers), else after a while.
     val showSlow = ui.slowOffer >= 0 && menu == null && !showNext && !showSkip && ui.error == null && !dialog
-    LaunchedEffect(ui.slowOffer) { if (ui.slowOffer >= 0) { delay(15_000); vm.dismissSlowOffer() } }
+    val moving = ui.isPlaying && !ui.buffering
+    LaunchedEffect(ui.slowOffer, moving) { if (ui.slowOffer >= 0) { delay(if (moving) 2_500 else 15_000); vm.dismissSlowOffer() } }
 
     LaunchedEffect(ui.exit) { if (ui.exit) exit() }
 

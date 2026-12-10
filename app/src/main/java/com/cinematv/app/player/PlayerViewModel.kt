@@ -2,7 +2,6 @@
 
 package com.cinematv.app.player
 
-import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
@@ -13,8 +12,9 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.cinematv.app.CinemaApp
 import com.cinematv.app.data.model.Subtitle
@@ -32,11 +32,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.Request
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.charset.CodingErrorAction
-import java.nio.charset.Charset
 
 /** Errors that mean the connection dropped (worth trying the same file again). */
 private val NETWORK_ERRORS = setOf(
@@ -114,10 +110,14 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     val player: ExoPlayer = ExoPlayer.Builder(app)
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(
-                // DefaultDataSource handles file:// (our cached subtitles) and delegates http(s) to OkHttp.
-                DefaultDataSource.Factory(app, OkHttpDataSource.Factory(app.network.videoHttp))
+                // DefaultDataSource handles file:// (our cached subtitles) and gives http(s) to the video
+                // cache: the TV's copy where there is one, else the internet.
+                DefaultDataSource.Factory(app, MediaCache.playerSource())
             )
         )
+        // Loads up to a minute and a half ahead, then rests until half a minute is left: the rests are
+        // when the rest of the file downloads to the TV ([Filler]).
+        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 90_000, 2_500, 5_000).build())
         .setSeekBackIncrementMs(10_000)
         .setSeekForwardIncrementMs(10_000)
         // Plays along with the TV's other sounds properly: pauses while the voice assistant listens (and
@@ -128,6 +128,16 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             true,
         )
         .build()
+        // while it loads, the background download waits
+        .also { it.setPriorityTaskManager(MediaCache.priority) }
+
+    /** Downloads the rest of the file playing to the TV while the player rests. */
+    private val filler = Filler(viewModelScope)
+    /** The file in the player, as the cache knows it. */
+    private var currentKey = ""
+    private var currentUrl = ""
+    /** The TV's copy of this title was dropped once already (it didn't play). */
+    private var cacheCleared = false
 
     private val _ui = MutableStateFlow(PlayerUi())
     val ui: StateFlow<PlayerUi> = _ui
@@ -242,7 +252,11 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                     stalls.removeAll { now - it > 120_000 }
                     if (stalls.size >= 3) offerLowerQuality()      // three stops within two minutes
                 } else if (state != Player.STATE_BUFFERING) stallSince = 0L
-                if (state == Player.STATE_READY) started = true
+                if (state == Player.STATE_READY && !started) {
+                    started = true
+                    fillAhead()
+                    _ui.value.next?.let { SubtitleFiles.warmFor(it.id) }
+                }
                 _ui.value = _ui.value.copy(
                     buffering = state == Player.STATE_BUFFERING,
                     ended = state == Player.STATE_ENDED,
@@ -288,6 +302,18 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                         }
                     }
                     network -> _ui.value = s.copy(error = playbackMessage(error), loading = false)
+                    // The TV's copy of the file doesn't play (damaged, or the file changed on Cinemana):
+                    // dropped, and the same file read again from Cinemana.
+                    !cacheCleared && currentKey.isNotEmpty() && MediaCache.has(currentKey) -> {
+                        cacheCleared = true
+                        filler.stop()
+                        val key = currentKey
+                        val at = player.currentPosition
+                        viewModelScope.launch {
+                            withContext(Dispatchers.IO) { MediaCache.forget(key) }
+                            prepare(at, true)
+                        }
+                    }
                     // A subtitle file the player can't read: carry on without it.
                     s.subtitleIndex >= 0 && !subtitleFallbackTried -> {
                         subtitleFallbackTried = true
@@ -313,6 +339,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         if (player.mediaItemCount > 0) { player.stop(); player.clearMediaItems() }
         session = System.currentTimeMillis()
         finishSaved = false
+        filler.stop()
+        cacheCleared = false
         currentId = id
         logged = false
         playedMs = 0L
@@ -447,7 +475,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             // the chosen one may take a while; the others never hold up the start for long (a slow one
             // keeps downloading in the background and is ready next time)
             subs.mapIndexed { i, sub ->
-                async { i to kotlinx.coroutines.withTimeoutOrNull(if (i == s.subtitleIndex) 10_000L else 3_000L) { localSubtitle(sub) } }
+                async { i to kotlinx.coroutines.withTimeoutOrNull(if (i == s.subtitleIndex) 10_000L else 3_000L) { SubtitleFiles.local(sub) } }
             }.map { it.await() }
         }
         if (gen != prepareGen || forId != currentId) return   // a newer choice (or another title) took over meanwhile
@@ -469,7 +497,10 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         }
         attachedSubs = attached
         remoteSubtitle = local.any { (i, uri) -> i == s.subtitleIndex && uri != null && uri.scheme != "file" }
-        val builder = MediaItem.Builder().setUri(cleanUrl(stream.videoUrl.orEmpty())).setMediaId(forId)
+        currentUrl = cleanUrl(stream.videoUrl.orEmpty())
+        currentKey = MediaCache.key(forId, stream)
+        keptMs = 0L; keptCheckedAt = 0L
+        val builder = MediaItem.Builder().setUri(currentUrl).setMediaId(forId).setCustomCacheKey(currentKey)
         if (configs.isNotEmpty()) builder.setSubtitleConfigurations(configs)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
@@ -516,44 +547,31 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         else -> MimeTypes.APPLICATION_SUBRIP
     }
 
-    /**
-     * Downloads the subtitle and re-encodes it as UTF-8. Many Arabic .srt files are
-     * Windows-1256, which ExoPlayer would otherwise render as gibberish.
-     */
-    private suspend fun localSubtitle(sub: Subtitle): Uri? = withContext(Dispatchers.IO) {
-        runCatching {
-            val file = File(app.cacheDir, "subs/${sub.url.hashCode()}.${sub.extension.ifBlank { "srt" }}")
-            if (!file.exists()) {
-                val bytes = app.network.mediaHttp.newCall(Request.Builder().url(cleanUrl(sub.url)).build()).execute().use { r ->
-                    if (!r.isSuccessful) error("HTTP ${r.code}")
-                    r.body!!.bytes()
-                }
-                file.parentFile?.mkdirs()
-                file.writeText(decodeSubtitle(bytes), Charsets.UTF_8)
-            }
-            Uri.fromFile(file)
-        }.getOrElse { Uri.parse(cleanUrl(sub.url)) }
+    /** The rest of the file playing, from about where it's watched, onto the TV (in the background). */
+    private fun fillAhead() {
+        val dur = player.duration.takeIf { it > 0 } ?: return
+        if (currentKey.isEmpty() || player.currentMediaItem?.mediaId != currentId) return
+        filler.start(currentUrl, currentKey, player.currentPosition.toDouble() / dur)
     }
 
-    /** Fixes URLs the API sometimes returns with spaces or without a scheme. */
-    private fun cleanUrl(raw: String): String {
-        var u = raw.trim().replace(" ", "%20")
-        if (u.startsWith("//")) u = "https:$u"
-        else if (!u.startsWith("http://") && !u.startsWith("https://") && !u.startsWith("file:")) u = "https://$u"
-        return u
+    private var keptMs = 0L
+    private var keptCheckedAt = 0L
+
+    /** Up to where (ms) the TV has the file without a gap from [pos] (asked every 2 seconds); 0 = not known. */
+    private fun keptUntil(pos: Long, dur: Long): Long {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - keptCheckedAt > 2_000) {
+            keptCheckedAt = now
+            keptMs = if (currentKey.isEmpty() || dur <= 0) 0L else MediaCache.keptAhead(currentKey, pos, dur)
+        }
+        return if (keptMs > 0) (pos + keptMs).coerceAtMost(dur) else 0L
     }
 
-    private fun decodeSubtitle(bytes: ByteArray): String {
-        if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) return String(bytes, Charsets.UTF_16LE).drop(1)
-        if (bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) return String(bytes, Charsets.UTF_16BE).drop(1)
-        val utf8 = runCatching {
-            Charsets.UTF_8.newDecoder()
-                .onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT)
-                .decode(ByteBuffer.wrap(bytes)).toString()
-        }.getOrNull()
-        val text = utf8 ?: String(bytes, Charset.forName("windows-1256"))
-        return text.removePrefix("\uFEFF")
+    /** After a jump further than the download has got, it carries on from the new spot. */
+    private fun fillFrom(ms: Long) {
+        keptCheckedAt = 0L                    // the timeline's "loaded" part is asked again at the new spot
+        val dur = player.duration.takeIf { it > 0 } ?: return
+        filler.moveTo(ms.toDouble() / dur)
     }
 
     // ------------------------------------------------------------ controls
@@ -590,7 +608,12 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         scrubJob?.cancel()
         scrubJob = viewModelScope.launch {
             delay(450)
+            // Skipping lands on the nearest spot the video can start from at once (at most 4 seconds further
+            // in the direction pressed), instead of decoding its way to the exact second: much quicker.
+            val back = target < player.currentPosition
+            player.setSeekParameters(if (back) SeekParameters(4_000_000L, 0L) else SeekParameters(0L, 4_000_000L))
             player.seekTo(target)
+            fillFrom(target)
             delay(150)
             _ui.value = _ui.value.copy(scrubMs = null)
         }
@@ -600,7 +623,9 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         lastSeekAt = System.currentTimeMillis()
         scrubJob?.cancel()
         _ui.value = _ui.value.copy(scrubMs = null)
+        player.setSeekParameters(SeekParameters.EXACT)        // skipping an intro or a scene: to the exact second
         player.seekTo(ms.coerceAtLeast(0)); tick()
+        fillFrom(ms)
     }
 
     fun skipIntro() { interaction(); _ui.value.skipRange?.let { skipPast(it, auto = false) } }
@@ -681,7 +706,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     /** The subtitle file's lines (the copy kept on the TV, downloaded if need be); null = not a .srt / .vtt. */
     private suspend fun readLines(sub: Subtitle): List<TimedText>? = withContext(Dispatchers.IO) {
         runCatching {
-            val uri = localSubtitle(sub) ?: return@runCatching null
+            val uri = SubtitleFiles.local(sub) ?: return@runCatching null
             if (uri.scheme != "file") return@runCatching null
             SubtitleLines.parse(File(uri.path!!).readText(Charsets.UTF_8))
         }.getOrNull()
@@ -843,7 +868,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         val scrubbing = _ui.value.scrubMs != null
         _ui.value = _ui.value.copy(
             positionMs = _ui.value.scrubMs ?: pos, durationMs = dur,
-            bufferedMs = if (ours) player.bufferedPosition else 0L, creditsAtMs = sc.creditsAtMs,
+            bufferedMs = if (ours) maxOf(player.bufferedPosition, keptUntil(pos, dur)) else 0L, creditsAtMs = sc.creditsAtMs,
             // no Skip intro button for an intro that is about to go by itself
             skipRange = range?.takeIf { it != autoRange },
         )
@@ -960,6 +985,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     override fun onCleared() {
         saveProgress(force = true)
         ticker?.cancel()
+        filler.stop()
+        player.setPriorityTaskManager(null)
         player.release()
     }
 }

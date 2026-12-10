@@ -96,6 +96,8 @@ fun DetailsScreen(
             val season = if (pickedSeason >= 0) pickedSeason else target.seasonNo
             // open on the season of the episode we're pointing at
             LaunchedEffect(target.id, ready) { if (ready && (v.isSeries || d.episodes.isNotEmpty())) vm.selectedSeason.value = target.seasonNo }
+            // the subtitles of what Play starts, onto the TV before it's pressed (they show at once)
+            LaunchedEffect(ready, target.id) { if (ready) com.cinematv.app.player.SubtitleFiles.warmFor(target.id) }
             // Opened from the banner's Play on a series: start the right episode as soon as it's known.
             var autoPlayed by rememberSaveable { mutableStateOf(false) }
             LaunchedEffect(ready, target.id) {

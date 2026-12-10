@@ -98,9 +98,12 @@ class Network(private val stores: Stores, private val refresher: suspend (failed
 
     /**
      * The same client for the video itself, with a queue of its own: Home's pictures loading in the
-     * background never make the video wait for a free connection (it starts and seeks sooner).
+     * background never make the video wait for a free connection (it starts and seeks sooner). A
+     * connection that stops answering is given up sooner, so the player turns to the part already on
+     * the TV instead of waiting.
      */
-    val videoHttp: OkHttpClient = mediaHttp.newBuilder().dispatcher(okhttp3.Dispatcher()).build()
+    val videoHttp: OkHttpClient = mediaHttp.newBuilder().dispatcher(okhttp3.Dispatcher())
+        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
 
     /**
      * Big background pictures (full-size, often 4K files) have a queue of their own, 3 at a time per

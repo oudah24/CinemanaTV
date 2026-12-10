@@ -17,6 +17,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -52,6 +54,7 @@ import com.cinematv.app.ui.theme.Motion
 import com.cinematv.app.ui.theme.Txt
 import com.cinematv.app.ui.theme.Ui
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /*
  * The shared building blocks. Every list of options, side panel, switch, pop-up and empty screen in
@@ -68,6 +71,8 @@ object PanelFocus {
         private set
     private var openerFocused: (() -> Boolean)? = null
     fun set(requester: FocusRequester, isFocused: () -> Boolean) { opener = requester; openerFocused = isFocused }
+    /** At once (before the panel closes), so the highlight is never left without a place. */
+    fun giveBack() { runCatching { opener?.requestFocus() } }
     suspend fun restore() {
         repeat(20) { i ->
             delay(if (i == 0) 60 else 80)
@@ -93,6 +98,7 @@ fun OptionRow(
     chevron: Boolean = false,
     icon: ImageVector? = null,
     background: Color = C.Surface,
+    opensPanel: Boolean = true,              // false: choosing it closes its panel (it never becomes the panel's opener)
     onAdjust: ((Int) -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
@@ -120,7 +126,7 @@ fun OptionRow(
                         }
                     )
                     .pageSpot().clickable(interactionSource = source, indication = null) {
-                        PanelFocus.set(self) { focused }
+                        if (opensPanel) PanelFocus.set(self) { focused }
                         if (onClick != null) onClick() else onAdjust?.invoke(1)
                     }
             )
@@ -282,7 +288,7 @@ fun ChoiceList(
                 val (value, label) = options[i]
                 OptionRow(
                     label, (if (i == start) Modifier.focusRequester(first) else Modifier).then(trap(i)),
-                    checked = value == selected, background = Color.Transparent,
+                    checked = value == selected, background = Color.Transparent, opensPanel = false,
                 ) { onPick(value) }
             }
             items(extra.size, key = { "x$it" }) { j ->
@@ -394,10 +400,27 @@ fun AppDialog(
         }
     }
     val shown = remember { MutableTransitionState(false).apply { targetState = true } }
+    // Never taller than the screen: a long body scrolls (▲ on the first button, ▼ on the last), the
+    // buttons always stay in view at the bottom.
+    val maxH = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp - 48.dp
+    val bodyScroll = androidx.compose.foundation.rememberScrollState()
+    val scope = rememberCoroutineScope()
+    var onButton by remember { mutableIntStateOf(0) }
+    val step = with(androidx.compose.ui.platform.LocalDensity.current) { 90.dp.toPx() }
     Box(Modifier.fillMaxSize().background(Ui.Scrim), contentAlignment = Alignment.Center) {
         AnimatedVisibility(shown, enter = fadeIn(tween(Motion.IN_MS)) + scaleIn(tween(Motion.IN_MS), initialScale = 0.94f)) {
             Column(
-                Modifier.width(480.dp)
+                Modifier.width(480.dp).heightIn(max = maxH)
+                    .onPreviewKeyEvent { e ->
+                        if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (e.nativeKeyEvent.keyCode) {
+                            android.view.KeyEvent.KEYCODE_DPAD_UP -> (onButton == 0 && bodyScroll.canScrollBackward)
+                                .also { if (it) scope.launch { bodyScroll.animateScrollBy(-step) } }
+                            android.view.KeyEvent.KEYCODE_DPAD_DOWN -> (onButton == actions.lastIndex && bodyScroll.canScrollForward)
+                                .also { if (it) scope.launch { bodyScroll.animateScrollBy(step) } }
+                            else -> false
+                        }
+                    }
                     .onFocusChanged { holder.focused = it.hasFocus }
                     .focusProperties {
                         exit = { if (OpenDialogs.isTop(holder) && !holder.closing) FocusRequester.Cancel else FocusRequester.Default }
@@ -411,13 +434,34 @@ fun AppDialog(
                     Spacer(Modifier.height(4.dp))
                     Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                 }
-                body?.let { Spacer(Modifier.height(12.dp)); it() }
+                body?.let { content ->
+                    Spacer(Modifier.height(12.dp))
+                    Column(
+                        Modifier.weight(1f, fill = false)
+                            .drawWithContent {
+                                drawContent()
+                                // a soft edge where more is hidden (never over a body that fits)
+                                val h = 22.dp.toPx()
+                                if (bodyScroll.canScrollBackward) drawRect(
+                                    androidx.compose.ui.graphics.Brush.verticalGradient(listOf(C.Surface, Color.Transparent), startY = 0f, endY = h),
+                                    size = androidx.compose.ui.geometry.Size(size.width, h),
+                                )
+                                if (bodyScroll.canScrollForward) drawRect(
+                                    androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, C.Surface), startY = size.height - h, endY = size.height),
+                                    topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - h),
+                                    size = androidx.compose.ui.geometry.Size(size.width, h),
+                                )
+                            }
+                            .verticalScroll(bodyScroll),
+                        content = content,
+                    )
+                }
                 Spacer(Modifier.height(22.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     actions.forEachIndexed { i, a ->
                         OptionRow(
                             a.text,
-                            (if (i == 0) Modifier.focusRequester(first) else Modifier).focusProperties {
+                            (if (i == 0) Modifier.focusRequester(first) else Modifier).onFocusChanged { if (it.hasFocus) onButton = i }.focusProperties {
                                 left = FocusRequester.Cancel; right = FocusRequester.Cancel
                                 if (i == 0) up = FocusRequester.Cancel
                                 if (i == actions.lastIndex) down = FocusRequester.Cancel

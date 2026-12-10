@@ -92,6 +92,28 @@ data class SeriesWatch(
     val checkedAt: Long = 0,
 )
 
+/**
+ * A change for Cinemana that couldn't be sent yet (no internet): kept on the TV and sent, in order,
+ * when the connection is back (also after the app was closed). A newer change about the same title
+ * and list replaces an older one.
+ */
+data class PendingChange(
+    val what: String = "",          // WATCHED (into the history) or LIST (My List / Favourites)
+    val videoId: String = "",
+    val list: String = "",          // for LIST: the list's code
+    val add: Boolean = true,
+    val user: String = "",          // the account it belongs to
+    val at: Long = 0,
+    val video: String? = null,      // for a LIST add: the title (JSON), so the list shows it meanwhile
+) {
+    fun sameAs(o: PendingChange) = what == o.what && videoId == o.videoId && list == o.list && user == o.user
+
+    companion object {
+        const val WATCHED = "watched"
+        const val LIST = "list"
+    }
+}
+
 data class ProgressEntry(
     val videoId: String = "",
     val positionMs: Long = 0,
@@ -118,7 +140,7 @@ class Stores(private val context: Context) {
      * and only re-parsed when its own part of the file actually changed.
      */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private fun <T> Flow<T>.shared(): Flow<T> = distinctUntilChanged().shareIn(scope, SharingStarted.Eagerly, replay = 1)
+    private fun <T> Flow<T>.shared(): kotlinx.coroutines.flow.SharedFlow<T> = distinctUntilChanged().shareIn(scope, SharingStarted.Eagerly, replay = 1)
 
     private object K {
         val access = stringPreferencesKey("access")
@@ -156,6 +178,8 @@ class Stores(private val context: Context) {
         val showPrefs = stringPreferencesKey("show_prefs")
         val seriesWatch = stringPreferencesKey("series_watch")
         val historyLog = stringPreferencesKey("history_log")
+        val outbox = stringPreferencesKey("outbox")
+        val recentHidden = stringPreferencesKey("recent_hidden")
     }
 
     private val listType = object : TypeToken<List<String>>() {}.type
@@ -254,9 +278,12 @@ class Stores(private val context: Context) {
         p[K.progress] = gson.toJson(map.values.sortedByDescending { it.updatedAt }.take(300).associateBy { it.videoId })
     }
 
-    val progress: Flow<Map<String, ProgressEntry>> = context.prefs.data.map { it[K.progress] }.distinctUntilChanged().map { json ->
+    val progress: kotlinx.coroutines.flow.SharedFlow<Map<String, ProgressEntry>> = context.prefs.data.map { it[K.progress] }.distinctUntilChanged().map { json ->
         parseProgress(json) ?: emptyMap()
     }.shared()
+
+    /** The saved positions as last read, for a menu that must answer at once (empty until read once). */
+    fun progressNow(): Map<String, ProgressEntry> = progress.replayCache.lastOrNull() ?: emptyMap()
 
     suspend fun progressFor(videoId: String): ProgressEntry? = progress.first()[videoId]
 
@@ -400,6 +427,46 @@ class Stores(private val context: Context) {
     val historyLog: Flow<Map<String, Long>> = context.prefs.data.map { it[K.historyLog] }.distinctUntilChanged().map { json ->
         json?.let { runCatching { gson.fromJson<Map<String, Long>>(it, logType) }.getOrNull() } ?: emptyMap()
     }.shared()
+
+    // ---------- Home's Recently watched: titles taken off it ----------
+    /** Show (or film) id -> when it was taken off Recently watched. It comes back once watched again. */
+    val recentHidden: Flow<Map<String, Long>> = context.prefs.data.map { it[K.recentHidden] }.distinctUntilChanged().map { json ->
+        json?.let { runCatching { gson.fromJson<Map<String, Long>>(it, logType) }.getOrNull() } ?: emptyMap()
+    }.shared()
+
+    suspend fun hideFromRecent(showId: String) {
+        context.prefs.edit { p ->
+            val map = p[K.recentHidden]?.let { runCatching { gson.fromJson<Map<String, Long>>(it, logType) }.getOrNull() }
+                ?.toMutableMap() ?: mutableMapOf()
+            map[showId] = System.currentTimeMillis()
+            p[K.recentHidden] = gson.toJson(map.entries.sortedByDescending { it.value }.take(300).associate { it.key to it.value })
+        }
+    }
+
+    // ---------- changes waiting for the internet ----------
+    private val outboxType = object : TypeToken<List<PendingChange>>() {}.type
+    private fun parseOutbox(json: String?): List<PendingChange> =
+        json?.let { runCatching { gson.fromJson<List<PendingChange>>(it, outboxType) }.getOrNull() }.orEmpty()
+
+    /** The changes not sent to Cinemana yet, oldest first. */
+    suspend fun outbox(): List<PendingChange> = parseOutbox(context.prefs.data.first()[K.outbox]).sortedBy { it.at }
+
+    /** Keeps [changes] to send (each replaces an older one about the same title and list). */
+    suspend fun outboxPut(vararg changes: PendingChange) {
+        if (changes.isEmpty()) return
+        context.prefs.edit { p ->
+            val list = parseOutbox(p[K.outbox]).filterNot { old -> changes.any { it.sameAs(old) } } + changes
+            p[K.outbox] = gson.toJson(list.sortedBy { it.at }.takeLast(400))
+        }
+    }
+
+    /** [change] reached Cinemana (or was refused for good): no longer kept. */
+    suspend fun outboxDone(change: PendingChange) {
+        context.prefs.edit { p ->
+            val list = parseOutbox(p[K.outbox])
+            if (list.any { it == change }) p[K.outbox] = gson.toJson(list.filterNot { it == change })
+        }
+    }
 
     suspend fun logWatched(videoId: String) {
         context.prefs.edit { p ->

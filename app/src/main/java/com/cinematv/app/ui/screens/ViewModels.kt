@@ -91,9 +91,19 @@ class HomeViewModel : ViewModel() {
     val because = MutableStateFlow<List<Pair<Video, List<Video>>>>(emptyList())
     private var becauseFor: String? = null
 
+    /** Everything watched, one card per show (before Recently watched leaves out the hidden ones). */
+    private var allHistory: List<com.cinematv.app.data.repo.WatchedItem> = emptyList()
+    private var hidden: Map<String, Long> = emptyMap()
+
     init {
         load()
         viewModelScope.launch { app.repo.historyVersion.drop(1).collect { refreshHistory() } }
+        // a title taken off Recently watched goes at once (and comes back once it's watched again)
+        viewModelScope.launch { app.stores.recentHidden.collect { hidden = it; showHistory() } }
+    }
+
+    private fun showHistory() {
+        _history.value = allHistory.filter { w -> hidden[w.showId]?.let { at -> w.watchedAt > at } ?: true }.take(20)
     }
 
     /**
@@ -237,7 +247,8 @@ class HomeViewModel : ViewModel() {
     }
 
     fun refreshHistory() = viewModelScope.launch {
-        _history.value = runCatching { app.repo.groupByShow(app.repo.watchHistory()).take(20) }.getOrDefault(_history.value)
+        allHistory = runCatching { app.repo.groupByShow(app.repo.watchHistory()) }.getOrDefault(allHistory)
+        showHistory()
         // Recommendations follow the two most recent titles; only rebuilt when those change.
         val head = _history.value.take(3).joinToString(",") { it.showId }
         if (head.isNotBlank() && head != becauseFor) {

@@ -143,6 +143,7 @@ fun PosterCard(
     focusKey: String? = null,
     subtitle: String? = null,
     onFocus: () -> Unit = {},
+    onMenu: (() -> Unit)? = null,           // ☰ / hold OK (by default: the title's quick options)
     onClick: () -> Unit,
 ) {
     val size = if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()
@@ -155,7 +156,7 @@ fun PosterCard(
                 .tvFocusable(
                     ringOutside = true,
                     onFocus = { Prefetch.onFocus(video); onFocus() },
-                    onMenu = { QuickOptions.forVideo(video, preferArabic) },
+                    onMenu = onMenu ?: { QuickOptions.forVideo(video, preferArabic) },
                     onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() },
                 )
                 .background(C.Surface)
@@ -272,6 +273,7 @@ fun WideCard(
     art: (@Composable () -> Unit)? = null,     // drawn instead of a picture (numbered episode tiles)
     tile: (@Composable () -> Unit)? = null,    // shown if the picture fails (instead of the title card)
     scrollTitle: Boolean = true,               // a long title slides along while the card is highlighted
+    scrollSubtitle: Boolean = false,           // … and the line under it (an episode's name)
     onClick: () -> Unit,
 ) {
     var cardFocused by remember { mutableStateOf(false) }
@@ -302,7 +304,8 @@ fun WideCard(
         Spacer(Modifier.height(12.dp))
         CardTitleText(title, scrollTitle && cardFocused)
         // always reserve the subtitle line (fixed card height → rows never change height while scrolling)
-        Text(subtitle?.takeIf { it.isNotBlank() } ?: " ", style = Txt.cardMeta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (scrollSubtitle) CardTitleText(subtitle.orEmpty(), cardFocused, style = Txt.cardMeta)
+        else Text(subtitle?.takeIf { it.isNotBlank() } ?: " ", style = Txt.cardMeta, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -537,6 +540,7 @@ fun MediaRow(
     bothWays: Boolean = false,
     complete: Boolean = true,
     onNearEnd: (() -> Unit)? = null,
+    menuExtra: (Video) -> List<DialogAction> = { emptyList() },   // more options on a card's ☰ (this row's own)
 ) {
     // Cards fade in one after another (a quick ripple) the first time the row appears; not while an
     // arrow is held (rows racing past would only flicker).
@@ -564,11 +568,11 @@ fun MediaRow(
                 if (wide) WideCard(
                     v.title(preferArabic), v.year, v.poster, progressOf(v.id) ?: 0f, focusKey = key,
                     fallbackImages = listOf(v.imgMediumThumbObjUrl, v.imgThumbObjUrl), moreFor = v.showId.takeIf { it.isNotBlank() },
-                    onFocus = { Prefetch.onFocus(v); onFocus(v) }, onMenu = { QuickOptions.forVideo(v, preferArabic) }, onClick = { onClick(v) },
+                    onFocus = { Prefetch.onFocus(v); onFocus(v) }, onMenu = { QuickOptions.forVideo(v, preferArabic, menuExtra(v)) }, onClick = { onClick(v) },
                 )
                 else PosterCard(
                     v, preferArabic, progress = progressOf(v.id), showEpisode = showEpisode, episodePrefix = episodePrefixOf(v),
-                    focusKey = key, onFocus = { onFocus(v) }, onClick = { onClick(v) },
+                    focusKey = key, onFocus = { onFocus(v) }, onMenu = { QuickOptions.forVideo(v, preferArabic, menuExtra(v)) }, onClick = { onClick(v) },
                 )
             }
         }

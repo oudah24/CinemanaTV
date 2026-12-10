@@ -211,6 +211,23 @@ fun <T> TvRow(
             return edgePx + insetPx + wanted - minOf(wanted, maxScroll)
         }
         fun ringTarget() = restAt(if (returning.value) 0 else focusedAt.intValue)
+        // A card taken out of the row while highlighted (Remove from Continue watching / Recently watched):
+        // the highlight goes to the card now in its place, instead of being lost somewhere on the page.
+        val focusedEntry = remember { arrayOfNulls<String>(1) }
+        val entryKeys = rememberUpdatedState(remember(entries) { entries.mapTo(HashSet()) { key(it) } })
+        val countNow = rememberUpdatedState(count)
+        val slotNow = rememberUpdatedState<(Int) -> String> { i -> slot(i) }
+        fun keepHighlight() = scope.launch {
+            repeat(3) { withFrameNanos { } }              // the row is laid out without it first
+            if (rowFocused.value) return@launch
+            val c = countNow.value
+            if (c == 0) return@launch
+            val i = focusedAt.intValue.coerceIn(0, c - 1)
+            repeat(10) {
+                if (memory.request(slotNow.value(i))) return@launch
+                withFrameNanos { }
+            }
+        }
         // the card itself starts at the row's start (its picture [CardFrame.inset] further in)
         val pin = remember(edgePx, insetPx, pictureWidthPx, rtl) { PinToStart(edgePx + insetPx, pictureWidthPx, rtl) }
 
@@ -366,14 +383,19 @@ fun <T> TvRow(
                         lastStep[0] = now
                         false
                     }
-                    .onFocusChanged { rowFocused.value = it.hasFocus }
+                    .onFocusChanged {
+                        val lost = rowFocused.value && !it.hasFocus
+                        rowFocused.value = it.hasFocus
+                        val was = focusedEntry[0]
+                        if (lost && was != null && was !in entryKeys.value) keepHighlight()
+                    }
                     .enterRemembered(memory) { entry?.invoke() ?: slot(home0) },
                 contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = ROW_PAD),
                 horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
             ) {
                 items(count, key = { i -> slot(i) }) { i ->
                     val s = slot(i)
-                    Box(Modifier.memorized(memory, s).onFocusChanged { if (it.hasFocus) focusedAt.intValue = i }) {
+                    Box(Modifier.memorized(memory, s).onFocusChanged { if (it.hasFocus) { focusedAt.intValue = i; focusedEntry[0] = key(entries[i % n]) } }) {
                         // a card's own contents scroll as usual; the row draws the ring
                         CompositionLocalProvider(LocalBringIntoViewSpec provides outerSpec, LocalRowRing provides true) {
                             card(entries[i % n], i - home0, s)
