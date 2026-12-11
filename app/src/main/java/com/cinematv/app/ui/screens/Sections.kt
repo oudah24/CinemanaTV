@@ -17,11 +17,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -158,10 +156,11 @@ private suspend fun androidx.compose.foundation.lazy.grid.LazyGridState.glideToT
 private class GridTop { var headerPx = 0; var heightPx = 0; var widthPx by mutableIntStateOf(0) }
 
 /**
- * What a grid card says on its picture besides the title (nothing is written under the cards): a
- * badge (UP NEXT, WATCHED) and a note in the other corner (the episode, the time left).
+ * What a grid card says on its picture besides the title (nothing is written under the cards), as the
+ * Continue watching cards do: a badge in the top corner (UP NEXT, WATCHED) and, at the bottom, where
+ * you are (the episode, the time left). No bar: bars are only on Continue watching and a title's episodes.
  */
-class CardSigns(val badge: String? = null, val note: String? = null, val watched: Boolean = false)
+class CardSigns(val badge: String? = null, val time: String? = null, val watched: Boolean = false)
 
 /**
  * A page's grid of titles' wide cards (see [BannerCard]), as many across as fit at about Home's card
@@ -171,7 +170,6 @@ class CardSigns(val badge: String? = null, val note: String? = null, val watched
 fun VideoGrid(
     items: List<Video>,
     ar: Boolean,
-    progressOf: (String) -> Float?,
     onClick: (Video) -> Unit,
     modifier: Modifier = Modifier,
     onNearEnd: () -> Unit = {},
@@ -300,7 +298,7 @@ fun VideoGrid(
             val signs = signsOf?.invoke(v)
             BannerCard(
                 v, ar, modifier = m, width = null,
-                progress = progressOf(v.id) ?: 0f, badge = signs?.badge, note = signs?.note,
+                badge = signs?.badge, time = signs?.time, titleTop = signs != null,
                 badgeIcon = if (signs?.watched == true) Icons.Default.CheckCircle else null,
                 focusKey = focusKeyPrefix?.let { "$it/${v.id}" }, onClick = { onClick(v) },
             )
@@ -314,8 +312,8 @@ fun VideoGrid(
 @Composable
 private fun GridHeader(title: String, sub: String? = null, filters: @Composable RowScope.() -> Unit = {}) {
     Column(Modifier.padding(top = 20.dp, bottom = 6.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineSmall)
-        sub?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp)) }
+        Text(title, style = com.cinematv.app.ui.theme.Txt.pageHeading)
+        sub?.let { Text(it, style = com.cinematv.app.ui.theme.Txt.listNote, modifier = Modifier.padding(top = 2.dp)) }
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically, content = filters)
     }
@@ -332,7 +330,6 @@ fun PagedGrid(
     emptyText: String = t("Nothing here yet"),
     focusKeyPrefix: String? = null,
     signsOf: ((Video) -> CardSigns)? = null,
-    progressOf: ((String) -> Float?)? = null,
     edgeStart: androidx.compose.ui.unit.Dp = Ui.Edge,
     liveItems: List<Video>? = null,      // when known, shown instead of the loaded pages (My List / Favourites)
 ) {
@@ -340,7 +337,6 @@ fun PagedGrid(
     val items = liveItems ?: loaded
     val replaced by vm.replaced.collectAsStateWithLifecycle()
     val st by vm.state.collectAsStateWithLifecycle()
-    val progress by appState.progress.collectAsStateWithLifecycle()
     val settings by appState.settings.collectAsStateWithLifecycle()
     val shown = remember(items, sortLocal) { sortLocal?.local(items) ?: items }
     val s = st
@@ -354,7 +350,7 @@ fun PagedGrid(
     val footer: (@Composable () -> Unit)? =
         if (items.isNotEmpty()) null else if (s is Load.Loading) loadingFooter else emptyFooter
     VideoGrid(
-        shown, settings.preferArabicTitles, progressOf ?: { progress[it]?.takeIf { p -> p.isInProgress }?.fraction }, { openDetails(it.id) },
+        shown, settings.preferArabicTitles, { openDetails(it.id) },
         onNearEnd = { vm.loadMore() }, header = header, footer = footer,
         focusKeyPrefix = focusKeyPrefix, signsOf = signsOf, replaced = replaced, edgeStart = edgeStart,
     )
@@ -376,7 +372,7 @@ private fun SearchText(query: String, modifier: Modifier = Modifier) {
     val a by blink.animateFloat(1f, 0f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(600), androidx.compose.animation.core.RepeatMode.Reverse), label = "cursorA")
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         if (query.isEmpty()) Text(
-            t("Search"), color = C.TextFaint, fontSize = 22.sp, maxLines = 1,
+            t("Search"), color = C.TextFaint, style = com.cinematv.app.ui.theme.Txt.pageHeading.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
         )
         else {
@@ -385,9 +381,11 @@ private fun SearchText(query: String, modifier: Modifier = Modifier) {
             val cut = remember { IntArray(1) }
             val fade = with(androidx.compose.ui.platform.LocalDensity.current) { 28.dp.toPx() }
             Text(
-                query, color = C.Text, fontSize = 22.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                query, color = C.Text,
                 maxLines = 1, softWrap = false,
-                style = MaterialTheme.typography.titleLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
+                style = com.cinematv.app.ui.theme.Txt.pageHeading.copy(
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, textDirection = androidx.compose.ui.text.style.TextDirection.Content,
+                ),
                 modifier = Modifier.weight(1f, fill = false)
                     .graphicsLayer { clip = true; compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
                     .drawWithContent {
@@ -411,7 +409,7 @@ private fun SearchText(query: String, modifier: Modifier = Modifier) {
                     },
             )
         }
-        Box(Modifier.padding(start = 2.dp).width(2.dp).height(24.dp).graphicsLayer { alpha = a }.background(C.Accent))
+        Box(Modifier.padding(start = 2.dp).width(2.dp).height(28.dp).graphicsLayer { alpha = a }.background(C.Accent))
     }
 }
 
@@ -425,8 +423,9 @@ private fun startsRightToLeft(s: String): Boolean {
 }
 
 /**
- * A suggestion above the results (the word you typed, an earlier search, or a completion): what you
- * typed in normal text, the rest in bold. OK searches it.
+ * A suggestion above the results (the word you typed, an earlier search, or a completion): plain words
+ * after a small icon (an earlier search: the clock; the others: the magnifier), what you typed in normal
+ * weight and the rest in bold; highlighted, a white pill. OK searches it.
  */
 @Composable
 private fun SuggestionChip(text: String, typed: String, recent: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
@@ -443,26 +442,27 @@ private fun SuggestionChip(text: String, typed: String, recent: Boolean, modifie
         }
     }
     val bg by androidx.compose.animation.animateColorAsState(
-        if (focused) Color.White else C.SurfaceHi, androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "suggestionBg",
+        if (focused) Color.White else Color.Transparent, androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "suggestionBg",
     )
     Row(
         modifier.clip(Ui.Pill).background(bg)
             .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (recent) {
-            Icon(Icons.Default.History, null, tint = if (focused) Color.Black else C.TextDim, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-        }
+        Icon(if (recent) Icons.Default.History else Icons.Default.Search, null, tint = if (focused) Color.Black else C.TextDim, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
         Text(
             label, color = fg, maxLines = 1, softWrap = false,
-            style = MaterialTheme.typography.labelLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
+            style = com.cinematv.app.ui.theme.Txt.listLine.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
         )
     }
 }
 
-/** One of All / Movies / Series above the results: plain words with the count; the chosen one is white. */
+/**
+ * One of All / Movies / Series above the results: plain words with the count, as Settings' list of
+ * pages: the chosen one white, the others grey; highlighted, a white pill.
+ */
 @Composable
 private fun FilterTab(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -473,12 +473,12 @@ private fun FilterTab(text: String, selected: Boolean, modifier: Modifier = Modi
     Text(
         text, maxLines = 1, softWrap = false,
         color = when { focused -> Color.Black; selected -> C.Text; else -> C.TextDim },
-        style = MaterialTheme.typography.titleSmall.copy(
-            fontWeight = if (selected || focused) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium,
+        style = com.cinematv.app.ui.theme.Txt.listLine.copy(
+            fontWeight = if (selected || focused) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
         ),
         modifier = modifier.clip(Ui.Pill).background(bg)
             .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 14.dp, vertical = 7.dp),
     )
 }
 
@@ -542,7 +542,6 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     val query by vm.query.collectAsStateWithLifecycle()
     val results by vm.results.collectAsStateWithLifecycle()
     val settings by appState.settings.collectAsStateWithLifecycle()
-    val progress by appState.progress.collectAsStateWithLifecycle()
     val ar = settings.preferArabicTitles
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val firstKey = remember { FocusRequester() }
@@ -606,7 +605,6 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     val shown = when (tab) { "movies" -> movies; "series" -> series; else -> items }
     // the first results' posters are got ready once the results settle (not for every letter typed)
     LaunchedEffect(shown) { kotlinx.coroutines.delay(400); PosterWarmer.warm(shown.take(12)) }
-    val prog: (String) -> Float? = { progress[it]?.takeIf { p -> p.isInProgress }?.fraction }
     val showTabs = typed.isNotBlank() && items.isNotEmpty()
     // Back from the suggestions or results returns to the keyboard; the next Back goes Home.
     var resultsFocused by remember { mutableStateOf(false) }
@@ -615,6 +613,15 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     }
     val gridState = rememberLazyGridState()
     LaunchedEffect(tab, typed) { runCatching { gridState.scrollToItem(0) } }
+    // Before anything is typed: what's popular on Cinemana now (its Featured titles, then its first row)
+    val home: HomeViewModel = viewModel()
+    val homeRows by home.rows.collectAsStateWithLifecycle()
+    val popular = remember(homeRows) {
+        val rows = (homeRows as? Load.Ok<List<com.cinematv.app.data.repo.Row>>)?.data.orEmpty()
+        (rows.firstOrNull { it.wide }?.items.orEmpty() + rows.firstOrNull { !it.wide && it.collections == null }?.items.orEmpty())
+            .filter { !it.nb.isNullOrBlank() }.distinctBy { it.showId }.take(18)
+    }
+    LaunchedEffect(popular) { if (popular.isNotEmpty()) PosterWarmer.warm(popular.take(12)) }
 
     Row(Modifier.fillMaxSize().padding(start = Ui.Edge, top = Ui.EdgeTop)) {
         // ---------- what you typed, and the keyboard ----------
@@ -694,11 +701,15 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                     }
                 } }
             }
-            // a small heading over the results: All / Movies / Series with how many of each
+            // a small heading over the results: All / Movies / Series with how many of each (nothing typed yet:
+            // "Popular now")
             Row(
                 Modifier.fillMaxWidth().height(44.dp).padding(top = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (typed.isBlank() && popular.isNotEmpty()) Text(
+                    t("Popular now"), style = com.cinematv.app.ui.theme.Txt.rowTitle, modifier = Modifier.padding(start = 14.dp),
+                )
                 if (showTabs) {
                     listOf("all" to t("All"), "movies" to t("Movies"), "series" to t("Series")).forEach { (k, label) ->
                         val count = when (k) { "movies" -> movies.size; "series" -> series.size; else -> items.size }
@@ -709,6 +720,7 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
             }
             Box(Modifier.weight(1f)) {
                 when {
+                    typed.isBlank() && popular.isNotEmpty() -> SearchGrid(popular, gridState, ar, emptySet(), "search|popular") { open(it) }
                     typed.isBlank() -> EmptyState(Icons.Default.Search, t("Type a title to search Cinemana"))
                     items.isEmpty() && results.loading -> Column(Modifier.padding(end = Ui.Edge, top = 12.dp)) { SkeletonGrid() }
                     // one letter: too little to search well; the suggestions and recent searches help instead
@@ -728,26 +740,38 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                     }
                     // the chosen tab has nothing while the others do: say so (the heading shows the counts)
                     shown.isEmpty() -> EmptyState(Icons.Default.SearchOff, (if (tab == "movies") t("No movies for") else t("No series for")) + " “$typed”")
-                    else -> CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rememberGridPivot()) {
-                        LazyVerticalGrid(
-                            columns = WideCells,
-                            state = gridState,
-                            modifier = Modifier.fillMaxSize().steadyHold(),
-                            contentPadding = PaddingValues(end = Ui.Edge, bottom = Ui.Edge, top = 16.dp),     // room for the highlight ring
-                            horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
-                            verticalArrangement = Arrangement.spacedBy(Ui.RowGap),
-                        ) {
-                            itemsIndexed(shown, key = { _, v -> v.id }) { i, v ->
-                                BannerCard(
-                                    v, ar, width = null, progress = prog(v.id) ?: 0f,
-                                    note = v.year?.takeIf { v.id in sameNames && it.isNotBlank() && it != "0" },
-                                    modifier = if (i == shown.lastIndex) Modifier.focusProperties { end = FocusRequester.Cancel } else Modifier,
-                                    focusKey = "search|grid/${v.id}", onClick = { open(v.id) },
-                                )
-                            }
-                        }
-                    }
+                    else -> SearchGrid(shown, gridState, ar, sameNames, "search|grid") { open(it) }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * The search page's cards (results, or what's popular before anything is typed): titles' wide cards,
+ * as many across as fit. A title whose name another one shares says its year ([sameNames]).
+ */
+@Composable
+private fun SearchGrid(
+    items: List<Video>, state: androidx.compose.foundation.lazy.grid.LazyGridState, ar: Boolean, sameNames: Set<String>,
+    keyPrefix: String, onOpen: (String) -> Unit,
+) {
+    CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rememberGridPivot()) {
+        LazyVerticalGrid(
+            columns = WideCells,
+            state = state,
+            modifier = Modifier.fillMaxSize().steadyHold(),
+            contentPadding = PaddingValues(end = Ui.Edge, bottom = Ui.Edge, top = 16.dp),     // room for the highlight ring
+            horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
+            verticalArrangement = Arrangement.spacedBy(Ui.RowGap),
+        ) {
+            itemsIndexed(items, key = { _, v -> v.id }) { i, v ->
+                BannerCard(
+                    v, ar, width = null,
+                    note = v.year?.takeIf { v.id in sameNames && it.isNotBlank() && it != "0" },
+                    modifier = if (i == items.lastIndex) Modifier.focusProperties { end = FocusRequester.Cancel } else Modifier,
+                    focusKey = "$keyPrefix/${v.id}", onClick = { onOpen(v.id) },
+                )
             }
         }
     }
@@ -845,8 +869,6 @@ fun HistorySection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     // Where you are in each title, on its card as on the Continue watching cards: UP NEXT · S1 · E20,
     // S1 · E19 · 18m left, WATCHED.
     val state = remember(progress) { { v: Video -> historyState(v, vm.showIdOf(v.id), progress) } }
-    val histItems by vm.paged.items.collectAsStateWithLifecycle()
-    val byId = remember(histItems) { histItems.associateBy { it.id } }
     var picker by remember { mutableStateOf<Picker?>(null) }
     val shows = listOf("all" to t("All"), "movies" to t("Movies"), "series" to t("Series"))
     LaunchedEffect(Unit) { vm.paged.reload() }
@@ -857,8 +879,7 @@ fun HistorySection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
             openDetails = { id -> openDetails(vm.detailsFor(id)) },
             focusKeyPrefix = "history|grid",
             emptyText = t("Nothing watched yet"),
-            signsOf = { v -> state(v).first },
-            progressOf = { id -> byId[id]?.let { state(it).second } },
+            signsOf = state,
             header = {
                 GridHeader(
                     t("History"),
@@ -874,25 +895,26 @@ fun HistorySection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     }
 }
 
-/** What a History card says (on its picture) and its bar, from the shared watched/continue/next rules. */
-private fun historyState(v: Video, showId: String, progress: Map<String, com.cinematv.app.data.repo.ProgressEntry>): Pair<CardSigns, Float?> {
+/** What a History card says (on its picture), from the shared watched / continue / next rules. */
+private fun historyState(v: Video, showId: String, progress: Map<String, com.cinematv.app.data.repo.ProgressEntry>): CardSigns {
     val L = com.cinematv.app.ui.Labels
     val isShow = v.isEpisode || v.isSeries
     if (!isShow) {
         val p = progress[v.id]
         return when {
-            p?.isInProgress == true -> CardSigns(note = L.minutesLeft(p)) to p.fraction
-            p?.isFinished == true -> CardSigns(badge = t("WATCHED"), watched = true) to null
-            else -> CardSigns() to null
+            p?.isInProgress == true -> CardSigns(time = L.minutesLeft(p))
+            p?.isFinished == true -> CardSigns(badge = t("WATCHED"), watched = true)
+            else -> CardSigns()
         }
     }
     val entries = progress.values.filter { it.seriesId == showId }
-    val latest = entries.filter { it.isInProgress || it.upNext }.maxByOrNull { it.updatedAt }
+    val latest = entries.filter { it.inContinue || it.upNext }.maxByOrNull { it.updatedAt }
     // the same signs as the Continue watching cards
     return when {
         // nothing under way on this TV: the episode watched last
-        latest == null -> CardSigns(note = v.takeIf { it.episodeNo > 0 }?.let { L.episode(it.seasonNo, it.episodeNo) }) to null
-        latest.upNext -> CardSigns(badge = t("UP NEXT"), note = L.episode(latest.season, latest.episode)) to null
-        else -> CardSigns(note = L.episode(latest.season, latest.episode) + " · " + L.minutesLeft(latest)) to latest.fraction
+        latest == null -> CardSigns(time = v.takeIf { it.episodeNo > 0 }?.let { L.episode(it.seasonNo, it.episodeNo) })
+        latest.upNext -> CardSigns(badge = t("UP NEXT"), time = L.episode(latest.season, latest.episode))
+        latest.isInProgress -> CardSigns(time = L.episode(latest.season, latest.episode) + L.SEP + L.minutesLeft(latest))
+        else -> CardSigns(time = L.episode(latest.season, latest.episode))
     }
 }

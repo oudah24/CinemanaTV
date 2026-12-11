@@ -15,7 +15,10 @@ android {
         // GitHub builds pass -PbuildNumber=<run number>; every build gets a higher version (needed for updates).
         val build = (project.findProperty("buildNumber") as String?)?.toIntOrNull()
         versionCode = build?.plus(100) ?: 3
-        versionName = "1.35" + (build?.let { ".$it" } ?: "")
+        versionName = "1.36" + (build?.let { ".$it" } ?: "")
+        // The text reader's parts (Settings → Pictures → Check titles on pictures) for the chips TVs use:
+        // without this, its parts for PC chips would ship too, for nothing.
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         // TMDB key from the GitHub secret TMDB_API_KEY (never written in the code); empty = TMDB pictures off.
         val tmdbKey = (System.getenv("TMDB_API_KEY") ?: "").trim().replace("\"", "")
         buildConfigField("String", "TMDB_API_KEY", "\"$tmdbKey\"")
@@ -86,5 +89,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.code.gson:gson:2.11.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    // the text reader: reads the titles written on the cards' pictures, on the TV itself (bundled, no Play services needed)
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 }

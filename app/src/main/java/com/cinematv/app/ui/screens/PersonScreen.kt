@@ -50,7 +50,6 @@ fun PersonScreen(personId: String, name: String, openDetails: (String) -> Unit) 
     val vm: PersonViewModel = viewModel(key = "person_$personId") { PersonViewModel(personId) }
     val appState: AppStateViewModel = viewModel()
     val st by vm.state.collectAsStateWithLifecycle()
-    val progress by appState.progress.collectAsStateWithLifecycle()
     val settings by appState.settings.collectAsStateWithLifecycle()
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
@@ -64,7 +63,7 @@ fun PersonScreen(personId: String, name: String, openDetails: (String) -> Unit) 
                     p?.items.orEmpty().filter { !it.nb.isNullOrBlank() }.distinctBy { it.id }.sortedByDescending { it.year?.toIntOrNull() ?: 0 }
                 }
                 VideoGrid(
-                    items, settings.preferArabicTitles, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction }, { openDetails(it.id) },
+                    items, settings.preferArabicTitles, { openDetails(it.id) },
                     header = { PersonHeader(p, name, items.size) },
                     footer = when {
                         p == null -> ({ SkeletonGrid() })
@@ -101,7 +100,7 @@ private fun PersonHeader(p: StaffPage?, name: String, count: Int) {
         }
         Spacer(Modifier.width(20.dp))
         Column {
-            Text(shownName, style = MaterialTheme.typography.headlineSmall)
+            Text(shownName, style = com.cinematv.app.ui.theme.Txt.pageHeading)
             Text(
                 if (p == null) " "
                 else listOfNotNull(

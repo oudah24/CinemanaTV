@@ -16,7 +16,6 @@ object Strings {
         // navigation
         "Search" to "بحث", "Home" to "الرئيسية", "Movies" to "أفلام", "Series" to "مسلسلات",
         "My List" to "قائمتي", "Favourites" to "المفضلة", "History" to "سجل المشاهدة", "Settings" to "الإعدادات",
-        "Guest" to "زائر",
         // home
         "Play" to "تشغيل", "Resume" to "استئناف", "More info" to "المزيد",
         "Featured" to "مميز", "Continue watching" to "متابعة المشاهدة", "Recently watched" to "شوهد مؤخراً",
@@ -32,7 +31,6 @@ object Strings {
         "Subscription cancelled" to "تم إلغاء الاشتراك", "Couldn't change the subscription. Try again." to "تعذّر تغيير الاشتراك. حاول مجدداً.",
         // v1.22: Settings → Subscriptions
         "Subscriptions" to "الاشتراكات", "OK: on / off" to "OK: تشغيل / إيقاف", "OK: try again" to "OK: حاول مجدداً",
-        "The official Cinemana app announces new episodes of these series." to "يُعلن تطبيق سينمانا الرسمي عن الحلقات الجديدة لهذه المسلسلات.",
         "None yet. To subscribe to a series, open it and choose Subscribe." to "لا توجد اشتراكات بعد. للاشتراك بمسلسل افتح صفحته واختر اشتراك.",
         "Couldn't load your subscriptions" to "تعذّر تحميل اشتراكاتك",
         "Sign in to subscribe to series and manage them here." to "سجّل الدخول للاشتراك بالمسلسلات وإدارتها من هنا.",
@@ -186,6 +184,20 @@ object Strings {
         "Wide pictures with the title on them, and logos (TMDB). Off: cards made from Cinemana's own posters." to
             "صور عريضة يظهر عليها اسم العمل، وشعاراته (TMDB). عند الإيقاف: بطاقات من ملصقات سينمانا نفسها.",
         "Card pictures, logos and backgrounds come from here" to "صور البطاقات والشعارات والخلفيات تأتي من هنا",
+        // v1.36: the design everywhere, pictures, progress
+        "Your Shabakaty account" to "حسابك في شبكتي",
+        "The official Cinemana app announces new episodes of these series" to "يُعلن تطبيق سينمانا الرسمي عن الحلقات الجديدة لهذه المسلسلات",
+        "How videos play" to "طريقة تشغيل الفيديو",
+        "How subtitles look: the preview shows them as the player does" to "شكل الترجمة: المعاينة تعرضها كما يعرضها المشغّل",
+        "Where the cards' and pages' pictures come from" to "مصدر صور البطاقات والصفحات",
+        "Which rows Home shows, and in what order" to "الصفوف التي تعرضها الرئيسية وترتيبها",
+        "The app's language, the titles' names, and what is shown" to "لغة التطبيق، وأسماء الأعمال، وما يُعرض",
+        "This version, updates and credits" to "هذا الإصدار، والتحديثات، والمصادر",
+        "Check titles on pictures" to "التحقق من الأسماء على الصور",
+        "Avoids missing or doubled titles on cards." to "يمنع غياب اسم العمل أو تكراره على البطاقات.",
+        "Needs sharp card pictures" to "يتطلب صوراً واضحة للبطاقات",
+        "Popular now" to "رائج الآن",
+        "of" to "من", "episodes watched" to "حلقة مُشاهَدة",
         // login
         "for Android TV" to "لأجهزة أندرويد TV", "Sign in with your Shabakaty account." to "سجّل الدخول بحساب شبكتي.",
         "Username" to "اسم المستخدم", "Password" to "كلمة المرور", "Skip for now" to "تخطٍ الآن", "Signing in…" to "جارٍ تسجيل الدخول…",

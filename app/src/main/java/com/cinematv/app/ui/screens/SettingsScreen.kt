@@ -13,16 +13,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -49,23 +50,25 @@ import com.cinematv.app.ui.theme.Ui
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** A list of choices shown in the side panel. */
-private data class SettingsCategory(val key: String, val label: String, val icon: ImageVector)
+/** A Settings page: its name in the list on the left, and the grey line under its title on the right. */
+private data class SettingsCategory(val key: String, val label: String, val about: String)
 
 private val categories = listOf(
-    SettingsCategory("account", "Account", Icons.Default.Person),
-    SettingsCategory("subscriptions", "Subscriptions", Icons.Default.NotificationsActive),
-    SettingsCategory("playback", "Playback", Icons.Default.PlayCircle),
-    SettingsCategory("subtitles", "Subtitles", Icons.Default.Subtitles),
-    SettingsCategory("pictures", "Pictures", Icons.Default.Image),
-    SettingsCategory("home", "Home rows", Icons.AutoMirrored.Filled.ViewList),
-    SettingsCategory("language", "Language & content", Icons.Default.Language),
-    SettingsCategory("about", "About & updates", Icons.Default.Info),
+    SettingsCategory("account", "Account", "Your Shabakaty account"),
+    SettingsCategory("subscriptions", "Subscriptions", "The official Cinemana app announces new episodes of these series"),
+    SettingsCategory("playback", "Playback", "How videos play"),
+    SettingsCategory("subtitles", "Subtitles", "How subtitles look: the preview shows them as the player does"),
+    SettingsCategory("pictures", "Pictures", "Where the cards' and pages' pictures come from"),
+    SettingsCategory("home", "Home rows", "Which rows Home shows, and in what order"),
+    SettingsCategory("language", "Language & content", "The app's language, the titles' names, and what is shown"),
+    SettingsCategory("about", "About & updates", "This version, updates and credits"),
 )
 
 /**
- * Two panes, like the system settings on Fire TV: categories on the left, that category's options
- * on the right (one slim row each, current value on the right). Choices open in a side panel.
+ * Two sides, as on Prime Video: the pages on the left as plain words (the highlighted one on a white
+ * pill, the open one in white, the others grey), the open page on the right: its title, a grey line
+ * saying what it's for, and its options as a list (thin lines between them, a small icon at the start
+ * of each, the value or switch at the far end). Choices open in a side panel.
  */
 @Composable
 fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: () -> Unit) {
@@ -74,21 +77,22 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
     var cat by rememberSaveable { mutableStateOf("account") }
     var picker by remember { mutableStateOf<Picker?>(null) }
     val requesters = remember { categories.associate { it.key to FocusRequester() } }
-    // the first option of the shown category (a move to it is only made when it exists)
+    // the first option of the shown page (a move to it is only made when it exists)
     val panelFirst = remember { SafeRequester() }
 
-    // Always opens with the highlight on the first category.
+    // Always opens with the highlight on the first page's name.
     LaunchedEffect(Unit) { delay(60); runCatching { requesters.getValue(cat).requestFocus() } }
-    // Back on the right side returns to the category list; the next Back goes to the side menu
+    // Back on the right side returns to the list of pages; the next Back goes to the side menu
     // (handled by the main screen). ▲ on the top option and ▼ on the last one stay where they are.
     var paneFocused by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = paneFocused) { runCatching { requesters.getValue(cat).requestFocus() } }
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     Box(Modifier.fillMaxSize()) {
+        // (the page starts where every page does: its words line up with the other pages' titles)
         Row(Modifier.fillMaxSize().padding(top = Ui.EdgeTop)) {
-            // ---------- categories ----------
-            Column(Modifier.width(320.dp).fillMaxHeight().padding(start = Ui.Edge - 14.dp, end = 16.dp)) {
-                Text(t("Settings"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 14.dp, bottom = 18.dp))
+            // ---------- the pages ----------
+            Column(Modifier.width(300.dp).fillMaxHeight().padding(start = Ui.Edge - 16.dp, end = 8.dp)) {
+                Text(t("Settings"), style = Txt.pageHeading, modifier = Modifier.padding(start = 16.dp, bottom = 18.dp))
                 categories.forEachIndexed { i, c ->
                     CategoryItem(
                         c, selected = c.key == cat,
@@ -101,37 +105,44 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
                     ) { runCatching { panelFirst.requester.requestFocus() } }
                 }
             }
-            Box(Modifier.width(1.dp).fillMaxHeight().padding(vertical = 8.dp).background(C.SurfaceHi))
-            // ---------- options of the selected category ----------
+            // ---------- the open page ----------
             val back = requesters.getValue(cat)
+            val shown = categories.first { it.key == cat }
             Column(
-                Modifier.weight(1f).fillMaxHeight().padding(start = 32.dp, end = Ui.Edge)
+                Modifier.weight(1f).fillMaxHeight().padding(start = 24.dp, end = Ui.Edge)
                     .onFocusChanged { paneFocused = it.hasFocus }
                     .verticalStop(start = { back }, rtl = rtl),
             ) {
+                // its title and what it's for, in line with the list's words
+                Text(t(shown.label), style = Txt.panelTitle, modifier = Modifier.padding(start = 16.dp, top = 4.dp))
                 Text(
-                    t(categories.first { it.key == cat }.label), style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 14.dp),
+                    t(shown.about) + when (cat) {
+                        "subscriptions" -> com.cinematv.app.ui.Labels.SEP + t("OK: on / off")
+                        "home" -> com.cinematv.app.ui.Labels.SEP + t("OK: show / hide") + com.cinematv.app.ui.Labels.SEP + t("▲ ▼: move")
+                        else -> ""
+                    },
+                    style = Txt.listNote, color = C.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 16.dp, top = 2.dp, bottom = 14.dp),
                 )
                 // the subtitle preview stays in view while the options below it scroll
-                if (cat == "subtitles") { SubtitlePreview(s); Spacer(Modifier.height(12.dp)) }
+                if (cat == "subtitles") { Box(Modifier.padding(horizontal = 16.dp)) { SubtitlePreview(s) }; Spacer(Modifier.height(10.dp)) }
                 val rowMod = Modifier.focusProperties { start = back }
                 val open: (Picker) -> Unit = { picker = it }
-                Column(
-                    Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(bottom = Ui.Edge),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    when (cat) {
-                        "account" -> AccountPane(session?.displayName, panelFirst, rowMod, signIn) { appState.logout(signedOut) }
-                        "subscriptions" -> SubscriptionsPane(session != null, s.preferArabicTitles, panelFirst, rowMod, appState, signIn)
-                        "playback" -> PlaybackPane(s, panelFirst, rowMod, appState)
-                        "subtitles" -> SubtitlesPane(s, panelFirst, rowMod, appState)
-                        "pictures" -> PicturesPane(s, panelFirst, rowMod, appState)
-                        "home" -> HomeRowsPane(s, panelFirst, rowMod, appState)
-                        "language" -> LanguagePane(s, panelFirst, rowMod, appState, open)
-                        "about" -> AboutPane(panelFirst, rowMod)
+                // (each page lines up its own ‹ value › lines)
+                key(cat) { PickerColumn {
+                    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(bottom = Ui.Edge)) {
+                        when (cat) {
+                            "account" -> AccountPane(session?.displayName, session != null, panelFirst, rowMod, signIn) { appState.logout(signedOut) }
+                            "subscriptions" -> SubscriptionsPane(session != null, s.preferArabicTitles, panelFirst, rowMod, appState, signIn)
+                            "playback" -> PlaybackPane(s, panelFirst, rowMod, appState)
+                            "subtitles" -> SubtitlesPane(s, panelFirst, rowMod, appState)
+                            "pictures" -> PicturesPane(s, panelFirst, rowMod, appState)
+                            "home" -> HomeRowsPane(s, panelFirst, rowMod, appState)
+                            "language" -> LanguagePane(s, panelFirst, rowMod, appState, open)
+                            "about" -> AboutPane(panelFirst, rowMod)
+                        }
                     }
-                }
+                } }
             }
         }
         // ---------- choice panel (shared side panel) ----------
@@ -139,37 +150,47 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
     }
 }
 
+/** A page's name in the list: plain words; the highlighted one on a white pill, the open one in white. */
 @Composable
 private fun CategoryItem(c: SettingsCategory, selected: Boolean, modifier: Modifier, onFocus: () -> Unit, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     LaunchedEffect(focused) { if (focused) onFocus() }
-    val bg by animateColorAsState(
-        when { focused -> Color.White; selected -> C.SurfaceHi; else -> Color.Transparent }, tween(Motion.HIGHLIGHT_MS), label = "catBg",
-    )
+    val bg by animateColorAsState(if (focused) Color.White else Color.Transparent, tween(Motion.HIGHLIGHT_MS), label = "catBg")
     val fg = if (focused) Color.Black else if (selected) Color.White else C.TextDim
-    Row(
-        modifier.fillMaxWidth().padding(vertical = 2.dp).clip(Ui.ShapeM).background(bg)
+    Text(
+        t(c.label), color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        style = Txt.listLine.copy(fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium),
+        modifier = modifier.fillMaxWidth().padding(vertical = 1.dp).clip(Ui.ShapeM).background(bg)
             .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(c.icon, null, tint = fg, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(14.dp))
-        Text(t(c.label), color = fg, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+    )
+}
+
+/** A small heading inside a page's list (a group of lines that belong together). */
+@Composable
+private fun ListHeading(text: String) {
+    Text(text, style = Txt.listNote.copy(fontWeight = FontWeight.SemiBold), color = C.TextDim, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp))
+}
+
+/** A grey line inside a page's list (nothing to choose: what the page shows, or why it's empty). */
+@Composable
+private fun ListNote(text: String) {
+    Text(text, style = Txt.listNote, color = C.TextDim, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
 }
 
 // ------------------------------------------------------------------ panes
 
 @Composable
-private fun AccountPane(name: String?, first: SafeRequester, rowMod: Modifier, signIn: () -> Unit, signOut: () -> Unit) {
-    if (name != null) {
-        OptionRow(t("Signed in as"), value = name)
-        OptionRow(t("Sign out"), rowMod.safeRequester(first), chevron = true, onClick = signOut)
+private fun AccountPane(name: String?, signedIn: Boolean, first: SafeRequester, rowMod: Modifier, signIn: () -> Unit, signOut: () -> Unit) {
+    // a session saved without a name asks Shabakaty for it again (then it shows here)
+    LaunchedEffect(signedIn) { if (signedIn) runCatching { com.cinematv.app.CinemaApp.instance.auth.ensureName() } }
+    if (signedIn) {
+        OptionRow(t("Signed in as"), icon = Icons.Default.Person, value = name?.takeIf { it.isNotBlank() } ?: "…")
+        OptionRow(t("Sign out"), rowMod.safeRequester(first), icon = Icons.AutoMirrored.Filled.Logout, chevron = true, onClick = signOut)
     } else {
-        OptionRow(t("Not signed in"), sub = t("Sign in to sync My List, Favourites and History with the website and phone app."))
-        OptionRow(t("Sign in"), rowMod.safeRequester(first), chevron = true, onClick = signIn)
+        OptionRow(t("Not signed in"), icon = Icons.Default.Person, sub = t("Sign in to sync My List, Favourites and History with the website and phone app."))
+        OptionRow(t("Sign in"), rowMod.safeRequester(first), icon = Icons.AutoMirrored.Filled.Login, chevron = true, onClick = signIn)
     }
 }
 
@@ -184,8 +205,8 @@ private fun SubscriptionsPane(
     signedIn: Boolean, ar: Boolean, first: SafeRequester, rowMod: Modifier, app: AppStateViewModel, signIn: () -> Unit,
 ) {
     if (!signedIn) {
-        OptionRow(t("Not signed in"), sub = t("Sign in to subscribe to series and manage them here."))
-        OptionRow(t("Sign in"), rowMod.safeRequester(first), chevron = true, onClick = signIn)
+        OptionRow(t("Not signed in"), icon = Icons.Default.Person, sub = t("Sign in to subscribe to series and manage them here."))
+        OptionRow(t("Sign in"), rowMod.safeRequester(first), icon = Icons.AutoMirrored.Filled.Login, chevron = true, onClick = signIn)
         return
     }
     val repo = com.cinematv.app.CinemaApp.instance.repo
@@ -201,26 +222,20 @@ private fun SubscriptionsPane(
         }
     }
     val on by repo.subscribedShows.collectAsStateWithLifecycle()
-    Text(
-        t("The official Cinemana app announces new episodes of these series.") + com.cinematv.app.ui.Labels.SEP + t("OK: on / off"),
-        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
-    )
     when (val st = state) {
-        Load.Loading -> Text(t("Loading…"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp))
+        Load.Loading -> ListNote(t("Loading…"))
         is Load.Err -> OptionRow(
-            t("Couldn't load your subscriptions"), rowMod.safeRequester(first), sub = st.message + com.cinematv.app.ui.Labels.SEP + t("OK: try again"),
+            t("Couldn't load your subscriptions"), rowMod.safeRequester(first), icon = Icons.Default.CloudOff,
+            sub = st.message + com.cinematv.app.ui.Labels.SEP + t("OK: try again"),
         ) { nonce++ }
         is Load.Ok -> {
-            if (listed.isEmpty()) Text(
-                t("None yet. To subscribe to a series, open it and choose Subscribe."),
-                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp),
-            )
+            if (listed.isEmpty()) ListNote(t("None yet. To subscribe to a series, open it and choose Subscribe."))
             listed.forEachIndexed { i, v ->
                 val id = v.showId
                 val subscribed = on?.contains(id) == true
                 OptionRow(
-                    v.title(ar).ifBlank { t("Untitled show") }, if (i == 0) rowMod.safeRequester(first) else rowMod,
-                    value = v.year?.takeIf { it.isNotBlank() && it != "0" }, switch = subscribed,
+                    cardName(v, ar).ifBlank { t("Untitled show") }, if (i == 0) rowMod.safeRequester(first) else rowMod,
+                    icon = Icons.Default.Tv, value = v.year?.takeIf { it.isNotBlank() && it != "0" }, switch = subscribed,
                 ) { app.setSubscribed(id, !subscribed) }
             }
         }
@@ -230,13 +245,13 @@ private fun SubscriptionsPane(
 @Composable
 private fun PlaybackPane(s: AppSettings, first: SafeRequester, rowMod: Modifier, app: AppStateViewModel) {
     OptionRow(
-        t("Autoplay next episode"), rowMod.safeRequester(first), switch = s.autoplayNext,
+        t("Autoplay next episode"), rowMod.safeRequester(first), icon = Icons.Default.SkipNext, switch = s.autoplayNext,
         sub = t("Starts the next episode when one ends"),
     ) { app.update { it.copy(autoplayNext = !it.autoplayNext) } }
     // Cinemana's own family filter (off by default, as in the official app): the scenes it marks are
     // skipped while watching. Intros are something else (below).
     OptionRow(
-        t("Skip inappropriate scenes"), rowMod, switch = s.skipMarkedScenes,
+        t("Skip inappropriate scenes"), rowMod, icon = Icons.Default.FamilyRestroom, switch = s.skipMarkedScenes,
         sub = t("Scenes Cinemana marks as unsuitable for families are skipped, on titles that have them"),
     ) { app.update { it.copy(skipMarkedScenes = !it.skipMarkedScenes) } }
     // Intros are skipped automatically only for shows you chose (in the player: More → "Skip this
@@ -247,43 +262,42 @@ private fun PlaybackPane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
     var listed by remember { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(prefs) { listed = listed + prefs.filterValues { it.autoSkipIntro }.keys.filter { it !in listed } }
     val scope = rememberCoroutineScope()
-    Text(
-        t("Shows that skip intros"), style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 2.dp),
-    )
-    if (listed.isEmpty()) Text(
-        t("None. While watching a show, turn it on in More → “Skip this show's intros”."),
-        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
-    )
+    ListHeading(t("Shows that skip intros"))
+    if (listed.isEmpty()) ListNote(t("None. While watching a show, turn it on in More → “Skip this show's intros”."))
     listed.forEach { id ->
         val p = prefs[id]
-        OptionRow(p?.title?.takeIf { it.isNotBlank() } ?: t("Untitled show"), rowMod, switch = p?.autoSkipIntro == true) {
+        OptionRow(p?.title?.takeIf { it.isNotBlank() } ?: t("Untitled show"), rowMod, icon = Icons.Default.FastForward, switch = p?.autoSkipIntro == true) {
             val on = p?.autoSkipIntro != true
             scope.launch { stores.saveShowPrefs(id) { it.copy(autoSkipIntro = on) } }
         }
     }
 }
 
-/** Sharp backgrounds and card pictures (TMDB / TVmaze), and how backgrounds change. */
+/** Sharp backgrounds and card pictures (TMDB / TVmaze), how backgrounds change, and the text reader. */
 @Composable
 private fun PicturesPane(s: AppSettings, first: SafeRequester, rowMod: Modifier, app: AppStateViewModel) {
     OptionRow(
-        t("Sharp backgrounds"), rowMod.safeRequester(first), switch = s.hdBackdrops,
+        t("Sharp backgrounds"), rowMod.safeRequester(first), icon = Icons.Default.Wallpaper, switch = s.hdBackdrops,
         sub = t("Clear full-size background pictures for movies and shows. Off: Cinemana's own picture."),
     ) { app.update { it.copy(hdBackdrops = !it.hdBackdrops) } }
     OptionRow(
-        t("Change background pictures"), rowMod, switch = s.backdropTurns && s.hdBackdrops,
+        t("Change background pictures"), rowMod, icon = Icons.Default.Slideshow, switch = s.backdropTurns && s.hdBackdrops,
         sub = if (!s.hdBackdrops) t("Needs sharp backgrounds") else if (s.backdropTurns) t("Several pictures take turns") else t("One picture, a different one each time"),
     ) { if (s.hdBackdrops) app.update { it.copy(backdropTurns = !it.backdropTurns) } }
     OptionRow(
-        t("Change every"), rowMod, value = "\u2066${s.backdropSeconds}\u2069 " + t("seconds"),
+        t("Change every"), rowMod, icon = Icons.Default.Timer, value = secondsLabel(s.backdropSeconds), values = SECONDS.map { secondsLabel(it) },
         sub = if (s.hdBackdrops && s.backdropTurns) t("◀ ▶ to change") else t("Needs pictures that take turns"),
         onAdjust = { d -> if (s.hdBackdrops && s.backdropTurns) app.update { it.copy(backdropSeconds = stepSeconds(it.backdropSeconds, d)) } },
     )
     OptionRow(
-        t("Sharp card pictures"), rowMod, switch = s.hdPosters,
+        t("Sharp card pictures"), rowMod, icon = Icons.Default.Image, switch = s.hdPosters,
         sub = t("Wide pictures with the title on them, and logos (TMDB). Off: cards made from Cinemana's own posters."),
     ) { app.update { it.copy(hdPosters = !it.hdPosters) } }
+    // the text reader (on the TV itself): a title written on a card's picture is neither missed nor doubled
+    OptionRow(
+        t("Check titles on pictures"), rowMod, icon = Icons.Default.TextFields, switch = s.readTitles && s.hdPosters,
+        sub = if (!s.hdPosters) t("Needs sharp card pictures") else t("Avoids missing or doubled titles on cards."),
+    ) { if (s.hdPosters) app.update { it.copy(readTitles = !it.readTitles) } }
     // is TMDB working on this TV? Checked when this page opens; OK checks again.
     val repo = com.cinematv.app.CinemaApp.instance.repo
     var nonce by remember { mutableIntStateOf(0) }
@@ -293,7 +307,7 @@ private fun PicturesPane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
     }
     val st = status
     OptionRow(
-        t("TMDB pictures"), rowMod,
+        t("TMDB pictures"), rowMod, icon = Icons.Default.Cloud,
         value = when (st) {
             null -> t("Checking…"); "ok" -> t("Working"); "nokey" -> t("No key in this version")
             "badkey" -> t("Key not accepted"); "images" -> t("Pictures blocked"); else -> t("Can't reach TMDB")
@@ -310,6 +324,7 @@ private fun PicturesPane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
 }
 
 private val SECONDS = listOf(5, 7, 9, 12, 15, 20, 30, 45, 60)
+private fun secondsLabel(n: Int) = "\u2066$n\u2069 " + t("seconds")
 private fun stepSeconds(cur: Int, d: Int): Int {
     val i = SECONDS.indexOfFirst { it >= cur }.let { if (it < 0) SECONDS.lastIndex else it }
     return SECONDS[(i + d).coerceIn(0, SECONDS.lastIndex)]
@@ -321,26 +336,25 @@ private fun stepF(v: Float, delta: Float, min: Float, max: Float): Float =
 @Composable
 private fun SubtitlesPane(s: AppSettings, first: SafeRequester, rowMod: Modifier, app: AppStateViewModel) {
     // Every value changes right here with ◀ ▶; the preview above shows the result at once.
-    OptionRow(t("Subtitles"), rowMod.safeRequester(first), switch = s.subtitlesEnabled, sub = t("On by default")) {
+    val ch = SubtitleChoices
+    OptionRow(t("Subtitles"), rowMod.safeRequester(first), icon = Icons.Default.Subtitles, switch = s.subtitlesEnabled, sub = t("On by default")) {
         app.update { it.copy(subtitlesEnabled = !it.subtitlesEnabled) }
     }
-    OptionRow(t("Text size"), rowMod, value = "\u2066${Math.round(s.subtitleScale * 100)}%\u2069",
+    OptionRow(t("Text size"), rowMod, icon = Icons.Default.FormatSize, value = ch.size(s.subtitleScale), values = ch.sizes(),
         onAdjust = { d -> app.update { it.copy(subtitleScale = stepF(it.subtitleScale, 0.05f * d, 0.5f, 1.4f)) } })
-    OptionRow(t("Background"), rowMod, value = if (s.subBgOpacity <= 0f) t("Off") else "\u2066${Math.round(s.subBgOpacity * 100)}%\u2069",
+    OptionRow(t("Background"), rowMod, icon = Icons.Default.CropSquare, value = ch.background(s.subBgOpacity), values = ch.backgrounds(),
         onAdjust = { d -> app.update { it.copy(subBgOpacity = stepF(it.subBgOpacity, 0.1f * d, 0f, 1f)) } })
-    val colors = listOf("white", "yellow", "cyan")
-    val colorLabel = mapOf("white" to t("White"), "yellow" to t("Yellow"), "cyan" to t("Cyan"))
-    OptionRow(t("Colour"), rowMod, value = colorLabel[s.subColor] ?: t("White"),
+    OptionRow(t("Colour"), rowMod, icon = Icons.Default.Palette, value = ch.colour(s.subColor), values = ch.colours(),
         onAdjust = { d ->
             app.update {
-                val i = (colors.indexOf(it.subColor).coerceAtLeast(0) + d + colors.size) % colors.size
-                it.copy(subColor = colors[i])
+                val keys = ch.colourKeys
+                val i = (keys.indexOf(it.subColor).coerceAtLeast(0) + d + keys.size) % keys.size
+                it.copy(subColor = keys[i])
             }
         })
-    OptionRow(t("Line spacing"), rowMod, value = "\u2066×%.2f\u2069".format(s.subLineSpacing),
+    OptionRow(t("Line spacing"), rowMod, icon = Icons.Default.FormatLineSpacing, value = ch.spacing(s.subLineSpacing), values = ch.spacings(),
         onAdjust = { d -> app.update { it.copy(subLineSpacing = stepF(it.subLineSpacing, 0.05f * d, 0.9f, 2.0f)) } })
-    val liftPct = Math.round(s.subLift * 100)
-    OptionRow(t("Position"), rowMod, value = when { liftPct == 0 -> t("Default"); liftPct > 0 -> "\u2066↑ $liftPct%\u2069"; else -> "\u2066↓ ${-liftPct}%\u2069" },
+    OptionRow(t("Position"), rowMod, icon = Icons.Default.VerticalAlignBottom, value = ch.position(s.subLift), values = ch.positions(),
         onAdjust = { d -> app.update { it.copy(subLift = stepF(it.subLift, 0.01f * d, -0.06f, 0.5f)) } })
     OptionRow(t("Reset to default"), rowMod, icon = Icons.Default.RestartAlt) {
         app.update { it.copy(subtitleScale = 1f, subBgOpacity = 0f, subLineSpacing = 1.25f, subColor = "white", subLift = 0f) }
@@ -392,18 +406,18 @@ private fun SubtitlePreview(s: AppSettings) {
 @Composable
 private fun LanguagePane(s: AppSettings, first: SafeRequester, rowMod: Modifier, app: AppStateViewModel, open: (Picker) -> Unit) {
     val langs = listOf("en" to "English", "ar" to "العربية")
-    OptionRow(t("App language"), rowMod.safeRequester(first), value = if (s.arabicUi) "العربية" else "English", chevron = true) {
+    OptionRow(t("App language"), rowMod.safeRequester(first), icon = Icons.Default.Language, value = if (s.arabicUi) "العربية" else "English", chevron = true) {
         open(Picker(t("App language"), langs, if (s.arabicUi) "ar" else "en") { v -> app.update { it.copy(arabicUi = v == "ar") } })
     }
     val titles = listOf("en" to t("English titles"), "ar" to t("Arabic titles"))
-    OptionRow(t("Titles"), rowMod, value = if (s.preferArabicTitles) t("Arabic titles") else t("English titles"), chevron = true) {
+    OptionRow(t("Titles"), rowMod, icon = Icons.Default.Title, value = if (s.preferArabicTitles) t("Arabic titles") else t("English titles"), chevron = true) {
         open(Picker(t("Titles"), titles, if (s.preferArabicTitles) "ar" else "en") { v -> app.update { it.copy(preferArabicTitles = v == "ar") } })
     }
-    OptionRow(t("Home rows language"), rowMod, value = (langs.firstOrNull { it.first == s.contentLang } ?: langs[0]).second, chevron = true) {
+    OptionRow(t("Home rows language"), rowMod, icon = Icons.Default.Translate, value = (langs.firstOrNull { it.first == s.contentLang } ?: langs[0]).second, chevron = true) {
         open(Picker(t("Home rows language"), langs, s.contentLang) { v -> app.update { it.copy(contentLang = v) } })
     }
     val filters = listOf("0" to t("Default"), "1" to t("All"), "2" to t("Family"), "3" to t("Kids"))
-    OptionRow(t("Content filter"), rowMod, value = filters.firstOrNull { it.first == s.parentalLevel }?.second ?: t("Default"), chevron = true) {
+    OptionRow(t("Content filter"), rowMod, icon = Icons.Default.Shield, value = filters.firstOrNull { it.first == s.parentalLevel }?.second ?: t("Default"), chevron = true) {
         open(Picker(t("Content filter"), filters, s.parentalLevel) { v -> app.update { it.copy(parentalLevel = v) } })
     }
 }
@@ -411,15 +425,14 @@ private fun LanguagePane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
 @Composable
 private fun AboutPane(first: SafeRequester, rowMod: Modifier) {
     val scope = rememberCoroutineScope()
-    OptionRow(t("Version"), value = com.cinematv.app.BuildConfig.VERSION_NAME)
+    OptionRow(t("Version"), icon = Icons.Default.Info, value = com.cinematv.app.BuildConfig.VERSION_NAME)
     OptionRow(
-        if (UpdateUi.checking) t("Checking…") else t("Check for updates"), rowMod.safeRequester(first),
+        if (UpdateUi.checking) t("Checking…") else t("Check for updates"), rowMod.safeRequester(first), icon = Icons.Default.SystemUpdate,
         sub = UpdateUi.lastResult, chevron = true,
     ) { if (!UpdateUi.checking) scope.launch { UpdateUi.check(manual = true) } }
     // Credits for the picture and episode data (required by both services)
-    Spacer(Modifier.height(18.dp))
-    Text(t("Credits"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp)) {
+    ListHeading(t("Credits"))
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
         // TMDB's wordmark in its own colours (kept smaller than the app's logo, as TMDB asks)
         Text(
             "TMDB", color = Color(0xFF0D253F), fontWeight = FontWeight.Black, fontSize = 14.sp,
@@ -428,15 +441,11 @@ private fun AboutPane(first: SafeRequester, rowMod: Modifier) {
                 .padding(horizontal = 10.dp, vertical = 3.dp),
         )
         Spacer(Modifier.width(12.dp))
-        Text(
-            "This product uses the TMDB API but is not endorsed or certified by TMDB.",
-            style = MaterialTheme.typography.bodyMedium, color = C.TextDim,
-        )
+        Text("This product uses the TMDB API but is not endorsed or certified by TMDB.", style = Txt.listNote, color = C.TextDim)
     }
-    Spacer(Modifier.height(8.dp))
     Text(
         t("Episode names and show pictures: TVmaze (tvmaze.com), CC BY-SA."),
-        style = MaterialTheme.typography.bodyMedium, color = C.TextDim, modifier = Modifier.padding(start = 4.dp),
+        style = Txt.listNote, color = C.TextDim, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
     )
 }
 
@@ -465,10 +474,6 @@ private fun HomeRowsPane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
         else -> key
     }
 
-    Text(
-        t("OK: show / hide") + com.cinematv.app.ui.Labels.SEP + t("▲ ▼: move"),
-        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
-    )
     ordered.forEachIndexed { i, key ->
         val hidden = key in s.homeHidden
         val isNew = seenAtOpen.isNotEmpty() && key !in seenAtOpen
@@ -480,12 +485,15 @@ private fun HomeRowsPane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
             onDown = { if (i < ordered.lastIndex) save(ordered.toMutableList().also { l -> l[i] = l[i + 1]; l[i + 1] = key }) },
         )
     }
-    Spacer(Modifier.height(10.dp))
-    OptionRow(t("Reset"), rowMod, sub = t("Show every row in Cinemana's order")) {
+    OptionRow(t("Reset"), rowMod, icon = Icons.Default.RestartAlt, sub = t("Show every row in Cinemana's order")) {
         app.update { it.copy(homeOrder = emptyList(), homeHidden = emptySet()) }
     }
 }
 
+/**
+ * One of Home's rows, as a line of the list: its name (struck through while hidden), NEW for a row
+ * Cinemana added lately, and its switch at the far end; ▲ ▼ beside it, lit while the line is highlighted.
+ */
 @Composable
 private fun HomeRowItem(
     label: String, hidden: Boolean, isNew: Boolean, modifier: Modifier,
@@ -494,35 +502,48 @@ private fun HomeRowItem(
     var rowFocus by remember { mutableStateOf(false) }
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    val bg by animateColorAsState(if (focused) Color.White else C.Surface, tween(Motion.HIGHLIGHT_MS), label = "hrBg")
+    val bg by animateColorAsState(if (focused) Color.White else Color.Transparent, tween(Motion.HIGHLIGHT_MS), label = "hrBg")
     val fg = when { focused -> Color.Black; hidden -> C.TextFaint; else -> C.Text }
     Row(
         Modifier.fillMaxWidth().onFocusChanged { rowFocus = it.hasFocus },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            modifier.weight(1f).clip(Ui.ShapeM).background(bg)
+            modifier.weight(1f)
+                // the thin line under it, as every list's line (the highlight's pill covers it)
+                .drawBehind {
+                    if (!focused) {
+                        val inset = 16.dp.toPx()
+                        drawRect(Ui.Divider, topLeft = androidx.compose.ui.geometry.Offset(inset, size.height - 1.dp.toPx()),
+                            size = androidx.compose.ui.geometry.Size(size.width - 2 * inset, 1.dp.toPx()))
+                    }
+                }
+                .clip(Ui.ShapeM).background(bg)
                 .pageSpot().clickable(interactionSource = source, indication = null, onClick = onToggle)
-                .padding(horizontal = 18.dp, vertical = 13.dp),      // as tall as the other option rows
+                .padding(horizontal = 16.dp, vertical = 12.dp),      // as tall as the other lines
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ToggleSwitch(!hidden, focused)
-            Spacer(Modifier.width(16.dp))
+            Icon(Icons.Default.DragIndicator, null, tint = if (focused) Color.Black else C.TextDim, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(14.dp))
             Text(
-                label, color = fg, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                label, color = fg, style = Txt.listLine, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 textDecoration = if (hidden) TextDecoration.LineThrough else null, modifier = Modifier.weight(1f, fill = false),
             )
             if (isNew) {
                 Spacer(Modifier.width(10.dp))
-                // a badge like the cards' (UP NEXT, NEW EPISODE), in red
+                // a badge like the cards' (dark on the highlighted line, so it still shows)
                 Text(
-                    t("NEW"), style = Txt.badge, color = Color.White, maxLines = 1,
-                    modifier = Modifier.background(C.Accent, Ui.ShapeS).padding(horizontal = 7.dp, vertical = 2.dp),
+                    t("NEW"), style = Txt.badge, color = if (focused) Color.White else Color.Black, maxLines = 1,
+                    modifier = Modifier.background(if (focused) Color.Black else Color.White.copy(alpha = 0.93f), Ui.ShapeS)
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
                 )
             }
+            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(12.dp))
+            ToggleSwitch(!hidden, focused)
         }
         Spacer(Modifier.width(10.dp))
-        // ▲▼ sit next to the row and only light up while that row is highlighted
+        // ▲▼ sit next to the line and only light up while that line is highlighted
         Row(Modifier.graphicsLayer { alpha = if (rowFocus) 1f else 0.28f }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             SmallArrow(Icons.Default.KeyboardArrowUp, t("Move up"), onUp)
             SmallArrow(Icons.Default.KeyboardArrowDown, t("Move down"), onDown)
@@ -535,7 +556,7 @@ private fun SmallArrow(icon: ImageVector, description: String, onClick: () -> Un
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     // like the other round buttons: it lights up and grows the same way
-    val bg by animateColorAsState(if (focused) Color.White else C.SurfaceHi, tween(Motion.HIGHLIGHT_MS), label = "arrowBg")
+    val bg by animateColorAsState(if (focused) Color.White else Color.White.copy(alpha = 0.12f), tween(Motion.HIGHLIGHT_MS), label = "arrowBg")
     val scale by androidx.compose.animation.core.animateFloatAsState(if (focused) Motion.GROW_ROUND else 1f, Motion.Grow, label = "arrow")
     Box(
         Modifier.size(34.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(Ui.Pill).background(bg)

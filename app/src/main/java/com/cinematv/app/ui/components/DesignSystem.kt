@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.focusGroup
@@ -59,7 +60,13 @@ import kotlinx.coroutines.launch
 /*
  * The shared building blocks. Every list of options, side panel, switch, pop-up and empty screen in
  * the app (Settings, the player, filters, quick options) is drawn with these, so they all look and
- * behave the same: white highlight, dark text when highlighted, the same corners and spacing.
+ * behave the same:
+ *  - a list is plain lines of words with a thin line between them, a small icon at the start of each,
+ *    and its value, switch, ✓ or › at the far end (no filled blocks);
+ *  - the highlighted line (and every other highlighted thing) is a white rounded pill with dark words;
+ *  - ‹ value › choices line up one under the other, the value in the same width on every line;
+ *  - the accent colour only says "on" (switches) and "how far" (bars), never "highlighted";
+ *  - every side panel has the same width, about a third of the screen.
  */
 
 /**
@@ -84,8 +91,30 @@ object PanelFocus {
 }
 
 /**
- * One slim option row: name (and an optional line under it) on the left, the value, a switch, a ✓
- * or a › on the right. With [onAdjust], ◀ / ▶ on the highlighted row change the value (‹ value ›).
+ * The ‹ value › lines of one list (a Settings page, a panel) share one width for their values, the
+ * widest any of them can show, so their arrows line up one under the other. Provided by the list
+ * ([PickerColumn]); a line outside one uses its own values' width.
+ */
+class PickerWidth {
+    var px by mutableIntStateOf(0)
+        private set
+    fun report(w: Int) { if (w > px) px = w }
+}
+
+val LocalPickerWidth = staticCompositionLocalOf<PickerWidth?> { null }
+
+/** Lines inside share one width for their ‹ value › (see [PickerWidth]). */
+@Composable
+fun PickerColumn(content: @Composable () -> Unit) {
+    val w = remember { PickerWidth() }
+    CompositionLocalProvider(LocalPickerWidth provides w, content = content)
+}
+
+/**
+ * One line of a list: a small icon, the name (and a grey line under it when it needs explaining), and
+ * at the far end the value, a switch, a ✓ or a ›. With [onAdjust], ◀ / ▶ on the highlighted line change
+ * the value (‹ value ›); [values]: every value it can show, so the arrows stay put whatever is chosen.
+ * Lines are plain, with a thin line between them ([divider]); the highlighted one is a white pill.
  */
 @Composable
 fun OptionRow(
@@ -97,20 +126,30 @@ fun OptionRow(
     checked: Boolean = false,
     chevron: Boolean = false,
     icon: ImageVector? = null,
-    background: Color = C.Surface,
+    divider: Boolean = true,
     opensPanel: Boolean = true,              // false: choosing it closes its panel (it never becomes the panel's opener)
+    values: List<String> = emptyList(),
     onAdjust: ((Int) -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val self = remember { FocusRequester() }
-    val bg by animateColorAsState(if (focused) Color.White else background, tween(Motion.HIGHLIGHT_MS), label = "rowBg")
+    val bg by animateColorAsState(if (focused) Color.White else Color.Transparent, tween(Motion.HIGHLIGHT_MS), label = "rowBg")
     val fg = if (focused) Color.Black else C.Text
     val dim = if (focused) Color.Black.copy(alpha = 0.65f) else C.TextDim
     val interactive = onClick != null || onAdjust != null
     Row(
-        modifier.fillMaxWidth().clip(Ui.ShapeM).background(bg)
+        modifier.fillMaxWidth()
+            // the thin line under it (the highlight's pill covers it)
+            .then(if (!divider) Modifier else Modifier.drawBehind {
+                if (!focused) {
+                    val inset = 16.dp.toPx()
+                    drawRect(Ui.Divider, topLeft = androidx.compose.ui.geometry.Offset(inset, size.height - 1.dp.toPx()),
+                        size = androidx.compose.ui.geometry.Size(size.width - 2 * inset, 1.dp.toPx()))
+                }
+            })
+            .clip(Ui.ShapeM).background(bg)
             .then(
                 if (!interactive) Modifier
                 else Modifier
@@ -130,38 +169,51 @@ fun OptionRow(
                         if (onClick != null) onClick() else onAdjust?.invoke(1)
                     }
             )
-            .padding(horizontal = 18.dp, vertical = 13.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, null, tint = fg, modifier = Modifier.size(22.dp))
+            Icon(icon, null, tint = if (focused) Color.Black else C.TextDim, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(14.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(label, color = fg, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            sub?.let { Text(it, color = dim, style = MaterialTheme.typography.bodyMedium, maxLines = 2) }
+            Text(label, color = fg, style = Txt.listLine, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            sub?.let { Text(it, color = dim, style = Txt.listNote, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
         if (onAdjust != null) {
-            // ◀ value ▶ always reads left-to-right, matching the ◀ ▶ keys (also in Arabic)
+            // ‹ value › always reads left-to-right, matching the ◀ ▶ keys (also in Arabic); the value has the
+            // list's one width, so the arrows of every line sit one under the other
+            val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+            val style = Txt.listValue
+            val key = values.joinToString("\u0000") + "\u0000" + value.orEmpty()
+            val own = remember(key) { (values + listOfNotNull(value)).maxOfOrNull { measurer.measure(it, style, maxLines = 1).size.width } ?: 0 }
+            val shared = LocalPickerWidth.current
+            SideEffect { shared?.report(own) }
+            val widthPx = maxOf(own, shared?.px ?: 0)
+            val width = with(androidx.compose.ui.platform.LocalDensity.current) { widthPx.toDp() + 4.dp }
             CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.ChevronLeft, null, tint = if (focused) Color.Black else C.TextFaint, modifier = Modifier.size(22.dp))
-                    Text(value.orEmpty(), color = fg, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.widthIn(min = 70.dp))
-                    Icon(Icons.Default.ChevronRight, null, tint = if (focused) Color.Black else C.TextFaint, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Default.ChevronLeft, null, tint = if (focused) Color.Black else C.TextFaint, modifier = Modifier.size(20.dp))
+                    Text(value.orEmpty(), color = fg, style = style, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(width))
+                    Icon(Icons.Default.ChevronRight, null, tint = if (focused) Color.Black else C.TextFaint, modifier = Modifier.size(20.dp))
                 }
             }
         } else if (value != null) {
-            Text(value, color = dim, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp))
+            Spacer(Modifier.width(12.dp))
+            Text(value, color = dim, style = Txt.listValue, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
         }
         if (switch != null) { Spacer(Modifier.width(12.dp)); ToggleSwitch(switch, focused) }
-        if (checked) Icon(Icons.Default.Check, null, tint = if (focused) Color.Black else C.Accent, modifier = Modifier.padding(start = 10.dp).size(22.dp))
+        if (checked) Icon(Icons.Default.Check, null, tint = if (focused) Color.Black else Color.White, modifier = Modifier.padding(start = 10.dp).size(22.dp))
         if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = dim, modifier = Modifier.padding(start = 6.dp).size(22.dp))
     }
 }
 
+/** On / off. On: the accent colour (the one place it means "on"). */
 @Composable
 fun ToggleSwitch(on: Boolean, focused: Boolean = false) {
-    val track by animateColorAsState(if (on) C.Accent else if (focused) Color(0xFFBDBDC4) else C.SurfaceHi, tween(160), label = "track")
+    val track by animateColorAsState(
+        if (on) C.Accent else if (focused) Color.Black.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.2f), tween(160), label = "track",
+    )
     val offset by animateDpAsState(if (on) 20.dp else 0.dp, tween(160), label = "knob")
     Box(Modifier.width(46.dp).height(26.dp).clip(Ui.Pill).background(track).padding(3.dp)) {
         Box(Modifier.offset(x = offset).size(20.dp).clip(Ui.Pill).background(Color.White))
@@ -177,14 +229,15 @@ class Picker(
 )
 
 /**
- * Side panel shell: slides in from the right edge (left in Arabic), dark, title on top.
+ * Side panel shell: slides in from the right edge (left in Arabic), dark, its title on top (and a grey
+ * line under it when it helps). Every panel has the same width ([Ui.Panel]). Its ‹ value › lines line
+ * up (see [PickerColumn]).
  * [onDismiss]: ◀ (▶ in Arabic), away from the panel, closes it like Back.
  */
 @Composable
 fun SidePanel(
     title: String,
     modifier: Modifier = Modifier,
-    width: Dp = 420.dp,
     subtitle: String? = null,
     onDismiss: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -201,12 +254,14 @@ fun SidePanel(
                     true
                 } else false
             }
-            .width(width).fillMaxHeight().background(Ui.PanelBg).padding(horizontal = 24.dp, vertical = 36.dp)
+            .width(Ui.Panel).fillMaxHeight().background(Ui.PanelBg).padding(horizontal = 16.dp, vertical = 36.dp)
     ) {
-        Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 6.dp, top = 2.dp)) }
-        Spacer(Modifier.height(18.dp))
-        content()
+        Text(title, style = Txt.panelTitle, modifier = Modifier.padding(horizontal = 16.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        subtitle?.let {
+            Text(it, style = Txt.listNote, color = C.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp))
+        }
+        Spacer(Modifier.height(16.dp))
+        PickerColumn { Column(content = content) }
     }
 }
 
@@ -266,6 +321,7 @@ fun ChoiceList(
     selected: String?,
     onPick: (String) -> Unit,
     extra: List<Pair<String, () -> Unit>> = emptyList(),
+    extraIcon: ImageVector? = null,
 ) {
     val first = remember { FocusRequester() }
     val total = options.size + extra.size
@@ -282,21 +338,17 @@ fun ChoiceList(
             state = state,
             modifier = Modifier.fadeEdges(),
             contentPadding = PaddingValues(vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             items(options.size, key = { "o" + options[it].first }) { i ->
                 val (value, label) = options[i]
                 OptionRow(
                     label, (if (i == start) Modifier.focusRequester(first) else Modifier).then(trap(i)),
-                    checked = value == selected, background = Color.Transparent, opensPanel = false,
+                    checked = value == selected, opensPanel = false, divider = i < options.lastIndex || extra.isNotEmpty(),
                 ) { onPick(value) }
             }
             items(extra.size, key = { "x$it" }) { j ->
                 val (label, action) = extra[j]
-                Column {
-                    if (j == 0 && options.isNotEmpty()) Spacer(Modifier.height(8.dp))
-                    OptionRow(label, trap(options.size + j), chevron = true, background = C.SurfaceHi, onClick = action)
-                }
+                OptionRow(label, trap(options.size + j), icon = extraIcon, chevron = true, divider = j < extra.lastIndex, onClick = action)
             }
         }
     }
@@ -373,7 +425,7 @@ class DialogAction(val text: String, val icon: ImageVector? = null, val onClick:
 
 /**
  * The one pop-up style (Resume / Still watching / Exit / Update): dimmed background, a card that
- * rises in, title, optional line, and full-width buttons stacked vertically.
+ * rises in, title, optional grey line, and its choices as a list (as in the panels).
  *
  * It holds the highlight until it closes: it takes it as soon as its buttons are there, takes it
  * back if it ever loses it, the arrows can't move it out, and the page behind can't take it away
@@ -426,28 +478,27 @@ fun AppDialog(
                         exit = { if (OpenDialogs.isTop(holder) && !holder.closing) FocusRequester.Cancel else FocusRequester.Default }
                     }
                     .focusGroup()
-                    .background(C.Surface, Ui.ShapeL).padding(horizontal = 28.dp, vertical = 28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .background(Ui.PanelBg, Ui.ShapeL).padding(horizontal = 16.dp, vertical = 26.dp),
             ) {
-                Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                Text(title, style = Txt.panelTitle, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp))
                 subtitle?.let {
                     Spacer(Modifier.height(4.dp))
-                    Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                    Text(it, style = Txt.listNote, color = C.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp))
                 }
                 body?.let { content ->
                     Spacer(Modifier.height(12.dp))
                     Column(
-                        Modifier.weight(1f, fill = false)
+                        Modifier.weight(1f, fill = false).padding(horizontal = 16.dp)
                             .drawWithContent {
                                 drawContent()
                                 // a soft edge where more is hidden (never over a body that fits)
                                 val h = 22.dp.toPx()
                                 if (bodyScroll.canScrollBackward) drawRect(
-                                    androidx.compose.ui.graphics.Brush.verticalGradient(listOf(C.Surface, Color.Transparent), startY = 0f, endY = h),
+                                    androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Ui.PanelBg, Color.Transparent), startY = 0f, endY = h),
                                     size = androidx.compose.ui.geometry.Size(size.width, h),
                                 )
                                 if (bodyScroll.canScrollForward) drawRect(
-                                    androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, C.Surface), startY = size.height - h, endY = size.height),
+                                    androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Ui.PanelBg), startY = size.height - h, endY = size.height),
                                     topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - h),
                                     size = androidx.compose.ui.geometry.Size(size.width, h),
                                 )
@@ -456,8 +507,8 @@ fun AppDialog(
                         content = content,
                     )
                 }
-                Spacer(Modifier.height(22.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.height(18.dp))
+                Column {
                     actions.forEachIndexed { i, a ->
                         OptionRow(
                             a.text,
@@ -466,7 +517,7 @@ fun AppDialog(
                                 if (i == 0) up = FocusRequester.Cancel
                                 if (i == actions.lastIndex) down = FocusRequester.Cancel
                             },
-                            icon = a.icon, background = if (i == 0) C.SurfaceHi else Color.White.copy(alpha = 0.06f),
+                            icon = a.icon, divider = i < actions.lastIndex,
                             onClick = { holder.closing = true; a.onClick() },
                         )
                     }
@@ -476,18 +527,26 @@ fun AppDialog(
     }
 }
 
-/** Empty or error screen: icon, short message, one optional button. */
+/**
+ * Empty or error screen, the same everywhere: a plain icon, a short message (and a grey line under it
+ * when it helps: [note]), and one optional button.
+ */
 @Composable
-fun EmptyState(icon: ImageVector, message: String, actionLabel: String? = null, modifier: Modifier = Modifier, onAction: (() -> Unit)? = null) {
+fun EmptyState(
+    icon: ImageVector, message: String, actionLabel: String? = null, modifier: Modifier = Modifier,
+    note: String? = null, onAction: (() -> Unit)? = null,
+) {
     Column(
-        modifier.fillMaxWidth().padding(vertical = 56.dp),
+        modifier.fillMaxWidth().padding(vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(72.dp).clip(Ui.Pill).background(C.SurfaceHi), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = C.TextDim, modifier = Modifier.size(34.dp))
+        Icon(icon, null, tint = C.TextDim, modifier = Modifier.size(40.dp))
+        Spacer(Modifier.height(14.dp))
+        Text(message, style = Txt.listLine, color = C.Text, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 520.dp))
+        note?.let {
+            Spacer(Modifier.height(4.dp))
+            Text(it, style = Txt.listNote, color = C.TextDim, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 520.dp))
         }
-        Spacer(Modifier.height(16.dp))
-        Text(message, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 520.dp))
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(18.dp))
             TvButton(actionLabel, primary = true, onClick = onAction)
@@ -511,7 +570,7 @@ fun FilterButton(label: String, value: String, modifier: Modifier = Modifier, on
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val self = remember { FocusRequester() }
-    val bg by animateColorAsState(if (focused) Color.White else C.SurfaceHi, tween(Motion.HIGHLIGHT_MS), label = "filterBg")
+    val bg by animateColorAsState(if (focused) Color.White else Color.White.copy(alpha = 0.12f), tween(Motion.HIGHLIGHT_MS), label = "filterBg")
     Row(
         modifier.focusRequester(self).clip(Ui.Pill).background(bg)
             .pageSpot().clickable(interactionSource = source, indication = null) { PanelFocus.set(self) { focused }; onClick() }

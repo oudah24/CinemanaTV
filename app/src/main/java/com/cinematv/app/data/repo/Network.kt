@@ -77,7 +77,14 @@ class Network(private val stores: Stores, private val refresher: suspend (failed
         throw IllegalStateException("unreachable")
     }
 
+    /**
+     * Connections are kept open 10 minutes after their last use (instead of 5): moving around the app
+     * and pressing Play find Cinemana's servers already connected (no new secure handshake).
+     */
+    private fun keptOpen() = okhttp3.ConnectionPool(8, 10, TimeUnit.MINUTES)
+
     val okHttp: OkHttpClient = OkHttpClient.Builder()
+        .connectionPool(keptOpen())
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .addInterceptor(retry)
@@ -90,6 +97,7 @@ class Network(private val stores: Stores, private val refresher: suspend (failed
      * time per server (instead of 5), so a row you scroll into fills in sooner.
      */
     val mediaHttp: OkHttpClient = OkHttpClient.Builder()
+        .connectionPool(keptOpen())
         .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 8 })
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)

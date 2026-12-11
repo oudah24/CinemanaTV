@@ -14,3 +14,8 @@
 # Stored JSON (settings, per-show prefs, watch log, new-episode tracking)
 -keep class com.cinematv.app.data.repo.** { *; }
 -keep class com.cinematv.app.data.model.** { *; }
+# The text reader (ML Kit, bundled): its own rules come with it; a class it only mentions never stops the build
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.**
+-dontwarn com.google.android.datatransport.**
+-dontwarn com.google.firebase.**

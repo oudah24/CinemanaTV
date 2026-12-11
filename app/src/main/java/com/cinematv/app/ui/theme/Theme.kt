@@ -54,6 +54,10 @@ object Ui {
     val Pill = RoundedCornerShape(50)
     val Ring = 2.5.dp          // the white ring around a highlighted card …
     val RingGap = 3.dp         // … and the gap between it and the picture
+    /** Every side panel (pages, pickers, quick options, the player): about a third of the screen. */
+    val Panel = 360.dp
+    /** The thin line between the lines of a list (Settings, panels, pop-ups). */
+    val Divider = Color(0x1FFFFFFF)
     val PanelBg = Color(0xF7121218)
     val Scrim = Color(0xB3000000)       // behind pop-ups
     val PanelDim = Color(0x8C000000)    // behind side panels (the page stays visible)
@@ -94,6 +98,11 @@ object Txt {
     /** The one line under a Continue watching card or an episode (its number and name). */
     val cardLine = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(0xFFD8D8E0), lineHeight = 18.sp)
     val badge = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, lineHeight = 15.sp)
+    /** The time at a card's bottom ("15m left", "44m"), beside its bar. */
+    val cardTime = TextStyle(
+        fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White, lineHeight = 16.sp,
+        shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.8f), blurRadius = 6f),
+    )
     /** A title's name written on its wide card (when it has no picture with the title on it, nor a logo). */
     val bannerName = TextStyle(
         fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, lineHeight = 19.sp,
@@ -108,6 +117,16 @@ object Txt {
     val pageTitle = TextStyle(fontSize = 36.sp, fontWeight = FontWeight.Black, color = C.Text, lineHeight = 40.sp)
     /** Row titles on every page. */
     val rowTitle = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = C.Text, lineHeight = 22.sp)
+    /** A line of a list (Settings, panels, pop-ups), a Settings category, a tab. */
+    val listLine = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, color = C.Text, lineHeight = 22.sp)
+    /** The grey line under a list's line (and under a page's or a panel's title). */
+    val listNote = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Normal, color = C.TextDim, lineHeight = 19.sp)
+    /** A line's value at its far end ("Normal", "Off"). */
+    val listValue = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Normal, color = C.TextDim, lineHeight = 21.sp)
+    /** A side panel's or a pop-up's title. */
+    val panelTitle = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Bold, color = C.Text, lineHeight = 30.sp)
+    /** A page's title (Settings, Movies, History…). */
+    val pageHeading = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Bold, color = C.Text, lineHeight = 34.sp)
 }
 
 private val typography = Typography(

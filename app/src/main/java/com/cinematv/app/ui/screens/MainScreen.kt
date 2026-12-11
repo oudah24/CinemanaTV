@@ -50,9 +50,10 @@ import com.cinematv.app.ui.t
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// Closed, the menu is a slim strip of Home, Movies and Series (and the page you're on); open, all of them.
+// Closed, the menu is a slim strip of Search, Home, Movies and Series (and the page you're on); open, all of
+// them. Search keeps its own place at the top, open or closed.
 private val railItems = listOf(
-    RailItem("search", "Search", Icons.Default.Search),
+    RailItem("search", "Search", Icons.Default.Search, strip = true),
     RailItem("home", "Home", Icons.Default.Home, strip = true),
     RailItem("movies", "Movies", Icons.Default.Movie, strip = true),
     RailItem("series", "Series", Icons.Default.Tv, strip = true),
@@ -89,7 +90,6 @@ fun MainScreen(
         }
     }
     val appState: AppStateViewModel = viewModel()
-    val session by appState.session.collectAsStateWithLifecycle()
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         // [rail.page] highlights the page's top when a page has nothing of its own to highlight.
@@ -114,23 +114,11 @@ fun MainScreen(
                 }
             }
         }
+        // (your account is in Settings → Account)
         SideRail(
             railItems, section, onSelect = { section = it }, controller = rail,
             onReselect = { key -> if (key == "home") { homeRestart++; true } else false },
-        ) { _ ->
-            // your account at the top of the open menu: its first letter in a circle, and its name
-            val name = session?.displayName?.takeIf { it.isNotBlank() } ?: t("Guest")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(32.dp).background(Brush.linearGradient(listOf(Color(0xFF7AA7E0), Color(0xFF3F6FB3))), Ui.Pill),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(name.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                }
-                Spacer(Modifier.width(16.dp))
-                Text(name, color = C.Text, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1, softWrap = false)
-            }
-        }
+        )
         if (askExit) ExitDialog(onStay = { askExit = false })
     }
 }
@@ -225,7 +213,8 @@ fun HomeSection(
                 if (h.resolved) return@LaunchedEffect
                 delay(180)
                 var show = h.video
-                if (h.showId.isNotBlank() && (show == null || show.id != h.showId || show.categories == null))
+                // a saved card often lacks some of the title's details (its genres, its story): the full ones are asked for
+                if (h.showId.isNotBlank() && (show == null || show.id != h.showId || show.categories == null || show.description(ar).isBlank()))
                     runCatching { repo.info(h.showId) }.getOrNull()?.let { show = it }
                 var year = h.year
                 if (h.episodeId != null && year.isNullOrBlank())
@@ -253,7 +242,7 @@ fun HomeSection(
                 }
             }
             val continueWatching = remember(progress, alerts) {
-                (alerts.map { it.first } + progress.values.filter { it.isInProgress || it.upNext }.sortedByDescending { it.updatedAt })
+                (alerts.map { it.first } + progress.values.filter { it.inContinue || it.upNext }.sortedByDescending { it.updatedAt })
                     .distinctBy { it.seriesId ?: it.videoId }.take(20)
             }
             val badges = remember(alerts) { alerts.associate { it.first.videoId to it.second } }
@@ -291,7 +280,7 @@ fun HomeSection(
                     val cards = remember(history, progress, alerts) { history.map { upNextCard(it, progress, alerts) } }
                     val upNext = remember(cards) { cards.filter { it.second }.mapTo(HashSet()) { it.first.id } }
                     MediaRow(
-                        t("Recently watched"), cards.map { it.first }, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
+                        t("Recently watched"), cards.map { it.first }, ar,
                         onFocus = { v ->
                             val up = v.id in upNext
                             val name = if (up) null else repo.cachedEpisodeName(v.id, ar)
@@ -313,7 +302,7 @@ fun HomeSection(
                     val key = if (i == 0) HOME_BYW1 else HOME_BYW2
                     add(homeRow(key) {
                         MediaRow(
-                            t("Because you watched") + " " + show.title(ar), recs, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
+                            t("Because you watched") + " " + cardName(show, ar), recs, ar,
                             onFocus = { showHeader(titleHeader(it, "b$i:")) }, onClick = { openDetails(it.id) },
                             focusKeyPrefix = "home|byw$i", home = true, handle = handleFor(key),
                         )
@@ -336,7 +325,7 @@ fun HomeSection(
                             },
                         ) { c -> openGroup(com.cinematv.app.data.repo.COLLECTION_PREFIX + c.id, c.name) }
                         else HomeGroupRow(
-                            vm, row, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction }, handleFor(row.title),
+                            vm, row, ar, handleFor(row.title),
                             onFocus = { showHeader(titleHeader(it, "g:")) }, onClick = { openDetails(it.id) },
                         )
                     })
@@ -498,15 +487,29 @@ private fun HomeHeader(info: HeaderInfo?, ar: Boolean, modifier: Modifier) {
                     }
                     Spacer(Modifier.height(8.dp))
                 }
-                h.video?.let { MetaLine(it, year = h.year) }
+                h.video?.let { MetaLine(it, year = h.year, kind = true) }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    h.video?.description(ar).orEmpty(), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp),
+                    storyOf(h.video, h.isShow, ar, ready = h.resolved), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp),
                     minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.52f),
                 )
             }
         }
     }
+}
+
+/**
+ * A title's story: Cinemana's, else (once its full details are known: [ready]) TMDB's, in Arabic with
+ * Arabic titles when TMDB has it. Empty while there's none.
+ */
+@Composable
+fun storyOf(video: Video?, isShow: Boolean, ar: Boolean, ready: Boolean = true): String {
+    val own = video?.description(ar).orEmpty()
+    val backdrops = CinemaApp.instance.repo.backdrops
+    val story by produceState(own.ifBlank { video?.let { backdrops.cachedStory(it, ar) }.orEmpty() }, video?.id, own, ready, ar) {
+        if (value.isBlank() && ready && video != null) value = backdrops.story(video, isShow, ar).orEmpty()
+    }
+    return own.ifBlank { story }
 }
 
 /**
@@ -518,7 +521,6 @@ private fun HomeGroupRow(
     vm: HomeViewModel,
     row: com.cinematv.app.data.repo.Row,
     ar: Boolean,
-    progressOf: (String) -> Float?,
     handle: TvRowHandle,
     onFocus: (Video) -> Unit,
     onClick: (Video) -> Unit,
@@ -528,7 +530,7 @@ private fun HomeGroupRow(
     val items = remember(row.items, extra?.items) { if (extra == null) row.items else row.items + extra.items }
     MediaRow(
         if (row.wide) t("Featured") else if (row.builtin) t(row.title) else row.title,
-        items, ar, progressOf, onFocus = onFocus, onClick = onClick,
+        items, ar, onFocus = onFocus, onClick = onClick,
         focusKeyPrefix = "home|row:${row.title}", home = true, handle = handle,
         complete = !vm.pages(row) || extra?.complete == true,
         onNearEnd = { vm.loadMore(row) },
@@ -550,7 +552,7 @@ private fun upNextCard(
     val v = w.video
     if (!v.isEpisode) return v to false
     val next = (alerts.map { it.first }.filter { it.seriesId == w.showId } +
-        progress.values.filter { it.seriesId == w.showId && (it.isInProgress || it.upNext) }.sortedByDescending { it.updatedAt })
+        progress.values.filter { it.seriesId == w.showId && (it.inContinue || it.upNext) }.sortedByDescending { it.updatedAt })
         .firstOrNull()
         ?.takeIf { e ->
             e.upNext && e.videoId != v.id && (e.season > 0 || e.episode > 0) &&
@@ -682,16 +684,17 @@ private fun Slideshow(titleId: String, list: List<String>, modifier: Modifier) {
 }
 
 /**
- * A title's details on one line: ★ rating, year, Movie / Series, length (a movie), age rating, genres.
+ * A title's details on one line: ★ rating, year, (Movie / Series), length (a movie), age rating, genres.
  * [year]: the year to show instead of the title's own (the episode's or season's, when a card is about one).
- * [more]: one more detail at the end (a show's seasons and episodes).
+ * [more]: one more detail at the end (a show's seasons and episodes). [kind]: says Movie or Series —
+ * only at the top of Home, where the rows mix both (a title's own page makes it plain).
  */
 @Composable
-fun MetaLine(video: Video, year: String? = null, more: String? = null) {
+fun MetaLine(video: Video, year: String? = null, more: String? = null, kind: Boolean = false) {
     val parts = buildList {
         (year?.takeIf { it.isNotBlank() && it != "0" } ?: video.year?.takeIf { it.isNotBlank() && it != "0" })?.let { add(it) }
-        // (a show's seasons and episodes already say it's a series; then two genres, so the line fits)
-        if (more == null) add(if (video.isSeries || video.isEpisode) t("Series") else t("Movie"))
+        // (then two genres when there's one more detail, so the line fits)
+        if (kind) add(if (video.isSeries || video.isEpisode) t("Series") else t("Movie"))
         if (!video.isSeries && !video.isEpisode) video.durationSeconds.takeIf { it > 0 }?.let { add(com.cinematv.app.ui.Labels.length(it)) }
         video.rating?.takeIf { r -> r.any { it.isLetter() } }?.let { add(it) }
         addAll(video.displayGenres.take(if (more == null) 3 else 2))
@@ -710,11 +713,11 @@ fun MetaLine(video: Video, year: String? = null, more: String? = null) {
 }
 
 /**
- * Continue watching: cards the same size as every card, each with its bar and one line under it (the
- * episode's number and name; a movie: the time left). An episode shows its own picture with its show's
- * logo (else its name) in the corner, as the titles' cards do; a movie (or an episode without a picture
- * of its own) its title's wide card. On the picture: what the card is (UP NEXT, NEW EPISODE…) and its
- * length, or the time left.
+ * Continue watching: cards the same size as every card, each with one line under it (the episode's
+ * number and name; a film: its name). An episode shows its own picture, a film (or an episode without
+ * a picture of its own) its title's wide card; either way the title's logo (else its name) sits small
+ * in the top corner, what the card is (UP NEXT, NEW EPISODE…) in the other one, and at the bottom a
+ * short bar with the time left beside it (one not started yet: its length).
  */
 @Composable
 fun ContinueRow(
@@ -728,6 +731,9 @@ fun ContinueRow(
     val mem = rememberFocusMemory("row:home|continue")
     val unique = remember(items) { items.distinctBy { it.videoId } }
     val app = CinemaApp.instance
+    // resting on a card gets what it plays ready (its files, subtitles, the connection): OK starts at once
+    val scope = rememberCoroutineScope()
+    var warming by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     // the titles' pictures and logos get ready (the episodes' cards show their show's logo)
     LaunchedEffect(unique) {
         PosterWarmer.warm(unique.map { app.repo.cachedInfo(it.seriesId ?: it.videoId) ?: videoFromProgress(it) }, cardLogos = true)
@@ -749,28 +755,31 @@ fun ContinueRow(
             }
             val name = look.name
             val L = com.cinematv.app.ui.Labels
-            // An episode: its number and name under the card, and how much is left on it. A film: how much is left.
             val episodic = badges[e.videoId] != null || e.upNext || (e.seriesId != null && e.season > 0)
-            val line = if (episodic) L.episode(e.season, e.episode) + (name?.let { L.SEP + it } ?: "") else L.minutesLeft(e)
             val sid = e.seriesId ?: e.videoId
             val show = remember(sid) { app.repo.cachedInfo(sid) ?: videoFromProgress(e) }
-            val fraction = if (e.upNext) 0f else e.fraction
+            // The one line under the card: the episode's number and name (a film: its name).
+            val line = if (episodic) L.episode(e.season, e.episode) + (name?.let { L.SEP + it } ?: "") else cardName(show, ar)
+            // At the bottom: a started one has its short bar and the time left beside it; one not started
+            // (up next, a new episode, or rewound to its start) just its length.
+            val started = e.isInProgress && !e.upNext && badges[e.videoId] == null
+            val length = (if (episodic) look.seconds else null) ?: e.durationMs.takeIf { it > 0 }?.div(1000)
+            val time = if (started) L.minutesLeft(e) else length?.let { L.length(it) }
             BannerCard(
-                show, ar, progress = fraction,
-                // an episode: its own picture (as before the new look), with its show's logo
-                art = if (e.seriesId != null) ({ EpisodeArt(look.still, show, ar, aboveBar = fraction > 0f, known = lookedUp) }) else null,
+                show, ar, progress = if (started) e.fraction else 0f,
+                // an episode: its own picture, with its show's logo small in the top corner
+                art = if (e.seriesId != null) ({ EpisodeArt(look.still, show, ar, known = lookedUp) }) else null,
                 badge = badge,
-                // started: how much is left; not started yet (up next, a new episode): its length
-                note = when {
-                    episodic && !e.upNext && badges[e.videoId] == null && e.isInProgress -> L.minutesLeft(e)
-                    episodic -> look.seconds?.let { L.length(it) }
-                    else -> null
-                },
+                time = time,
                 line = line,
-                playable = true,
+                titleTop = true,
                 focusKey = "home|continue/$slot",
                 // the top of Home: the episode and how much is left
-                onFocus = { onFocus(e, badge, if (episodic && e.isInProgress && !e.upNext) line + L.SEP + L.minutesLeft(e) else line) },
+                onFocus = {
+                    onFocus(e, badge, if (episodic) (if (started) line + L.SEP + L.minutesLeft(e) else line) else (if (started) L.minutesLeft(e) else null))
+                    warming?.cancel()
+                    warming = scope.launch { delay(600); com.cinematv.app.player.PlayWarmer.warm(e.videoId) }
+                },
                 onMenu = { QuickOptions.forContinue(e) },
                 onClick = { onClick(e) },
             )

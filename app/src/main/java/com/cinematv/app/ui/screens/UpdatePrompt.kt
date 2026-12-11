@@ -126,7 +126,7 @@ fun UpdatePrompt() {
                         Text(t("What's new"), style = MaterialTheme.typography.titleMedium)
                         notes.forEach { n ->
                             Row {
-                                Text("•  ", color = C.Accent, style = MaterialTheme.typography.bodyMedium)
+                                Text("•  ", color = C.TextDim, style = MaterialTheme.typography.bodyMedium)
                                 Text(n, style = MaterialTheme.typography.bodyMedium)
                             }
                         }

@@ -1,9 +1,11 @@
-- Continue watching shows each episode's own picture again, with the show's logo in the corner
-- The logo at the top of Home and of a title's page shows straight away (it's downloaded in the background)
-- No more sliver of the previous card at the left of a row
-- The closed side menu: the page you're on sits right under Home, Movies and Series, in white (no more red)
-- A title's page: the episodes, their names and the season buttons show in full
-- Season buttons slide like the rows: the highlighted one stays at the left (search suggestions too)
-- The season you're in is shown in white instead of red
-- A title's details line fits (the seasons and episodes are no longer cut off)
-- The big picture behind a title's logo no longer has the title written on it when there's another picture
+- A new, consistent look everywhere: Settings, side panels, the player's panels, quick options and pop-ups
+- Settings → Account shows who's signed in (no longer in the side menu)
+- Search keeps its own place at the top of the side menu, and has a new look with "Popular now"
+- Continue watching cards: a small logo, a short bar with the time left, no ▶
+- A title you rewound to the start stays in Continue watching
+- Bars only on Continue watching and a title's episodes; a series' page says how many episodes you watched
+- Season buttons always start at the season you're on
+- Clearer card pictures: titles too small or written twice are fixed (Settings → Pictures, can be turned off)
+- More titles found on TMDB (anime too), with their clean names; Home always shows a story
+- Subtitles move clear of an open panel in the player
+- Videos start faster

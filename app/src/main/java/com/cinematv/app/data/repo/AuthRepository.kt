@@ -114,7 +114,7 @@ class AuthRepository(private val stores: Stores) {
         val access = t.accessToken!!
         val info = runCatching { network.account.userInfo("Bearer $access") }.getOrNull()
         val userId = info?.sub ?: keepUserId ?: jwtSub(access).orEmpty()
-        val name = info?.firstName ?: info?.name ?: info?.username ?: info?.email ?: fallbackName
+        val name = nameOf(info) ?: fallbackName.trim()
         stores.saveSession(
             Session(
                 accessToken = access,
@@ -125,6 +125,24 @@ class AuthRepository(private val stores: Stores) {
                 clientId = clientId,
             )
         )
+    }
+
+    /** The account's name as Shabakaty gives it; else its username (or email). Blank parts are skipped. */
+    private fun nameOf(info: com.cinematv.app.data.model.UserInfo?): String? =
+        listOf(info?.name, info?.firstName, info?.username, info?.email).firstOrNull { !it.isNullOrBlank() }?.trim()
+
+    /**
+     * A session saved without a name (Shabakaty sent an empty one): asked again, so Settings → Account
+     * can say who is signed in. Null when it can't be asked now.
+     */
+    suspend fun ensureName(): String? {
+        val s = stores.cachedSession ?: return null
+        if (s.displayName.isNotBlank()) return s.displayName
+        ensureFresh()
+        val token = stores.cachedSession?.accessToken ?: return null
+        val name = nameOf(runCatching { network.account.userInfo("Bearer $token") }.getOrNull()) ?: return null
+        stores.cachedSession?.let { now -> stores.saveSession(now.copy(displayName = name)) }
+        return name
     }
 
     /** Reads the "sub" claim from a JWT without verifying it (only used as a fallback). */

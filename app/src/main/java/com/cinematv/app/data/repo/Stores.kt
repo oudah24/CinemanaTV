@@ -67,6 +67,7 @@ data class AppSettings(
     val backdropTurns: Boolean = true,          // several background pictures taking turns (else one)
     val backdropSeconds: Int = 9,               // how long each background picture stays
     val hdPosters: Boolean = true,              // sharp card pictures (TMDB): wide pictures with the title, logos
+    val readTitles: Boolean = true,             // the text reader checks the titles written on the card pictures
 )
 
 /** Per-series choices remembered by the player. */
@@ -125,10 +126,17 @@ data class ProgressEntry(
     val episode: Int = 0,
     val upNext: Boolean = false,      // placeholder for "next episode" shown in Continue watching
     val session: Long = 0,            // which playback session wrote it (a finished episode stays finished in that session)
+    /**
+     * It was under way and then went back near its start (rewound to 00:00, or started over): it stays
+     * in Continue watching, without a bar. (A title opened by mistake and left at once never was.)
+     */
+    val kept: Boolean = false,
 ) {
     val isFinished: Boolean get() = !upNext && durationMs > 0 && fraction >= 0.93f
     val fraction: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val isInProgress: Boolean get() = durationMs > 0 && positionMs > 30_000 && fraction < 0.93f
+    /** On Continue watching: under way, or under way before and back near its start ([kept]). */
+    val inContinue: Boolean get() = isInProgress || (kept && !upNext && durationMs > 0 && !isFinished)
 }
 
 class Stores(private val context: Context) {
@@ -173,6 +181,7 @@ class Stores(private val context: Context) {
         val backdropTurns = booleanPreferencesKey("backdrop_turns")
         val backdropSeconds = intPreferencesKey("backdrop_seconds")
         val hdPosters = booleanPreferencesKey("hd_posters")
+        val readTitles = booleanPreferencesKey("read_titles")
         val showPrefs = stringPreferencesKey("show_prefs")
         val seriesWatch = stringPreferencesKey("series_watch")
         val historyLog = stringPreferencesKey("history_log")
@@ -241,6 +250,7 @@ class Stores(private val context: Context) {
             backdropTurns = p[K.backdropTurns] ?: true,
             backdropSeconds = p[K.backdropSeconds] ?: 9,
             hdPosters = p[K.hdPosters] ?: true,
+            readTitles = p[K.readTitles] ?: true,
         )
     }.shared()
 
@@ -260,7 +270,7 @@ class Stores(private val context: Context) {
             p[K.recentSearches] = gson.toJson(n.recentSearches)
             p[K.keyboardLang] = n.keyboardLang
             p[K.hdBackdrops] = n.hdBackdrops; p[K.backdropTurns] = n.backdropTurns
-            p[K.backdropSeconds] = n.backdropSeconds; p[K.hdPosters] = n.hdPosters
+            p[K.backdropSeconds] = n.backdropSeconds; p[K.hdPosters] = n.hdPosters; p[K.readTitles] = n.readTitles
         }
     }
 
@@ -292,16 +302,21 @@ class Stores(private val context: Context) {
     suspend fun saveProgress(vararg entries: ProgressEntry) {
         context.prefs.edit { p ->
             val map = parseProgress(p[K.progress])?.toMutableMap() ?: mutableMapOf()
-            for (entry in entries) {
+            for (e in entries) {
+                var entry = e
                 val old = map[entry.videoId]
                 if (old != null) {
                     if (old.updatedAt > entry.updatedAt) continue
                     if (old.isFinished && !entry.isFinished && !entry.upNext && old.session != 0L && old.session == entry.session) continue
                     // an "up next" placeholder never replaces a real position
-                    if (entry.upNext && old.isInProgress) continue
+                    if (entry.upNext && old.inContinue) continue
                     // … and a few seconds of an "up next" episode (opened and closed again) never replace
                     // the placeholder, so the show stays in Continue watching
                     if (old.upNext && !entry.upNext && !entry.isInProgress && !entry.isFinished) continue
+                    // under way before and now back near its start (rewound, started over): it stays in
+                    // Continue watching, from where it was left
+                    if (old.inContinue && !entry.upNext && !entry.isInProgress && !entry.isFinished && entry.durationMs > 0)
+                        entry = entry.copy(kept = true)
                 }
                 map[entry.videoId] = entry
             }
@@ -322,8 +337,8 @@ class Stores(private val context: Context) {
             val old = map[entry.videoId]
             if (watched) {
                 map[entry.videoId] = entry.copy(positionMs = entry.durationMs, upNext = false)
-                val wasCurrent = old != null && (old.upNext || old.isInProgress)
-                if (wasCurrent && next != null && map[next.videoId]?.let { it.isInProgress || it.isFinished } != true) map[next.videoId] = next
+                val wasCurrent = old != null && (old.upNext || old.inContinue)
+                if (wasCurrent && next != null && map[next.videoId]?.let { it.inContinue || it.isFinished } != true) map[next.videoId] = next
             } else {
                 val sid = entry.seriesId
                 val later = if (sid == null) emptyList() else map.values.filter {
@@ -349,9 +364,9 @@ class Stores(private val context: Context) {
             val ids = entries.map { it.videoId }.toSet()
             val sid = entries.first().seriesId
             if (watched) {
-                val wasCurrent = entries.any { e -> map[e.videoId]?.let { it.upNext || it.isInProgress } == true }
+                val wasCurrent = entries.any { e -> map[e.videoId]?.let { it.upNext || it.inContinue } == true }
                 entries.forEach { e -> map[e.videoId] = e.copy(positionMs = e.durationMs, upNext = false) }
-                if (wasCurrent && next != null && next.videoId !in ids && map[next.videoId]?.let { it.isInProgress || it.isFinished } != true) {
+                if (wasCurrent && next != null && next.videoId !in ids && map[next.videoId]?.let { it.inContinue || it.isFinished } != true) {
                     map[next.videoId] = next
                 }
             } else {

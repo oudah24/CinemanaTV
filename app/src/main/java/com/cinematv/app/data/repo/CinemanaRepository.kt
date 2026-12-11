@@ -442,9 +442,19 @@ class CinemanaRepository(
         w.await()
     }
 
-    /** Streams for a video, best quality first. */
+    /** Streams for a video, best quality first (kept a short while: Play then starts without asking again). */
     suspend fun streams(id: String): List<TranscodedFile> =
         api.transcodedFiles(id).filter { !it.videoUrl.isNullOrBlank() }.sortedByDescending { it.height }
+            .also { if (it.isNotEmpty()) streamsCache[id] = System.currentTimeMillis() to it }
+
+    private val streamsCache = BoundedCache<String, Pair<Long, List<TranscodedFile>>>(20)
+
+    /**
+     * A title's files when they were asked for within [maxAgeMs] (its page got them ready while you looked
+     * at it); null otherwise. Kept only briefly: their addresses don't last forever.
+     */
+    fun freshStreams(id: String, maxAgeMs: Long = 150_000L): List<TranscodedFile>? =
+        streamsCache[id]?.takeIf { System.currentTimeMillis() - it.first < maxAgeMs }?.second
 
     // ---------------- user lists (server side) ----------------
     private fun userId(): String? = stores.cachedSession?.userId?.takeIf { it.isNotBlank() }

@@ -483,11 +483,13 @@ object PictureSettings {
     var backdropSeconds by mutableIntStateOf(9)
     /** Sharp card pictures (TMDB): the wide pictures with the title on them. Off: built from Cinemana's posters. */
     var hdPosters by mutableStateOf(true)
+    /** The text reader checks the titles written on the card pictures (see [TitleReader]). */
+    var readTitles by mutableStateOf(true)
     /** Titles in Arabic (cards' pictures and logos in Arabic first). */
     @Volatile var arabicTitles = false
     fun apply(s: com.cinematv.app.data.repo.AppSettings) {
         hdBackdrops = s.hdBackdrops; backdropTurns = s.backdropTurns
-        backdropSeconds = s.backdropSeconds.coerceIn(4, 60); hdPosters = s.hdPosters
+        backdropSeconds = s.backdropSeconds.coerceIn(4, 60); hdPosters = s.hdPosters; readTitles = s.readTitles
         arabicTitles = s.preferArabicTitles
     }
 }

@@ -37,6 +37,8 @@ object PosterWarmer {
     /** Player pages open (two can overlap while one replaces the other): nothing is downloaded meanwhile. */
     private val players = java.util.concurrent.atomic.AtomicInteger(0)
     private val paused get() = players.get() > 0
+    /** A video is playing (other background work waits too: the text reader). */
+    val playerOpen: Boolean get() = paused
     fun playerOpened() { players.incrementAndGet() }
     fun playerClosed() { players.updateAndGet { (it - 1).coerceAtLeast(0) } }
 
@@ -63,7 +65,7 @@ object PosterWarmer {
     }
 
     private fun keyOf(a: Ahead): String = when (a) {
-        is Ahead.Card -> "c:" + a.video.showId + ":" + a.cardLogo + ":" + PictureSettings.hdPosters + ":" + PictureSettings.arabicTitles
+        is Ahead.Card -> "c:" + a.video.showId + ":" + a.cardLogo + ":" + PictureSettings.hdPosters + ":" + PictureSettings.arabicTitles + ":" + TitleReader.on
         is Ahead.Picture -> "u:" + a.url
     }
 
@@ -113,7 +115,15 @@ object PosterWarmer {
             ?: runCatching { repo.backdrops.cardArt(v, ahead = true) { repo.cachedInfo(v.showId) ?: repo.info(v.showId) } }.getOrNull()
             ?: return cinemana
         val arabic = PictureSettings.arabicTitles || repo.backdrops.isArabicVersion(v)
-        val pick = art.pick(arabic)
+        // the text reader reads the pictures the card may show first, so the card has its final look at once
+        val answers = TitleReader.answers()
+        var decision = art.decide(arabic, answers)
+        for (step in 0 until 3) {
+            val next = decision.next ?: break
+            kotlinx.coroutines.withTimeoutOrNull(12_000) { TitleReader.read(next, TitleReader.namesOf(v, art)) } ?: break
+            decision = art.decide(arabic, answers)
+        }
+        val pick = decision.pick
         val card = when (pick.kind) {
             ArtKind.LOGO -> listOf(pick.picture, pick.logo)
             ArtKind.POSTER -> listOfNotNull(pick.picture.takeIf { it.isNotEmpty() }).ifEmpty { cinemana }

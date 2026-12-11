@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -132,27 +131,30 @@ private val LayoutStep = Modifier.layout { measurable, constraints ->
     layout(p.width, p.height) { p.place(0, 0) }
 }
 
-/** DUBBED on an Arabic-dubbed copy's poster (known from its name, or once its sharp poster was looked up). */
+/** "DUBBED" for a copy dubbed into Arabic (known from its name, or once its sharp poster was looked up); null otherwise. */
 @Composable
-fun DubbedBadge(video: Video, modifier: Modifier) {
-    if (!video.isArabicAudio) return
+fun dubbedLabel(video: Video): String? {
+    if (!video.isArabicAudio) return null
     val backdrops = com.cinematv.app.CinemaApp.instance.repo.backdrops
     val learnt by backdrops.languagesChanged.collectAsState()
     val dubbed = remember(video.id, learnt) { backdrops.isDubbed(video) }
-    if (dubbed) CardBadge(com.cinematv.app.ui.t("DUBBED"), modifier)
+    return if (dubbed) com.cinematv.app.ui.t("DUBBED") else null
 }
 
 /**
  * Landscape card (every card of the app: titles' wide cards, Continue watching, episodes). The same
- * rules everywhere: the bar at the bottom shows how much was watched (full = watched), the badge says
- * what the card is (UP NEXT, NEW EPISODE…), the note in the other top corner a detail (a length, the
- * time left), and the ▶ shows on the highlighted card when OK plays it ([playable]).
+ * rules everywhere:
+ *  - the top corner opposite the title (top right; top left in Arabic) says what the card is: its
+ *    badge (UP NEXT, NEW EPISODE, WATCHED, DUBBED…), and a short detail before it ([note]: a year);
+ *  - the bottom says where you are: a short bar of how much was watched ([progress], only where it
+ *    means something: Continue watching and a title's episodes) with the time left beside it, or just
+ *    the length of what isn't started ([time]);
+ *  - the title's name or logo goes on the picture itself (see [BannerArt]).
  *
  * [lines] under the picture: 0 (a title's card: its name is on the picture), 1 (Continue watching and
  * episodes: [subtitle], an episode's number and name) or 2 ([title] and [subtitle]). The room for them
  * is always kept, so every card of a row is the same height. [width]: null fills a grid's cell.
- * [shade]: the picture darkens towards its bottom (episode pictures); a title's card only gets a
- * little shade behind its bar.
+ * [shade]: the picture darkens towards its bottom (episode pictures).
  */
 @Composable
 fun WideCard(
@@ -163,8 +165,8 @@ fun WideCard(
     modifier: Modifier = Modifier,
     badge: String? = null,
     badgeIcon: ImageVector? = null,            // drawn before the badge's words (the WATCHED check)
-    note: String? = null,                      // a detail in the opposite top corner (an episode's length)
-    playable: Boolean = false,
+    note: String? = null,                      // a short detail before the badge (a year)
+    time: String? = null,                      // at the bottom: the time left (beside the bar), or a length
     focusKey: String? = null,
     onFocus: () -> Unit = {},
     onMenu: (() -> Unit)? = null,
@@ -177,7 +179,6 @@ fun WideCard(
     width: Dp? = Ui.Wide,
     lines: Int = 2,
     shade: Boolean = true,
-    overlay: (@Composable BoxScope.() -> Unit)? = null,   // more signs on the picture (DUBBED)
     onClick: () -> Unit,
 ) {
     var cardFocused by remember { mutableStateOf(false) }
@@ -193,25 +194,14 @@ fun WideCard(
         ) {
             if (art != null) art() else FallbackImage(listOf(image) + fallbackImages, title, Modifier.fillMaxSize(), moreFor = moreFor) { if (tile != null) tile() else TitleArt(title) }
             if (shade) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))))
-            else if (progress > 0f) Box(
-                Modifier.align(Alignment.BottomStart).fillMaxWidth().height(26.dp)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f))))
-            )
-            overlay?.invoke(this)
-            if (badge != null) CardBadge(badge, Modifier.align(Alignment.TopStart).padding(8.dp), icon = badgeIcon)
-            if (note != null) CardNote(note, Modifier.align(Alignment.TopEnd).padding(8.dp))
-            if (progress > 0f) ProgressStrip(if (progress >= 0.999f) 1f else progress, Modifier.align(Alignment.BottomStart))
-            if (playable) {
-                val shown by animateFloatAsState(if (cardFocused) 1f else 0f, androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "play")
-                // a title's own card keeps its middle (its name is often written there): the ▶ goes to a corner
-                if (shown > 0f) Icon(
-                    Icons.Default.PlayArrow, null, tint = Color.White,
-                    modifier = Modifier.align(if (shade) Alignment.Center else Alignment.BottomEnd)
-                        .padding(if (shade) 0.dp else 8.dp).padding(bottom = if (!shade && progress > 0f) 12.dp else 0.dp)
-                        .graphicsLayer { alpha = shown }.size(if (shade) 40.dp else 30.dp)
-                        .background(Color.Black.copy(alpha = 0.5f), Ui.Pill).padding(if (shade) 8.dp else 5.dp)
-                )
+            if (badge != null || note != null) Row(
+                Modifier.align(Alignment.TopEnd).padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                note?.let { CardNote(it) }
+                badge?.let { CardBadge(it, icon = badgeIcon) }
             }
+            if (progress > 0f || time != null) CardProgress(progress, time, Modifier.align(Alignment.BottomStart))
         }
         if (lines > 0) Spacer(Modifier.height(8.dp))
         if (lines >= 2) CardTitleText(title, scrollTitle && cardFocused)
@@ -224,9 +214,35 @@ fun WideCard(
 }
 
 /**
+ * The bottom of a card: a short bar of how much was watched ([progress], 0 = none) and the time beside
+ * it ("15m left"), or the time alone (a length: "44m"). A title barely started still shows a sliver of
+ * bar (never a dot).
+ */
+@Composable
+fun CardProgress(progress: Float, time: String?, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (progress > 0f) {
+            Box(Modifier.fillMaxWidth(0.42f).height(4.dp).clip(Ui.Pill).background(Color.White.copy(alpha = 0.3f))) {
+                Box(Modifier.fillMaxWidth(progress.coerceIn(0.06f, 1f)).fillMaxHeight().clip(Ui.Pill).background(C.Accent))
+            }
+            if (time != null) Spacer(Modifier.width(8.dp))
+        }
+        if (time != null) Text(
+            time, style = Txt.cardTime, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+    }
+}
+
+/**
  * A title's wide card, the same everywhere (Home's rows, the grids, search, More like this): its
  * picture with its name on it (see [BannerArt]), nothing under it. [line]: Continue watching's one line
- * under the card (the episode). A copy dubbed into Arabic says so (DUBBED) unless another [badge] shows.
+ * under the card (the episode). [titleTop]: the name or logo small in the top corner, for cards that say
+ * where you are at the bottom (Continue watching, History). A copy dubbed into Arabic says so (DUBBED)
+ * unless another [badge] shows.
  */
 @Composable
 fun BannerCard(
@@ -238,22 +254,25 @@ fun BannerCard(
     badge: String? = null,
     badgeIcon: ImageVector? = null,
     note: String? = null,
+    time: String? = null,
     line: String? = null,
-    playable: Boolean = false,
+    titleTop: Boolean = false,
     focusKey: String? = null,
     onFocus: () -> Unit = {},
     onMenu: (() -> Unit)? = null,
     art: (@Composable () -> Unit)? = null,     // another picture (Continue watching: the episode's own)
     onClick: () -> Unit,
-) = WideCard(
-    title = video.title(ar), subtitle = line, image = null, progress = progress, modifier = modifier,
-    badge = badge, badgeIcon = badgeIcon, note = note, playable = playable, focusKey = focusKey,
-    onFocus = { Prefetch.onFocus(video); onFocus() }, onMenu = onMenu ?: { QuickOptions.forVideo(video, ar) },
-    art = art ?: { BannerArt(video, ar, aboveBar = progress > 0f) }, scrollSubtitle = line != null,
-    width = width, lines = if (line != null) 1 else 0, shade = false,
-    overlay = if (badge == null) ({ DubbedBadge(video, Modifier.align(Alignment.TopStart).padding(8.dp)) }) else null,
-    onClick = onClick,
-)
+) {
+    val sign = badge ?: dubbedLabel(video)
+    WideCard(
+        title = cardName(video, ar), subtitle = line, image = null, progress = progress, modifier = modifier,
+        badge = sign, badgeIcon = if (badge != null) badgeIcon else null, note = note, time = time, focusKey = focusKey,
+        onFocus = { Prefetch.onFocus(video); onFocus() }, onMenu = onMenu ?: { QuickOptions.forVideo(video, ar) },
+        art = art ?: { BannerArt(video, ar, titleTop = titleTop) }, scrollSubtitle = line != null,
+        width = width, lines = if (line != null) 1 else 0, shade = false,
+        onClick = onClick,
+    )
+}
 
 /**
  * A card's title on one line, with "…" where it doesn't fit. On the highlighted card ([focused]) a title
@@ -382,7 +401,7 @@ fun EpisodeTile(number: Int, modifier: Modifier = Modifier, dimmed: Boolean = fa
 fun TitleArt(title: String) {
     Box(
         Modifier.fillMaxSize().background(
-            Brush.linearGradient(listOf(C.SurfaceHi, C.Surface, C.Accent.copy(alpha = 0.35f)))
+            Brush.linearGradient(listOf(C.SurfaceHi, C.Surface))
         ).padding(12.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -504,7 +523,6 @@ fun MediaRow(
     title: String,
     items: List<Video>,
     preferArabic: Boolean,
-    progressOf: (String) -> Float? = { null },
     onFocus: (Video) -> Unit,
     onClick: (Video) -> Unit,
     focusKeyPrefix: String? = null,
@@ -539,7 +557,7 @@ fun MediaRow(
             // (only a fade: a card that moved while it appeared would be brought to the wrong place)
             Box(Modifier.graphicsLayer { alpha = reveal.value }) {
                 BannerCard(
-                    v, preferArabic, progress = progressOf(v.id) ?: 0f, focusKey = key,
+                    v, preferArabic, focusKey = key,
                     onFocus = { onFocus(v) }, onMenu = { QuickOptions.forVideo(v, preferArabic, menuExtra(v)) }, onClick = { onClick(v) },
                 )
             }
@@ -565,7 +583,7 @@ fun ErrorState(message: String, onRetry: () -> Unit) {
 
 /**
  * One entry of the side menu. [strip]: shown while the menu is closed too (the slim strip of icons:
- * Home, Movies, Series; the page you're on also shows there). [bottom]: at the menu's bottom (Settings).
+ * Search, Home, Movies, Series; the page you're on also shows there). [bottom]: at the menu's bottom (Settings).
  */
 data class RailItem(val key: String, val label: String, val icon: ImageVector, val strip: Boolean = false, val bottom: Boolean = false)
 
@@ -593,12 +611,13 @@ class RailController {
 
 /**
  * The side menu, as on Prime Video. Closed: a slim strip of small icons at the screen's edge, in the
- * middle of its height, no panel behind them (Home, Movies, Series, and the page you're on). Open (◀,
- * ▶ in Arabic): it doesn't push the page; a dark shade comes in over the page from the edge, every
- * entry shows with its name, your account at the top and Settings at the bottom. The strip's icons
- * stay in their places, open or closed; the page you're on, when it isn't one of them, sits right
- * under them while the menu is closed. The highlighted entry has a white rounded square behind its
- * icon and its name in bold; the page you're on has a white icon, the others grey.
+ * middle of its height, no panel behind them (Search, Home, Movies, Series, and the page you're on).
+ * Open (◀, ▶ in Arabic): it doesn't push the page; a dark shade comes in over the page from the edge,
+ * solid behind the menu itself (nothing of the page shows through its words), and every entry shows
+ * with its name, Settings at the bottom. The strip's icons stay in their places, open or closed; the
+ * page you're on, when it isn't one of them, sits right under them while the menu is closed. The
+ * highlighted entry has a white rounded square behind its icon and its name in bold; the page you're
+ * on has a white icon, the others grey.
  */
 @Composable
 fun SideRail(
@@ -607,7 +626,6 @@ fun SideRail(
     onSelect: (String) -> Unit,
     controller: RailController? = null,
     onReselect: (String) -> Boolean = { false },     // the page you're on, chosen again: true when it starts over by itself
-    header: @Composable (Boolean) -> Unit,           // your account (shown with the menu open)
 ) {
     var railFocus by remember { mutableStateOf(false) }
     // The menu only opens when you press ◀ into it (▶ in Arabic). If the highlight lands on it any
@@ -686,12 +704,16 @@ fun SideRail(
     val pitchPx = with(androidx.compose.ui.platform.LocalDensity.current) { (MENU_ITEM + MENU_PITCH).toPx() }
 
     Box(Modifier.fillMaxHeight()) {
-        // the page darkens from the menu's side while it's open (it doesn't move)
-        if (open > 0.01f) Box(
-            Modifier.fillMaxHeight().width(MENU_OPEN + 320.dp).graphicsLayer { alpha = open }.background(
-                startToEndGradient(listOf(Color.Black.copy(alpha = 0.95f), Color.Black.copy(alpha = 0.86f), Color.Black.copy(alpha = 0.5f), Color.Transparent))
+        // the page darkens from the menu's side while it's open (it doesn't move): solid behind the menu
+        // itself, so nothing of the page shows through its words, then fading out over the page
+        if (open > 0.01f) {
+            val stops = listOf(0f to 0.97f, 0.42f to 0.95f, 0.7f to 0.62f, 1f to 0f)
+                .map { (at, a) -> (if (rtl) 1f - at else at) to Color.Black.copy(alpha = a) }.sortedBy { it.first }
+            Box(
+                Modifier.fillMaxHeight().width(MENU_OPEN + 320.dp).graphicsLayer { alpha = open }
+                    .background(Brush.horizontalGradient(*stops.toTypedArray()))
             )
-        )
+        }
         Column(
             Modifier
                 .fillMaxHeight()
@@ -771,11 +793,6 @@ fun SideRail(
                 }
             }
             Spacer(Modifier.weight(1f))
-            // your account, with the menu open
-            Box(Modifier.padding(start = MENU_START).height(40.dp).graphicsLayer { alpha = open }, contentAlignment = Alignment.CenterStart) {
-                header(hasFocus)
-            }
-            Spacer(Modifier.height(18.dp))
             items.filter { !it.bottom }.forEachIndexed { i, item ->
                 if (i > 0) Spacer(Modifier.height(MENU_PITCH))
                 Entry(item)

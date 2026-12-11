@@ -68,6 +68,11 @@ internal fun resumeStepBackMs(breakMs: Long): Long = when {
 }
 
 /** Start modes passed in the route. */
+/** The file the player starts with: the show's last chosen quality, else 1080p or lower (smoother on most TV boxes). */
+internal fun pickStream(streams: List<com.cinematv.app.data.model.TranscodedFile>, qualityHeight: Int?): Int =
+    qualityHeight?.takeIf { it > 0 }?.let { h -> streams.indexOfFirst { it.height == h }.takeIf { it >= 0 } }
+        ?: streams.indexOfFirst { it.height in 1..1080 }.takeIf { it >= 0 } ?: 0
+
 object Start {
     const val RESUME = -1L   // resume silently (Continue watching, History)
     const val ASK = -2L      // ask "Resume or start over?" when there is a saved position
@@ -128,8 +133,9 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             )
         )
         // Loads up to a minute and a half ahead, then rests until half a minute is left: the rests are
-        // when the rest of the file downloads to the TV ([Filler]).
-        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 90_000, 2_500, 5_000).build())
+        // when the rest of the file downloads to the TV ([Filler]). It starts playing once a second and a
+        // half is loaded (three after it had to stop and load): the picture comes sooner.
+        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 90_000, 1_500, 3_000).build())
         .setSeekBackIncrementMs(10_000)
         .setSeekForwardIncrementMs(10_000)
         // Plays along with the TV's other sounds properly: pauses while the voice assistant listens (and
@@ -267,7 +273,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 if (state == Player.STATE_READY && !started) {
                     started = true
                     fillAhead()
-                    _ui.value.next?.let { SubtitleFiles.warmFor(it.id) }
+                    _ui.value.next?.let { PlayWarmer.warm(it.id) }
                 }
                 _ui.value = _ui.value.copy(
                     buffering = state == Player.STATE_BUFFERING,
@@ -377,17 +383,23 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             runCatching {
                 settings = app.stores.currentSettings()
                 // the title's details and its files at the same time (one wait instead of two)
+                // (its files usually got ready while its page was open: see [PlayWarmer])
                 val (video, streams) = kotlinx.coroutines.coroutineScope {
                     val v = async { repo.info(id) }
-                    val f = async { repo.streams(id) }
+                    val f = async { repo.freshStreams(id) ?: repo.streams(id) }
                     v.await() to f.await()
                 }
                 if (streams.isEmpty()) error(t("No playable files for this title"))
                 if (video.isSeries || video.isEpisode) {
                     val root = video.showId
                     if (episodes.isEmpty() || episodes.none { it.id == id }) {
-                        seriesRoot = runCatching { repo.info(root) }.getOrNull()?.also { repo.episodeInfo.warm(it) }
-                        episodes = runCatching { repo.episodes(root) }.getOrDefault(emptyList())
+                        // the show's details and its episodes at the same time
+                        kotlinx.coroutines.coroutineScope {
+                            val r = async { runCatching { repo.info(root) }.getOrNull() }
+                            val e = async { runCatching { repo.episodes(root) }.getOrDefault(emptyList()) }
+                            seriesRoot = r.await()?.also { repo.episodeInfo.warm(it) }
+                            episodes = e.await()
+                        }
                     }
                 } else {
                     episodes = emptyList(); seriesRoot = null
@@ -416,9 +428,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                         ?: subs.indexOfFirst { it.name == p.substringBefore(" · ") }.takeIf { it >= 0 }?.let { subIdx = it }
                 }
                 // Quality: this show's last choice, else 1080p or lower (smoother on most TV boxes).
-                val streamIdx = prefs?.qualityHeight?.takeIf { it > 0 }
-                    ?.let { h -> streams.indexOfFirst { it.height == h }.takeIf { it >= 0 } }
-                    ?: streams.indexOfFirst { it.height in 1..1080 }.takeIf { it >= 0 } ?: 0
+                val streamIdx = pickStream(streams, prefs?.qualityHeight)
 
                 val root = seriesRoot
                 fun line(x: com.cinematv.app.data.repo.EpisodeExtras) =
@@ -441,13 +451,16 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                     if (found != null && !found.isEmpty() && currentId == id) _ui.value = _ui.value.copy(extras = found, subtitleLine = line(found))
                 }
                 // after a long break it starts a few seconds earlier, to pick up the thread (as YouTube does)
-                val saved = app.stores.progressFor(id)?.takeIf { it.isInProgress }?.let { e ->
+                val own = app.stores.progressFor(id)
+                val saved = own?.takeIf { it.isInProgress }?.let { e ->
                     (e.positionMs - resumeStepBackMs(System.currentTimeMillis() - e.updatedAt)).coerceAtLeast(0L)
                 }
+                // rewound near its start and left there: it simply goes on from there (nothing to ask)
+                val keptAt = own?.takeIf { !it.isInProgress && it.inContinue }?.positionMs
                 when {
                     startMs >= 0 -> begin(startMs)
                     startMs == Start.ASK && saved != null -> _ui.value = _ui.value.copy(loading = false, askResumeAt = saved)
-                    else -> begin(saved ?: 0L)
+                    else -> begin(saved ?: keptAt ?: 0L)
                 }
             }.onFailure {
                 if (it is kotlinx.coroutines.CancellationException) throw it
@@ -490,7 +503,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             // the chosen one may take a while; the others never hold up the start for long (a slow one
             // keeps downloading in the background and is ready next time)
             subs.mapIndexed { i, sub ->
-                async { i to kotlinx.coroutines.withTimeoutOrNull(if (i == s.subtitleIndex) 10_000L else 3_000L) { SubtitleFiles.local(sub) } }
+                async { i to kotlinx.coroutines.withTimeoutOrNull(if (i == s.subtitleIndex) 10_000L else 1_500L) { SubtitleFiles.local(sub) } }
             }.map { it.await() }
         }
         if (gen != prepareGen || forId != currentId) return   // a newer choice (or another title) took over meanwhile

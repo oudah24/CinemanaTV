@@ -334,6 +334,32 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
         return if (kotlin.math.abs(premiered - year) <= 1) j.optInt("id").takeIf { it > 0 } else null
     }
 
+    /**
+     * A show TMDB couldn't find by its name on Cinemana: TVmaze's search (it looks in shows' other names
+     * too) gives its IMDb id and TheTVDB number. Only when the show it finds has that name (or one of
+     * its other names), or a name close to it in the right years. Null when nothing fits. Blocking.
+     */
+    fun externalIds(show: Video): Pair<String?, Int?>? {
+        val name = show.enTitle?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val year = show.year?.take(4)?.toIntOrNull() ?: return null
+        val body = get("https://api.tvmaze.com/singlesearch/shows?embed=akas&q=" + java.net.URLEncoder.encode(name, "UTF-8")) ?: return null
+        val j = JSONObject(body)
+        fun plain(t: String) = t.lowercase().replace(Regex("""['’`]"""), "").replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+        val want = plain(name)
+        val names = listOf(j.optString("name")) + (j.optJSONObject("_embedded")?.optJSONArray("akas")
+            ?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("name") } }.orEmpty())
+        val premiered = j.optString("premiered").take(4).toIntOrNull()
+        val yearFits = premiered != null && premiered in (year - 15)..(year + 1)
+        val own = plain(j.optString("name"))
+        val sameName = names.any { plain(it) == want }
+        val close = own.isNotEmpty() && (own.startsWith(want) || want.startsWith(own))
+        if (!yearFits || !(sameName || close)) return null
+        val ext = j.optJSONObject("externals") ?: return null
+        val imdb = ext.optString("imdb").takeIf { Regex("""tt\d{5,10}""").matches(it) }
+        val tvdb = ext.optInt("thetvdb").takeIf { it > 0 }
+        return if (imdb == null && tvdb == null) null else imdb to tvdb
+    }
+
     /** Body of a successful answer; null for "not found". Throws when TVmaze can't be reached. */
     private fun get(url: String): String? {
         val req = Request.Builder().url(url).header("Accept", "application/json").build()

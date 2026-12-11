@@ -329,7 +329,8 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
             text = if (styling && cues.isBlank()) t("This is how subtitles will look") else if (ui.subtitleIndex >= 0) cues else "",
             s = settings,
             controls = controls && menu == null,
-            endPad = if (styling) 500.dp else 80.dp,
+            // an open panel covers the screen's side: the subtitles move into the part still in view
+            endPad = if (menu != null) Ui.Panel + 32.dp else 80.dp,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
 
@@ -516,10 +517,12 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
         AnimatedVisibility(menu != null, enter = fadeIn(tween(Motion.IN_MS)), exit = fadeOut(tween(Motion.OUT_MS))) {
             Box(Modifier.fillMaxSize().background(startToEndGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))))
         }
+        // (a slide is measured on the screen, never mirrored: in Arabic the panels sit on the left and come from there)
+        val panelSide = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) -1 else 1
         AnimatedVisibility(
             visible = menu != null,
-            enter = slideInHorizontally(tween(Motion.IN_MS)) { it / 2 } + fadeIn(tween(Motion.IN_MS)),
-            exit = slideOutHorizontally(tween(Motion.OUT_MS)) { it / 2 } + fadeOut(tween(Motion.OUT_MS)),
+            enter = slideInHorizontally(tween(Motion.IN_MS)) { panelSide * it / 2 } + fadeIn(tween(Motion.IN_MS)),
+            exit = slideOutHorizontally(tween(Motion.OUT_MS)) { panelSide * it / 2 } + fadeOut(tween(Motion.OUT_MS)),
             modifier = Modifier.align(Alignment.CenterEnd),
         ) {
             when (menu ?: lastMenu) {
@@ -529,6 +532,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                         ui.subtitleIndex.toString(),
                         onPick = { v -> vm.selectSubtitle(v.toInt()); menu = null; poke() },
                         extra = listOf(t("Subtitle style") to { menu = Menu.SUB_STYLE }),
+                        extraIcon = Icons.Default.Tune,
                     )
                 }
                 Menu.QUALITY -> SidePanel(t("Quality"), onDismiss = { menu = null }) {
@@ -540,7 +544,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                     val first = remember { FocusRequester() }
                     LaunchedEffect(Unit) { delay(60); runCatching { first.requestFocus() } }
                     val hasAudio = ui.audioTracks.isNotEmpty()
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column {
                         val skipRow = ui.canAutoSkip
                         val scenesRow = ui.hasMarkedScenes
                         // the highlight stays inside the panel: no row lets it out sideways, the last one not down
@@ -551,26 +555,26 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                         }
                         OptionRow(
                             t("Speed"), Modifier.focusRequester(first).then(keep(false, top = true)),
-                            value = speedLabel(ui.speed), chevron = true, icon = Icons.Default.Speed, background = Color.Transparent,
+                            value = speedLabel(ui.speed), chevron = true, icon = Icons.Default.Speed,
                         ) { menu = Menu.SPEED }
                         OptionRow(
                             t("Sleep timer"), keep(!hasAudio && !skipRow && !scenesRow),
-                            value = sleepLabel(ui) ?: t("Off"), chevron = true, icon = Icons.Default.Bedtime, background = Color.Transparent,
+                            value = sleepLabel(ui) ?: t("Off"), chevron = true, icon = Icons.Default.Bedtime,
                         ) { menu = Menu.SLEEP }
                         if (hasAudio) OptionRow(
                             t("Audio"), keep(!skipRow && !scenesRow),
-                            value = ui.audioTracks.getOrNull(ui.audioIndex).orEmpty(), chevron = true, icon = Icons.Default.Audiotrack, background = Color.Transparent,
+                            value = ui.audioTracks.getOrNull(ui.audioIndex).orEmpty(), chevron = true, icon = Icons.Default.Audiotrack,
                         ) { menu = Menu.AUDIO }
                         // Chosen per show: it never quietly applies to everything you watch.
                         if (skipRow) OptionRow(
                             t("Skip this show's intros"), keep(!scenesRow),
-                            sub = ui.title, switch = ui.autoSkip, icon = Icons.Default.FastForward, background = Color.Transparent,
+                            sub = ui.title, switch = ui.autoSkip, icon = Icons.Default.FastForward, divider = scenesRow,
                         ) { vm.setAutoSkip(!ui.autoSkip) }   // stays open so you see it flip
                         // Only offered on titles where Cinemana marks such scenes (as in the official app).
                         if (scenesRow) OptionRow(
                             t("Skip inappropriate scenes"), keep(true),
                             sub = t("Scenes Cinemana marks as unsuitable for families"), switch = settings.skipMarkedScenes,
-                            icon = Icons.Default.FamilyRestroom, background = Color.Transparent,
+                            icon = Icons.Default.FamilyRestroom, divider = false,
                         ) {
                             CinemaApp.instance.appScope.launch { CinemaApp.instance.stores.updateSettings { it.copy(skipMarkedScenes = !it.skipMarkedScenes) } }
                         }
@@ -826,39 +830,42 @@ private fun step(v: Float, delta: Float, min: Float, max: Float): Float =
 private fun SubtitleStylePanel(s: AppSettings, delayMs: Long?, onTiming: (Int) -> Unit, update: ((AppSettings) -> AppSettings) -> Unit) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(80); runCatching { first.requestFocus() } }
-    val colors = listOf("white", "yellow", "cyan")
-    val colorLabel = mapOf("white" to t("White"), "yellow" to t("Yellow"), "cyan" to t("Cyan"))
+    val ch = SubtitleChoices
     fun trap(firstRow: Boolean = false, lastRow: Boolean = false) = Modifier.focusProperties {
         if (firstRow) up = FocusRequester.Cancel
         if (lastRow) down = FocusRequester.Cancel
     }
-    SidePanel(t("Subtitle style"), width = 460.dp, subtitle = t("◀ ▶ to change")) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            // for this title only: subtitles that come too early or too late, half a second at a time
-            if (delayMs != null) OptionRow(
-                t("Timing"), Modifier.focusRequester(first).then(trap(firstRow = true)),
-                value = when {
-                    delayMs == 0L -> t("As in the file")
-                    delayMs > 0 -> "%.1f ".format(java.util.Locale.US, delayMs / 1000f) + t("s later")
-                    else -> "%.1f ".format(java.util.Locale.US, -delayMs / 1000f) + t("s earlier")
-                },
-                background = Color.Transparent, onAdjust = { d -> onTiming(d) },
-            )
-            OptionRow(t("Text size"), (if (delayMs == null) Modifier.focusRequester(first) else Modifier).then(trap(firstRow = delayMs == null)), value = "${Math.round(s.subtitleScale * 100)}%", background = Color.Transparent,
-                onAdjust = { d -> update { it.copy(subtitleScale = step(it.subtitleScale, 0.05f * d, 0.5f, 1.4f)) } })
-            OptionRow(t("Background"), trap(), value = if (s.subBgOpacity <= 0f) t("Off") else "${Math.round(s.subBgOpacity * 100)}%", background = Color.Transparent,
-                onAdjust = { d -> update { it.copy(subBgOpacity = step(it.subBgOpacity, 0.1f * d, 0f, 1f)) } })
-            OptionRow(t("Line spacing"), trap(), value = "×%.2f".format(s.subLineSpacing), background = Color.Transparent,
-                onAdjust = { d -> update { it.copy(subLineSpacing = step(it.subLineSpacing, 0.05f * d, 0.9f, 2.0f)) } })
-            val liftPct = Math.round(s.subLift * 100)
-            OptionRow(t("Position"), trap(), value = when { liftPct == 0 -> t("Default"); liftPct > 0 -> "↑ $liftPct%"; else -> "↓ ${-liftPct}%" }, background = Color.Transparent,
-                onAdjust = { d -> update { it.copy(subLift = step(it.subLift, 0.01f * d, -0.06f, 0.5f)) } })
-            OptionRow(t("Colour"), trap(lastRow = true), value = colorLabel[s.subColor] ?: t("White"), background = Color.Transparent,
-                onAdjust = { d ->
-                    val i = (colors.indexOf(s.subColor).coerceAtLeast(0) + d + colors.size) % colors.size
-                    update { it.copy(subColor = colors[i]) }
-                })
-        }
+    SidePanel(t("Subtitle style"), subtitle = t("◀ ▶ to change")) {
+        // for this title only: subtitles that come too early or too late, half a second at a time
+        if (delayMs != null) OptionRow(
+            t("Timing"), Modifier.focusRequester(first).then(trap(firstRow = true)), icon = Icons.Default.Schedule,
+            value = ch.timing(delayMs), values = ch.timings(), onAdjust = { d -> onTiming(d) },
+        )
+        OptionRow(
+            t("Text size"), (if (delayMs == null) Modifier.focusRequester(first) else Modifier).then(trap(firstRow = delayMs == null)),
+            icon = Icons.Default.FormatSize, value = ch.size(s.subtitleScale), values = ch.sizes(),
+            onAdjust = { d -> update { it.copy(subtitleScale = step(it.subtitleScale, 0.05f * d, 0.5f, 1.4f)) } },
+        )
+        OptionRow(
+            t("Background"), trap(), icon = Icons.Default.CropSquare, value = ch.background(s.subBgOpacity), values = ch.backgrounds(),
+            onAdjust = { d -> update { it.copy(subBgOpacity = step(it.subBgOpacity, 0.1f * d, 0f, 1f)) } },
+        )
+        OptionRow(
+            t("Line spacing"), trap(), icon = Icons.Default.FormatLineSpacing, value = ch.spacing(s.subLineSpacing), values = ch.spacings(),
+            onAdjust = { d -> update { it.copy(subLineSpacing = step(it.subLineSpacing, 0.05f * d, 0.9f, 2.0f)) } },
+        )
+        OptionRow(
+            t("Position"), trap(), icon = Icons.Default.VerticalAlignBottom, value = ch.position(s.subLift), values = ch.positions(),
+            onAdjust = { d -> update { it.copy(subLift = step(it.subLift, 0.01f * d, -0.06f, 0.5f)) } },
+        )
+        OptionRow(
+            t("Colour"), trap(lastRow = true), icon = Icons.Default.Palette, value = ch.colour(s.subColor), values = ch.colours(), divider = false,
+            onAdjust = { d ->
+                val keys = ch.colourKeys
+                val i = (keys.indexOf(s.subColor).coerceAtLeast(0) + d + keys.size) % keys.size
+                update { it.copy(subColor = keys[i]) }
+            },
+        )
     }
 }
 
@@ -905,8 +912,7 @@ private fun EpisodesPanel(
         if (i in seasons.indices) season = seasons[i]
     }
     fun seasonName(n: Int) = com.cinematv.app.ui.Labels.season(n)
-    val panelW = (LocalConfiguration.current.screenWidthDp / 3).coerceIn(360, 460).dp
-    SidePanel(t("Episodes"), width = panelW, subtitle = showName.takeIf { it.isNotBlank() }) {
+    SidePanel(t("Episodes"), subtitle = showName.takeIf { it.isNotBlank() }) {
         if (seasons.size > 1) {
             // ‹ Season N ›  – Left / Right on any episode switches season
             CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
@@ -998,7 +1004,7 @@ private fun EpisodesPanel(
                             }
                         }
                         if (done && !playing)
-                            Icon(Icons.Default.CheckCircle, t("Watched"), tint = if (focused) Color.Black else Palette.Accent, modifier = Modifier.padding(start = 6.dp).size(20.dp))
+                            Icon(Icons.Default.CheckCircle, t("Watched"), tint = if (focused) Color.Black else Color.White, modifier = Modifier.padding(start = 6.dp).size(20.dp))
                     }
                 }
             }

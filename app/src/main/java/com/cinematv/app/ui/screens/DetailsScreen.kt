@@ -83,6 +83,8 @@ fun DetailsScreen(
             val d = st.data
             val v = d.video
             val playFocus = remember { FocusRequester() }
+            // the title's card pictures and names (TMDB): the page shows its clean name
+            val art = rememberCardArt(v)
             // a Trailer button known as the page shows is simply there; one found later slides in
             val shownAt = remember { System.currentTimeMillis() }
 
@@ -94,15 +96,15 @@ fun DetailsScreen(
             }
             // "Play" only points at an episode once we know what was watched (never the wrong one).
             val ready = d.complete && (d.episodes.isEmpty() || d.watchedLoaded || d.focusEpisodeId != null ||
-                hintId != null || d.episodes.any { progress[it.id]?.let { p -> p.isInProgress || p.upNext } == true })
+                hintId != null || d.episodes.any { progress[it.id]?.let { p -> p.inContinue || p.upNext } == true })
             val targetProgress = progress[target.id]
             val seasons = remember(d.episodes) { d.episodes.map { it.seasonNo }.distinct().sorted() }
             // until a season is picked, show the one holding the episode "Play" points at
             val season = if (pickedSeason >= 0) pickedSeason else target.seasonNo
             // open on the season of the episode we're pointing at
             LaunchedEffect(target.id, ready) { if (ready && (v.isSeries || d.episodes.isNotEmpty())) vm.selectedSeason.value = target.seasonNo }
-            // the subtitles of what Play starts, onto the TV before it's pressed (they show at once)
-            LaunchedEffect(ready, target.id) { if (ready) com.cinematv.app.player.SubtitleFiles.warmFor(target.id) }
+            // what Play starts gets ready before it's pressed: its files, its subtitles, the connection to its server
+            LaunchedEffect(ready, target.id) { if (ready) com.cinematv.app.player.PlayWarmer.warm(target.id) }
             // Opened from the banner's Play on a series: start the right episode as soon as it's known.
             var autoPlayed by rememberSaveable { mutableStateOf(false) }
             LaunchedEffect(ready, target.id) {
@@ -129,9 +131,13 @@ fun DetailsScreen(
                     // ---------- the title (animates between full and compact) ----------
                     // Its logo (its name while it loads, or when it has none), its details on one line, two
                     // lines of its story and who's in it; only the logo and the details while you browse below.
+                    // a series: its seasons and episodes, and how many of them were watched ("8 of 24 episodes watched")
+                    val episodeCount = remember(d.episodes) { d.episodes.distinctBy { it.id }.size }
+                    val watchedCount = remember(d, progress, ready) { if (ready) d.episodes.distinctBy { it.id }.count { d.isWatched(it, progress) } else 0 }
                     val seasonsLine = if (d.episodes.isEmpty()) null else
-                        "\u2066${seasons.size}\u2069 " + t(if (seasons.size == 1) "season" else "seasons") +
-                            com.cinematv.app.ui.Labels.SEP + "\u2066${d.episodes.size}\u2069 " + t("episodes")
+                        "\u2066${seasons.size}\u2069 " + t(if (seasons.size == 1) "season" else "seasons") + com.cinematv.app.ui.Labels.SEP +
+                            if (watchedCount > 0) "\u2066$watchedCount\u2069 " + t("of") + " \u2066$episodeCount\u2069 " + t("episodes watched")
+                            else "\u2066$episodeCount\u2069 " + t("episodes")
                     AnimatedContent(
                         targetState = lower,
                         transitionSpec = { headerSwap() },
@@ -143,6 +149,13 @@ fun DetailsScreen(
                                 v, ar, height = if (compact) 44.dp else 76.dp, maxWidth = if (compact) 240.dp else 380.dp,
                                 style = if (compact) MaterialTheme.typography.headlineSmall else com.cinematv.app.ui.theme.Txt.pageTitle,
                             )
+                            // Cinemana's own name, when the page shows TMDB's (nothing Cinemana's name says is lost)
+                            val own = v.title(ar)
+                            val shownName = if (art != null) cardName(v, ar) else own
+                            if (!compact && plainWords(own) != plainWords(shownName)) Text(
+                                own, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
                             Spacer(Modifier.height(if (compact) 8.dp else 10.dp))
                             MetaLine(v, more = seasonsLine)
                             if (!compact) {
@@ -150,7 +163,7 @@ fun DetailsScreen(
                                 d.extras.airing?.let { a -> AiringLine(a) }
                                 Spacer(Modifier.height(8.dp))
                                 Text(
-                                    v.description(ar), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp),
+                                    storyOf(v, v.isSeries || d.episodes.isNotEmpty(), ar), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp),
                                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 )
                                 if (v.actors.isNotEmpty()) {
@@ -190,11 +203,11 @@ fun DetailsScreen(
                                 if (it.hasFocus) { lower = false; scope.launch { lowerState.glideToTop() } }
                             },
                     ) {
-                        // how far it was watched: a thin line along the Resume button (it used to sit after the
-                        // last button, cut off at the screen's edge)
+                        // how far a film was watched: a thin line along its Resume button (a series' episode
+                        // shows it on its own card below, once)
                         TvButton(
                             playLabel, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus), primary = true,
-                            progress = targetProgress?.takeIf { ready && it.isInProgress }?.fraction,
+                            progress = targetProgress?.takeIf { ready && it.isInProgress && d.episodes.isEmpty() }?.fraction,
                         ) {
                             if (ready) play(target.id, Start.RESUME)   // the page itself offers Resume / Start over
                         }
@@ -301,30 +314,24 @@ fun DetailsScreen(
                                         tile = { EpisodeTile(ep.episodeNo, dimmed = watched, big = true) },
                                         // one line under the picture: the episode's number and name (as Continue watching)
                                         title = epLine, subtitle = epLine, lines = 1, scrollSubtitle = true,
-                                        // on the picture: how much is left of a started one, else the episode's whole
-                                        // length (seen before choosing it); watched shows as the WATCHED badge and a full bar
-                                        note = if (inProgress) com.cinematv.app.ui.Labels.minutesLeft(p!!)
+                                        // at the bottom, as on Continue watching: a started one has its short bar and the
+                                        // time left beside it; the others their length (seen before choosing one)
+                                        time = if (inProgress) com.cinematv.app.ui.Labels.minutesLeft(p!!)
                                             else d.lengthOf(ep, progress).takeIf { it > 0 }?.let { com.cinematv.app.ui.Labels.length(it) },
                                         image = picture,
                                         modifier = Modifier.onFocusChanged {
                                             if (it.hasFocus && vm.selectedSeason.value != ep.seasonNo) vm.selectedSeason.value = ep.seasonNo
                                         },
-                                        progress = when {
-                                            inProgress -> p!!.fraction
-                                            watched -> 1f
-                                            else -> 0f
-                                        },
+                                        progress = if (inProgress) p!!.fraction else 0f,
                                         focusKey = "$screen|ep/${ep.id}",
-                                        // the same signs as Continue watching: a started episode has its bar, the one
-                                        // "Play" starts next is UP NEXT, a finished one WATCHED (with the
-                                        // player's "watched" check)
+                                        // the same signs as Continue watching: the one "Play" starts next is UP NEXT, a
+                                        // finished one WATCHED (with the player's "watched" check)
                                         badge = when {
                                             watched -> t("WATCHED")
                                             ready && ep.id == target.id && !inProgress -> t("UP NEXT")
                                             else -> null
                                         },
                                         badgeIcon = if (watched) Icons.Default.CheckCircle else null,
-                                        playable = true,
                                         // ☰ / hold OK: mark as watched or not watched
                                         onMenu = { QuickOptions.forEpisode(ep, eps.getOrNull(i + 1), v, watched, inProgress, ar, eps) { e -> d.isWatched(e, progress) } },
                                         // started episodes ask "Resume or start over?"
@@ -332,25 +339,35 @@ fun DetailsScreen(
                                     )
                                 }
                                 // Season buttons, one step down from the episodes. Like every row: the highlight stays at
-                                // the start and the buttons slide into it (the ones it passed are hidden).
+                                // the start and the buttons slide into it (the ones it passed are hidden). The row
+                                // always starts at the season shown: on opening, coming back from the player, and
+                                // while you move along the episodes; leaving the buttons, it goes back to it.
                                 if (seasons.size > 1) {
                                     val seasonMem = rememberFocusMemory("$screen|seasons")
-                                    LaunchedEffect(season) { seasonMem.last = season }   // entering lands on the season shown
                                     val chipState = rememberLazyListState(seasons.indexOf(season).coerceAtLeast(0))
                                     var chipsFocused by remember { mutableStateOf(false) }
-                                    // Moving along the episodes into another season: that season's button glides to the start.
-                                    LaunchedEffect(season) {
+                                    val openedAt = remember { android.os.SystemClock.uptimeMillis() }
+                                    LaunchedEffect(season, chipsFocused) {
                                         if (chipsFocused) return@LaunchedEffect
+                                        seasonMem.last = season          // entering the buttons lands on the season shown
                                         val i = seasons.indexOf(season)
-                                        if (i >= 0) runCatching { chipState.animateScrollToItem(i) }
+                                        if (i < 0) return@LaunchedEffect
+                                        // just opened (or back from the player): it's simply there; later it glides
+                                        val fresh = android.os.SystemClock.uptimeMillis() - openedAt < 1_500
+                                        runCatching { if (fresh) chipState.scrollToItem(i) else chipState.animateScrollToItem(i) }
                                     }
                                     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
                                     val chipStart = with(LocalDensity.current) { Ui.Edge.toPx() }
                                     val pin = remember(chipStart, rtl) { ItemPinToStart(chipStart, rtl) }
+                                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                    // room after the last button, so every button (the last one too) can come to the
+                                    // start: the row never stops short with a button cut in half at its start
+                                    val endRoom = (maxWidth - Ui.Edge - CHIP_MIN).coerceAtLeast(Ui.Edge)
                                     CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides pin) {
                                     LazyRow(
                                         state = chipState,
                                         modifier = Modifier
+                                            .fillMaxWidth()
                                             // the buttons that slid past the start are hidden, as a row's cards are
                                             .drawWithContent {
                                                 val hideAt = chipStart - 4.dp.toPx()
@@ -361,10 +378,10 @@ fun DetailsScreen(
                                             .onFocusChanged { chipsFocused = it.hasFocus }
                                             .steadyHold(HORIZONTAL_ARROWS)
                                             .enterRemembered(seasonMem) { season },
-                                        contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 2.dp),
+                                        contentPadding = PaddingValues(start = Ui.Edge, end = endRoom, top = 2.dp, bottom = 2.dp),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        items(seasons) { s ->
+                                        items(seasons, key = { it }) { s ->
                                             Chip(
                                                 com.cinematv.app.ui.Labels.season(s), s == season,
                                                 Modifier.memorized(seasonMem, s),
@@ -378,6 +395,7 @@ fun DetailsScreen(
                                                 }
                                             }
                                         }
+                                    }
                                     }
                                     }
                                 }
@@ -401,7 +419,7 @@ fun DetailsScreen(
                                 // no first or last title here: it goes round both ways (◀ on the title it starts
                                 // with goes on to the last one), and Back is the page's own
                                 MediaRow(
-                                    t("More like this"), similar, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
+                                    t("More like this"), similar, ar,
                                     onFocus = {}, onClick = { openDetails(it.id) }, focusKeyPrefix = "$screen|similar",
                                     bothWays = true, complete = true,
                                 )
@@ -437,6 +455,12 @@ private fun AiringLine(a: com.cinematv.app.data.repo.Airing) {
         Text(text, style = MaterialTheme.typography.bodyMedium.copy(color = C.TextDim), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
+
+/** A name reduced to plain words for comparing ("Sousou no Frieren!" → "sousou no frieren"). */
+private fun plainWords(t: String) = t.lowercase().replace(Regex("""['’`]"""), "").replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+
+/** The narrowest season button ("Season 1"): the row keeps this much room after its last one. */
+private val CHIP_MIN = 96.dp
 
 /** A cast & crew card's key (one person can be listed twice: as actor and as director). */
 private fun castKey(p: com.cinematv.app.data.model.Person) = (p.id ?: "") + "|" + p.name + "|" + p.role
@@ -504,7 +528,7 @@ fun nextUp(
     focusEpisodeId?.let { f -> episodes.firstOrNull { it.id == f }?.let { return it } }
     val local = episodes.mapNotNull { e -> progress[e.id]?.let { e to it } }
     // the episode Continue watching shows for this show: the latest one under way or "up next" here
-    local.filter { (e, p) -> p.isInProgress || (p.upNext && !isWatched(e)) }.maxByOrNull { it.second.updatedAt }?.let { return it.first }
+    local.filter { (e, p) -> p.inContinue || (p.upNext && !isWatched(e)) }.maxByOrNull { it.second.updatedAt }?.let { return it.first }
     val lastWatchedIndex = episodes.indexOfLast { e -> isWatched(e) }
     if (lastWatchedIndex >= 0) return episodes.getOrNull(lastWatchedIndex + 1) ?: episodes[lastWatchedIndex]
     return episodes.first()

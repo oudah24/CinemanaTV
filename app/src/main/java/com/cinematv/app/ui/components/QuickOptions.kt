@@ -104,7 +104,7 @@ object QuickOptions {
             if (watched || started) actions += DialogAction(t("Mark as not watched"), Icons.Default.RemoveDone) { markFilm(v, ar, watched = false) }
         }
         actions += extra
-        request = QuickRequest(v.title(ar), v.year, actions)
+        request = QuickRequest(cardName(v, ar), v.year?.takeIf { it.isNotBlank() && it != "0" }, actions)
     }
 
     /** A film marked as watched (also into the Cinemana history) or not watched: this TV's record decides. */
@@ -129,20 +129,23 @@ object QuickOptions {
                 request = null
                 app.appScope.launch {
                     app.stores.clearProgressWhere { p ->
-                        p.videoId == e.videoId || (e.seriesId != null && p.seriesId == e.seriesId && (p.isInProgress || p.upNext))
+                        p.videoId == e.videoId || (e.seriesId != null && p.seriesId == e.seriesId && (p.inContinue || p.upNext))
                     }
                     runCatching { app.repo.clearNewEpisode(e.videoId) }
                 }
                 Toaster.show(t("Removed from Continue watching"))
             },
         )
+        val show = app.repo.cachedInfo(showId) ?: com.cinematv.app.data.model.Video(
+            nb = showId, enTitle = e.title, imgObjUrl = e.image, kind = if (e.seriesId != null) "2" else "1",
+        )
         if (loggedIn()) {
-            val show = app.repo.cachedInfo(showId) ?: com.cinematv.app.data.model.Video(
-                nb = showId, enTitle = e.title, imgObjUrl = e.image, kind = if (e.seriesId != null) "2" else "1",
-            )
             actions += listToggle(UserListKind.WATCH_LATER, show, t("Add to My List"), t("Remove from My List"), t("Added to My List"), t("Removed from My List"), Icons.Default.BookmarkAdd, Icons.Default.BookmarkRemove)
         }
-        request = QuickRequest(e.title, if (e.season > 0) com.cinematv.app.ui.Labels.episode(e.season, e.episode) else null, actions)
+        request = QuickRequest(
+            cardName(show, PictureSettings.arabicTitles).ifBlank { e.title },
+            if (e.season > 0) com.cinematv.app.ui.Labels.episode(e.season, e.episode) else null, actions,
+        )
     }
 
     /** An episode's own record (watched or not) for "Mark as…". */
@@ -208,7 +211,7 @@ object QuickOptions {
             }
         }
         val name = com.cinematv.app.ui.Labels.episode(ep.seasonNo, ep.episodeNo)
-        request = QuickRequest(show.title(ar), name, actions)
+        request = QuickRequest(cardName(show, ar), name, actions)
     }
 
     /**
@@ -287,8 +290,8 @@ fun BoxScope.OverlayHost() {
                     } else false
                 },
             ) {
-                // the same rows and gaps as the pickers' lists
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // the same lines as every list
+                Column {
                     r.actions.forEachIndexed { i, a ->
                         OptionRow(
                             a.text,
@@ -297,7 +300,7 @@ fun BoxScope.OverlayHost() {
                                 if (i == 0) up = FocusRequester.Cancel
                                 if (i == r.actions.lastIndex) down = FocusRequester.Cancel
                             },
-                            icon = a.icon, background = Color.Transparent, opensPanel = false,
+                            icon = a.icon, opensPanel = false, divider = i < r.actions.lastIndex,
                             // the highlight goes back to the card first: it's never left without a place
                             // while the panel closes (it used to land on a card of the row above)
                             onClick = { PanelFocus.giveBack(); a.onClick() },
@@ -322,7 +325,7 @@ fun BoxScope.OverlayHost() {
             Modifier.background(C.SurfaceHi, Ui.Pill).padding(horizontal = 22.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(if (Toaster.isError) Icons.Default.ErrorOutline else Icons.Default.CheckCircle, null, tint = C.Accent, modifier = Modifier.size(22.dp))
+            Icon(if (Toaster.isError) Icons.Default.ErrorOutline else Icons.Default.CheckCircle, null, tint = if (Toaster.isError) C.Error else Color.White, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(10.dp))
             Text(lastMsg, style = MaterialTheme.typography.titleMedium)
         }
