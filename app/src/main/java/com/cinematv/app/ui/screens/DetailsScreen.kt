@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.cinematv.app.data.model.UserListKind
@@ -119,40 +120,37 @@ fun DetailsScreen(
                     .background(startToEndGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.5f), Color.Transparent))))
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.40f to Color.Transparent, 0.80f to C.Bg)))
 
-                Column(Modifier.fillMaxSize().padding(top = Ui.EdgeTop, bottom = 16.dp)) {
-                    // ---------- text (animates between full and compact) ----------
+                // (the page's content starts where every page's does, past where the side menu's strip would be)
+                Column(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED, top = Ui.EdgeTop, bottom = 16.dp)) {
+                    // ---------- the title (animates between full and compact) ----------
+                    // Its logo (its name while it loads, or when it has none), its details on one line, two
+                    // lines of its story and who's in it; only the logo and the details while you browse below.
+                    val seasonsLine = if (d.episodes.isEmpty()) null else
+                        "\u2066${seasons.size}\u2069 " + t(if (seasons.size == 1) "season" else "seasons") +
+                            com.cinematv.app.ui.Labels.SEP + "\u2066${d.episodes.size}\u2069 " + t("episodes")
                     AnimatedContent(
                         targetState = lower,
                         transitionSpec = { headerSwap() },
                         modifier = Modifier.padding(horizontal = Ui.Edge),
                         label = "detailsHeader",
                     ) { compact ->
-                        Column(Modifier.fillMaxWidth(0.58f)) {
-                            Text(
-                                v.title(ar),
-                                style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.displaySmall,
-                                maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis,
+                        Column(Modifier.fillMaxWidth(0.6f)) {
+                            TitleLogo(
+                                v, ar, height = if (compact) 44.dp else 88.dp, maxWidth = if (compact) 240.dp else 420.dp,
+                                style = if (compact) MaterialTheme.typography.headlineSmall else com.cinematv.app.ui.theme.Txt.pageTitle,
                             )
+                            Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+                            MetaLine(v, more = seasonsLine)
                             if (!compact) {
-                                val other = v.title(!ar)
-                                if (other.isNotBlank() && other != v.title(ar))
-                                    Text(other, style = MaterialTheme.typography.titleMedium.copy(color = C.TextDim), maxLines = 1)
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            MetaLine(v)
-                            if (!compact) {
-                                if (d.episodes.isNotEmpty())
-                                    Text(
-                                        "\u2066${seasons.size}\u2069 " + t(if (seasons.size == 1) "season" else "seasons") +
-                                            com.cinematv.app.ui.Labels.SEP + "\u2066${d.episodes.size}\u2069 " + t("episodes"),
-                                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp),
-                                    )
                                 // a show still on air: its next episode's date on TV (Cinemana adds it when it can)
                                 d.extras.airing?.let { a -> AiringLine(a) }
-                                Spacer(Modifier.height(12.dp))
-                                Text(v.description(ar), style = MaterialTheme.typography.bodyLarge, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    v.description(ar), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp),
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                )
                                 if (v.actors.isNotEmpty()) {
-                                    Spacer(Modifier.height(8.dp))
+                                    Spacer(Modifier.height(6.dp))
                                     Text(t("Starring") + ": " + v.actors.take(5).joinToString(", "), style = MaterialTheme.typography.bodyMedium,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
@@ -196,8 +194,9 @@ fun DetailsScreen(
                         ) {
                             if (ready) play(target.id, Start.RESUME)   // the page itself offers Resume / Start over
                         }
+                        // the smaller buttons: just their icon, their words while highlighted (so every one fits)
                         if (ready && targetProgress?.isInProgress == true)
-                            TvButton(t("Start over"), Icons.Default.Replay) { play(target.id, 0) }
+                            TvButton(t("Start over"), Icons.Default.Replay, compact = true) { play(target.id, 0) }
                         // the title's trailer, played here (Cinemana's own copy, else YouTube's); Back returns to it
                         AnimatedVisibility(
                             trailer != null,
@@ -290,17 +289,18 @@ fun DetailsScreen(
                                     ).orEmpty()
                                     val inProgress = p?.isInProgress == true
                                     val picture = com.cinematv.app.data.repo.episodePicture(ep, d.extras.images[ep.id], shared)
+                                    // with several seasons in one row, the season is part of the number ("S3 · E1")
+                                    val epLine = com.cinematv.app.ui.Labels.episode(ep.seasonNo, ep.episodeNo, withSeason = seasons.size > 1) +
+                                        (epTitle.takeIf { it.isNotBlank() }?.let { com.cinematv.app.ui.Labels.SEP + it } ?: "")
                                     WideCard(
                                         art = if (picture != null) null else ({ EpisodeTile(ep.episodeNo, dimmed = watched, big = true) }),
                                         tile = { EpisodeTile(ep.episodeNo, dimmed = watched, big = true) },
-                                        scrollTitle = true,
-                                        // with several seasons in one row, the season is part of the number ("S3 · E1")
-                                        title = (com.cinematv.app.ui.Labels.episode(ep.seasonNo, ep.episodeNo, withSeason = seasons.size > 1) + "  $epTitle").trim(),
-                                        // watched shows once: the WATCHED badge and a full bar (no third "Watched" line);
-                                        // a started one says how much is left
-                                        subtitle = if (inProgress) com.cinematv.app.ui.Labels.minutesLeft(p!!) else " ",
-                                        // the episode's whole length, on its picture: seen before choosing it
-                                        note = d.lengthOf(ep, progress).takeIf { it > 0 }?.let { com.cinematv.app.ui.Labels.length(it) },
+                                        // one line under the picture: the episode's number and name (as Continue watching)
+                                        title = epLine, subtitle = epLine, lines = 1, scrollSubtitle = true,
+                                        // on the picture: how much is left of a started one, else the episode's whole
+                                        // length (seen before choosing it); watched shows as the WATCHED badge and a full bar
+                                        note = if (inProgress) com.cinematv.app.ui.Labels.minutesLeft(p!!)
+                                            else d.lengthOf(ep, progress).takeIf { it > 0 }?.let { com.cinematv.app.ui.Labels.length(it) },
                                         image = picture,
                                         modifier = Modifier.onFocusChanged {
                                             if (it.hasFocus && vm.selectedSeason.value != ep.seasonNo) vm.selectedSeason.value = ep.seasonNo
@@ -452,8 +452,8 @@ private class KeepClear(private val margin: Float) : androidx.compose.foundation
 /** Placeholder while a show page loads for the first time. */
 @Composable
 private fun DetailsSkeleton() {
-    Column(Modifier.fillMaxSize().background(C.Bg).padding(start = Ui.Edge, top = Ui.EdgeTop)) {
-        Skeleton(Modifier.width(420.dp).height(44.dp), 8.dp)
+    Column(Modifier.fillMaxSize().background(C.Bg).padding(start = Ui.PageStart, top = Ui.EdgeTop)) {
+        Skeleton(Modifier.width(360.dp).height(64.dp), 8.dp)
         Spacer(Modifier.height(16.dp))
         Skeleton(Modifier.width(300.dp).height(18.dp), 6.dp)
         Spacer(Modifier.height(18.dp))

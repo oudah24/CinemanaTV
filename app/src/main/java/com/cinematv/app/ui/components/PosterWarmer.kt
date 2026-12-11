@@ -2,23 +2,24 @@ package com.cinematv.app.ui.components
 
 import com.cinematv.app.CinemaApp
 import com.cinematv.app.data.model.Video
+import com.cinematv.app.data.repo.ArtKind
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
  * Gets cards' pictures ready before they're on screen. For the titles a page or row is about to
- * show, it finds their sharp posters (TMDB, Settings → Pictures) and downloads them at card size into
- * the TV's copies, so a card shows its sharp poster at once (instead of Cinemana's first and the
- * sharp one seconds later). Plain pictures (wide cards, collections) are fetched the same way.
+ * show, it finds their wide card pictures (TMDB, Settings → Pictures: see [BannerArt]) and downloads
+ * the ones the card shows (its picture, its logo) into the TV's copies, so a card shows its real look
+ * at once. Plain pictures (collections) are fetched the same way.
  *
  * Works quietly in the background, two titles at a time and in a download lane of its own (what's on
  * screen always loads first), newest request first (the page you just opened goes before the rest of
  * Home), and waits while a video plays so it never takes the video's bandwidth.
  */
 object PosterWarmer {
-    /** One thing to get ready: a poster card's picture, or a plain picture. */
+    /** One thing to get ready: a title's card, or a plain picture. */
     sealed interface Ahead {
-        data class Poster(val video: Video) : Ahead
+        data class Card(val video: Video) : Ahead
         data class Picture(val url: String) : Ahead
     }
 
@@ -36,8 +37,8 @@ object PosterWarmer {
     fun playerOpened() { players.incrementAndGet() }
     fun playerClosed() { players.updateAndGet { (it - 1).coerceAtLeast(0) } }
 
-    /** Poster cards about to be shown. */
-    fun warm(videos: List<Video>) = ahead(videos.map { Ahead.Poster(it) })
+    /** Titles' cards about to be shown. */
+    fun warm(videos: List<Video>) = ahead(videos.map { Ahead.Card(it) })
 
     /** Plain pictures about to be shown. */
     fun prefetch(urls: List<String>) = ahead(urls.filter { it.isNotBlank() }.map { Ahead.Picture(it) })
@@ -59,11 +60,9 @@ object PosterWarmer {
     }
 
     private fun keyOf(a: Ahead): String = when (a) {
-        is Ahead.Poster -> "p:" + a.video.id + ":" + seasonOf(a.video) + ":" + PictureSettings.hdPosters
+        is Ahead.Card -> "c:" + a.video.showId + ":" + a.video.id + ":" + PictureSettings.hdPosters + ":" + PictureSettings.arabicTitles
         is Ahead.Picture -> "u:" + a.url
     }
-
-    private fun seasonOf(v: Video) = if (PictureSettings.seasonPosters && v.isEpisode) v.seasonNo else 0
 
     private fun startWorker() {
         CinemaApp.instance.appScope.launch {
@@ -82,30 +81,36 @@ object PosterWarmer {
 
     private suspend fun prepare(item: Ahead) {
         val app = CinemaApp.instance
-        val url = when (item) {
-            is Ahead.Picture -> item.url
-            is Ahead.Poster -> posterOf(item.video)
-        } ?: return
+        val urls = when (item) {
+            is Ahead.Picture -> listOf(item.url)
+            is Ahead.Card -> picturesOf(item.video)
+        }
         val loader = app.aheadPictures
-        // already on the TV: nothing to do
-        loader.diskCache?.openSnapshot(url)?.use { return }
-        loader.execute(
-            coil.request.ImageRequest.Builder(app).data(url)
-                .size(60, 90)                                            // only to keep it: decoded tiny
-                .memoryCachePolicy(coil.request.CachePolicy.DISABLED)
-                .build()
-        )
+        for (url in urls) {
+            // already on the TV: nothing to do
+            if (loader.diskCache?.openSnapshot(url)?.use { true } == true) continue
+            loader.execute(
+                coil.request.ImageRequest.Builder(app).data(url)
+                    .size(60, 60)                                            // only to keep it: decoded tiny
+                    .memoryCachePolicy(coil.request.CachePolicy.DISABLED)
+                    .build()
+            )
+        }
     }
 
-    /** The picture a poster card will show: its sharp poster at card size (looked up now if needed), else Cinemana's. */
-    private suspend fun posterOf(v: Video): String? {
+    /** The pictures a title's card will show (looked up now if needed); Cinemana's poster without them. */
+    private suspend fun picturesOf(v: Video): List<String> {
         val repo = CinemaApp.instance.repo
-        if (PictureSettings.hdPosters) {
-            val season = seasonOf(v)
-            val sharp = repo.backdrops.cachedPoster(v, season)
-                ?: runCatching { repo.backdrops.poster(v, season, ahead = true) { repo.cachedInfo(v.showId) ?: repo.info(v.showId) } }.getOrNull()
-            if (!sharp.isNullOrEmpty()) return repo.backdrops.cardPoster(sharp)
+        val cinemana = listOfNotNull(v.thumb)
+        if (!PictureSettings.hdPosters) return cinemana
+        val art = repo.backdrops.cachedArt(v)
+            ?: runCatching { repo.backdrops.cardArt(v, ahead = true) { repo.cachedInfo(v.showId) ?: repo.info(v.showId) } }.getOrNull()
+            ?: return cinemana
+        val pick = art.pick(PictureSettings.arabicTitles || repo.backdrops.isArabicVersion(v))
+        return when (pick.kind) {
+            ArtKind.LOGO -> listOf(pick.picture, pick.logo)
+            ArtKind.POSTER -> listOfNotNull(pick.picture.takeIf { it.isNotEmpty() }).ifEmpty { cinemana }
+            else -> listOf(pick.picture)
         }
-        return v.thumb
     }
 }

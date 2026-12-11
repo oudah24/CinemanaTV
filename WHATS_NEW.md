@@ -1,5 +1,10 @@
-- A title's page: the smaller buttons show just their icon (their name shows when highlighted), so they all fit on the screen
-- How far you got now shows as a line on the Resume button (it used to be cut off at the screen's edge)
-- An episode only started on the phone or the website is no longer shown as watched: Play offers it again
-- Continue watching shows how long the up-next and new episodes are
-- The season buttons follow along as you move through the episodes, so the season you're in always shows
+- A new look: every title is a wide picture with its name or logo on it, on Home, the Movies and Series pages, My List, Favourites, History, search and a title's page
+- Home: the top shows the highlighted title with its logo, details and story; the rotating banner is gone and Home starts on Continue watching
+- Continue watching cards keep their progress bar and the episode's name under them
+- A slimmer side menu: just Home, Movies and Series at the screen's edge; ◀ opens the full menu over the page
+- A title's page: the title's logo at the top, and episodes and More like this as wide cards
+- Resume goes back a few seconds after a long break (about 5 seconds after several minutes, 10 after an hour or more)
+- Search no longer shows unrelated titles when nothing matches: it says so and offers a shorter search
+- Search finds a title from all the words you type, in any order ("gundam hathaway")
+- Titles with the same name show their year in search
+- Continue watching and Recently watched show the same year for a show (the year of the episode)

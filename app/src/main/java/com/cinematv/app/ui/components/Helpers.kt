@@ -116,20 +116,16 @@ fun Skeleton(modifier: Modifier, radius: Dp = com.cinematv.app.ui.theme.Ui.Radiu
     Box(modifier.graphicsLayer { alpha = a }.background(C.SurfaceHi, RoundedCornerShape(radius)))
 }
 
-/** Placeholder rows of poster cards (Home, show pages). */
+/** Placeholder rows of wide cards (Home, show pages). */
 @Composable
-fun SkeletonRows(rows: Int = 3, modifier: Modifier = Modifier, wideFirst: Boolean = false) {
-    Column(modifier.fillMaxWidth().clipToBounds().padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
-        repeat(rows) { r ->
+fun SkeletonRows(rows: Int = 3, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().clipToBounds().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+        repeat(rows) {
             Column(Modifier.padding(start = com.cinematv.app.ui.theme.Ui.Edge)) {
-                Skeleton(Modifier.width(200.dp).height(22.dp), 6.dp)
-                Spacer(Modifier.height(14.dp))
+                Skeleton(Modifier.width(180.dp).height(18.dp), 6.dp)
+                Spacer(Modifier.height(16.dp))
                 Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(com.cinematv.app.ui.theme.Ui.Gap)) {
-                    val wide = wideFirst && r == 0
-                    repeat(if (wide) 5 else 8) {
-                        if (wide) Skeleton(Modifier.width(com.cinematv.app.ui.theme.Ui.Wide).aspectRatio(16f / 9f))
-                        else Skeleton(Modifier.width(com.cinematv.app.ui.theme.Ui.Poster).aspectRatio(2f / 3f))
-                    }
+                    repeat(6) { Skeleton(Modifier.width(com.cinematv.app.ui.theme.Ui.Wide).aspectRatio(16f / 9f)) }
                 }
             }
         }
@@ -137,15 +133,15 @@ fun SkeletonRows(rows: Int = 3, modifier: Modifier = Modifier, wideFirst: Boolea
 }
 
 /**
- * Poster grids fill the whole width: as many columns as fit at (about) the Home card size, every
+ * Grids of wide cards fill the whole width: as many columns as fit at (about) the Home card size, every
  * card stretched or shrunk a little so the row ends exactly at the right margin.
  */
-object PosterCells : androidx.compose.foundation.lazy.grid.GridCells {
+object WideCells : androidx.compose.foundation.lazy.grid.GridCells {
     fun columns(available: Int, spacing: Int, target: Int): Int =
         Math.round((available + spacing).toFloat() / (target + spacing)).coerceAtLeast(1)
 
     override fun androidx.compose.ui.unit.Density.calculateCrossAxisCellSizes(availableSize: Int, spacing: Int): List<Int> {
-        val n = columns(availableSize, spacing, com.cinematv.app.ui.theme.Ui.Poster.roundToPx())
+        val n = columns(availableSize, spacing, com.cinematv.app.ui.theme.Ui.Wide.roundToPx())
         val total = availableSize - spacing * (n - 1)
         val cell = total / n
         val extra = total % n
@@ -153,34 +149,21 @@ object PosterCells : androidx.compose.foundation.lazy.grid.GridCells {
     }
 }
 
-/** Placeholder grid of posters (Movies, Series, History, lists). */
+/** Placeholder grid of wide cards (Movies, Series, History, lists, search). */
 @Composable
-fun SkeletonGrid(rows: Int = 2) {
-    // Exactly the grid's columns, gaps and title lines, so posters appear where the placeholders were.
+fun SkeletonGrid(rows: Int = 3) {
+    // Exactly the grid's columns and gaps, so the cards appear where the placeholders were.
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val gap = com.cinematv.app.ui.theme.Ui.Gap
-        val n = PosterCells.columns(maxWidth.value.toInt(), gap.value.toInt(), com.cinematv.app.ui.theme.Ui.Poster.value.toInt())
+        val n = WideCells.columns(maxWidth.value.toInt(), gap.value.toInt(), com.cinematv.app.ui.theme.Ui.Wide.value.toInt())
         val cardW = (maxWidth - gap * (n - 1)) / n
-        val line = with(androidx.compose.ui.platform.LocalDensity.current) { com.cinematv.app.ui.theme.Txt.cardTitle.lineHeight.toDp() }
-    Column(Modifier.fillMaxWidth().clipToBounds(), verticalArrangement = Arrangement.spacedBy(com.cinematv.app.ui.theme.Ui.RowGap)) {
-        repeat(rows) {
-            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                repeat(n) {
-                    Column(Modifier.width(cardW)) {
-                        Skeleton(Modifier.fillMaxWidth().aspectRatio(2f / 3f))
-                        // the title's two lines, as far below the poster and as tall as a card's
-                        Spacer(Modifier.height(12.dp))
-                        Box(Modifier.height(line), contentAlignment = Alignment.CenterStart) {
-                            Skeleton(Modifier.width(110.dp).height(14.dp), 4.dp)
-                        }
-                        Box(Modifier.height(line), contentAlignment = Alignment.CenterStart) {
-                            Skeleton(Modifier.width(70.dp).height(12.dp), 4.dp)
-                        }
-                    }
+        Column(Modifier.fillMaxWidth().clipToBounds(), verticalArrangement = Arrangement.spacedBy(com.cinematv.app.ui.theme.Ui.RowGap)) {
+            repeat(rows) {
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    repeat(n) { Skeleton(Modifier.width(cardW).aspectRatio(16f / 9f)) }
                 }
             }
         }
-    }
     }
 }
 
@@ -482,11 +465,15 @@ object PictureSettings {
     var hdBackdrops by mutableStateOf(true)
     var backdropTurns by mutableStateOf(true)
     var backdropSeconds by mutableIntStateOf(9)
+    /** Sharp card pictures (TMDB): the wide pictures with the title on them. Off: built from Cinemana's posters. */
     var hdPosters by mutableStateOf(true)
     var seasonPosters by mutableStateOf(true)
+    /** Titles in Arabic (cards' pictures and logos in Arabic first). */
+    @Volatile var arabicTitles = false
     fun apply(s: com.cinematv.app.data.repo.AppSettings) {
         hdBackdrops = s.hdBackdrops; backdropTurns = s.backdropTurns
         backdropSeconds = s.backdropSeconds.coerceIn(4, 60); hdPosters = s.hdPosters
         seasonPosters = s.seasonPosters
+        arabicTitles = s.preferArabicTitles
     }
 }

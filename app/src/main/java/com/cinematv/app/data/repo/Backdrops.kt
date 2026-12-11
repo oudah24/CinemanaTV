@@ -203,7 +203,7 @@ class Backdrops(
     suspend fun loadPosters() {
         if (readStarted.compareAndSet(false, true)) {
             try {
-                withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { runCatching { readPosters(); readFirst() } }
+                withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { runCatching { readPosters(); readFirst(); readArts() } }
             } finally { savedRead.complete(Unit) }
         } else savedRead.await()
     }
@@ -289,11 +289,133 @@ class Backdrops(
         return posters[k]?.ifEmpty { null }
     }
 
+    // ------------------------------------------------------------ wide card pictures (TMDB)
+
+    /** Show id -> what its wide card is made from. All kept in one small file on the TV. */
+    private val arts = ConcurrentHashMap<String, CardArt>()
+    private val artFile = cacheDir?.resolve("cardart.json")
+    @Volatile private var artsDirty = false
+    private val artInflight = ConcurrentHashMap<String, Deferred<CardArt?>>()
+
+    /** Known now (no waiting); null when not looked up yet. */
+    fun cachedArt(video: Video): CardArt? = arts[video.showId]
+
+    /**
+     * What the title's wide card is made from (TMDB), looked up once: its wide pictures with and
+     * without the title written on them, its logo and its poster. Null = not reachable (asked again
+     * another time). A series often comes as one of its episodes: the show's are used (when an
+     * episode's own details don't find the show, the show's are asked for: [show]). [ahead]: asked
+     * ahead of time (PosterWarmer), so it takes its turn after the cards on screen.
+     */
+    suspend fun cardArt(video: Video, ahead: Boolean = false, show: (suspend () -> Video?)? = null): CardArt? {
+        val id = video.showId
+        arts[id]?.let { return it }
+        if (key.isBlank()) return null
+        loadPosters()
+        arts[id]?.let { return it }
+        val job = artInflight.getOrPut(id) {
+            scope.async(start = CoroutineStart.LAZY) { lookUpArt(video, if (ahead) aheadGate else gate, show) }
+        }
+        job.start()
+        return try { job.await() } finally { artInflight.remove(id, job) }
+    }
+
+    private suspend fun lookUpArt(video: Video, turn: Semaphore, show: (suspend () -> Video?)?): CardArt? {
+        suspend fun ask(v: Video, asShow: Boolean): CardArt? = turn.withPermit {
+            withContext(Dispatchers.IO) { runCatching { tmdbArt(v, asShow) }.getOrElse { return@withContext null } }
+        }
+        // A card that came without its IMDb id (Continue watching's, some rows'): its full details (or its
+        // show's) find it on TMDB surely, rather than by name.
+        val full = if (imdbOf(video) == null && show != null) runCatching { show() }.getOrNull() else null
+        var found = ask(full ?: video, video.isSeries || video.isEpisode || full?.isSeries == true) ?: return null
+        if (found.isEmpty && video.isEpisode && show != null && full == null) {
+            val root = runCatching { show() }.getOrNull()
+            if (root != null) found = ask(root, true) ?: return null
+        }
+        arts[video.showId] = found
+        artsDirty = true
+        saveSoon()
+        return found
+    }
+
+    /** The title's card pictures on TMDB (empty when it isn't found there). Throws when TMDB can't be reached. */
+    private fun tmdbArt(video: Video, isShow: Boolean): CardArt {
+        val (kind, tmdbId) = findOnTmdb(video, isShow)
+            ?: video.takeIf { !it.isEpisode && imdbOf(it) == null }?.let { findOnTmdb(it, !isShow) }
+            ?: return CardArt()
+        val j = JSONObject(get("https://api.themoviedb.org/3/$kind/$tmdbId/images?include_image_language=en,ar,null") ?: return CardArt())
+        fun list(name: String) = j.optJSONArray(name)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+            .filter { it.optString("file_path").startsWith("/") }
+        fun lang(o: JSONObject) = if (o.isNull("iso_639_1")) "" else o.optString("iso_639_1").let { if (it == "null" || it == "xx") "" else it }
+        val best = compareByDescending<JSONObject> { it.optDouble("vote_average") }.thenByDescending { it.optInt("width") }
+        // wide pictures sharp enough for a card; the ones marked with a language have the title written on them
+        val wide = list("backdrops").filter { it.optInt("width") >= 780 }
+        fun wideOf(l: String) = wide.filter { lang(it) == l }.sortedWith(best).firstOrNull()
+            ?.let { "https://image.tmdb.org/t/p/w780" + it.optString("file_path") }.orEmpty()
+        // logos: the best rated one light enough to read over a dark picture (a few are black)
+        val logos = list("logos")
+        fun logoOf(l: String) = logos.filter { lang(it) == l }.sortedWith(best).take(3)
+            .map { it.optString("file_path").replace(Regex("""\.svg$"""), ".png") }
+            .firstOrNull { isLight("https://image.tmdb.org/t/p/w92$it") }
+            ?.let { "https://image.tmdb.org/t/p/w300$it" }.orEmpty()
+        val posters = list("posters")
+        val poster = (posters.filter { lang(it) == "en" }.sortedWith(best) + posters.filter { lang(it) == "" }.sortedWith(best))
+            .firstOrNull()?.let { "https://image.tmdb.org/t/p/w342" + it.optString("file_path") }.orEmpty()
+        return CardArt(
+            titled = wideOf("en"), titledAr = wideOf("ar"), scene = wideOf(""),
+            logo = logoOf("en"), logoAr = logoOf("ar"), poster = poster,
+        )
+    }
+
+    /** Whether a logo reads over a dark picture: its drawn part is light enough on average. */
+    private fun isLight(url: String): Boolean = runCatching {
+        val bytes = http.newCall(Request.Builder().url(url).build()).execute().use { r -> if (r.isSuccessful) r.body?.bytes() else null }
+            ?: return false
+        val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return false
+        var sum = 0.0
+        var n = 0
+        val px = IntArray(bmp.width * bmp.height)
+        bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        bmp.recycle()
+        for (c in px) {
+            if ((c ushr 24) < 160) continue                  // see-through: not part of the logo
+            val r = (c shr 16) and 0xFF; val g = (c shr 8) and 0xFF; val b = c and 0xFF
+            sum += (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+            n++
+        }
+        n > 0 && sum / n >= 0.27
+    }.getOrDefault(false)
+
+    private fun readArts() {
+        runCatching {
+            val j = JSONObject(artFile?.takeIf { it.exists() }?.readText() ?: return@runCatching)
+            if (System.currentTimeMillis() - j.optLong("at") > 30L * 24 * 3600_000L) return@runCatching   // a month: look again
+            val m = j.optJSONObject("a") ?: return@runCatching
+            m.keys().forEach { k ->
+                val a = m.optJSONArray(k) ?: return@forEach
+                fun s(i: Int) = a.optString(i).takeIf { it.startsWith("http") }.orEmpty()
+                val art = CardArt(s(0), s(1), s(2), s(3), s(4), s(5))
+                // titles not found before are asked again (the search gets better)
+                if (!art.isEmpty) arts.putIfAbsent(k, art)
+            }
+        }
+    }
+
     private var saveJob: kotlinx.coroutines.Job? = null
     @Synchronized private fun saveSoon() {
         if (saveJob?.isActive == true) return
         saveJob = scope.launch {
             kotlinx.coroutines.delay(5_000)
+            if (artsDirty) {
+                artsDirty = false
+                runCatching {
+                    val m = JSONObject()
+                    arts.entries.toList().takeLast(6000).forEach { (k, a) ->
+                        m.put(k, JSONArray(listOf(a.titled, a.titledAr, a.scene, a.logo, a.logoAr, a.poster)))
+                    }
+                    artFile?.writeText(JSONObject().put("at", System.currentTimeMillis()).put("a", m).toString())
+                }
+            }
             if (postersDirty) {
                 postersDirty = false
                 runCatching {
@@ -554,6 +676,45 @@ class Backdrops(
         val YOUTUBE_ID = Regex("""[A-Za-z0-9_-]{11}""")
     }
 }
+
+/**
+ * What a title's wide card is made from (TMDB; "" = none): wide pictures with the title written on
+ * them ([titled], [titledAr]: English, Arabic), one without writing ([scene]), the title's logo
+ * ([logo], [logoAr]: transparent, light enough for a dark picture) and its [poster]. See [Backdrops.cardArt].
+ */
+class CardArt(
+    val titled: String = "", val titledAr: String = "", val scene: String = "",
+    val logo: String = "", val logoAr: String = "", val poster: String = "",
+) {
+    val isEmpty: Boolean
+        get() = titled.isEmpty() && titledAr.isEmpty() && scene.isEmpty() && logo.isEmpty() && logoAr.isEmpty() && poster.isEmpty()
+
+    /**
+     * The look a card gets, the same way for every title: the picture with the title written on it;
+     * else the plain picture with the logo; else the plain picture with the name; else the poster.
+     * [arabic] (Arabic titles, or a title in Arabic): the Arabic picture and logo come first.
+     */
+    fun pick(arabic: Boolean): ArtPick {
+        if (arabic) {
+            if (titledAr.isNotEmpty()) return ArtPick(ArtKind.TITLED, titledAr)
+            if (logoAr.isNotEmpty() && scene.isNotEmpty()) return ArtPick(ArtKind.LOGO, scene, logoAr)
+        }
+        if (titled.isNotEmpty()) return ArtPick(ArtKind.TITLED, titled)
+        if (logo.isNotEmpty() && scene.isNotEmpty()) return ArtPick(ArtKind.LOGO, scene, logo)
+        if (scene.isNotEmpty()) return ArtPick(ArtKind.SCENE, scene)
+        return ArtPick(ArtKind.POSTER, poster)
+    }
+
+    /** The logo for the top of a page, at its size ([arabic]: the Arabic one first); "" = none. */
+    fun bigLogo(arabic: Boolean): String =
+        (if (arabic) logoAr.ifEmpty { logo } else logo).replace("/t/p/w300/", "/t/p/w500/")
+}
+
+/** How a wide card looks (see [CardArt.pick]). */
+enum class ArtKind { TITLED, LOGO, SCENE, POSTER }
+
+/** A card's look: its [picture] (POSTER: the poster, "" = Cinemana's own) and, for LOGO, the [logo]. */
+data class ArtPick(val kind: ArtKind, val picture: String, val logo: String = "")
 
 /** One of a title's YouTube trailers or teasers, as TMDB lists it ([published]: an ISO date). */
 class TmdbVideo(

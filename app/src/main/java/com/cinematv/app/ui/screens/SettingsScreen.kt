@@ -264,7 +264,7 @@ private fun PlaybackPane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
     }
 }
 
-/** Sharp backgrounds and posters (TMDB / TVmaze), and how backgrounds change. */
+/** Sharp backgrounds and card pictures (TMDB / TVmaze), and how backgrounds change. */
 @Composable
 private fun PicturesPane(s: AppSettings, first: SafeRequester, rowMod: Modifier, app: AppStateViewModel) {
     OptionRow(
@@ -281,15 +281,9 @@ private fun PicturesPane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
         onAdjust = { d -> if (s.hdBackdrops && s.backdropTurns) app.update { it.copy(backdropSeconds = stepSeconds(it.backdropSeconds, d)) } },
     )
     OptionRow(
-        t("Sharp posters"), rowMod, switch = s.hdPosters,
-        sub = t("Clear posters on the cards (TMDB). Off: Cinemana's own posters."),
+        t("Sharp card pictures"), rowMod, switch = s.hdPosters,
+        sub = t("Wide pictures with the title on them, and logos (TMDB). Off: cards made from Cinemana's own posters."),
     ) { app.update { it.copy(hdPosters = !it.hdPosters) } }
-    OptionRow(
-        t("Season posters"), rowMod, switch = s.seasonPosters && s.hdPosters,
-        sub = if (!s.hdPosters) t("Needs sharp posters")
-            else if (s.seasonPosters) t("A series card shows its season's poster (the show's when the season has none)")
-            else t("A series card always shows the show's main poster"),
-    ) { if (s.hdPosters) app.update { it.copy(seasonPosters = !it.seasonPosters) } }
     // is TMDB working on this TV? Checked when this page opens; OK checks again.
     val repo = com.cinematv.app.CinemaApp.instance.repo
     var nonce by remember { mutableIntStateOf(0) }
@@ -306,7 +300,7 @@ private fun PicturesPane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
         },
         sub = when (st) {
             null -> null
-            "ok" -> t("Sharp posters and movie backgrounds come from here")
+            "ok" -> t("Card pictures, logos and backgrounds come from here")
             "nokey" -> t("The TMDB_API_KEY secret didn't reach the build (check build.yml on GitHub)")
             "badkey" -> t("Check the TMDB_API_KEY secret on GitHub")
             "images" -> t("TMDB answers, but its pictures can't be downloaded on this network")

@@ -72,6 +72,8 @@ fun PersonScreen(personId: String, name: String, openDetails: (String) -> Unit) 
                         else -> null
                     },
                     focusKeyPrefix = "person/$personId|grid",
+                    // a page of its own (no side menu): its content still starts where every page's does
+                    edgeStart = Ui.PageStart,
                 )
             }
         }

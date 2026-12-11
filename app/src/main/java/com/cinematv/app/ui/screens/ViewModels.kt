@@ -224,15 +224,14 @@ class HomeViewModel : ViewModel() {
 
     /**
      * Gets every row's pictures ready in the background (PosterWarmer), so scrolling Home shows each
-     * card's real picture at once: the first cards of every row first, top row first, then the rest.
+     * card's real look at once: the first cards of every row first, top row first, then the rest.
      */
     private fun prefetchImages(rows: List<Row>) {
         fun pictures(r: Row, from: Int, to: Int): List<com.cinematv.app.ui.components.PosterWarmer.Ahead> = when {
             r.collections != null -> r.collections.drop(from).take(to - from).mapNotNull { c ->
                 com.cinematv.app.ui.components.collectionPictures(c).firstOrNull()?.let { com.cinematv.app.ui.components.PosterWarmer.Ahead.Picture(it) }
             }
-            r.wide -> r.items.drop(from).take(to - from).mapNotNull { v -> v.poster?.let { com.cinematv.app.ui.components.PosterWarmer.Ahead.Picture(it) } }
-            else -> r.items.drop(from).take(to - from).map { com.cinematv.app.ui.components.PosterWarmer.Ahead.Poster(it) }
+            else -> r.items.drop(from).take(to - from).map { com.cinematv.app.ui.components.PosterWarmer.Ahead.Card(it) }
         }
         com.cinematv.app.ui.components.PosterWarmer.ahead(
             rows.flatMap { pictures(it, 0, 8) } + rows.flatMap { pictures(it, 8, Int.MAX_VALUE) }
@@ -371,8 +370,15 @@ class HistoryViewModel : ViewModel() {
 }
 
 class SearchViewModel : ViewModel() {
-    /** What the results area shows; the previous results stay on screen while new ones load. */
-    data class Results(val items: List<Video> = emptyList(), val loading: Boolean = false, val error: String? = null)
+    /**
+     * What the results area shows; the previous results stay on screen while new ones load. [shorter]:
+     * nothing was found, but these shorter searches (the first words of it) do find something.
+     */
+    data class Results(
+        val items: List<Video> = emptyList(), val loading: Boolean = false, val error: String? = null,
+        val shorter: List<String> = emptyList(),
+        val findingShorter: Boolean = false,     // nothing found: shorter searches are being tried
+    )
 
     val query = MutableStateFlow("")
     private val _results = MutableStateFlow(Results())
@@ -392,12 +398,19 @@ class SearchViewModel : ViewModel() {
     /** Search right away (keyboard's Search key, a recent search). */
     fun submit() = run(debounce = false)
 
+    /** Shorter searches found for a search with no results (kept like the results). */
+    private val shorterFound = HashMap<String, List<String>>()
+
     private fun run(debounce: Boolean) {
         val q = query.value.trim()
         if (q.isBlank()) { job?.cancel(); lastRun = ""; _results.value = Results(); return }
         val key = com.cinematv.app.ui.components.normalizeForSearch(q)
         if (key == lastRun && _results.value.error == null) return
-        cache[key]?.let { hit -> job?.cancel(); lastRun = key; _results.value = Results(hit); return }
+        cache[key]?.let { hit ->
+            job?.cancel(); lastRun = key
+            _results.value = Results(hit, shorter = if (hit.isEmpty()) shorterFound[key].orEmpty() else emptyList())
+            return
+        }
         job?.cancel()
         job = viewModelScope.launch {
             if (debounce) delay(300)
@@ -408,7 +421,12 @@ class SearchViewModel : ViewModel() {
                     if (partial.isNotEmpty()) _results.value = Results(partial, loading = true)
                 }.distinctBy { v -> v.id }
                 cache[key] = all
-                _results.value = Results(all)
+                if (all.isNotEmpty()) { _results.value = Results(all); return@launch }
+                // nothing found: say so at once, then look for shorter searches that do find something
+                _results.value = Results(findingShorter = true)
+                val shorter = shorterSearches(q)
+                shorterFound[key] = shorter
+                _results.value = Results(shorter = shorter)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -416,6 +434,28 @@ class SearchViewModel : ViewModel() {
                 _results.value = Results(_results.value.items, error = e.friendly())
             }
         }
+    }
+
+    /**
+     * For a search that found nothing: its first words, ever fewer of them ("mobile suit gundam 08th ms
+     * team" → "mobile suit gundam"), the first two that find something. At most four are tried.
+     */
+    private suspend fun shorterSearches(q: String): List<String> {
+        val words = q.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val out = ArrayList<String>()
+        var n = words.size - 1
+        var tries = 0
+        while (n >= 1 && out.size < 2 && tries < 4) {
+            val shorter = words.take(n).joinToString(" ")
+            n--
+            if (shorter.length < 2) continue
+            tries++
+            val k = com.cinematv.app.ui.components.normalizeForSearch(shorter)
+            val hits = cache[k] ?: runCatching { app.repo.search(shorter, "all", wordsToo = false).distinctBy { it.id } }
+                .getOrNull()?.also { if (it.isNotEmpty()) cache[k] = it } ?: continue
+            if (hits.isNotEmpty()) out += shorter
+        }
+        return out
     }
 }
 

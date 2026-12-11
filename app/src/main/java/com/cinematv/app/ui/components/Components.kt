@@ -14,8 +14,6 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.CloudOff
@@ -132,80 +130,9 @@ private val LayoutStep = Modifier.layout { measurable, constraints ->
     layout(p.width, p.height) { p.place(0, 0) }
 }
 
-@Composable
-fun PosterCard(
-    video: Video,
-    preferArabic: Boolean,
-    modifier: Modifier = Modifier,
-    width: Dp? = Ui.Poster,          // null = fill the grid cell
-    progress: Float? = null,
-    showEpisode: Boolean = false,
-    episodePrefix: String = "",
-    focusKey: String? = null,
-    subtitle: String? = null,
-    onFocus: () -> Unit = {},
-    onMenu: (() -> Unit)? = null,           // ☰ / hold OK (by default: the title's quick options)
-    onClick: () -> Unit,
-) {
-    val size = if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()
-    Column(modifier.then(size)) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(2f / 3f)
-                .restoreFocus(focusKey)
-                .tvFocusable(
-                    ringOutside = true,
-                    onFocus = { Prefetch.onFocus(video); onFocus() },
-                    onMenu = onMenu ?: { QuickOptions.forVideo(video, preferArabic) },
-                    onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() },
-                )
-                .background(C.Surface)
-        ) {
-            PosterPicture(video, preferArabic)
-            DubbedBadge(video, Modifier.align(Alignment.TopStart).padding(8.dp))
-            if (progress != null && progress > 0f) ProgressStrip(progress, Modifier.align(Alignment.BottomStart))
-        }
-        Spacer(Modifier.height(12.dp))
-        // The title on up to two lines, so it can be read in full without highlighting the card. The
-        // room for two is always kept (every card of a row the same height: nothing moves while you
-        // scroll); the rating stays at the end of the first line, never over the poster's artwork.
-        CardTextBlock(lines = if (showEpisode) 3 else 2) {
-            Row {
-                Text(
-                    video.title(preferArabic).ifBlank { " " }, style = Txt.cardTitle, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).alignByBaseline(),
-                )
-                video.stars?.toDoubleOrNull()?.takeIf { it > 0 }?.let { stars ->
-                    Text(
-                        com.cinematv.app.ui.Labels.stars(stars), style = Txt.cardMeta, color = C.Gold, maxLines = 1,
-                        modifier = Modifier.padding(start = 6.dp).alignByBaseline(),
-                    )
-                }
-            }
-            if (showEpisode) Text(
-                subtitle ?: if (video.episodeNo > 0) episodePrefix + com.cinematv.app.ui.Labels.episode(video.seasonNo, video.episodeNo) else " ",
-                style = Txt.cardMeta, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-/**
- * The words under a card's picture, always [lines] title lines tall whatever they say, so every card
- * of a row is the same height (a row never grows or shrinks while you scroll along it).
- */
-@Composable
-fun CardTextBlock(lines: Int, content: @Composable ColumnScope.() -> Unit) {
-    Box(Modifier.fillMaxWidth()) {
-        Text("", style = Txt.cardTitle, minLines = lines)        // keeps the room
-        Column(Modifier.fillMaxWidth(), content = content)
-    }
-}
-
 /** DUBBED on an Arabic-dubbed copy's poster (known from its name, or once its sharp poster was looked up). */
 @Composable
-private fun DubbedBadge(video: Video, modifier: Modifier) {
+fun DubbedBadge(video: Video, modifier: Modifier) {
     if (!video.isArabicAudio) return
     val backdrops = com.cinematv.app.CinemaApp.instance.repo.backdrops
     val learnt by backdrops.languagesChanged.collectAsState()
@@ -213,47 +140,17 @@ private fun DubbedBadge(video: Video, modifier: Modifier) {
     if (dubbed) CardBadge(com.cinematv.app.ui.t("DUBBED"), modifier)
 }
 
-/** A sharp poster found after its card appeared replaces Cinemana's only within this time (ms). */
-private const val SWAP_WINDOW_MS = 1_200L
-
 /**
- * A poster card's picture: its sharp poster (TMDB, Settings → Pictures) when known — usually it is,
- * looked up and downloaded ahead of time by [PosterWarmer] — else Cinemana's own poster straight
- * away. A sharp poster found while the card is already showing only takes over if it's ready within
- * a moment of the card appearing (or Cinemana's isn't there yet): never a swap seconds later. The
- * next time the card shows, it's the sharp one from the start.
- */
-@Composable
-private fun PosterPicture(video: Video, preferArabic: Boolean) {
-    val sharp = rememberSharpPoster(video)
-    val cinemana = listOf(video.imgMediumThumbObjUrl, video.imgObjUrl, video.imgThumbObjUrl)
-    val appeared = remember(video.id) { android.os.SystemClock.uptimeMillis() }
-    val baseShown = remember(video.id) { mutableStateOf(false) }
-    // medium → full → small version; the title card only if Cinemana has no working image at all
-    FallbackImage(
-        if (sharp.second) listOfNotNull(sharp.first) + cinemana else cinemana,
-        video.title(preferArabic), Modifier.fillMaxSize(), moreFor = video.showId.takeIf { it.isNotBlank() },
-        onLoaded = { baseShown.value = true },
-    ) { TitleArt(video.title(preferArabic)) }
-    val late = sharp.first
-    if (!sharp.second && late != null) {
-        val ctx = androidx.compose.ui.platform.LocalContext.current
-        val reveal = remember(late) { mutableStateOf(false) }
-        AsyncImage(
-            model = remember(late) { coil.request.ImageRequest.Builder(ctx).data(late).crossfade(300).build() },
-            contentDescription = null, contentScale = ContentScale.Crop,
-            onSuccess = {
-                if (!baseShown.value || android.os.SystemClock.uptimeMillis() - appeared < SWAP_WINDOW_MS) reveal.value = true
-            },
-            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (reveal.value) 1f else 0f },
-        )
-    }
-}
-
-/**
- * Landscape card (Continue watching, episodes, wide rows). The same rules everywhere: the bar at the
- * bottom shows how much was watched (full = watched), the badge says what the card is (UP NEXT, NEW
- * EPISODE…), and the ▶ in the middle shows on the highlighted card when OK plays it ([playable]).
+ * Landscape card (every card of the app: titles' wide cards, Continue watching, episodes). The same
+ * rules everywhere: the bar at the bottom shows how much was watched (full = watched), the badge says
+ * what the card is (UP NEXT, NEW EPISODE…), the note in the other top corner a detail (a length, the
+ * time left), and the ▶ shows on the highlighted card when OK plays it ([playable]).
+ *
+ * [lines] under the picture: 0 (a title's card: its name is on the picture), 1 (Continue watching and
+ * episodes: [subtitle], an episode's number and name) or 2 ([title] and [subtitle]). The room for them
+ * is always kept, so every card of a row is the same height. [width]: null fills a grid's cell.
+ * [shade]: the picture darkens towards its bottom (episode pictures); a title's card only gets a
+ * little shade behind its bar.
  */
 @Composable
 fun WideCard(
@@ -271,14 +168,18 @@ fun WideCard(
     onMenu: (() -> Unit)? = null,
     fallbackImages: List<String?> = emptyList(),
     moreFor: String? = null,
-    art: (@Composable () -> Unit)? = null,     // drawn instead of a picture (numbered episode tiles)
+    art: (@Composable () -> Unit)? = null,     // drawn instead of a picture (a title's card, numbered episode tiles)
     tile: (@Composable () -> Unit)? = null,    // shown if the picture fails (instead of the title card)
     scrollTitle: Boolean = true,               // a long title slides along while the card is highlighted
     scrollSubtitle: Boolean = false,           // … and the line under it (an episode's name)
+    width: Dp? = Ui.Wide,
+    lines: Int = 2,
+    shade: Boolean = true,
+    overlay: (@Composable BoxScope.() -> Unit)? = null,   // more signs on the picture (DUBBED)
     onClick: () -> Unit,
 ) {
     var cardFocused by remember { mutableStateOf(false) }
-    Column(modifier.width(Ui.Wide)) {
+    Column(modifier.then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -289,26 +190,67 @@ fun WideCard(
                 .background(C.Surface)
         ) {
             if (art != null) art() else FallbackImage(listOf(image) + fallbackImages, title, Modifier.fillMaxSize(), moreFor = moreFor) { if (tile != null) tile() else TitleArt(title) }
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))))
-            if (badge != null) CardBadge(badge, Modifier.align(Alignment.TopStart).padding(10.dp), icon = badgeIcon)
-            if (note != null) CardNote(note, Modifier.align(Alignment.TopEnd).padding(10.dp))
+            if (shade) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))))
+            else if (progress > 0f) Box(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().height(26.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f))))
+            )
+            overlay?.invoke(this)
+            if (badge != null) CardBadge(badge, Modifier.align(Alignment.TopStart).padding(8.dp), icon = badgeIcon)
+            if (note != null) CardNote(note, Modifier.align(Alignment.TopEnd).padding(8.dp))
             if (progress > 0f) ProgressStrip(if (progress >= 0.999f) 1f else progress, Modifier.align(Alignment.BottomStart))
             if (playable) {
                 val shown by animateFloatAsState(if (cardFocused) 1f else 0f, androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "play")
+                // a title's own card keeps its middle (its name is often written there): the ▶ goes to a corner
                 if (shown > 0f) Icon(
                     Icons.Default.PlayArrow, null, tint = Color.White,
-                    modifier = Modifier.align(Alignment.Center).graphicsLayer { alpha = shown }.size(44.dp)
-                        .background(Color.Black.copy(alpha = 0.45f), Ui.Pill).padding(8.dp)
+                    modifier = Modifier.align(if (shade) Alignment.Center else Alignment.BottomEnd)
+                        .padding(if (shade) 0.dp else 8.dp).padding(bottom = if (!shade && progress > 0f) 12.dp else 0.dp)
+                        .graphicsLayer { alpha = shown }.size(if (shade) 40.dp else 30.dp)
+                        .background(Color.Black.copy(alpha = 0.5f), Ui.Pill).padding(if (shade) 8.dp else 5.dp)
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
-        CardTitleText(title, scrollTitle && cardFocused)
-        // always reserve the subtitle line (fixed card height → rows never change height while scrolling)
-        if (scrollSubtitle) CardTitleText(subtitle.orEmpty(), cardFocused, style = Txt.cardMeta)
-        else Text(subtitle?.takeIf { it.isNotBlank() } ?: " ", style = Txt.cardMeta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (lines > 0) Spacer(Modifier.height(10.dp))
+        if (lines >= 2) CardTitleText(title, scrollTitle && cardFocused)
+        // always reserve the line (fixed card height → rows never change height while scrolling)
+        if (lines >= 1) {
+            if (scrollSubtitle) CardTitleText(subtitle.orEmpty(), cardFocused, style = if (lines == 1) Txt.cardLine else Txt.cardMeta)
+            else Text(subtitle?.takeIf { it.isNotBlank() } ?: " ", style = if (lines == 1) Txt.cardLine else Txt.cardMeta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
+
+/**
+ * A title's wide card, the same everywhere (Home's rows, the grids, search, More like this): its
+ * picture with its name on it (see [BannerArt]), nothing under it. [line]: Continue watching's one line
+ * under the card (the episode). A copy dubbed into Arabic says so (DUBBED) unless another [badge] shows.
+ */
+@Composable
+fun BannerCard(
+    video: Video,
+    ar: Boolean,
+    modifier: Modifier = Modifier,
+    width: Dp? = Ui.Wide,
+    progress: Float = 0f,
+    badge: String? = null,
+    badgeIcon: ImageVector? = null,
+    note: String? = null,
+    line: String? = null,
+    playable: Boolean = false,
+    focusKey: String? = null,
+    onFocus: () -> Unit = {},
+    onMenu: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) = WideCard(
+    title = video.title(ar), subtitle = line, image = null, progress = progress, modifier = modifier,
+    badge = badge, badgeIcon = badgeIcon, note = note, playable = playable, focusKey = focusKey,
+    onFocus = { Prefetch.onFocus(video); onFocus() }, onMenu = onMenu ?: { QuickOptions.forVideo(video, ar) },
+    art = { BannerArt(video, ar) }, scrollSubtitle = line != null,
+    width = width, lines = if (line != null) 1 else 0, shade = false,
+    overlay = if (badge == null) ({ DubbedBadge(video, Modifier.align(Alignment.TopStart).padding(8.dp)) }) else null,
+    onClick = onClick,
+)
 
 /**
  * A card's title on one line, with "…" where it doesn't fit. On the highlighted card ([focused]) a title
@@ -543,10 +485,10 @@ fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick
 }
 
 /**
- * A titled row of titles with a fixed highlight (see [TvRow]). [home]: a Home row (goes round, loads
- * the rest of its category as you near the end, Back returns to its first card). [bothWays]: goes round
- * to the left too (More like this: no first or last title). [episodePrefixOf]: words before a card's
- * episode line ("Up next: ").
+ * A titled row of titles' wide cards with a fixed highlight (see [TvRow]). [home]: a Home row (goes
+ * round, loads the rest of its category as you near the end, Back returns to its first card).
+ * [bothWays]: goes round to the left too (More like this: no first or last title). [handle]: lets the
+ * page put the highlight on the row from outside (Home's top row).
  */
 @Composable
 fun MediaRow(
@@ -556,14 +498,12 @@ fun MediaRow(
     progressOf: (String) -> Float? = { null },
     onFocus: (Video) -> Unit,
     onClick: (Video) -> Unit,
-    wide: Boolean = false,
-    showEpisode: Boolean = false,
-    episodePrefixOf: (Video) -> String = { "" },
     focusKeyPrefix: String? = null,
     home: Boolean = false,
     bothWays: Boolean = false,
     complete: Boolean = true,
     onNearEnd: (() -> Unit)? = null,
+    handle: TvRowHandle? = null,
     menuExtra: (Video) -> List<DialogAction> = { emptyList() },   // more options on a card's ☰ (this row's own)
 ) {
     // Cards fade in one after another (a quick ripple) the first time the row appears; not while an
@@ -572,14 +512,14 @@ fun MediaRow(
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(900); firstShow.value = false }
     val unique = remember(items) { items.distinctBy { it.id } }
     // the cards further along the row get their pictures ready while you look at the first ones
-    LaunchedEffect(unique, wide) { if (wide) PosterWarmer.prefetch(unique.mapNotNull { it.poster }) else PosterWarmer.warm(unique) }
+    LaunchedEffect(unique) { PosterWarmer.warm(unique) }
     // Entering the row returns to the card you left here; the first time, to its first card.
     val mem = rememberFocusMemory(focusKeyPrefix?.let { "row:$it" })
     Column(Modifier.fillMaxWidth().padding(bottom = Ui.RowSpace)) {
         RowTitle(title)
         TvRow(
-            unique, key = { it.id }, frame = if (wide) CardFrames.Wide else CardFrames.Poster, memory = mem,
-            home = home, bothWays = bothWays, complete = complete, onNearEnd = onNearEnd,
+            unique, key = { it.id }, frame = CardFrames.Wide, memory = mem,
+            home = home, bothWays = bothWays, complete = complete, onNearEnd = onNearEnd, handle = handle,
         ) { v, index, slot ->
             val key = focusKeyPrefix?.let { "$it/$slot" }
             val returning = key != null && FocusRestore.isTarget(key)
@@ -589,14 +529,9 @@ fun MediaRow(
             }
             // (only a fade: a card that moved while it appeared would be brought to the wrong place)
             Box(Modifier.graphicsLayer { alpha = reveal.value }) {
-                if (wide) WideCard(
-                    v.title(preferArabic), v.year, v.poster, progressOf(v.id) ?: 0f, focusKey = key,
-                    fallbackImages = listOf(v.imgMediumThumbObjUrl, v.imgThumbObjUrl), moreFor = v.showId.takeIf { it.isNotBlank() },
-                    onFocus = { Prefetch.onFocus(v); onFocus(v) }, onMenu = { QuickOptions.forVideo(v, preferArabic, menuExtra(v)) }, onClick = { onClick(v) },
-                )
-                else PosterCard(
-                    v, preferArabic, progress = progressOf(v.id), showEpisode = showEpisode, episodePrefix = episodePrefixOf(v),
-                    focusKey = key, onFocus = { onFocus(v) }, onMenu = { QuickOptions.forVideo(v, preferArabic, menuExtra(v)) }, onClick = { onClick(v) },
+                BannerCard(
+                    v, preferArabic, progress = progressOf(v.id) ?: 0f, focusKey = key,
+                    onFocus = { onFocus(v) }, onMenu = { QuickOptions.forVideo(v, preferArabic, menuExtra(v)) }, onClick = { onClick(v) },
                 )
             }
         }
@@ -607,8 +542,8 @@ fun MediaRow(
 @Composable
 fun RowTitle(title: String, modifier: Modifier = Modifier) {
     Text(
-        title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        modifier = modifier.padding(start = Ui.Edge, end = Ui.Edge, bottom = 10.dp),
+        title, style = Txt.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = modifier.padding(start = Ui.Edge, end = Ui.Edge, bottom = 4.dp),
     )
 }
 
@@ -619,10 +554,22 @@ fun ErrorState(message: String, onRetry: () -> Unit) {
     }
 }
 
-/** Collapsible side navigation rail. It overlays the content (nothing behind it moves). */
-data class RailItem(val key: String, val label: String, val icon: ImageVector)
+/**
+ * One entry of the side menu. [strip]: shown while the menu is closed too (the slim strip of icons:
+ * Home, Movies, Series; the page you're on also shows there). [bottom]: at the menu's bottom (Settings).
+ */
+data class RailItem(val key: String, val label: String, val icon: ImageVector, val strip: Boolean = false, val bottom: Boolean = false)
 
-val RAIL_COLLAPSED = 84.dp
+/** How far the pages start from the screen's edge (with their own margin, [Ui.PageStart]): the closed menu's strip fits there. */
+val RAIL_COLLAPSED = Ui.PageStart - Ui.Edge
+
+private val MENU_OPEN = 236.dp       // the open menu's width
+private val MENU_CLOSED = 60.dp      // the closed menu: just its strip of icons
+private val MENU_ITEM = 36.dp        // one entry's height
+private val MENU_PITCH = 6.dp        // between entries
+private val MENU_SQUARE = 32.dp      // the white square behind the highlighted entry's icon
+private val MENU_ICON = 20.dp
+private val MENU_START = 14.dp       // the icons' square from the screen's edge
 
 /** Lets the main screen know whether the side menu is open, and close it (Back). */
 class RailController {
@@ -635,6 +582,14 @@ class RailController {
     fun close() { closer?.invoke() }
 }
 
+/**
+ * The side menu, as on Prime Video. Closed: a slim strip of small icons at the screen's edge, in the
+ * middle of its height, no panel behind them (Home, Movies, Series, and the page you're on). Open (◀,
+ * ▶ in Arabic): it doesn't push the page; a dark shade comes in over the page from the edge, every
+ * entry shows with its name, your account at the top and Settings at the bottom. Every icon stays in
+ * its place, open or closed. The highlighted entry has a white rounded square behind its icon and its
+ * name in bold; the page you're on has its icon in red.
+ */
 @Composable
 fun SideRail(
     items: List<RailItem>,
@@ -642,7 +597,7 @@ fun SideRail(
     onSelect: (String) -> Unit,
     controller: RailController? = null,
     onReselect: (String) -> Boolean = { false },     // the page you're on, chosen again: true when it starts over by itself
-    header: @Composable (Boolean) -> Unit,
+    header: @Composable (Boolean) -> Unit,           // your account (shown with the menu open)
 ) {
     var railFocus by remember { mutableStateOf(false) }
     // The menu only opens when you press ◀ into it (▶ in Arabic). If the highlight lands on it any
@@ -703,7 +658,7 @@ fun SideRail(
     // Opening the menu yourself cancels any pending "first card" for the page.
     LaunchedEffect(userOpened) { if (userOpened) PageEntry.done() }
     val ease = androidx.compose.animation.core.FastOutSlowInEasing
-    val width by animateDpAsState(if (hasFocus) 236.dp else RAIL_COLLAPSED, androidx.compose.animation.core.tween(260, easing = ease), label = "rail")
+    val width by animateDpAsState(if (hasFocus) MENU_OPEN else MENU_CLOSED, androidx.compose.animation.core.tween(260, easing = ease), label = "rail")
     val open by animateFloatAsState(if (hasFocus) 1f else 0f, androidx.compose.animation.core.tween(260, easing = ease), label = "railOpen")
     val requesters = remember(items) { items.associate { it.key to FocusRequester() } }
     // Entering the menu always lands on the section you're in (plain focus request, no experimental APIs).
@@ -717,22 +672,26 @@ fun SideRail(
     }
 
     Box(Modifier.fillMaxHeight()) {
-        // soft shadow that fades in over the content while the menu is open
+        // the page darkens from the menu's side while it's open (it doesn't move)
         if (open > 0.01f) Box(
-            Modifier.fillMaxHeight().width(width + 260.dp).background(
-                startToEndGradient(listOf(Color.Black.copy(alpha = 0.85f * open), Color.Black.copy(alpha = 0.45f * open), Color.Transparent))
+            Modifier.fillMaxHeight().width(MENU_OPEN + 320.dp).graphicsLayer { alpha = open }.background(
+                startToEndGradient(listOf(Color.Black.copy(alpha = 0.95f), Color.Black.copy(alpha = 0.86f), Color.Black.copy(alpha = 0.5f), Color.Transparent))
             )
         )
         Column(
             Modifier
                 .fillMaxHeight()
                 .width(width)
-                .background(androidx.compose.ui.graphics.lerp(C.Bg, Color(0xFF050507), open))
                 .onFocusChanged { railFocus = it.hasFocus }
                 // Entering the menu with the arrows lands straight on the section you're in (no other item
                 // lights up first); a request made by the app itself goes exactly where it was asked to.
                 .focusProperties {
                     enter = { if (it == androidx.compose.ui.focus.FocusDirection.Enter) FocusRequester.Default else requesters[currentSelected] ?: FocusRequester.Default }
+                    // ▲ on the first entry and ▼ on Settings stay there (never into the page beside the menu)
+                    exit = {
+                        if (it == androidx.compose.ui.focus.FocusDirection.Up || it == androidx.compose.ui.focus.FocusDirection.Down) FocusRequester.Cancel
+                        else FocusRequester.Default
+                    }
                 }
                 .focusGroup()
                 // If the highlight is stuck on the closed menu (the page had nothing to take it back),
@@ -750,63 +709,62 @@ fun SideRail(
                         else -> false
                     }
                 }
-                .verticalScroll(rememberScrollState())   // short screens (phones) can still reach every item
-                .padding(vertical = 20.dp, horizontal = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(vertical = 24.dp),
         ) {
-            header(hasFocus)
-            Spacer(Modifier.height(14.dp))
-            items.forEach { item ->
+            @Composable
+            fun Entry(item: RailItem) {
                 val source = remember { MutableInteractionSource() }
                 val focused by source.collectIsFocusedAsState()
                 val isSel = item.key == selected
-                val bg by androidx.compose.animation.animateColorAsState(
-                    if (focused) Color.White else Color.Transparent, androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "railBg",
+                // closed, only the strip's icons show (and the page you're on); open, every entry
+                val closedAlpha = if (item.strip || isSel) 1f else 0f
+                val square by androidx.compose.animation.animateColorAsState(
+                    if (focused) Color.White else Color.Transparent, androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "menuSquare",
                 )
                 Row(
                     Modifier
                         .fillMaxWidth()
+                        .height(MENU_ITEM)
                         .focusRequester(requesters.getValue(item.key))
-                        .clip(Ui.ShapeM)
-                        .background(bg)
+                        .graphicsLayer { alpha = closedAlpha + (1f - closedAlpha) * open }
                         .clickable(interactionSource = source, indication = null) { choose(item.key) }
-                        .padding(start = 10.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
+                        .padding(start = MENU_START),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // small red marker on the section you're in
-                    val marker by animateFloatAsState(if (isSel && !focused) 1f else 0f, androidx.compose.animation.core.tween(200), label = "mark")
-                    Box(
-                        Modifier.offset(x = (-10).dp).width(4.dp).height(20.dp)
-                            .graphicsLayer { alpha = marker; scaleY = 0.4f + 0.6f * marker }
-                            .background(C.Accent, Ui.Pill)
-                    )
-                    Box(contentAlignment = Alignment.CenterStart) {
+                    Box(Modifier.size(MENU_SQUARE).clip(RoundedCornerShape(9.dp)).background(square), contentAlignment = Alignment.Center) {
                         Icon(
-                            item.icon, item.label,
-                            tint = when { focused -> Color.Black; isSel -> Color.White; else -> C.TextDim },
-                            modifier = Modifier.size(24.dp)
+                            item.icon, t(item.label),
+                            tint = when { focused -> Color.Black; isSel -> C.Accent; else -> C.Text.copy(alpha = 0.8f) },
+                            modifier = Modifier.size(MENU_ICON),
                         )
                     }
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = hasFocus,
-                        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(Motion.IN_MS, delayMillis = 60)),
-                        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90)),
-                    ) {
-                        Text(
-                            t(item.label), color = if (focused) Color.Black else if (isSel) Color.White else C.TextDim,
-                            style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false,
-                            modifier = Modifier.padding(start = 16.dp),
-                        )
-                    }
+                    if (open > 0.01f) Text(
+                        t(item.label), color = if (focused || isSel) Color.White else C.TextDim,
+                        fontSize = 17.sp, fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1, softWrap = false,
+                        modifier = Modifier.padding(start = 16.dp).graphicsLayer { alpha = open },
+                    )
                 }
             }
+            Spacer(Modifier.weight(1f))
+            // your account, with the menu open
+            Box(Modifier.padding(start = MENU_START).height(40.dp).graphicsLayer { alpha = open }, contentAlignment = Alignment.CenterStart) {
+                header(hasFocus)
+            }
+            Spacer(Modifier.height(18.dp))
+            items.filter { !it.bottom }.forEachIndexed { i, item ->
+                if (i > 0) Spacer(Modifier.height(MENU_PITCH))
+                Entry(item)
+            }
+            Spacer(Modifier.weight(1f))
+            items.filter { it.bottom }.forEach { Entry(it) }
         }
     }
 }
 
 /**
- * A row of collections (franchises): each card shows the collection's poster (else its first title's)
- * with its name and how many titles it has. OK opens its titles.
+ * A row of collections (franchises): each card is built from the collection's poster (else its first
+ * title's) with its name, and says how many titles it has. OK opens its titles.
  */
 @Composable
 fun CollectionsRow(
@@ -814,6 +772,7 @@ fun CollectionsRow(
     items: List<com.cinematv.app.data.model.CollectionItem>,
     focusKeyPrefix: String,
     onFocus: (com.cinematv.app.data.model.CollectionItem) -> Unit,
+    handle: TvRowHandle? = null,
     onClick: (com.cinematv.app.data.model.CollectionItem) -> Unit,
 ) {
     val unique = remember(items) { items.filter { !it.id.isNullOrBlank() }.distinctBy { it.id } }
@@ -822,31 +781,16 @@ fun CollectionsRow(
     Column(Modifier.fillMaxWidth().padding(bottom = Ui.RowSpace)) {
         RowTitle(title)
         // a Home row: goes round, Back returns to the first collection
-        TvRow(unique, key = { it.id.orEmpty() }, frame = CardFrames.Poster, memory = mem, home = true) { c, _, slot ->
+        TvRow(unique, key = { it.id.orEmpty() }, frame = CardFrames.Wide, memory = mem, home = true, handle = handle) { c, _, slot ->
             val key = "$focusKeyPrefix/$slot"
-            Column(Modifier.width(Ui.Poster)) {
-                Box(
-                    Modifier.fillMaxWidth().aspectRatio(2f / 3f).restoreFocus(key)
-                        .tvFocusable(
-                            ringOutside = true,
-                            onFocus = { onFocus(c) },
-                            onClick = { FocusRestore.save(key); onClick(c) },
-                        )
-                        .background(C.Surface)
-                ) {
-                    FallbackImage(collectionPictures(c), c.name, Modifier.fillMaxSize()) { TitleArt(c.name) }
-                }
-                Spacer(Modifier.height(12.dp))
-                // the name on up to two lines, like the posters' titles
-                CardTextBlock(lines = 3) {
-                    Text(c.name.ifBlank { " " }, style = Txt.cardTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val count = c.content?.size ?: 0
-                    Text(
-                        if (count > 0) "\u2066$count\u2069 " + com.cinematv.app.ui.t("titles") else com.cinematv.app.ui.t("Collection"),
-                        style = Txt.cardMeta, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+            val count = c.content?.size ?: 0
+            WideCard(
+                title = c.name, subtitle = null, image = null, progress = 0f, focusKey = key,
+                note = if (count > 0) "\u2066$count\u2069 " + com.cinematv.app.ui.t("titles") else null,
+                art = { PosterBanner(collectionPictures(c), c.name) },
+                lines = 0, shade = false,
+                onFocus = { onFocus(c) }, onClick = { onClick(c) },
+            )
         }
     }
 }
@@ -907,26 +851,3 @@ fun PersonCard(person: com.cinematv.app.data.model.Person, focusKey: String? = n
     }
 }
 
-
-/**
- * The card's sharp poster (TMDB) when Settings → Pictures allows it, at card size: (address, known
- * when the card appeared). Not known yet: looked up for cards you rest on for a moment (usually
- * [PosterWarmer] has done it already).
- */
-@Composable
-fun rememberSharpPoster(video: Video): Pair<String?, Boolean> {
-    val on = PictureSettings.hdPosters
-    val repo = com.cinematv.app.CinemaApp.instance.repo
-    // a series often comes as one of its episodes: its card shows its season's poster (or the show's)
-    val id = video.showId
-    val season = if (PictureSettings.seasonPosters && video.isEpisode) video.seasonNo else 0
-    val known = remember(id, season, on) { if (on) repo.backdrops.cachedPoster(video, season)?.takeIf { it.isNotEmpty() } else null }
-    val url by produceState(known, id, season, on) {
-        if (!on || value != null) return@produceState
-        // found meanwhile (by the warmer, or the saved list finished reading)
-        repo.backdrops.cachedPoster(video, season)?.let { value = it.ifEmpty { null }; return@produceState }
-        kotlinx.coroutines.delay(250)
-        value = runCatching { repo.backdrops.poster(video, season) { repo.cachedInfo(id) ?: repo.info(id) } }.getOrNull()
-    }
-    return url?.let { repo.backdrops.cardPoster(it) } to (known != null)
-}

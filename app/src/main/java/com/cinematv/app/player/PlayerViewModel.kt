@@ -55,6 +55,18 @@ private fun playbackMessage(e: PlaybackException): String = when (e.errorCode) {
 private class Scenes(val intros: List<LongRange>, val creditsAtMs: Long)
 private val NO_SCENES = Scenes(emptyList(), 0L)
 
+/**
+ * How far back a title goes on after a break, as YouTube does: nothing after a short pause, about 5
+ * seconds after several minutes, about 10 after an hour or more (the next day…). Used when a saved
+ * place is resumed (Continue watching, a title's page, Watch Next) and when playing again after a
+ * long pause.
+ */
+internal fun resumeStepBackMs(breakMs: Long): Long = when {
+    breakMs >= 60 * 60_000L -> 10_000L
+    breakMs >= 3 * 60_000L -> 5_000L
+    else -> 0L
+}
+
 /** Start modes passed in the route. */
 object Start {
     const val RESUME = -1L   // resume silently (Continue watching, History)
@@ -428,7 +440,10 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                     val found = runCatching { repo.episodeInfo.forShow(root, eps) }.getOrNull()
                     if (found != null && !found.isEmpty() && currentId == id) _ui.value = _ui.value.copy(extras = found, subtitleLine = line(found))
                 }
-                val saved = app.stores.progressFor(id)?.takeIf { it.isInProgress }?.positionMs
+                // after a long break it starts a few seconds earlier, to pick up the thread (as YouTube does)
+                val saved = app.stores.progressFor(id)?.takeIf { it.isInProgress }?.let { e ->
+                    (e.positionMs - resumeStepBackMs(System.currentTimeMillis() - e.updatedAt)).coerceAtLeast(0L)
+                }
                 when {
                     startMs >= 0 -> begin(startMs)
                     startMs == Start.ASK && saved != null -> _ui.value = _ui.value.copy(loading = false, askResumeAt = saved)
@@ -587,9 +602,21 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         if (player.playWhenReady) player.pause()
         else {
             if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+            else stepBackAfterLongPause()
             player.play()
         }
         _ui.value = _ui.value.copy(wantPlay = player.playWhenReady)
+    }
+
+    /** Paused for several minutes or more: it goes on from a few seconds earlier (see [resumeStepBackMs]). */
+    private fun stepBackAfterLongPause() {
+        if (pausedSince <= 0L) return
+        val back = resumeStepBackMs(System.currentTimeMillis() - pausedSince)
+        if (back <= 0L) return
+        val to = (player.currentPosition - back).coerceAtLeast(0L)
+        player.setSeekParameters(SeekParameters.EXACT)
+        player.seekTo(to)
+        _ui.value = _ui.value.copy(positionMs = to)
     }
 
     fun pause() { if (player.playWhenReady) togglePlay() }
@@ -814,6 +841,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     fun stillHere() {
         interaction()
         _ui.value = _ui.value.copy(stillWatching = false)
+        stepBackAfterLongPause()
         player.play()
     }
 

@@ -59,6 +59,16 @@ object CardFrames {
     val Person = CardFrame(112.dp, 96.dp, 96.dp, 48.dp, Motion.GROW_ROUND, inset = 8.dp)
 }
 
+/**
+ * Lets a page put the highlight on a [TvRow] from outside (Home's top row is the page's top: the
+ * highlight lands there when Home opens, and Back goes back up to it).
+ */
+class TvRowHandle {
+    internal var focuser: (() -> Boolean)? = null
+    /** Highlights the row's card at its highlight (the one you were on), when the row is on screen. */
+    fun focus(): Boolean = runCatching { focuser?.invoke() }.getOrNull() ?: false
+}
+
 /** Inside a [TvRow]: the row draws the highlight ring (it stays put while the cards slide); a card only grows. */
 val LocalRowRing = staticCompositionLocalOf { false }
 
@@ -145,6 +155,7 @@ fun <T> TvRow(
     complete: Boolean = true,
     onNearEnd: (() -> Unit)? = null,
     entry: (() -> Any?)? = null,
+    handle: TvRowHandle? = null,
     card: @Composable (item: T, index: Int, slot: String) -> Unit,
 ) {
     val n = entries.size
@@ -242,6 +253,13 @@ fun <T> TvRow(
         // (The list keeps each card in place by its key; it finds a card that moved up to about 100
         // places, so a row moves back at most [MOVE_BACK_MAX] cards at a time, a few times if needed.)
         val home0 = base       // where the row's own round starts (the middle one when it goes round both ways)
+        // From outside (see [TvRowHandle]): the card you were on, else the one at the row's highlight.
+        if (handle != null) SideEffect {
+            handle.focuser = {
+                val atRing = st.layoutInfo.visibleItemsInfo.firstOrNull { it.offset >= -2 }?.index
+                memory.requestLast() || (atRing != null && memory.request(slotNow.value(atRing))) || memory.request(slotNow.value(home0))
+            }
+        }
         fun outsideOwnRound(i: Int) = if (bothWays) i !in home0 until home0 + n else i >= n
         fun moveBackRounds(): Boolean {
             val i = focusedAt.intValue

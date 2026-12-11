@@ -33,13 +33,19 @@ object C {
 object Ui {
     // TV safe area: Fire TV / Android TV ask to keep everything out of the outer 5% (48 x 27 dp).
     val Edge = 48.dp          // side margin of every page, row, grid and the player
+    /**
+     * Where every page's content starts from the screen's left (right in Arabic): past the side menu's
+     * slim strip of icons. A title's page (no menu) lines up with it too.
+     */
+    val PageStart = 72.dp
     val EdgeTop = 32.dp       // where page titles start
     val EdgeBottom = 28.dp    // nothing lower than this (player buttons, last rows)
-    val Gap = 18.dp           // between cards
-    val RowGap = 24.dp        // between rows of posters in grids
-    val RowSpace = 18.dp      // below each row of cards (Home, show page, person page)
-    val Poster = 150.dp       // poster card width everywhere (Home rows, grids, search)
-    val Wide = 260.dp         // wide card width
+    val Gap = 12.dp           // between cards
+    val RowGap = 16.dp        // between lines of cards in grids
+    val RowSpace = 14.dp      // below each row of cards (Home, show page, person page)
+    val Poster = 150.dp       // a poster's width (collections' pictures)
+    /** The wide card everywhere (Home rows, grids, search, a title's episodes): about 4½ across the screen. */
+    val Wide = 190.dp
     val RadiusS = 8.dp        // badges, small chips
     val RadiusM = 12.dp       // cards, rows, buttons in lists
     val RadiusL = 18.dp       // dialogs, panels
@@ -86,7 +92,23 @@ object Motion {
 object Txt {
     val cardTitle = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = C.Text, lineHeight = 19.sp)
     val cardMeta = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = C.TextDim, lineHeight = 17.sp)
+    /** The one line under a Continue watching card or an episode (its number and name). */
+    val cardLine = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(0xFFD8D8E0), lineHeight = 18.sp)
     val badge = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, lineHeight = 15.sp)
+    /** A title's name written on its wide card (when it has no picture with the title on it, nor a logo). */
+    val bannerName = TextStyle(
+        fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, lineHeight = 19.sp,
+        shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 8f),
+    )
+    /** The same on a card built from the poster (narrower: smaller). */
+    val bannerNameSmall = TextStyle(
+        fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White, lineHeight = 17.sp,
+        shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.6f), blurRadius = 6f),
+    )
+    /** A title's name at the top of a page, where its logo goes when it has none (or while it loads). */
+    val pageTitle = TextStyle(fontSize = 36.sp, fontWeight = FontWeight.Black, color = C.Text, lineHeight = 40.sp)
+    /** Row titles on every page. */
+    val rowTitle = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = C.Text, lineHeight = 22.sp)
 }
 
 private val typography = Typography(

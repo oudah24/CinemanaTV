@@ -4,10 +4,7 @@ package com.cinematv.app.ui.screens
 
 import com.cinematv.app.CinemaApp
 import android.view.KeyEvent as AndroidKeyEvent
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -16,8 +13,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,9 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.FocusRequester
 import kotlinx.coroutines.flow.collectLatest
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -53,20 +46,20 @@ import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.Motion
 import com.cinematv.app.ui.theme.Ui
-import com.cinematv.app.player.Start
 import com.cinematv.app.ui.t
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+// Closed, the menu is a slim strip of Home, Movies and Series (and the page you're on); open, all of them.
 private val railItems = listOf(
     RailItem("search", "Search", Icons.Default.Search),
-    RailItem("home", "Home", Icons.Default.Home),
-    RailItem("movies", "Movies", Icons.Default.Movie),
-    RailItem("series", "Series", Icons.Default.Tv),
+    RailItem("home", "Home", Icons.Default.Home, strip = true),
+    RailItem("movies", "Movies", Icons.Default.Movie, strip = true),
+    RailItem("series", "Series", Icons.Default.Tv, strip = true),
     RailItem("mylist", "My List", Icons.Default.Bookmark),
     RailItem("favorites", "Favourites", Icons.Default.Favorite),
     RailItem("history", "History", Icons.Default.History),
-    RailItem("settings", "Settings", Icons.Default.ManageAccounts),
+    RailItem("settings", "Settings", Icons.Default.ManageAccounts, bottom = true),
 )
 
 @Composable
@@ -125,14 +118,18 @@ fun MainScreen(
         SideRail(
             railItems, section, onSelect = { section = it }, controller = rail,
             onReselect = { key -> if (key == "home") { homeRestart++; true } else false },
-        ) { expanded ->
-            // No logo: the app's name and the account show with the menu open. The header keeps its
-            // height closed too, so the icons never move.
-            Box(Modifier.height(40.dp).padding(start = 10.dp), contentAlignment = Alignment.CenterStart) {
-                if (expanded) Column {
-                    Text("CINEMANA", color = C.Text, fontWeight = FontWeight.Black, fontSize = 16.sp, maxLines = 1)
-                    Text(session?.displayName ?: t("Guest"), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        ) { _ ->
+            // your account at the top of the open menu: its first letter in a circle, and its name
+            val name = session?.displayName?.takeIf { it.isNotBlank() } ?: t("Guest")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(32.dp).background(Brush.linearGradient(listOf(Color(0xFF7AA7E0), Color(0xFF3F6FB3))), Ui.Pill),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(name.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
+                Spacer(Modifier.width(16.dp))
+                Text(name, color = C.Text, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1, softWrap = false)
             }
         }
         if (askExit) ExitDialog(onStay = { askExit = false })
@@ -160,6 +157,24 @@ fun exitApp(context: android.content.Context) {
 
 // ------------------------------------------------------------------ HOME
 
+/**
+ * What the top of Home says about the highlighted card (see [HomeHeader]): its title's logo, a line
+ * about the card (UP NEXT · S2 · E3 · the episode's name), the title's details and its story. The
+ * details are filled in as you rest on the card ([resolved]).
+ */
+data class HeaderInfo(
+    val key: String,                  // which card (looked up once per card)
+    val video: Video?,                // the title's details (a show's own, for an episode)
+    val showId: String,
+    val isShow: Boolean,
+    val episodeId: String? = null,    // the episode the card is about: its year is the one shown
+    val badge: String? = null,        // UP NEXT, NEW EPISODE, NEW SEASON
+    val line: String? = null,         // "S2 · E3  ·  Humpty Dumpty", "1h 2m left"
+    val year: String? = null,         // the episode's (or season's) year when the card is about one
+    val titleText: String? = null,    // a collection: its name instead of a title's logo
+    val resolved: Boolean = false,
+)
+
 @Composable
 fun HomeSection(
     appState: AppStateViewModel,
@@ -177,30 +192,57 @@ fun HomeSection(
     val settings by appState.settings.collectAsStateWithLifecycle()
     val ar = settings.preferArabicTitles
     LaunchedEffect(settings.parentalLevel, settings.contentLang) { vm.onSettings(settings.parentalLevel + "|" + settings.contentLang) }
+    val screenH = LocalConfiguration.current.screenHeightDp.dp
+    // the top of Home: always this tall, so the rows never move up or down
+    val headerH = (screenH * 0.51f).coerceIn(220.dp, 340.dp)
 
     when (val r = rows) {
-        is Load.Loading -> SkeletonRows(3, Modifier.padding(top = 220.dp), wideFirst = true)
+        is Load.Loading -> SkeletonRows(2, Modifier.padding(top = headerH))
         is Load.Err -> ErrorState(r.message) { vm.load(reset = true) }
         is Load.Ok -> {
             LaunchedEffect(Unit) { vm.refreshHistory() }
-            val featured = remember(r.data) { r.data.firstOrNull { it.wide }?.items.orEmpty().distinctBy { it.id } }
-            var featuredIndex by rememberSaveable { mutableIntStateOf(0) }
-            // Performance: the banner's title and the collapse animation are read only by the parts that
-            // show them, so the rows below never redraw while you move around or the banner changes.
-            val heroState = remember { mutableStateOf(featured.getOrNull(0) ?: r.data.firstOrNull()?.items?.firstOrNull()) }
-            var hero by heroState
-            // The banner follows the highlighted card only once you rest on it for a moment: moving fast
-            // along a row no longer loads and cross-fades a big picture for every card you pass.
-            var heroWanted by remember { mutableStateOf<Video?>(null) }
+            val repo = CinemaApp.instance.repo
+            // What the top says: it follows the highlighted card at once (only the big picture waits).
+            var header by remember { mutableStateOf<HeaderInfo?>(null) }
+            // The big picture follows the highlighted card only once you rest on it for a moment: moving
+            // fast along a row doesn't load and cross-fade a big picture for every card you pass.
+            // (Read only by the picture itself, so the rows below never redraw when it changes.)
+            val backdrop = remember { mutableStateOf<Video?>(null) }
             LaunchedEffect(Unit) {
-                snapshotFlow { heroWanted }.collectLatest { w -> if (w != null) { delay(260); hero = w } }
+                snapshotFlow { header?.video }.collectLatest { v ->
+                    // (the same title's fuller details arriving don't change its picture)
+                    if (v == null || v.showId == backdrop.value?.showId) return@collectLatest
+                    delay(260)
+                    backdrop.value = v
+                }
             }
-            var collapsed by rememberSaveable { mutableStateOf(false) }
-            var focusedRow by remember { mutableIntStateOf(-1) }
-            val playFocus = remember { FocusRequester() }
+            /** The top follows a card: a card met again keeps the details already looked up for it. */
+            fun showHeader(h: HeaderInfo) {
+                val cur = header
+                header = if (cur != null && cur.key == h.key && cur.resolved) cur.copy(badge = h.badge, line = h.line, titleText = h.titleText) else h
+            }
+            // As you rest on a card: its title's full details, and the year of the episode it's about.
+            LaunchedEffect(header?.key) {
+                val h = header ?: return@LaunchedEffect
+                if (h.resolved) return@LaunchedEffect
+                delay(180)
+                var show = h.video
+                if (h.showId.isNotBlank() && (show == null || show.id != h.showId || show.categories == null))
+                    runCatching { repo.info(h.showId) }.getOrNull()?.let { show = it }
+                var year = h.year
+                if (h.episodeId != null && year.isNullOrBlank())
+                    runCatching { repo.info(h.episodeId) }.getOrNull()?.year?.takeIf { it.isNotBlank() && it != "0" }?.let { year = it }
+                if (header?.key == h.key) header = h.copy(video = show ?: h.video, year = year, resolved = true)
+            }
+
+            // the row with the highlight, by its key (rows arriving above it never confuse it)
+            var focusedKey by remember { mutableStateOf<String?>(null) }
             val listState = rememberLazyListState()
             val scope = rememberCoroutineScope()
             val lastRowStep = remember { LongArray(1) }   // when a held ▲/▼ last moved to another row
+            // each row's handle: Home's top row gets the highlight from here
+            val handles = remember { HashMap<String, TvRowHandle>() }
+            fun handleFor(key: String) = handles.getOrPut(key) { TvRowHandle() }
 
             val seriesWatch by appState.seriesWatch.collectAsStateWithLifecycle()
             // New season / new episode of a finished show comes first, then one card per show, newest first.
@@ -217,88 +259,29 @@ fun HomeSection(
                     .distinctBy { it.seriesId ?: it.videoId }.take(20)
             }
             val badges = remember(alerts) { alerts.associate { it.first.videoId to it.second } }
-            val screenH = LocalConfiguration.current.screenHeightDp.dp
-            val heroH = (screenH * 0.52f).coerceIn(240.dp, 420.dp)
-            val compactH = 112.dp
-            val panelH = animateDpAsState(if (collapsed) compactH else heroH, tween(320), label = "heroH")
-            val backdropAlpha = animateFloatAsState(if (collapsed) 0.3f else 1f, tween(320), label = "backdrop")
 
-            fun showFeatured(i: Int) {
-                if (featured.isEmpty()) return
-                featuredIndex = ((i % featured.size) + featured.size) % featured.size
-                heroWanted = null
-                hero = featured[featuredIndex]
-            }
-
-            // initial focus
-            // (unless Back is returning to a card: then that card gets the highlight)
-            LaunchedEffect(Unit) {
-                if (!FocusRestore.pendingFor("home")) { delay(80); runCatching { playFocus.requestFocus() } }
-            }
-
-            // carousel: auto-advance every 8s while the big hero is showing; any manual move restarts the timer
-            LaunchedEffect(collapsed, featuredIndex, featured) {
-                if (collapsed || featured.size < 2) return@LaunchedEffect
-                delay(8_000)
-                showFeatured(featuredIndex + 1)
-            }
-
-            // (while the rows glide back up, the arrows and OK wait: the highlight is about to land on Play)
-            var gliding by remember { mutableStateOf(false) }
-            fun expandHero() {
-                collapsed = false
-                focusedRow = -1
-                showFeatured(featuredIndex)
-                if (gliding) return
-                gliding = true
-                scope.launch {
-                    try {
-                        // the rows glide back up under the opening banner, as a row glides back to its first card
-                        listState.glideToTop()
-                        repeat(10) {
-                            if (runCatching { playFocus.requestFocus() }.isSuccess) return@launch
-                            androidx.compose.runtime.withFrameNanos { }
-                        }
-                    } finally {
-                        gliding = false
-                    }
-                }
-            }
-            // Back while browsing the rows: back to the top (banner) first; the next Back asks to exit.
-            androidx.activity.compose.BackHandler(enabled = collapsed) { expandHero() }
-
-            // Home chosen again in the side menu: Home starts over. Everything loads fresh, every row goes
-            // back to its first card ([LocalRowsRestart]), and the page glides back up to the banner, open
-            // on its first title, with the highlight on Play.
-            var restartsDone by rememberSaveable { mutableIntStateOf(restart) }
-            val rowsRestart = rememberSaveable { mutableIntStateOf(0) }     // (kept with the rows' own places)
-            LaunchedEffect(restart) {
-                if (restart == restartsDone) return@LaunchedEffect
-                restartsDone = restart
-                vm.refresh()
-                rowsRestart.intValue++
-                collapsed = false
-                focusedRow = -1
-                showFeatured(0)
-                launch { listState.glideToTop() }
-                // the highlight goes to the banner's Play as soon as the banner has opened
-                repeat(20) {
-                    delay(if (it == 0) 30 else 50)
-                    KeyLog.moving()
-                    if (runCatching { playFocus.requestFocus() }.isSuccess) return@LaunchedEffect
-                }
-            }
+            /** The top's words for a title's card in a row (an episode stands for its show, with its own year). */
+            fun titleHeader(v: Video, prefix: String, badge: String? = null, line: String? = null) = HeaderInfo(
+                key = prefix + v.id + ":" + v.seasonNo + ":" + v.episodeNo,
+                video = if (v.isEpisode) repo.cachedInfo(v.showId) ?: v else v,
+                showId = v.showId, isShow = v.isSeries || v.isEpisode,
+                episodeId = v.id.takeIf { v.isEpisode },
+                badge = badge,
+                line = line ?: if (v.isEpisode && v.episodeNo > 0) com.cinematv.app.ui.Labels.episode(v.seasonNo, v.episodeNo) else null,
+                year = v.year?.takeIf { v.isEpisode && it.isNotBlank() && it != "0" },
+            )
 
             // (key, row) in the default order; the user's order and hidden rows (Settings → Home rows) apply on top.
             val allRows = remember(continueWatching, badges, history, because, r.data, progress, ar) { buildList<Pair<String, @Composable () -> Unit>> {
                 if (continueWatching.isNotEmpty()) add(homeRow(HOME_CONTINUE) {
-                    ContinueRow(continueWatching, badges, ar = ar, onFocus = { e ->
-                        // The banner shows the show's real details (series, rating, genres), not a bare title.
+                    ContinueRow(continueWatching, badges, ar = ar, handle = handleFor(HOME_CONTINUE), onFocus = { e, badge, line ->
                         val sid = e.seriesId ?: e.videoId
-                        heroWanted = CinemaApp.instance.repo.cachedInfo(sid) ?: videoFromProgress(e)
-                        scope.launch {
-                            runCatching { CinemaApp.instance.repo.info(sid) }.getOrNull()?.let { full -> if (heroWanted?.id == sid) heroWanted = full }
-                        }
+                        showHeader(HeaderInfo(
+                            key = "c:" + e.videoId, video = repo.cachedInfo(sid) ?: videoFromProgress(e), showId = sid,
+                            isShow = e.seriesId != null, episodeId = e.videoId.takeIf { e.seriesId != null },
+                            badge = badge, line = line,
+                            year = if (e.seriesId != null) repo.cachedInfo(e.videoId)?.year?.takeIf { it.isNotBlank() && it != "0" } else null,
+                        ))
                     }) {
                         // The show page underneath works out itself which episode is next (the card's episode is
                         // in progress or "up next" — not "the last one watched").
@@ -306,26 +289,35 @@ fun HomeSection(
                     }
                 })
                 if (history.isNotEmpty()) add(homeRow(HOME_RECENT) {
-                    // a show whose next episode is waiting shows that episode (its season's poster): opening it
-                    // goes on with that episode
+                    // a show whose next episode is waiting stands for that episode: opening it goes on with it
                     val cards = remember(history, progress, alerts) { history.map { upNextCard(it, progress, alerts) } }
                     val upNext = remember(cards) { cards.filter { it.second }.mapTo(HashSet()) { it.first.id } }
                     MediaRow(
                         t("Recently watched"), cards.map { it.first }, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
-                        onFocus = { heroWanted = it },
+                        onFocus = { v ->
+                            val up = v.id in upNext
+                            val name = if (up) null else repo.cachedEpisodeName(v.id, ar)
+                            showHeader(titleHeader(
+                                v, "r:", badge = if (up) t("UP NEXT") else null,
+                                line = if (v.isEpisode && v.episodeNo > 0)
+                                    com.cinematv.app.ui.Labels.episode(v.seasonNo, v.episodeNo) + (name?.let { com.cinematv.app.ui.Labels.SEP + it } ?: "")
+                                else null,
+                            ))
+                        },
                         // a show opens its page already knowing the last episode watched
-                        onClick = { openDetails(showWithHint(it.showId, it.id)) }, showEpisode = true,
-                        episodePrefixOf = { v -> if (v.id in upNext) t("Up next") + ": " else "" },
-                        focusKeyPrefix = "home|recent", home = true,
+                        onClick = { openDetails(showWithHint(it.showId, it.id)) },
+                        focusKeyPrefix = "home|recent", home = true, handle = handleFor(HOME_RECENT),
                         // ☰ / hold OK: take it off this row only (it isn't marked as not watched)
                         menuExtra = { v -> listOf(QuickOptions.hideFromRecent(v)) },
                     )
                 })
                 because.forEachIndexed { i, (show, recs) ->
-                    add(homeRow(if (i == 0) HOME_BYW1 else HOME_BYW2) {
+                    val key = if (i == 0) HOME_BYW1 else HOME_BYW2
+                    add(homeRow(key) {
                         MediaRow(
                             t("Because you watched") + " " + show.title(ar), recs, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
-                            onFocus = { heroWanted = it }, onClick = { openDetails(it.id) }, focusKeyPrefix = "home|byw$i", home = true,
+                            onFocus = { showHeader(titleHeader(it, "b$i:")) }, onClick = { openDetails(it.id) },
+                            focusKeyPrefix = "home|byw$i", home = true, handle = handleFor(key),
                         )
                     })
                 }
@@ -333,13 +325,21 @@ fun HomeSection(
                     add(homeRow(row.title) {
                         val collections = row.collections
                         if (collections != null) CollectionsRow(
-                            t(row.title), collections, focusKeyPrefix = "home|row:${row.title}",
-                            // the banner shows the collection's first title (its picture and story)
-                            onFocus = { c -> c.content?.firstOrNull()?.let { heroWanted = it } },
+                            t(row.title), collections, focusKeyPrefix = "home|row:${row.title}", handle = handleFor(row.title),
+                            // the top shows the collection's name and its first title's picture and story
+                            onFocus = { c ->
+                                val first = c.content?.firstOrNull()
+                                val count = c.content?.size ?: 0
+                                showHeader(HeaderInfo(
+                                    key = "k:" + c.id, video = first, showId = first?.showId.orEmpty(),
+                                    isShow = first?.let { it.isSeries || it.isEpisode } == true, titleText = c.name,
+                                    line = if (count > 0) "\u2066$count\u2069 " + t("titles") else null,
+                                ))
+                            },
                         ) { c -> openGroup(com.cinematv.app.data.repo.COLLECTION_PREFIX + c.id, c.name) }
                         else HomeGroupRow(
-                            vm, row, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction },
-                            onFocus = { heroWanted = it }, onClick = { openDetails(it.id) },
+                            vm, row, ar, { progress[it]?.takeIf { p -> p.isInProgress }?.fraction }, handleFor(row.title),
+                            onFocus = { showHeader(titleHeader(it, "g:")) }, onClick = { openDetails(it.id) },
                         )
                     })
                 }
@@ -354,75 +354,74 @@ fun HomeSection(
                     (if (n == 1) k else "$k#$n") to c
                 }
             }
+            val topKey = rowEntries.firstOrNull()?.first
+            val topNow by rememberUpdatedState(topKey)
+            val focusedRow = rowEntries.indexOfFirst { it.first == focusedKey }
+
+            /** The highlight goes to Home's top row, on its card (the row may need a moment to be on screen). */
+            suspend fun focusTop(): Boolean {
+                repeat(24) { i ->
+                    if (i > 0) delay(50)
+                    val k = topNow ?: return@repeat
+                    KeyLog.moving()
+                    if (handles[k]?.focus() == true) return true
+                }
+                return false
+            }
+            // Home opening: the highlight starts on the top row (unless Back is returning to a card). A row
+            // that comes in above it before you've moved (Continue watching known a moment after the rows)
+            // becomes the top row, and the highlight goes there.
+            var moved by remember { mutableStateOf(false) }
+            var rowsFocused by remember { mutableStateOf(false) }
+            LaunchedEffect(topKey) {
+                if (FocusRestore.pendingFor("home")) return@LaunchedEffect
+                if (focusedRow < 0) { delay(80); focusTop() }
+                else if (!moved && rowsFocused) { runCatching { listState.scrollToItem(0) }; focusTop() }
+            }
+            // Back while browsing the rows below: back up to the top row (its own Back first takes a row
+            // to its first card); the next Back asks to exit.
+            var gliding by remember { mutableStateOf(false) }
+            androidx.activity.compose.BackHandler(enabled = focusedRow > 0 || gliding) {
+                if (gliding) return@BackHandler
+                gliding = true
+                scope.launch {
+                    try { listState.glideToTop(); focusTop() } finally { gliding = false }
+                }
+            }
+
+            // Home chosen again in the side menu: Home starts over. Everything loads fresh, every row goes
+            // back to its first card ([LocalRowsRestart]), and the page glides back up to its top row.
+            var restartsDone by rememberSaveable { mutableIntStateOf(restart) }
+            val rowsRestart = rememberSaveable { mutableIntStateOf(0) }     // (kept with the rows' own places)
+            LaunchedEffect(restart) {
+                if (restart == restartsDone) return@LaunchedEffect
+                restartsDone = restart
+                vm.refresh()
+                rowsRestart.intValue++
+                launch { listState.glideToTop() }
+                delay(120)
+                focusTop()
+            }
 
             Box(Modifier.fillMaxSize()) {
-                HeroBackdropOf(heroState, Modifier.graphicsLayer { alpha = backdropAlpha.value })
+                HeroBackdropOf(backdrop, Modifier)
                 Column(Modifier.fillMaxSize()) {
-                    Box(
-                        Modifier.fillMaxWidth()
-                            // the height animates in the layout step only (no redraw of the page each frame)
-                            .layout { m, c ->
-                                val h = panelH.value.roundToPx()
-                                val p = m.measure(c.copy(minHeight = h, maxHeight = h))
-                                layout(p.width, h) { p.place(0, 0) }
-                            }
-                            .clipToBounds()
-                    ) {
-                        AnimatedContent(
-                            targetState = collapsed,
-                            transitionSpec = { headerSwap() },
-                            label = "hero",
-                        ) { isCollapsed ->
-                            // What the banner's Play button does for the title shown: Resume / Play S1:E2 for a series.
-                            val heroPlay: Pair<String, ProgressEntry?>? = remember(hero, progress) {
-                                val h = hero ?: return@remember null
-                                if (h.isSeries) {
-                                    val e = progress.values.filter { it.seriesId == h.id && (it.isInProgress || it.upNext) }.maxByOrNull { it.updatedAt }
-                                    when {
-                                        e == null -> t("Play") to null
-                                        e.upNext -> t("Play") + " " + com.cinematv.app.ui.Labels.episode(e.season, e.episode) to e
-                                        else -> t("Resume") + " " + com.cinematv.app.ui.Labels.episode(e.season, e.episode) to e
-                                    }
-                                } else (if (progress[h.id]?.isInProgress == true) t("Resume") else t("Play")) to null
-                            }
-                            // the header's text follows the highlighted card at once (only the big picture waits)
-                            if (isCollapsed) CompactHeader(heroWanted ?: hero, ar, Modifier.height(compactH))
-                            else HeroPanel(
-                                video = hero, ar = ar,
-                                playLabel = heroPlay?.first ?: t("Play"),
-                                modifier = Modifier.height(heroH).onFocusChanged { if (it.hasFocus) { collapsed = false; focusedRow = -1 } },
-                                playFocus = playFocus,
-                                onPlay = { v ->
-                                    val entry = heroPlay?.second
-                                    when {
-                                        // a series plays straight away: the episode you're on, else the show page picks the next one and plays it
-                                        v.isSeries && entry != null -> playViaDetails(v.id, entry.videoId)
-                                        v.isSeries -> openDetails(autoPlayRoute(v.id))
-                                        else -> play(v.id, Start.ASK)
-                                    }
-                                },
-                                onInfo = { v -> openDetails(v.id) },
-                                carousel = if (featured.size > 1) featured.size to featuredIndex else null,
-                                onPrev = { showFeatured(featuredIndex - 1) },
-                                onNext = { showFeatured(featuredIndex + 1) },
-                            )
-                        }
-                    }
-                    // The rows' vertical position is managed explicitly (focused row snaps to the top),
-                    // so disable the list's own "nudge into view" that made the screen bob up and down.
+                    HomeHeader(header, ar, Modifier.fillMaxWidth().height(headerH))
+                    // The rows' vertical position is managed explicitly (the highlighted row comes to the top
+                    // of this area), so the list's own "nudge into view" that made the screen bob is off.
                     val defaultSpec = androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current
                     CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides NoVerticalNudge) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
                             .weight(1f)
+                            .onFocusChanged { rowsFocused = it.hasFocus }
                             .onPreviewKeyEvent { e ->
                                 val code = e.nativeKeyEvent.keyCode
                                 if (gliding) return@onPreviewKeyEvent code in GLIDE_WAIT_KEYS
                                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                moved = true
                                 when {
-                                    // Up from the first row always brings the full hero back
-                                    code == AndroidKeyEvent.KEYCODE_DPAD_UP && focusedRow == 0 -> { expandHero(); true }
                                     code != AndroidKeyEvent.KEYCODE_DPAD_UP && code != AndroidKeyEvent.KEYCODE_DPAD_DOWN -> false
                                     // Holding ▲/▼: one row at a steady pace the list keeps up with (no pile of
                                     // queued moves that carries on after you let go)
@@ -431,13 +430,12 @@ fun HomeSection(
                                     else -> { lastRowStep[0] = android.os.SystemClock.uptimeMillis(); false }
                                 }
                             },
-                        contentPadding = PaddingValues(top = 6.dp, bottom = 300.dp),
+                        contentPadding = PaddingValues(top = 2.dp, bottom = 300.dp),
                     ) {
-                        itemsIndexed(rowEntries, key = { _, row -> row.first }) { i, (_, content) ->
+                        itemsIndexed(rowEntries, key = { _, row -> row.first }) { i, (rowKey, content) ->
                             Box(Modifier.onFocusChanged {
                                 if (it.hasFocus) {
-                                    focusedRow = i
-                                    collapsed = true
+                                    focusedKey = rowKey
                                     // glides for a press; while ▲/▼ is held the list goes straight to the row
                                     scope.launch { runCatching { listState.followFocus(i) } }
                                 }
@@ -457,7 +455,7 @@ fun HomeSection(
     }
 }
 
-/** Keys that wait while Home's rows glide back up to the banner. */
+/** Keys that wait while Home's rows glide back up to the top row. */
 private val GLIDE_WAIT_KEYS = setOf(
     AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN, AndroidKeyEvent.KEYCODE_DPAD_LEFT,
     AndroidKeyEvent.KEYCODE_DPAD_RIGHT, AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER,
@@ -466,6 +464,51 @@ private val GLIDE_WAIT_KEYS = setOf(
 
 private object NoVerticalNudge : androidx.compose.foundation.gestures.BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+}
+
+/**
+ * The top of Home: about the highlighted card, over its title's big picture (on the right, fading into
+ * the page). The title's logo (its name while it loads, or when it has none), a line about the card
+ * (UP NEXT · S2 · E3 · the episode's name), the title's details (with the year of the episode or season
+ * the card is about) and two lines of its story. Always the same height: the rows never move.
+ */
+@Composable
+private fun HomeHeader(info: HeaderInfo?, ar: Boolean, modifier: Modifier) {
+    // each card's latest words (they're filled in as you rest on it), for the short fade between cards
+    val byKey = remember { HashMap<String, HeaderInfo>() }
+    if (info != null) byKey[info.key] = info
+    if (byKey.size > 60) byKey.keys.toList().take(30).forEach { if (it != info?.key) byKey.remove(it) }
+    Box(modifier.padding(start = Ui.Edge, end = Ui.Edge, top = 24.dp, bottom = 14.dp)) {
+        if (info == null) return@Box
+        Crossfade(info.key, animationSpec = tween(160), label = "homeHeader") { k ->
+            val h = byKey[k] ?: info
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
+                TitleLogo(h.video, ar, text = h.titleText, height = 88.dp, maxWidth = 400.dp)
+                Spacer(Modifier.height(12.dp))
+                if (h.badge != null || h.line != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        h.badge?.let {
+                            Text(
+                                it, color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                                modifier = Modifier.background(Color.White, Ui.ShapeS).padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                        }
+                        h.line?.let {
+                            Text(it, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                h.video?.let { MetaLine(it, year = h.year) }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    h.video?.description(ar).orEmpty(), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp),
+                    minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.52f),
+                )
+            }
+        }
+    }
 }
 
 /**
@@ -478,6 +521,7 @@ private fun HomeGroupRow(
     row: com.cinematv.app.data.repo.Row,
     ar: Boolean,
     progressOf: (String) -> Float?,
+    handle: TvRowHandle,
     onFocus: (Video) -> Unit,
     onClick: (Video) -> Unit,
 ) {
@@ -486,8 +530,8 @@ private fun HomeGroupRow(
     val items = remember(row.items, extra?.items) { if (extra == null) row.items else row.items + extra.items }
     MediaRow(
         if (row.wide) t("Featured") else if (row.builtin) t(row.title) else row.title,
-        items, ar, progressOf, onFocus = onFocus, onClick = onClick, wide = row.wide,
-        focusKeyPrefix = "home|row:${row.title}", home = true,
+        items, ar, progressOf, onFocus = onFocus, onClick = onClick,
+        focusKeyPrefix = "home|row:${row.title}", home = true, handle = handle,
         complete = !vm.pages(row) || extra?.complete == true,
         onNearEnd = { vm.loadMore(row) },
     )
@@ -495,8 +539,8 @@ private fun HomeGroupRow(
 
 /**
  * A Recently watched card: when Continue watching has this show's next episode waiting (UP NEXT, or a
- * NEW EPISODE / NEW SEASON in [alerts]), the card shows that episode — its season's poster and "Up next:
- * S2 · E1" — since opening the show goes on with it. (Second: whether it does.) The same episode as
+ * NEW EPISODE / NEW SEASON in [alerts]), the card stands for that episode ("UP NEXT · S2 · E1" at the
+ * top), since opening the show goes on with it. (Second: whether it does.) The same episode as
  * Continue watching's card: a new episode first, else the show's latest one under way or up next.
  * The card keeps the watched episode's id, so the show page still knows what was watched last.
  */
@@ -528,22 +572,6 @@ const val HOME_BYW2 = "Because you watched (2)"
 
 private fun videoFromProgress(e: ProgressEntry) =
     Video(nb = e.seriesId ?: e.videoId, enTitle = e.title, imgObjUrl = e.image, kind = if (e.seriesId != null) "2" else "1")
-
-/** Slim header shown above the rows while browsing them. Fixed height: nothing below it moves. */
-@Composable
-fun CompactHeader(video: Video?, ar: Boolean, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().padding(start = Ui.Edge, end = Ui.Edge, top = 18.dp), verticalArrangement = Arrangement.Top) {
-        if (video == null) return@Column
-        Text(video.title(ar), style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(4.dp))
-        MetaLine(video)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            video.description(ar), style = MaterialTheme.typography.bodyMedium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.6f)
-        )
-    }
-}
 
 /** Reads the banner's title itself, so changing it redraws only the backdrop. */
 @Composable
@@ -655,79 +683,20 @@ private fun Slideshow(titleId: String, list: List<String>, modifier: Modifier) {
     }
 }
 
-/** The big featured area. Content is bottom-anchored so the buttons never move between titles. */
+/**
+ * A title's details on one line: ★ rating, year, Movie / Series, length (a movie), age rating, genres.
+ * [year]: the year to show instead of the title's own (the episode's or season's, when a card is about one).
+ * [more]: one more detail at the end (a show's seasons and episodes).
+ */
 @Composable
-fun HeroPanel(
-    video: Video?,
-    ar: Boolean,
-    playLabel: String,
-    modifier: Modifier,
-    playFocus: FocusRequester,
-    onPlay: (Video) -> Unit,
-    onInfo: (Video) -> Unit,
-    carousel: Pair<Int, Int>?,
-    onPrev: () -> Unit,
-    onNext: () -> Unit,
-) {
-    Column(
-        modifier.fillMaxWidth().padding(start = Ui.Edge, end = Ui.Edge, bottom = 14.dp),
-        verticalArrangement = Arrangement.Bottom,
-    ) {
-        if (video == null) return@Column
-        Crossfade(video, animationSpec = tween(300), label = "heroText") { v ->
-            Column {
-                Text(
-                    v.title(ar), style = MaterialTheme.typography.displaySmall,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.55f)
-                )
-                Spacer(Modifier.height(8.dp))
-                MetaLine(v)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    v.description(ar), style = MaterialTheme.typography.bodyLarge,
-                    minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.5f)
-                )
-            }
-        }
-        Spacer(Modifier.height(18.dp))     // as on a show's page
-        Row(Modifier.fillMaxWidth().endStop(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            TvButton(playLabel, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus), primary = true) { onPlay(video) }
-            TvButton(t("More info"), Icons.Default.Info) { onInfo(video) }
-            Spacer(Modifier.weight(1f))
-            // carousel controls stay inside the safe area on the right
-            if (carousel != null) {
-                CarouselDots(carousel.first, carousel.second)
-                Spacer(Modifier.width(6.dp))
-                RoundIconButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, t("Previous"), onClick = onPrev)
-                RoundIconButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, t("Next"), onClick = onNext)
-            }
-        }
-    }
-}
-
-/** Which featured title is showing: a row of dots (the current one is a red pill). */
-@Composable
-private fun CarouselDots(count: Int, current: Int) {
-    if (count > 12) {
-        Text("${current + 1} / $count", color = C.TextDim, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        return
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        repeat(count) { i ->
-            val w by animateDpAsState(if (i == current) 20.dp else 7.dp, tween(260), label = "dot")
-            Box(Modifier.width(w).height(7.dp).background(if (i == current) C.Accent else Color.White.copy(alpha = 0.35f), Ui.Pill))
-        }
-    }
-}
-
-@Composable
-fun MetaLine(video: Video) {
+fun MetaLine(video: Video, year: String? = null, more: String? = null) {
     val parts = buildList {
-        video.year?.takeIf { it.isNotBlank() && it != "0" }?.let { add(it) }
-        if (video.isSeries) add(t("Series")) else add(t("Movie"))
-        video.durationSeconds.takeIf { it > 0 }?.let { add(com.cinematv.app.ui.Labels.length(it)) }
+        (year?.takeIf { it.isNotBlank() && it != "0" } ?: video.year?.takeIf { it.isNotBlank() && it != "0" })?.let { add(it) }
+        if (video.isSeries || video.isEpisode) add(t("Series")) else add(t("Movie"))
+        if (!video.isSeries && !video.isEpisode) video.durationSeconds.takeIf { it > 0 }?.let { add(com.cinematv.app.ui.Labels.length(it)) }
         video.rating?.takeIf { r -> r.any { it.isLetter() } }?.let { add(it) }
         addAll(video.displayGenres.take(3))
+        more?.let { add(it) }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         video.stars?.toDoubleOrNull()?.takeIf { it > 0 }?.let {
@@ -738,49 +707,57 @@ fun MetaLine(video: Video) {
     }
 }
 
+/**
+ * Continue watching: each title's wide card (its picture with its name on it), the same size as every
+ * card, with its bar and one line under it (the episode's number and name; a movie: the time left).
+ * On the picture: what the card is (UP NEXT, NEW EPISODE…) and its length, or the time left.
+ */
 @Composable
 fun ContinueRow(
     items: List<ProgressEntry>,
     badges: Map<String, String> = emptyMap(),
     ar: Boolean = false,
-    onFocus: (ProgressEntry) -> Unit = {},
+    handle: TvRowHandle? = null,
+    onFocus: (ProgressEntry, String?, String?) -> Unit = { _, _, _ -> },     // the card, its badge, its line for the top
     onClick: (ProgressEntry) -> Unit,
 ) {
     val mem = rememberFocusMemory("row:home|continue")
     val unique = remember(items) { items.distinctBy { it.videoId } }
+    val app = CinemaApp.instance
+    // the titles' cards get their pictures ready
+    LaunchedEffect(unique) { PosterWarmer.warm(unique.map { app.repo.cachedInfo(it.seriesId ?: it.videoId) ?: videoFromProgress(it) }) }
     Column(Modifier.fillMaxWidth().padding(bottom = Ui.RowSpace)) {
         RowTitle(t("Continue watching"))
         // a Home row: goes round, Back returns to the first card
-        TvRow(unique, key = { it.videoId }, frame = CardFrames.Wide, memory = mem, home = true) { e, _, slot ->
-            val badge = badges[e.videoId]
-            // the episode's own still (TVmaze) and name when known, else the show's picture and the number
-            val app = CinemaApp.instance
+        TvRow(unique, key = { it.videoId }, frame = CardFrames.Wide, memory = mem, home = true, handle = handle) { e, _, slot ->
+            val badge = badges[e.videoId] ?: if (e.upNext) t("UP NEXT") else null
+            // the episode's name and length when known (TVmaze / TMDB)
             val look by produceState(app.repo.cachedEpisodeLook(e.videoId, ar), e.videoId, ar) {
-                if (e.seriesId != null && (value.still == null || value.name == null || value.seconds == null)) {
+                if (e.seriesId != null && (value.name == null || value.seconds == null)) {
                     runCatching { app.repo.episodeLook(e.seriesId, e.videoId, ar) }.getOrNull()?.let { value = it }
                 }
             }
-            val still = look.still
             val name = look.name
-            // An episode: its number and name under the picture, and how much is left on the picture. A
-            // film: how much is left.
-            val episodic = badge != null || e.upNext || (e.seriesId != null && e.season > 0)
-            val sub = if (episodic) com.cinematv.app.ui.Labels.episode(e.season, e.episode) + (name?.let { com.cinematv.app.ui.Labels.SEP + it } ?: "")
-                else com.cinematv.app.ui.Labels.minutesLeft(e)
-            WideCard(
-                e.title, sub, still ?: e.image, if (e.upNext) 0f else e.fraction,
-                fallbackImages = listOf(e.image),
-                badge = badge ?: if (e.upNext) t("UP NEXT") else null,
+            val L = com.cinematv.app.ui.Labels
+            // An episode: its number and name under the card, and how much is left on it. A film: how much is left.
+            val episodic = badges[e.videoId] != null || e.upNext || (e.seriesId != null && e.season > 0)
+            val line = if (episodic) L.episode(e.season, e.episode) + (name?.let { L.SEP + it } ?: "") else L.minutesLeft(e)
+            val sid = e.seriesId ?: e.videoId
+            val show = remember(sid) { app.repo.cachedInfo(sid) ?: videoFromProgress(e) }
+            BannerCard(
+                show, ar, progress = if (e.upNext) 0f else e.fraction,
+                badge = badge,
                 // started: how much is left; not started yet (up next, a new episode): its length
                 note = when {
-                    episodic && badge == null && !e.upNext && e.isInProgress -> com.cinematv.app.ui.Labels.minutesLeft(e)
-                    episodic && (badge != null || e.upNext) -> look.seconds?.let { com.cinematv.app.ui.Labels.length(it) }
+                    episodic && !e.upNext && badges[e.videoId] == null && e.isInProgress -> L.minutesLeft(e)
+                    episodic -> look.seconds?.let { L.length(it) }
                     else -> null
                 },
-                scrollSubtitle = true,
+                line = line,
                 playable = true,
                 focusKey = "home|continue/$slot",
-                onFocus = { Prefetch.onFocus(e.seriesId ?: e.videoId, e.seriesId != null); onFocus(e) },
+                // the top of Home: the episode and how much is left
+                onFocus = { onFocus(e, badge, if (episodic && e.isInProgress && !e.upNext) line + L.SEP + L.minutesLeft(e) else line) },
                 onMenu = { QuickOptions.forContinue(e) },
                 onClick = { onClick(e) },
             )

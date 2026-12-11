@@ -92,8 +92,8 @@ private fun rememberGridPivot(): androidx.compose.foundation.gestures.BringIntoV
 
 /** Room a highlighted grid card needs above its picture: its growth, the ring, and a margin for the TV's edge. */
 private val GRID_ROOM_ABOVE = 24.dp
-/** Room it needs below its picture: up to three lines of title and episode, and the same margin. */
-private val GRID_ROOM_BELOW = 88.dp
+/** Room it needs below its picture: its growth, the ring, and the same margin (nothing is written under a card). */
+private val GRID_ROOM_BELOW = 28.dp
 /** A grid page's top padding above its header. */
 private val GRID_PAD_TOP = 12.dp
 
@@ -157,6 +157,16 @@ private suspend fun androidx.compose.foundation.lazy.grid.LazyGridState.glideToT
 /** A grid's sizes its top needs (the header's height, the grid's size), kept as they're measured. */
 private class GridTop { var headerPx = 0; var heightPx = 0; var widthPx by mutableIntStateOf(0) }
 
+/**
+ * What a grid card says on its picture besides the title (nothing is written under the cards): a
+ * badge (UP NEXT, WATCHED) and a note in the other corner (the episode, the time left).
+ */
+class CardSigns(val badge: String? = null, val note: String? = null, val watched: Boolean = false)
+
+/**
+ * A page's grid of titles' wide cards (see [BannerCard]), as many across as fit at about Home's card
+ * size. [signsOf]: what a card says on its picture (History: where you are in each show).
+ */
 @Composable
 fun VideoGrid(
     items: List<Video>,
@@ -166,13 +176,11 @@ fun VideoGrid(
     modifier: Modifier = Modifier,
     onNearEnd: () -> Unit = {},
     header: (@Composable () -> Unit)? = null,
-    showEpisode: Boolean = false,
     firstFocus: FocusRequester? = null,
     footer: (@Composable () -> Unit)? = null,
-    episodePrefix: String = "",
     focusKeyPrefix: String? = null,
     edgeStart: androidx.compose.ui.unit.Dp = Ui.Edge,
-    subtitleOf: ((Video) -> String?)? = null,
+    signsOf: ((Video) -> CardSigns)? = null,
     replaced: Int = 0,                       // changes when a new order / filter replaced the list
 ) {
     val state = rememberLazyGridState()
@@ -238,10 +246,10 @@ fun VideoGrid(
         // the page's top is the header and one gap above the first row
         FromPageTop(pageTop = { -(top0.headerPx + with(density) { Ui.RowGap.toPx() }) }, park = park)
     }
-    // as many cards in the first row as the grid has columns (the same sums as PosterCells)
+    // as many cards in the first row as the grid has columns (the same sums as WideCells)
     val firstRow = remember(top0.widthPx, edgeStart, density) {
         if (top0.widthPx <= 0) 0 else with(density) {
-            PosterCells.columns(top0.widthPx - edgeStart.roundToPx() - Ui.Edge.roundToPx(), Ui.Gap.roundToPx(), Ui.Poster.roundToPx())
+            WideCells.columns(top0.widthPx - edgeStart.roundToPx() - Ui.Edge.roundToPx(), Ui.Gap.roundToPx(), Ui.Wide.roundToPx())
         }
     }
     // Back while scrolled down: the page glides back up to its top (as a Home row glides back to its
@@ -265,8 +273,8 @@ fun VideoGrid(
     }
     CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rememberGridPivot()) {
     LazyVerticalGrid(
-        // About the Home poster size, as many columns as fit, filling the whole width.
-        columns = PosterCells,
+        // About the Home card size, as many columns as fit, filling the whole width.
+        columns = WideCells,
         state = state,
         modifier = modifier.fillMaxSize().onFocusChanged { gridHasFocus = it.hasFocus }
             .onSizeChanged { top0.widthPx = it.width; top0.heightPx = it.height }
@@ -289,10 +297,11 @@ fun VideoGrid(
             if (i == refocusIndex) m = m.focusRequester(refocus)
             // ▶ on the very last card stays (else it climbs to a card of the line above)
             if (i == items.lastIndex) m = m.focusProperties { end = FocusRequester.Cancel }
-            PosterCard(
+            val signs = signsOf?.invoke(v)
+            BannerCard(
                 v, ar, modifier = m, width = null,
-                progress = progressOf(v.id), showEpisode = showEpisode, episodePrefix = episodePrefix,
-                subtitle = subtitleOf?.invoke(v),
+                progress = progressOf(v.id) ?: 0f, badge = signs?.badge, note = signs?.note,
+                badgeIcon = if (signs?.watched == true) Icons.Default.CheckCircle else null,
                 focusKey = focusKeyPrefix?.let { "$it/${v.id}" }, onClick = { onClick(v) },
             )
         }
@@ -319,13 +328,12 @@ fun PagedGrid(
     appState: AppStateViewModel,
     openDetails: (String) -> Unit,
     header: (@Composable () -> Unit)? = null,
-    showEpisode: Boolean = false,
     sortLocal: com.cinematv.app.data.model.SortOption? = null,
     emptyText: String = t("Nothing here yet"),
-    episodePrefix: String = "",
     focusKeyPrefix: String? = null,
-    subtitleOf: ((Video) -> String?)? = null,
+    signsOf: ((Video) -> CardSigns)? = null,
     progressOf: ((String) -> Float?)? = null,
+    edgeStart: androidx.compose.ui.unit.Dp = Ui.Edge,
     liveItems: List<Video>? = null,      // when known, shown instead of the loaded pages (My List / Favourites)
 ) {
     val loaded by vm.items.collectAsStateWithLifecycle()
@@ -337,7 +345,7 @@ fun PagedGrid(
     val shown = remember(items, sortLocal) { sortLocal?.local(items) ?: items }
     val s = st
     if (s is Load.Err && items.isEmpty()) {
-        Column(Modifier.padding(start = Ui.Edge)) { header?.invoke(); ErrorState(s.message) { vm.reload() } }
+        Column(Modifier.padding(start = edgeStart)) { header?.invoke(); ErrorState(s.message) { vm.reload() } }
         return
     }
     // The grid (and its header with the filters) stays on screen while loading, so focus is never lost.
@@ -347,8 +355,8 @@ fun PagedGrid(
         if (items.isNotEmpty()) null else if (s is Load.Loading) loadingFooter else emptyFooter
     VideoGrid(
         shown, settings.preferArabicTitles, progressOf ?: { progress[it]?.takeIf { p -> p.isInProgress }?.fraction }, { openDetails(it.id) },
-        onNearEnd = { vm.loadMore() }, header = header, showEpisode = showEpisode, footer = footer, episodePrefix = episodePrefix,
-        focusKeyPrefix = focusKeyPrefix, subtitleOf = subtitleOf, replaced = replaced,
+        onNearEnd = { vm.loadMore() }, header = header, footer = footer,
+        focusKeyPrefix = focusKeyPrefix, signsOf = signsOf, replaced = replaced, edgeStart = edgeStart,
     )
 }
 
@@ -579,13 +587,19 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
         if (typed.isBlank()) settings.recentSearches.take(6)
         else settings.recentSearches.filter { it.startsWith(typed, ignoreCase = true) && !it.equals(typed, true) }.take(2)
     }
-    val completions = remember(items, typed, recentMatches) {
+    // completions come only from titles really found (nothing is suggested from loosely related ones);
+    // a search that found nothing offers the shorter searches that do find something
+    val completions = remember(items, typed, recentMatches, results.shorter) {
         if (typed.length < 2) emptyList()
-        else completionsFor(typed, items).filter { c -> recentMatches.none { it.equals(c, true) } }.take(5 - recentMatches.size)
+        else (results.shorter + completionsFor(typed, items)).filter { c -> recentMatches.none { it.equals(c, true) } }.take(5 - recentMatches.size)
     }
     val chips = remember(typed, recentMatches, completions) {
         (listOfNotNull(typed.takeIf { it.isNotBlank() }?.let { it to false }) + recentMatches.map { it to true } + completions.map { it to false })
             .distinctBy { it.first.lowercase() }
+    }
+    // Titles with the same name (a show and its film, two versions): their year on the card tells them apart.
+    val sameNames = remember(items, ar) {
+        items.groupBy { it.title(ar).trim().lowercase() }.filterValues { it.size > 1 }.values.flatten().mapTo(HashSet()) { it.id }
     }
     val movies = remember(items) { items.filter { !(it.isSeries || it.isEpisode) } }
     val series = remember(items) { items.filter { it.isSeries || it.isEpisode } }
@@ -697,12 +711,23 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                     // one letter: too little to search well; the suggestions and recent searches help instead
                     items.isEmpty() && typed.length < 2 -> EmptyState(Icons.Default.Search, t("Keep typing to search"))
                     items.isEmpty() && results.error != null -> EmptyState(Icons.Default.CloudOff, results.error.orEmpty())
-                    items.isEmpty() -> EmptyState(Icons.Default.SearchOff, t("No results for") + " “$typed”")
+                    // Nothing found: said as such (never unrelated titles). A shorter search that does find
+                    // something is offered (also among the suggestions above).
+                    items.isEmpty() -> {
+                        val shorter = results.shorter.firstOrNull()
+                        EmptyState(
+                            Icons.Default.SearchOff,
+                            t("Nothing found for") + " “$typed”" +
+                                (if (!results.findingShorter && shorter == null) "\n" + t("Try fewer words, or check the spelling.") else ""),
+                            actionLabel = shorter?.let { t("Search") + " “$it”" },
+                            onAction = shorter?.let { sh -> { vm.onQuery(sh); vm.submit() } },
+                        )
+                    }
                     // the chosen tab has nothing while the others do: say so (the heading shows the counts)
                     shown.isEmpty() -> EmptyState(Icons.Default.SearchOff, (if (tab == "movies") t("No movies for") else t("No series for")) + " “$typed”")
                     else -> CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rememberGridPivot()) {
                         LazyVerticalGrid(
-                            columns = PosterCells,
+                            columns = WideCells,
                             state = gridState,
                             modifier = Modifier.fillMaxSize().steadyHold(),
                             contentPadding = PaddingValues(end = Ui.Edge, bottom = Ui.Edge, top = 16.dp),     // room for the highlight ring
@@ -710,8 +735,9 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                             verticalArrangement = Arrangement.spacedBy(Ui.RowGap),
                         ) {
                             itemsIndexed(shown, key = { _, v -> v.id }) { i, v ->
-                                PosterCard(
-                                    v, ar, width = null, progress = prog(v.id),
+                                BannerCard(
+                                    v, ar, width = null, progress = prog(v.id) ?: 0f,
+                                    note = v.year?.takeIf { v.id in sameNames && it.isNotBlank() && it != "0" },
                                     modifier = if (i == shown.lastIndex) Modifier.focusProperties { end = FocusRequester.Cancel } else Modifier,
                                     focusKey = "search|grid/${v.id}", onClick = { open(v.id) },
                                 )
@@ -769,7 +795,8 @@ fun GroupGridScreen(groupId: String, title: String, openDetails: (String) -> Uni
         PagedViewModel({ p -> CinemaApp.instance.repo.groupPage(groupId, p) }, firstPage = 0)
     }
     Box(Modifier.fillMaxSize().background(C.Bg)) {
-        PagedGrid(vm, appState, openDetails, focusKeyPrefix = "group/$groupId|grid", header = { GridHeader(title) })
+        // a page of its own (no side menu): its content still starts where every page's does
+        PagedGrid(vm, appState, openDetails, focusKeyPrefix = "group/$groupId|grid", header = { GridHeader(title) }, edgeStart = Ui.PageStart)
     }
 }
 
@@ -812,7 +839,8 @@ fun HistorySection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     val filter by vm.filter.collectAsStateWithLifecycle()
     val session by appState.session.collectAsStateWithLifecycle()
     val progress by appState.progress.collectAsStateWithLifecycle()
-    // Where you are in each show, as on the Continue watching cards: "Up next: S1 · E20", "S1 · E19 · 18m left", "Watched".
+    // Where you are in each title, on its card as on the Continue watching cards: UP NEXT · S1 · E20,
+    // S1 · E19 · 18m left, WATCHED.
     val state = remember(progress) { { v: Video -> historyState(v, vm.showIdOf(v.id), progress) } }
     val histItems by vm.paged.items.collectAsStateWithLifecycle()
     val byId = remember(histItems) { histItems.associateBy { it.id } }
@@ -826,10 +854,8 @@ fun HistorySection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
             openDetails = { id -> openDetails(vm.detailsFor(id)) },
             focusKeyPrefix = "history|grid",
             emptyText = t("Nothing watched yet"),
-            showEpisode = true,
-            subtitleOf = { v -> state(v).first },
+            signsOf = { v -> state(v).first },
             progressOf = { id -> byId[id]?.let { state(it).second } },
-            episodePrefix = if (filter != "movies") t("Last watched") + ": " else "",
             header = {
                 GridHeader(
                     t("History"),
@@ -845,24 +871,25 @@ fun HistorySection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     }
 }
 
-/** History card line + progress for a title, from the shared watched/continue/next rules. */
-private fun historyState(v: Video, showId: String, progress: Map<String, com.cinematv.app.data.repo.ProgressEntry>): Pair<String?, Float?> {
+/** What a History card says (on its picture) and its bar, from the shared watched/continue/next rules. */
+private fun historyState(v: Video, showId: String, progress: Map<String, com.cinematv.app.data.repo.ProgressEntry>): Pair<CardSigns, Float?> {
+    val L = com.cinematv.app.ui.Labels
     val isShow = v.isEpisode || v.isSeries
     if (!isShow) {
         val p = progress[v.id]
         return when {
-            p?.isInProgress == true -> com.cinematv.app.ui.Labels.minutesLeft(p) to p.fraction
-            p?.isFinished == true -> t("Watched") to null
-            else -> null to null
+            p?.isInProgress == true -> CardSigns(note = L.minutesLeft(p)) to p.fraction
+            p?.isFinished == true -> CardSigns(badge = t("WATCHED"), watched = true) to null
+            else -> CardSigns() to null
         }
     }
     val entries = progress.values.filter { it.seriesId == showId }
     val latest = entries.filter { it.isInProgress || it.upNext }.maxByOrNull { it.updatedAt }
-    // the same lines as the Continue watching cards
-    val ep = com.cinematv.app.ui.Labels.episode(latest?.season ?: 0, latest?.episode ?: 0)
+    // the same signs as the Continue watching cards
     return when {
-        latest == null -> null to null
-        latest.upNext -> (t("Up next") + ": " + ep) to null
-        else -> (ep + com.cinematv.app.ui.Labels.SEP + com.cinematv.app.ui.Labels.minutesLeft(latest)) to latest.fraction
+        // nothing under way on this TV: the episode watched last
+        latest == null -> CardSigns(note = v.takeIf { it.episodeNo > 0 }?.let { L.episode(it.seasonNo, it.episodeNo) }) to null
+        latest.upNext -> CardSigns(badge = t("UP NEXT"), note = L.episode(latest.season, latest.episode)) to null
+        else -> CardSigns(note = L.episode(latest.season, latest.episode) + " · " + L.minutesLeft(latest)) to latest.fraction
     }
 }

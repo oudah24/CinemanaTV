@@ -274,13 +274,15 @@ class CinemanaRepository(
      * one- and two-letter searches the server answers poorly).
      *
      * What's shown: titles whose name really contains what was typed (whole title, then the start of
-     * a word, then anywhere), the best known first. Results the server returns loosely (nothing in the
-     * name matches) are left out while there are real matches; people searches ("tom hanks") keep the
-     * actor / director results.
+     * a word, then every word in any order, then anywhere), the best known first. Results the server
+     * returns loosely (nothing in the name matches) are never shown: nothing found is said as such.
+     * People searches ("tom hanks") keep the actor / director results.
      * [onPartial] gets the results found so far as each request returns (results appear progressively).
      * type: "all" | "movies" | "series"
      */
-    suspend fun search(query: String, type: String = "all", onPartial: (List<Video>) -> Unit = {}): List<Video> = coroutineScope {
+    suspend fun search(
+        query: String, type: String = "all", wordsToo: Boolean = true, onPartial: (List<Video>) -> Unit = {},
+    ): List<Video> = coroutineScope {
         val lvl = level()
         val years = "1900," + (java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) + 1)
         val movies = type != "series"
@@ -311,6 +313,7 @@ class CinemanaRepository(
         // both find "Spider-Man", "greys" finds "Grey's Anatomy".
         val plain = com.cinematv.app.ui.components.plainForSearch(query)
         val joined = plain.replace(" ", "")
+        val typedWords = plain.split(' ').filter { it.isNotEmpty() }
         fun matchScore(v: Video): Int {
             val titles = listOf(v.title(false), v.title(true), v.enTitle.orEmpty(), v.arTitle.orEmpty())
                 .filter { it.isNotBlank() }.map { com.cinematv.app.ui.components.plainForSearch(it) }.distinct()
@@ -320,7 +323,10 @@ class CinemanaRepository(
                 titles.any { it.startsWith(plain) } -> 1
                 // from the start of any word of the title, or the title written without spaces
                 titles.any { t -> " $t".contains(" $plain") || (joined.length >= 3 && t.replace(" ", "").startsWith(joined)) } -> 2
-                !short && titles.any { it.contains(plain) } -> 3
+                // every word typed starts a word of the title, in any order and with other words between
+                // ("gundam hathaway" finds "Mobile Suit Gundam: Hathaway", "spider man home" "Spider-Man: No Way Home")
+                typedWords.size >= 2 && titles.any { t -> allWordsIn(typedWords, t) } -> 3
+                !short && titles.any { it.contains(plain) } -> 4
                 else -> 9
             }
         }
@@ -329,27 +335,56 @@ class CinemanaRepository(
 
         val titleFound = java.util.Collections.synchronizedList(ArrayList<Video>())
         val personFound = java.util.Collections.synchronizedList(ArrayList<Video>())
-        val local = knownTitles().filter { typeOk(it) && matchScore(it) <= 2 }
+        val local = knownTitles().filter { typeOk(it) && matchScore(it) <= 3 }
 
-        fun merged(): List<Video> {
+        fun realMatches(): List<Video> {
             val titles = synchronized(titleFound) { ArrayList(titleFound) }
-            val people = synchronized(personFound) { ArrayList(personFound) }
-            val all = (local + titles).filter { !it.nb.isNullOrBlank() && typeOk(it) }.distinctBy { it.id }
-            val real = all.map { it to matchScore(it) }.filter { it.second < 9 }
+            return (local + titles).filter { !it.nb.isNullOrBlank() && typeOk(it) }.distinctBy { it.id }
+                .map { it to matchScore(it) }.filter { it.second < 9 }
                 .sortedWith(compareBy<Pair<Video, Int>> { it.second }.thenByDescending { popularity(it.first) })
                 .map { it.first }
+        }
+        fun merged(): List<Video> {
+            val people = synchronized(personFound) { ArrayList(personFound) }
+            val real = realMatches()
             val byPerson = people.filter { !it.nb.isNullOrBlank() && typeOk(it) && real.none { r -> r.id == it.id } }.distinctBy { it.id }
             return when {
                 real.isNotEmpty() -> real + (if (q.length >= 4) byPerson else emptyList())
                 byPerson.isNotEmpty() -> byPerson
-                else -> all          // nothing really matches: show what the server suggests rather than nothing
+                // nothing really matches: nothing (titles the server only loosely relates are never shown;
+                // the search page offers shorter searches instead)
+                else -> emptyList()
             }
         }
         if (local.isNotEmpty()) onPartial(merged())
         val jobs = titleCalls.map { d -> launch { titleFound.addAll(d.await()); onPartial(merged()) } } +
             listOfNotNull(personCall?.let { d -> launch { personFound.addAll(d.await()); onPartial(merged()) } })
         jobs.forEach { it.join() }
+        // The server found nothing for the whole phrase: its words are searched on their own as well (the
+        // longest ones), and what has every word typed, in any order, is kept.
+        if (wordsToo && realMatches().isEmpty() && typedWords.size >= 2) {
+            val words = typedWords.filter { it.length >= 3 }.sortedByDescending { it.length }.take(2)
+            val more = words.flatMap { w ->
+                buildList {
+                    if (movies) {
+                        add(async { safe { api.titleSearch("1", w) } })
+                        add(async { safe { api.search(w, null, "movies", years, 0, lvl) } })
+                    }
+                    if (series) {
+                        add(async { safe { api.titleSearch("2", w) } })
+                        add(async { safe { api.search(w, null, "series", years, 0, lvl) } })
+                    }
+                }
+            }
+            more.map { d -> launch { titleFound.addAll(d.await()); if (realMatches().isNotEmpty()) onPartial(merged()) } }.forEach { it.join() }
+        }
         merged()
+    }
+
+    /** Every word of [words] starts a word of [title] (both already plain: see plainForSearch). */
+    private fun allWordsIn(words: List<String>, title: String): Boolean {
+        val own = title.split(' ').filter { it.isNotEmpty() }
+        return words.all { w -> own.any { it.startsWith(w) } }
     }
 
     /** Titles this TV already has details of (Home rows, lists, history, opened pages): searched instantly. */

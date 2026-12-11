@@ -183,6 +183,13 @@ object Strings {
         "Marked as watched" to "تم التحديد كمُشاهَدة", "Marked as not watched" to "تم التحديد كغير مُشاهَدة",
         // v1.27: trailers
         "Trailer" to "الإعلان", "Couldn't play the trailer" to "تعذّر تشغيل الإعلان", "Opening YouTube…" to "جارٍ فتح يوتيوب…",
+        // v1.34: search, card pictures
+        "Nothing found for" to "لم يُعثر على شيء لـ",
+        "Try fewer words, or check the spelling." to "جرّب كلمات أقل، أو تحقّق من الإملاء.",
+        "Sharp card pictures" to "صور واضحة للبطاقات",
+        "Wide pictures with the title on them, and logos (TMDB). Off: cards made from Cinemana's own posters." to
+            "صور عريضة يظهر عليها اسم العمل، وشعاراته (TMDB). عند الإيقاف: بطاقات من ملصقات سينمانا نفسها.",
+        "Card pictures, logos and backgrounds come from here" to "صور البطاقات والشعارات والخلفيات تأتي من هنا",
         // login
         "for Android TV" to "لأجهزة أندرويد TV", "Sign in with your Shabakaty account." to "سجّل الدخول بحساب شبكتي.",
         "Username" to "اسم المستخدم", "Password" to "كلمة المرور", "Skip for now" to "تخطٍ الآن", "Signing in…" to "جارٍ تسجيل الدخول…",
