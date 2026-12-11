@@ -517,7 +517,7 @@ data class DetailsState(
     val watchedLoaded: Boolean = false,     // history is known, so "Play" can point at the right episode
     val lastHint: String? = null,           // last watched episode, passed in from History / Recently watched
     val subscribed: Boolean? = null,        // a series: subscribed to its new episodes (null = not known / signed out)
-    val extras: com.cinematv.app.data.repo.EpisodeExtras = com.cinematv.app.data.repo.EpisodeExtras(),   // TVmaze names / stills
+    val extras: com.cinematv.app.data.repo.EpisodeExtras = com.cinematv.app.data.repo.EpisodeExtras(),   // TVmaze / TMDB names and stills
     val minutes: Map<String, Int> = emptyMap(),    // episode id -> its length in minutes (TMDB), where Cinemana gives none
 ) {
     /** An episode's length in seconds: Cinemana's, else as measured when it was played here, else TMDB's. 0 = not known. */
@@ -627,13 +627,13 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
             _state.value = Load.Ok(
                 (prev ?: DetailsState(show)).copy(
                     video = show, episodes = eps, focusEpisodeId = focusEp, complete = true, lastHint = lastHint,
-                    extras = prev?.extras?.takeIf { !it.isEmpty() } ?: app.repo.episodeInfo.cached(show, eps),
+                    extras = prev?.extras?.takeIf { !it.isEmpty() } ?: app.repo.cachedEpisodeExtras(show, eps),
                     minutes = prev?.minutes?.takeIf { it.isNotEmpty() } ?: knownMinutes(show, eps),
                 )
             )
-            // Episode names (looked up once per show, kept on the TV); the page doesn't wait for them.
+            // Episode names and pictures (looked up once per show, kept on the TV); the page doesn't wait for them.
             if (eps.isNotEmpty()) launch {
-                val found = runCatching { app.repo.episodeInfo.forShow(show, eps) }.getOrNull()
+                val found = runCatching { app.repo.episodeExtras(show, eps) }.getOrNull()
                 if (found != null && !found.isEmpty()) (_state.value as? Load.Ok<DetailsState>)?.let { cur ->
                     _state.value = Load.Ok(cur.data.copy(extras = found))
                 }

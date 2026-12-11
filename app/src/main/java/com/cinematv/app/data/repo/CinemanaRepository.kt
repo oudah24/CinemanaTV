@@ -97,9 +97,9 @@ class CinemanaRepository(
             } else emptyMap()
             eps.forEach { e -> episodeLengths[e.id] = e.durationSeconds.takeIf { it > 0 } ?: tmdb[e.id]?.times(60L) ?: 0L }
         }
-        // Nothing from TVmaze (yet): Cinemana's own names for now, kept only once TVmaze has answered
-        // (it's asked again next time, as the stills always were).
-        val found = runCatching { episodeInfo.forShow(show, eps) }.getOrNull()
+        // Nothing from TVmaze or TMDB (yet): Cinemana's own names for now, kept only once they have
+        // answered (it's asked again next time, as the stills always were).
+        val found = runCatching { episodeExtras(show, eps) }.getOrNull()
         val showTitle = show.title(ar)
         val names = eps.associate { e -> e.id to episodeName(e.title(ar).takeIf { it != showTitle }, found?.names?.get(e.id), ar).orEmpty() }
         if (found == null || (found.names.isEmpty() && found.images.isEmpty()))
@@ -113,17 +113,52 @@ class CinemanaRepository(
 
     /**
      * Cinemana episode id -> minutes, from TMDB's lengths ("season:episode"), season by season only where
-     * the numbering lines up (most of Cinemana's episodes of the season are there with the same numbers).
+     * the numbering lines up (see [keysById]).
      */
-    fun minutesById(eps: List<Video>, byKey: Map<String, Int>): Map<String, Int> {
-        if (byKey.isEmpty()) return emptyMap()
-        val out = HashMap<String, Int>()
+    fun minutesById(eps: List<Video>, byKey: Map<String, Int>): Map<String, Int> =
+        keysById(eps, byKey.keys).mapNotNull { (id, k) -> byKey[k]?.let { id to it } }.toMap()
+
+    /**
+     * Cinemana episode id -> TMDB's "season:episode", season by season, only where the numbering lines
+     * up (most of Cinemana's episodes of the season are there with the same numbers).
+     */
+    private fun keysById(eps: List<Video>, keys: Set<String>): Map<String, String> {
+        if (keys.isEmpty()) return emptyMap()
+        val out = HashMap<String, String>()
         for ((season, list) in eps.filter { it.episodeNo > 0 && it.seasonNo > 0 }.groupBy { it.seasonNo }) {
-            val hits = list.count { "$season:${it.episodeNo}" in byKey }
+            val hits = list.count { "$season:${it.episodeNo}" in keys }
             if (hits == 0 || hits < list.size * 0.8f) continue
-            list.forEach { e -> byKey["$season:${e.episodeNo}"]?.let { out[e.id] = it } }
+            list.forEach { e -> "$season:${e.episodeNo}".takeIf { it in keys }?.let { out[e.id] = it } }
         }
         return out
+    }
+
+    /**
+     * Episode names and pictures: TVmaze's, with TMDB's where TVmaze has none (a show TVmaze doesn't know,
+     * or knows without pictures: TMDB is asked only then). Null when neither could answer.
+     */
+    suspend fun episodeExtras(show: Video, eps: List<Video>): EpisodeExtras? {
+        val tv = runCatching { episodeInfo.forShow(show, eps) }.getOrNull()
+        val numbered = eps.count { it.episodeNo > 0 }
+        val thin = tv == null || tv.images.size < numbered / 2 || tv.names.size < numbered / 2
+        if (!thin) return tv
+        val tmdb = runCatching { backdrops.episodes(show, eps.map { it.seasonNo }.toSet()) }.getOrNull()
+        return withTmdb(tv, tmdb, eps)
+    }
+
+    /** The same, from what's already known (no waiting). */
+    fun cachedEpisodeExtras(show: Video, eps: List<Video>): EpisodeExtras =
+        withTmdb(episodeInfo.cached(show, eps), backdrops.cachedEpisodes(show.id), eps) ?: EpisodeExtras()
+
+    private fun withTmdb(tv: EpisodeExtras?, tmdb: TmdbEpisodes?, eps: List<Video>): EpisodeExtras? {
+        if (tmdb == null || (tmdb.names.isEmpty() && tmdb.stills.isEmpty())) return tv
+        val keyOf = keysById(eps, tmdb.names.keys + tmdb.stills.keys)
+        if (keyOf.isEmpty()) return tv
+        val base = tv ?: EpisodeExtras()
+        return base.copy(
+            names = keyOf.mapNotNull { (id, k) -> tmdb.names[k]?.let { id to it } }.toMap() + base.names,
+            images = keyOf.mapNotNull { (id, k) -> tmdb.stills[k]?.let { id to it } }.toMap() + base.images,
+        )
     }
     /** Episodes per show, with when they were loaded (refreshed after a while so new episodes show up). */
     private val episodesCache = BoundedCache<String, Pair<Long, List<Video>>>(40)

@@ -15,7 +15,7 @@ android {
         // GitHub builds pass -PbuildNumber=<run number>; every build gets a higher version (needed for updates).
         val build = (project.findProperty("buildNumber") as String?)?.toIntOrNull()
         versionCode = build?.plus(100) ?: 3
-        versionName = "1.36" + (build?.let { ".$it" } ?: "")
+        versionName = "1.37" + (build?.let { ".$it" } ?: "")
         // The text reader's parts (Settings → Pictures → Check titles on pictures) for the chips TVs use:
         // without this, its parts for PC chips would ship too, for nothing.
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }

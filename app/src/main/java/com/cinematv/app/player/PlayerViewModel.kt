@@ -112,7 +112,7 @@ data class PlayerUi(
     val creditsAtMs: Long = 0L,            // where the end credits start (Cinemana's data), 0 = not known
     val hasMarkedScenes: Boolean = false,  // Cinemana marks scenes in this title as unsuitable for families
     val sceneSkippedAt: Long = 0L,         // when such a scene was just skipped ("Skip inappropriate scenes")
-    val extras: com.cinematv.app.data.repo.EpisodeExtras = com.cinematv.app.data.repo.EpisodeExtras(),   // TVmaze names / stills
+    val extras: com.cinematv.app.data.repo.EpisodeExtras = com.cinematv.app.data.repo.EpisodeExtras(),   // TVmaze / TMDB names and stills
     val subDelayMs: Long = 0L,             // the subtitles moved later (+) or earlier (−), for this title only
     val sleepAt: Long = 0L,                // sleep timer: when playback stops (clock time; 0 = off)
     val sleepAtEnd: Boolean = false,       // sleep timer: stop when this title ends
@@ -435,7 +435,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                     if (isEpisode) (com.cinematv.app.ui.Labels.episode(video.seasonNo, video.episodeNo) + "  " +
                         com.cinematv.app.data.repo.episodeName(video.title(ar).takeIf { it != showTitle }, x.names[id], ar).orEmpty()).trim()
                     else listOfNotNull(video.year).joinToString()
-                val known = if (root != null && isEpisode) repo.episodeInfo.cached(root, eps) else com.cinematv.app.data.repo.EpisodeExtras()
+                val known = if (root != null && isEpisode) repo.cachedEpisodeExtras(root, eps) else com.cinematv.app.data.repo.EpisodeExtras()
                 _ui.value = _ui.value.copy(
                     video = video, title = showTitle, extras = known,
                     subtitleLine = line(known),
@@ -447,7 +447,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 )
                 // episode names arrive in the background (looked up once per show)
                 if (root != null && isEpisode && known.isEmpty()) launch {
-                    val found = runCatching { repo.episodeInfo.forShow(root, eps) }.getOrNull()
+                    val found = runCatching { repo.episodeExtras(root, eps) }.getOrNull()
                     if (found != null && !found.isEmpty() && currentId == id) _ui.value = _ui.value.copy(extras = found, subtitleLine = line(found))
                 }
                 // after a long break it starts a few seconds earlier, to pick up the thread (as YouTube does)

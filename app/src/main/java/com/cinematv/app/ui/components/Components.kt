@@ -23,6 +23,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
@@ -146,9 +148,9 @@ fun dubbedLabel(video: Video): String? {
  * rules everywhere:
  *  - the top corner opposite the title (top right; top left in Arabic) says what the card is: its
  *    badge (UP NEXT, NEW EPISODE, WATCHED, DUBBED…), and a short detail before it ([note]: a year);
- *  - the bottom says where you are: a short bar of how much was watched ([progress], only where it
- *    means something: Continue watching and a title's episodes) with the time left beside it, or just
- *    the length of what isn't started ([time]);
+ *  - the bottom says where you are: a bar across the card of how much was watched ([progress], only
+ *    where it means something: Continue watching and a title's episodes) with the time left at its far
+ *    end, or just the length of what isn't started ([time]), over a darker bottom;
  *  - the title's name or logo goes on the picture itself (see [BannerArt]).
  *
  * [lines] under the picture: 0 (a title's card: its name is on the picture), 1 (Continue watching and
@@ -192,8 +194,20 @@ fun WideCard(
                 .tvFocusable(ringOutside = true, onFocus = onFocus, onMenu = onMenu, onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() })
                 .background(C.Surface)
         ) {
-            if (art != null) art() else FallbackImage(listOf(image) + fallbackImages, title, Modifier.fillMaxSize(), moreFor = moreFor) { if (tile != null) tile() else TitleArt(title) }
-            if (shade) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))))
+            val bottomLine = progress > 0f || time != null
+            // the picture and its shade as one layer, so the card's rounded corners cut them cleanly (only
+            // when there is a shade: a layer per card costs a little on the TV)
+            Box(
+                Modifier.fillMaxSize().then(
+                    if (bottomLine || shade) Modifier.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                    else Modifier
+                )
+            ) {
+                if (art != null) art() else FallbackImage(listOf(image) + fallbackImages, title, Modifier.fillMaxSize(), moreFor = moreFor) { if (tile != null) tile() else TitleArt(title) }
+                // where the bar and the time go, the bottom darkens well (they read over any picture)
+                if (bottomLine) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 0.75f to Color.Black.copy(alpha = 0.45f), 1f to Color.Black.copy(alpha = 0.85f))))
+                else if (shade) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))))
+            }
             if (badge != null || note != null) Row(
                 Modifier.align(Alignment.TopEnd).padding(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
@@ -201,7 +215,7 @@ fun WideCard(
                 note?.let { CardNote(it) }
                 badge?.let { CardBadge(it, icon = badgeIcon) }
             }
-            if (progress > 0f || time != null) CardProgress(progress, time, Modifier.align(Alignment.BottomStart))
+            if (bottomLine) CardProgress(progress, time, Modifier.align(Alignment.BottomStart))
         }
         if (lines > 0) Spacer(Modifier.height(8.dp))
         if (lines >= 2) CardTitleText(title, scrollTitle && cardFocused)
@@ -214,28 +228,30 @@ fun WideCard(
 }
 
 /**
- * The bottom of a card: a short bar of how much was watched ([progress], 0 = none) and the time beside
- * it ("15m left"), or the time alone (a length: "44m"). A title barely started still shows a sliver of
- * bar (never a dot).
+ * The bottom of a card: a bar across the card of how much was watched ([progress], 0 = none), with the
+ * time at its far end ("15m left"); not started, the time alone at the far end (a length: "44m"). The
+ * bar is a dim see-through track with round ends; what was watched is a red segment, never shorter than
+ * a short dash (a title barely started never shows a dot). Mirrored in Arabic.
  */
 @Composable
 fun CardProgress(progress: Float, time: String?, modifier: Modifier = Modifier) {
     Row(
-        modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 9.dp),
+        modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (progress > 0f) {
-            Box(Modifier.fillMaxWidth(0.42f).height(4.dp).clip(Ui.Pill).background(Color.White.copy(alpha = 0.3f))) {
-                Box(Modifier.fillMaxWidth(progress.coerceIn(0.06f, 1f)).fillMaxHeight().clip(Ui.Pill).background(C.Accent))
+            BoxWithConstraints(Modifier.weight(1f).height(5.dp).clip(Ui.Pill).background(Color.White.copy(alpha = 0.28f))) {
+                val done = (maxWidth * progress.coerceIn(0f, 1f)).coerceIn(CARD_BAR_MIN.coerceAtMost(maxWidth), maxWidth)
+                Box(Modifier.width(done).fillMaxHeight().clip(Ui.Pill).background(C.Accent))
             }
-            if (time != null) Spacer(Modifier.width(8.dp))
-        }
-        if (time != null) Text(
-            time, style = Txt.cardTime, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
+            if (time != null) Spacer(Modifier.width(10.dp))
+        } else Spacer(Modifier.weight(1f))
+        if (time != null) Text(time, style = Txt.cardTime, maxLines = 1, softWrap = false)
     }
 }
+
+/** The shortest red segment on a card's bar (a title just started). */
+private val CARD_BAR_MIN = 10.dp
 
 /**
  * A title's wide card, the same everywhere (Home's rows, the grids, search, More like this): its
@@ -595,7 +611,8 @@ private val MENU_CLOSED = 60.dp      // the closed menu: just its strip of icons
 private val MENU_ITEM = 36.dp        // one entry's height
 private val MENU_PITCH = 6.dp        // between entries
 private val MENU_SQUARE = 32.dp      // the white square behind the highlighted entry's icon
-private val MENU_ICON = 20.dp
+private val MENU_ICON = 22.dp
+private val MENU_MARGIN = 24.dp      // above the first entry and below Settings
 private val MENU_START = 14.dp       // the icons' square from the screen's edge
 
 /** Lets the main screen know whether the side menu is open, and close it (Back). */
@@ -610,14 +627,14 @@ class RailController {
 }
 
 /**
- * The side menu, as on Prime Video. Closed: a slim strip of small icons at the screen's edge, in the
- * middle of its height, no panel behind them (Search, Home, Movies, Series, and the page you're on).
- * Open (◀, ▶ in Arabic): it doesn't push the page; a dark shade comes in over the page from the edge,
- * solid behind the menu itself (nothing of the page shows through its words), and every entry shows
- * with its name, Settings at the bottom. The strip's icons stay in their places, open or closed; the
- * page you're on, when it isn't one of them, sits right under them while the menu is closed. The
- * highlighted entry has a white rounded square behind its icon and its name in bold; the page you're
- * on has a white icon, the others grey.
+ * The side menu, as on Prime Video. Closed: a slim strip of small icons at the screen's edge, centred on
+ * its height, no panel behind them (Search, Home, Movies, Series, and the page you're on).
+ * Open (◀, ▶ in Arabic): it doesn't push the page; a solid panel slides in from the edge, like every
+ * side panel, with the same even dim over the rest of the page, and every entry shows with its name,
+ * Settings at the bottom. The strip glides from the middle to its place in the list as it opens; the
+ * page you're on, when it isn't one of the strip's, sits right under them while the menu is closed.
+ * The highlighted entry has a white rounded square behind its icon and its name in bold; the page
+ * you're on has a white icon, the others grey.
  */
 @Composable
 fun SideRail(
@@ -686,8 +703,10 @@ fun SideRail(
     // Opening the menu yourself cancels any pending "first card" for the page.
     LaunchedEffect(userOpened) { if (userOpened) PageEntry.done() }
     val ease = androidx.compose.animation.core.FastOutSlowInEasing
-    val width by animateDpAsState(if (hasFocus) MENU_OPEN else MENU_CLOSED, androidx.compose.animation.core.tween(260, easing = ease), label = "rail")
-    val open by animateFloatAsState(if (hasFocus) 1f else 0f, androidx.compose.animation.core.tween(260, easing = ease), label = "railOpen")
+    // (the same timing as every side panel coming in and going out)
+    val ms = if (hasFocus) Motion.IN_MS else Motion.OUT_MS
+    val width by animateDpAsState(if (hasFocus) MENU_OPEN else MENU_CLOSED, androidx.compose.animation.core.tween(ms, easing = ease), label = "rail")
+    val open by animateFloatAsState(if (hasFocus) 1f else 0f, androidx.compose.animation.core.tween(ms, easing = ease), label = "railOpen")
     val requesters = remember(items) { items.associate { it.key to FocusRequester() } }
     // Entering the menu always lands on the section you're in (plain focus request, no experimental APIs).
     val currentSelected by rememberUpdatedState(selected)
@@ -701,19 +720,47 @@ fun SideRail(
     // where each entry is placed in the menu (the page you're on moves up under the strip while it's closed)
     val placedAt = remember { mutableStateMapOf<String, Float>() }
     val lastStrip = remember(items) { items.lastOrNull { it.strip }?.key }
-    val pitchPx = with(androidx.compose.ui.platform.LocalDensity.current) { (MENU_ITEM + MENU_PITCH).toPx() }
+    val firstStrip = remember(items) { items.firstOrNull { it.strip }?.key }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val pitchPx = with(density) { (MENU_ITEM + MENU_PITCH).toPx() }
+    val itemPx = with(density) { MENU_ITEM.toPx() }
+    var menuHeight by remember { mutableIntStateOf(0) }
+    // Closed, what shows (the strip, and the page you're on under it when it isn't one of them) is centred
+    // on the screen's height: the hidden entries below it would otherwise push it up.
+    val selectedOwn = items.firstOrNull { it.key == selected }?.let { !it.strip && !it.bottom } == true
+    val stripTop = firstStrip?.let { placedAt[it] }
+    val stripBottom = lastStrip?.let { placedAt[it] }?.plus(itemPx + if (selectedOwn) pitchPx else 0f)
+    // (the entries' places are counted from the top of the list, inside the menu's margin)
+    val marginPx = with(density) { MENU_MARGIN.toPx() }
+    val centring = if (stripTop == null || stripBottom == null || menuHeight == 0) 0f
+        else menuHeight / 2f - marginPx - (stripTop + stripBottom) / 2f
+    val panelPx = with(density) { MENU_OPEN.toPx() }
 
-    Box(Modifier.fillMaxHeight()) {
-        // the page darkens from the menu's side while it's open (it doesn't move): solid behind the menu
-        // itself, so nothing of the page shows through its words, then fading out over the page
-        if (open > 0.01f) {
-            val stops = listOf(0f to 0.97f, 0.42f to 0.95f, 0.7f to 0.62f, 1f to 0f)
-                .map { (at, a) -> (if (rtl) 1f - at else at) to Color.Black.copy(alpha = a) }.sortedBy { it.first }
-            Box(
-                Modifier.fillMaxHeight().width(MENU_OPEN + 320.dp).graphicsLayer { alpha = open }
-                    .background(Brush.horizontalGradient(*stops.toTypedArray()))
-            )
-        }
+    Box(
+        Modifier.fillMaxHeight()
+            .onSizeChanged { menuHeight = it.height }
+            // Open: the rest of the page dims evenly (as behind every side panel), from the panel's edge
+            // across the whole screen
+            .drawBehind {
+                if (open > 0.01f) {
+                    val far = 20_000f
+                    drawRect(
+                        Ui.PanelDim.copy(alpha = Ui.PanelDim.alpha * open),
+                        topLeft = androidx.compose.ui.geometry.Offset(if (rtl) size.width - panelPx - far else panelPx, 0f),
+                        size = androidx.compose.ui.geometry.Size(far, size.height),
+                    )
+                }
+            }
+    ) {
+        // the solid panel behind the open menu: it slides in from the edge and fades in, as the side panels do
+        if (open > 0.01f) Box(
+            Modifier.fillMaxHeight().width(MENU_OPEN)
+                .graphicsLayer {
+                    alpha = open
+                    translationX = (if (rtl) 1f else -1f) * (1f - open) * size.width / 2f
+                }
+                .background(Ui.PanelBg)
+        )
         Column(
             Modifier
                 .fillMaxHeight()
@@ -745,7 +792,7 @@ fun SideRail(
                         else -> false
                     }
                 }
-                .padding(vertical = 24.dp),
+                .padding(vertical = MENU_MARGIN),
         ) {
             @Composable
             fun Entry(item: RailItem) {
@@ -759,6 +806,7 @@ fun SideRail(
                 val own = placedAt[item.key]
                 val anchor = lastStrip?.let { placedAt[it] }
                 val lift = if (!item.strip && isSel && own != null && anchor != null) anchor + pitchPx - own else 0f
+                val shift = if (item.bottom) 0f else lift + centring
                 val square by androidx.compose.animation.animateColorAsState(
                     if (focused) Color.White else Color.Transparent, androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "menuSquare",
                 )
@@ -770,7 +818,7 @@ fun SideRail(
                         .focusRequester(requesters.getValue(item.key))
                         .graphicsLayer {
                             alpha = closedAlpha + (1f - closedAlpha) * open
-                            translationY = lift * (1f - open)
+                            translationY = shift * (1f - open)
                         }
                         .clickable(interactionSource = source, indication = null) { choose(item.key) }
                         .padding(start = MENU_START),

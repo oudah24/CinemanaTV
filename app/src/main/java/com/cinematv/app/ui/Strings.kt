@@ -44,7 +44,7 @@ object Strings {
         "aired on TV" to "عُرضت على التلفاز", "airs on TV" to "تُعرض على التلفاز", "not on Cinemana yet" to "لم تُضف إلى سينمانا بعد",
         "and" to "و", "more" to "أخرى", "today" to "اليوم", "tomorrow" to "غداً", "yesterday" to "أمس",
         "Start over" to "من البداية", "In My List" to "في قائمتي", "Favourite" to "مفضل", "In Favourites" to "في المفضلة",
-        "Season" to "الموسم", "Specials" to "حلقات خاصة", "Episodes" to "الحلقات", "episodes" to "حلقة",
+        "Season" to "الموسم", "Specials" to "حلقات خاصة", "Episodes" to "الحلقات",
         "season" to "موسم", "seasons" to "مواسم", "Starring" to "بطولة", "Watched" to "تمت المشاهدة",
         "WATCHED" to "تمت المشاهدة", "UP NEXT" to "التالي", "m" to " د", "h" to " س", "Cast & crew" to "طاقم العمل",
         "More like this" to "أعمال مشابهة", "Actor" to "ممثل", "Director" to "مخرج", "Writer" to "كاتب",
@@ -104,7 +104,7 @@ object Strings {
             "سجّل الدخول لمزامنة قائمتي والمفضلة وسجل المشاهدة مع الموقع وتطبيق الهاتف.",
         "Starts the next episode when one ends" to "يبدأ الحلقة التالية عند انتهاء الحالية",
         "This is how subtitles will look" to "هكذا ستظهر الترجمة",
-        "OK: show / hide" to "OK: إظهار / إخفاء", "▲ ▼: move" to "▲ ▼: نقل",
+        "OK: show / hide" to "OK: إظهار / إخفاء", "then OK: move up or down" to "ثم OK: نقل للأعلى أو للأسفل",
         "Show every row in Cinemana's order" to "إظهار كل الصفوف بترتيب سينمانا", "NEW" to "جديد",
         // v1.4
         "Couldn't play this video" to "تعذّر تشغيل هذا الفيديو", "◀ ▶ to change" to "◀ ▶ للتغيير",
@@ -197,7 +197,7 @@ object Strings {
         "Avoids missing or doubled titles on cards." to "يمنع غياب اسم العمل أو تكراره على البطاقات.",
         "Needs sharp card pictures" to "يتطلب صوراً واضحة للبطاقات",
         "Popular now" to "رائج الآن",
-        "of" to "من", "episodes watched" to "حلقة مُشاهَدة",
+        "of" to "من", "episodes watched" to "حلقة مُشاهَدة", "All %d episodes watched" to "تمت مشاهدة الحلقات الـ%d كلها",
         // login
         "for Android TV" to "لأجهزة أندرويد TV", "Sign in with your Shabakaty account." to "سجّل الدخول بحساب شبكتي.",
         "Username" to "اسم المستخدم", "Password" to "كلمة المرور", "Skip for now" to "تخطٍ الآن", "Signing in…" to "جارٍ تسجيل الدخول…",

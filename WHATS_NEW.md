@@ -1,11 +1,8 @@
-- A new, consistent look everywhere: Settings, side panels, the player's panels, quick options and pop-ups
-- Settings → Account shows who's signed in (no longer in the side menu)
-- Search keeps its own place at the top of the side menu, and has a new look with "Popular now"
-- Continue watching cards: a small logo, a short bar with the time left, no ▶
-- A title you rewound to the start stays in Continue watching
-- Bars only on Continue watching and a title's episodes; a series' page says how many episodes you watched
-- Season buttons always start at the season you're on
-- Clearer card pictures: titles too small or written twice are fixed (Settings → Pictures, can be turned off)
-- More titles found on TMDB (anime too), with their clean names; Home always shows a story
-- Subtitles move clear of an open panel in the player
-- Videos start faster
+- Side menu, side panels and the player's panels share one look: a solid panel and an even dim
+- The player's Subtitles, Quality and More panels open on the side of their buttons
+- The closed side menu's icons sit in the middle of the screen, in one even style
+- Cards: a darker bottom, a bar across the card with the time at its end
+- A series' page shows how many episodes you watched on a line of its own, with a bar
+- Home rows (Settings): every switch lined up, ▲▼ only beside the highlighted row, real "Because you watched" names
+- More titles get their wide pictures (shows made of films, like Gundam: The Origin)
+- Shows like Frieren get all their background pictures and episode pictures and names

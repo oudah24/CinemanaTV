@@ -118,7 +118,9 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
                 Text(
                     t(shown.about) + when (cat) {
                         "subscriptions" -> com.cinematv.app.ui.Labels.SEP + t("OK: on / off")
-                        "home" -> com.cinematv.app.ui.Labels.SEP + t("OK: show / hide") + com.cinematv.app.ui.Labels.SEP + t("▲ ▼: move")
+                        // the arrows sit beside each line, toward the screen's edge (▶; ◀ in Arabic)
+                        "home" -> com.cinematv.app.ui.Labels.SEP + t("OK: show / hide") + com.cinematv.app.ui.Labels.SEP +
+                            (if (rtl) "◀ " else "▶ ") + t("then OK: move up or down")
                         else -> ""
                     },
                     style = Txt.listNote, color = C.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -467,10 +469,14 @@ private fun HomeRowsPane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
         if (keys.size > 4) app.update { it.copy(homeSeen = it.homeSeen + keys) }
     }
     fun save(list: List<String>) = app.update { it.copy(homeOrder = list) }
+    // "Because you watched …": the title it's about when Home knows it, else which of the two it is
+    val because by home.because.collectAsStateWithLifecycle()
+    fun becauseLabel(i: Int) = t("Because you watched") + (because.getOrNull(i)?.first?.let { " " + cardName(it, s.preferArabicTitles) }
+        ?: (com.cinematv.app.ui.Labels.SEP + "\u2066${i + 1}\u2069"))
     fun label(key: String) = when (key) {
         HOME_CONTINUE, HOME_RECENT, "Featured", com.cinematv.app.data.repo.HOME_NEW, com.cinematv.app.data.repo.HOME_COLLECTIONS -> t(key)
-        HOME_BYW1 -> t("Because you watched") + " … (1)"
-        HOME_BYW2 -> t("Because you watched") + " … (2)"
+        HOME_BYW1 -> becauseLabel(0)
+        HOME_BYW2 -> becauseLabel(1)
         else -> key
     }
 
@@ -525,26 +531,29 @@ private fun HomeRowItem(
         ) {
             Icon(Icons.Default.DragIndicator, null, tint = if (focused) Color.Black else C.TextDim, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(14.dp))
-            Text(
-                label, color = fg, style = Txt.listLine, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                textDecoration = if (hidden) TextDecoration.LineThrough else null, modifier = Modifier.weight(1f, fill = false),
-            )
-            if (isNew) {
-                Spacer(Modifier.width(10.dp))
-                // a badge like the cards' (dark on the highlighted line, so it still shows)
+            // the name (and NEW right after it) take the line's room, so every switch sits at the far end
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    t("NEW"), style = Txt.badge, color = if (focused) Color.White else Color.Black, maxLines = 1,
-                    modifier = Modifier.background(if (focused) Color.Black else Color.White.copy(alpha = 0.93f), Ui.ShapeS)
-                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                    label, color = fg, style = Txt.listLine, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    textDecoration = if (hidden) TextDecoration.LineThrough else null, modifier = Modifier.weight(1f, fill = false),
                 )
+                if (isNew) {
+                    Spacer(Modifier.width(10.dp))
+                    // a badge like the cards' (dark on the highlighted line, so it still shows)
+                    Text(
+                        t("NEW"), style = Txt.badge, color = if (focused) Color.White else Color.Black, maxLines = 1,
+                        modifier = Modifier.background(if (focused) Color.Black else Color.White.copy(alpha = 0.93f), Ui.ShapeS)
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
             }
-            Spacer(Modifier.weight(1f))
             Spacer(Modifier.width(12.dp))
             ToggleSwitch(!hidden, focused)
         }
         Spacer(Modifier.width(10.dp))
-        // ▲▼ sit next to the line and only light up while that line is highlighted
-        Row(Modifier.graphicsLayer { alpha = if (rowFocus) 1f else 0.28f }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // ▲▼ only beside the highlighted line (the others keep their room, so every line stays the same length)
+        val arrows by androidx.compose.animation.core.animateFloatAsState(if (rowFocus) 1f else 0f, tween(Motion.HIGHLIGHT_MS), label = "hrArrows")
+        Row(Modifier.graphicsLayer { alpha = arrows }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             SmallArrow(Icons.Default.KeyboardArrowUp, t("Move up"), onUp)
             SmallArrow(Icons.Default.KeyboardArrowDown, t("Move down"), onDown)
         }

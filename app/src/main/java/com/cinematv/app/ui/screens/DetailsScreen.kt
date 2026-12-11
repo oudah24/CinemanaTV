@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.draw.drawWithContent
@@ -131,13 +132,12 @@ fun DetailsScreen(
                     // ---------- the title (animates between full and compact) ----------
                     // Its logo (its name while it loads, or when it has none), its details on one line, two
                     // lines of its story and who's in it; only the logo and the details while you browse below.
-                    // a series: its seasons and episodes, and how many of them were watched ("8 of 24 episodes watched")
+                    // a series: how many seasons on the details line; how many of its episodes were watched on a
+                    // line of its own under it ("25 of 176 episodes watched"), once at least one was
                     val episodeCount = remember(d.episodes) { d.episodes.distinctBy { it.id }.size }
                     val watchedCount = remember(d, progress, ready) { if (ready) d.episodes.distinctBy { it.id }.count { d.isWatched(it, progress) } else 0 }
                     val seasonsLine = if (d.episodes.isEmpty()) null else
-                        "\u2066${seasons.size}\u2069 " + t(if (seasons.size == 1) "season" else "seasons") + com.cinematv.app.ui.Labels.SEP +
-                            if (watchedCount > 0) "\u2066$watchedCount\u2069 " + t("of") + " \u2066$episodeCount\u2069 " + t("episodes watched")
-                            else "\u2066$episodeCount\u2069 " + t("episodes")
+                        "\u2066${seasons.size}\u2069 " + t(if (seasons.size == 1) "season" else "seasons")
                     AnimatedContent(
                         targetState = lower,
                         transitionSpec = { headerSwap() },
@@ -158,6 +158,7 @@ fun DetailsScreen(
                             )
                             Spacer(Modifier.height(if (compact) 8.dp else 10.dp))
                             MetaLine(v, more = seasonsLine)
+                            if (!compact && watchedCount > 0 && episodeCount > 0) WatchedLine(watchedCount, episodeCount)
                             if (!compact) {
                                 // a show still on air: its next episode's date on TV (Cinemana adds it when it can)
                                 d.extras.airing?.let { a -> AiringLine(a) }
@@ -281,7 +282,7 @@ fun DetailsScreen(
                                 // next season (nothing is swapped under the highlight, so nothing jumps); the season
                                 // shown follows the highlighted episode.
                                 val eps = remember(d.episodes) { d.episodes.distinctBy { it.id } }
-                                // Pictures: the episode's TVmaze still, else its own Cinemana picture, else a numbered
+                                // Pictures: the episode's still (TVmaze, else TMDB), else its own Cinemana picture, else a numbered
                                 // tile (Cinemana often gives every episode the show's picture).
                                 val shared = remember(d.episodes, v) { com.cinematv.app.data.repo.sharedPictures(v, d.episodes) }
                                 val startIndex = eps.indexOfFirst { it.id == target.id }.coerceAtLeast(0)
@@ -432,6 +433,26 @@ fun DetailsScreen(
                 }
             }
         }
+    }
+}
+
+/**
+ * How much of a series was watched: a short bar (red for what was watched, as on the cards) and
+ * "25 of 176 episodes watched", or "All 176 episodes watched".
+ */
+@Composable
+private fun WatchedLine(watched: Int, total: Int) {
+    val all = watched >= total
+    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(96.dp).height(5.dp).clip(Ui.Pill).background(Color.White.copy(alpha = 0.28f))) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth((watched.toFloat() / total).coerceIn(0.08f, 1f)).clip(Ui.Pill).background(C.Accent))
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            if (all) t("All %d episodes watched").replace("%d", "\u2066$total\u2069")
+            else "\u2066$watched\u2069 " + t("of") + " \u2066$total\u2069 " + t("episodes watched"),
+            style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

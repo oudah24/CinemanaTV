@@ -75,6 +75,9 @@ import androidx.compose.ui.text.style.TextAlign
 
 private enum class Menu { SUBTITLES, SUB_STYLE, QUALITY, MORE, SPEED, AUDIO, SLEEP, EPISODES }
 
+/** The panels opened from the buttons at the bottom's start sit at the screen's start; Episodes at its end. */
+private fun panelAtStart(m: Menu) = m != Menu.EPISODES
+
 private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f)
 /** The sleep timer's choices (minutes). */
 private val SLEEP_MINUTES = listOf(15, 30, 45, 60, 90)
@@ -329,8 +332,9 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
             text = if (styling && cues.isBlank()) t("This is how subtitles will look") else if (ui.subtitleIndex >= 0) cues else "",
             s = settings,
             controls = controls && menu == null,
-            // an open panel covers the screen's side: the subtitles move into the part still in view
-            endPad = if (menu != null) Ui.Panel + 32.dp else 80.dp,
+            // an open panel covers a side of the screen: the subtitles move into the part still in view
+            startPad = if (menu?.let { panelAtStart(it) } == true) Ui.Panel + 32.dp else 80.dp,
+            endPad = if (menu?.let { !panelAtStart(it) } == true) Ui.Panel + 32.dp else 80.dp,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
 
@@ -514,18 +518,15 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
         }
 
         // ---------- side panels (the same style as Settings; controls are hidden while one is open) ----------
+        // Solid, as every side panel, over an even dim (a little lighter than on the pages, so the paused
+        // picture stays clear). A panel comes from the side of the button that opened it: Subtitles, Quality
+        // and More (at the bottom's start) from the start, Episodes (at its end) from the end.
         AnimatedVisibility(menu != null, enter = fadeIn(tween(Motion.IN_MS)), exit = fadeOut(tween(Motion.OUT_MS))) {
-            Box(Modifier.fillMaxSize().background(startToEndGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))))
+            Box(Modifier.fillMaxSize().background(Ui.PlayerDim))
         }
-        // (a slide is measured on the screen, never mirrored: in Arabic the panels sit on the left and come from there)
-        val panelSide = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) -1 else 1
-        AnimatedVisibility(
-            visible = menu != null,
-            enter = slideInHorizontally(tween(Motion.IN_MS)) { panelSide * it / 2 } + fadeIn(tween(Motion.IN_MS)),
-            exit = slideOutHorizontally(tween(Motion.OUT_MS)) { panelSide * it / 2 } + fadeOut(tween(Motion.OUT_MS)),
-            modifier = Modifier.align(Alignment.CenterEnd),
-        ) {
-            when (menu ?: lastMenu) {
+        @Composable
+        fun panel(m: Menu?) {
+            when (m) {
                 Menu.SUBTITLES -> SidePanel(t("Subtitles"), onDismiss = { menu = null }) {
                     ChoiceList(
                         listOf("-1" to t("Off")) + ui.subtitles.mapIndexed { i, sub -> i.toString() to sub.label },
@@ -611,6 +612,21 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                     vm.playEpisode(id)
                 }
                 null -> Unit
+            }
+        }
+        // (a slide is measured on the screen, never mirrored: the end is the right, the left in Arabic)
+        val endSign = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) -1 else 1
+        for (atStart in listOf(true, false)) key(atStart) {
+            val sign = if (atStart) -endSign else endSign
+            AnimatedVisibility(
+                visible = menu?.let { panelAtStart(it) == atStart } == true,
+                enter = slideInHorizontally(tween(Motion.IN_MS)) { sign * it / 2 } + fadeIn(tween(Motion.IN_MS)),
+                exit = slideOutHorizontally(tween(Motion.OUT_MS)) { sign * it / 2 } + fadeOut(tween(Motion.OUT_MS)),
+                modifier = Modifier.align(if (atStart) Alignment.CenterStart else Alignment.CenterEnd),
+            ) {
+                CompositionLocalProvider(LocalPanelAtStart provides atStart) {
+                    panel((menu ?: lastMenu)?.takeIf { panelAtStart(it) == atStart })
+                }
             }
         }
 
@@ -795,13 +811,13 @@ internal fun SeekRipple(dir: Int, at: Long, modifier: Modifier) {
 }
 
 @Composable
-private fun SubtitleOverlay(text: String, s: AppSettings, controls: Boolean, endPad: androidx.compose.ui.unit.Dp, modifier: Modifier) {
+private fun SubtitleOverlay(text: String, s: AppSettings, controls: Boolean, startPad: androidx.compose.ui.unit.Dp, endPad: androidx.compose.ui.unit.Dp, modifier: Modifier) {
     if (text.isBlank()) return
     val screenH = LocalConfiguration.current.screenHeightDp.dp
     val bottom = ((if (controls) 150.dp else 40.dp) + screenH * s.subLift).coerceAtLeast(6.dp)
     val size = (24f * s.subtitleScale).sp
     Box(
-        modifier.fillMaxWidth().padding(start = 80.dp, end = endPad, bottom = bottom),
+        modifier.fillMaxWidth().padding(start = startPad, end = endPad, bottom = bottom),
         contentAlignment = Alignment.BottomCenter,
     ) {
         Text(

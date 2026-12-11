@@ -229,10 +229,17 @@ class Picker(
 )
 
 /**
- * Side panel shell: slides in from the right edge (left in Arabic), dark, its title on top (and a grey
- * line under it when it helps). Every panel has the same width ([Ui.Panel]). Its ‹ value › lines line
- * up (see [PickerColumn]).
- * [onDismiss]: ◀ (▶ in Arabic), away from the panel, closes it like Back.
+ * Which side of the screen the side panels inside sit on: false = the end (right; left in Arabic), as
+ * everywhere; true = the start, for a panel opened by a button on that side (the player's Subtitles,
+ * Quality and More).
+ */
+val LocalPanelAtStart = staticCompositionLocalOf { false }
+
+/**
+ * Side panel shell: slides in from the screen's edge (the end, or the start: [LocalPanelAtStart]),
+ * solid dark, its title on top (and a grey line under it when it helps). Every panel has the same width
+ * ([Ui.Panel]). Its ‹ value › lines line up (see [PickerColumn]).
+ * [onDismiss]: the arrow pointing away from the panel (into the screen) closes it like Back.
  */
 @Composable
 fun SidePanel(
@@ -243,7 +250,9 @@ fun SidePanel(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-    val away = if (rtl) android.view.KeyEvent.KEYCODE_DPAD_RIGHT else android.view.KeyEvent.KEYCODE_DPAD_LEFT
+    // a panel at the screen's right: ◀ leads away from it; at its left: ▶
+    val onRight = rtl == LocalPanelAtStart.current
+    val away = if (onRight) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
     val dismiss by rememberUpdatedState(onDismiss)
     Column(
         modifier

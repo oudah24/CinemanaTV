@@ -27,8 +27,9 @@ import java.util.concurrent.ConcurrentHashMap
  * Only real background pictures, at their original size (up to 10). They go behind the title's own
  * logo, so TMDB's pictures without writing come first; TVmaze's (some have the show's name on them)
  * only when TMDB has few; pictures with the title written on them only when there's nothing else.
- * Kept on the TV for two weeks (an old copy shows at once and is refreshed quietly). An empty list
- * means "none found": the title keeps Cinemana's own picture.
+ * Kept on the TV for two weeks (an old copy shows at once and is refreshed quietly); a list TMDB had
+ * nothing for is checked again after two days (TMDB's search gets better, titles get pictures). An
+ * empty list means "none found": the title keeps Cinemana's own picture.
  */
 class Backdrops(
     private val http: OkHttpClient,
@@ -90,7 +91,10 @@ class Backdrops(
         // one of the two couldn't be asked: kept, but asked again the next time it's shown
         val partial = fromTmdb == null || fromTvmaze == null
         runCatching {
-            f?.writeText(JSONObject().put("at", System.currentTimeMillis()).put("urls", JSONArray(list)).put("partial", partial).toString())
+            f?.writeText(
+                JSONObject().put("at", System.currentTimeMillis()).put("urls", JSONArray(list)).put("partial", partial)
+                    .put("tmdb", fromTmdb?.size ?: 0).toString()
+            )
         }
         return list
     }
@@ -102,7 +106,12 @@ class Backdrops(
         val a = j.optJSONArray("urls") ?: JSONArray()
         val list = (0 until a.length()).mapNotNull { a.optString(it).takeIf { u -> u.startsWith("http") } }
         val age = System.currentTimeMillis() - j.optLong("at")
-        list to (j.optBoolean("partial") || age > (if (list.isNotEmpty()) 14 else 2) * 24 * 3600_000L)
+        // A list TMDB gave nothing for (or one saved before that was noted), two days on: looked up again
+        // right away, as if there were none (the page shows Cinemana's picture meanwhile, and the sharp
+        // ones fade in over it), so a title TMDB now finds gets its pictures on this visit.
+        val fromTmdb = j.optInt("tmdb", 0) > 0
+        if (!fromTmdb && (!j.has("tmdb") || age > 2 * 24 * 3600_000L)) return null
+        list to (j.optBoolean("partial") || age > 14 * 24 * 3600_000L)
     }.getOrNull()
 
     // ------------------------------------------------------------ which picture comes first
@@ -341,7 +350,12 @@ class Backdrops(
         val (kind, tmdbId) = findOnTmdb(video, isShow)
             ?: video.takeIf { !it.isEpisode && imdbOf(it) == null }?.let { findOnTmdb(it, !isShow) }
             ?: return CardArt()
-        val j = JSONObject(
+        val j = if (kind == "collection") {
+            // a collection's details come without its pictures: asked for on their own
+            val c = JSONObject((collection(tmdbId) ?: return CardArt()).toString())
+            val images = get("https://api.themoviedb.org/3/collection/$tmdbId/images?include_image_language=en,ar,null")
+            c.put("images", images?.let { JSONObject(it) } ?: JSONObject())
+        } else JSONObject(
             get("https://api.themoviedb.org/3/$kind/$tmdbId?append_to_response=images,translations&include_image_language=en,ar,null")
                 ?: return CardArt()
         )
@@ -366,9 +380,11 @@ class Backdrops(
         val poster = (posters.filter { lang(it) == "en" }.sortedWith(best) + posters.filter { lang(it) == "" }.sortedWith(best))
             .firstOrNull()?.let { "https://image.tmdb.org/t/p/w342" + it.optString("file_path") }.orEmpty()
         // Its names: in English (only when written in Latin letters: a title with no English name comes in
-        // its own language) and in Arabic, from its translations
-        val key = if (kind == "tv") "name" else "title"
-        val en = j.optString(key).trim().takeIf { it.isNotBlank() && it != "null" && latinName(it) }.orEmpty()
+        // its own language) and in Arabic, from its translations (a collection: its name without the word
+        // "Collection", and Cinemana's own Arabic name)
+        val key = if (kind == "movie") "title" else "name"
+        val en = (if (kind == "collection") collectionName(j) else j.optString(key).trim())
+            .takeIf { it.isNotBlank() && it != "null" && latinName(it) }.orEmpty()
         val tr = j.optJSONObject("translations")?.optJSONArray("translations")
         val ar = tr?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
             .firstOrNull { it.optString("iso_639_1") == "ar" }
@@ -410,12 +426,15 @@ class Backdrops(
             val j = JSONObject(artFile?.takeIf { it.exists() }?.readText() ?: return@runCatching)
             val m = j.optJSONObject("a") ?: return@runCatching
             val now = System.currentTimeMillis()
+            // titles not found by an older version's search are looked up again (it finds more now)
+            val version = j.optInt("v", 1)
             m.keys().forEach { k ->
                 val a = m.optJSONArray(k) ?: return@forEach
                 fun s(i: Int) = unpack(a.optString(i))
                 val art = CardArt(s(0), s(1), s(2), s(3), s(4), s(5), a.optString(6), a.optString(7), at = a.optLong(8))
-                // looked up again after a month; a title not found, after two weeks (the search gets better)
-                val keep = if (art.isEmpty) 14L else 30L
+                if (art.isEmpty && version < ART_VERSION) return@forEach
+                // looked up again after a month; a title not found, after a week (the search gets better)
+                val keep = if (art.isEmpty) 7L else 30L
                 if (now - art.at < keep * 24 * 3600_000L) arts.putIfAbsent(k, art)
             }
         }
@@ -441,7 +460,7 @@ class Backdrops(
                     arts.entries.toList().takeLast(6000).forEach { (k, a) ->
                         m.put(k, JSONArray(listOf(pack(a.titled), pack(a.titledAr), pack(a.scene), pack(a.logo), pack(a.logoAr), pack(a.poster), a.name, a.nameAr, a.at)))
                     }
-                    artFile?.writeText(JSONObject().put("at", System.currentTimeMillis()).put("a", m).toString())
+                    artFile?.writeText(JSONObject().put("at", System.currentTimeMillis()).put("v", ART_VERSION).put("a", m).toString())
                 }
             }
             if (writingsDirty) {
@@ -499,6 +518,9 @@ class Backdrops(
         (j.optJSONArray("tv_episode_results")?.optJSONObject(0) ?: j.optJSONArray("tv_season_results")?.optJSONObject(0))
             ?.optInt("show_id")?.takeIf { it > 0 }
 
+    /** What a search by name found: the title itself ([exact]), else, for a show, the one show whose name starts with it ([close]). */
+    private class ByName(val exact: JSONObject?, val close: JSONObject?)
+
     /**
      * Found by English title (no IMDb id): the same name, and a year that fits. A show's first year
      * may be earlier than the year Cinemana gives (often its newest season's); a movie's may be a year
@@ -506,9 +528,11 @@ class Backdrops(
      *
      * Not found under that name: one of the first results may know it under another name (Cinemana
      * often names anime in Japanese written in Latin letters: "Sousou no Frieren" is TMDB's "Frieren:
-     * Beyond Journey's End"), checked in its other names, with the year.
+     * Beyond Journey's End"), checked in its other names, with the year. For a show, the one result
+     * whose name only goes on after Cinemana's ("… The Origin" → "… The Origin - Advent of the Red
+     * Comet"), in the right years, is kept as [ByName.close] (used when nothing surer is found).
      */
-    private fun searchByName(video: Video, isShow: Boolean): JSONObject? {
+    private fun searchByName(video: Video, isShow: Boolean): ByName? {
         val name = video.enTitle?.trim()?.takeIf { it.isNotBlank() } ?: return null
         val year = video.year?.take(4)?.toIntOrNull()
         val type = if (isShow) "tv" else "movie"
@@ -519,16 +543,19 @@ class Backdrops(
         fun yearOf(o: JSONObject) = o.optString(if (isShow) "first_air_date" else "release_date").take(4).toIntOrNull()
         fun yearFits(o: JSONObject) = year != null &&
             yearOf(o)?.let { y -> if (isShow) y in (year - 15)..(year + 1) else kotlin.math.abs(y - year) <= 1 } == true
-        val same = results.filter { o -> listOf("name", "original_name", "title", "original_title").any { k -> plainName(o.optString(k)) == want } }
-        if (year == null) return same.singleOrNull()             // without a year only when there's no doubt
-        same.filter { yearFits(it) }.minByOrNull { o -> kotlin.math.abs((yearOf(o) ?: 0) - year) }?.let { return it }
+        val names = listOf("name", "original_name", "title", "original_title")
+        val same = results.filter { o -> names.any { k -> plainName(o.optString(k)) == want } }
+        if (year == null) return ByName(same.singleOrNull(), null)             // without a year only when there's no doubt
+        same.filter { yearFits(it) }.minByOrNull { o -> kotlin.math.abs((yearOf(o) ?: 0) - year) }?.let { return ByName(it, null) }
         for (o in results.filter { yearFits(it) }.take(3)) {
             val id = o.optInt("id").takeIf { it > 0 } ?: continue
             val alt = get("https://api.themoviedb.org/3/$type/$id/alternative_titles") ?: continue
             val list = JSONObject(alt).optJSONArray(if (isShow) "results" else "titles") ?: continue
-            if ((0 until list.length()).any { i -> plainName(list.optJSONObject(i)?.optString("title").orEmpty()) == want }) return o
+            if ((0 until list.length()).any { i -> plainName(list.optJSONObject(i)?.optString("title").orEmpty()) == want }) return ByName(o, null)
         }
-        return null
+        val close = if (!isShow || want.length < 4) null
+            else results.filter { o -> yearFits(o) && names.any { k -> plainName(o.optString(k)).startsWith("$want ") } }.singleOrNull()
+        return ByName(null, close)
     }
 
     /** A name reduced to plain words for comparing ("Frieren: Beyond Journey's End" → "frieren beyond journeys end"). */
@@ -536,77 +563,176 @@ class Backdrops(
 
     /**
      * A show TMDB doesn't find by its name on Cinemana: TVmaze's looser search finds it (by its name or
-     * one of its other names, in the right years), and says its IMDb or TheTVDB number, which TMDB knows.
+     * one of its other names, in the right years), and says its IMDb or TheTVDB number, which TMDB knows
+     * (as a show, or as one of the films of a collection: a show made of films, see [collectionOfMovie]).
      */
-    private fun findThroughTvmaze(video: Video): JSONObject? {
+    private fun findThroughTvmaze(video: Video): Pair<String, Int>? {
         val ids = runCatching { tvmaze.externalIds(video) }.getOrNull() ?: return null
-        ids.first?.let { imdb ->
-            get("https://api.themoviedb.org/3/find/$imdb?external_source=imdb_id")?.let { body ->
-                JSONObject(body).optJSONArray("tv_results")?.optJSONObject(0)?.takeIf { it.optInt("id") > 0 }?.let { return it }
-            }
+        fun from(body: String?): Pair<String, Int>? {
+            val j = JSONObject(body ?: return null)
+            j.optJSONArray("tv_results")?.optJSONObject(0)?.takeIf { it.optInt("id") > 0 }?.let { noteLanguage(video, it); return "tv" to it.optInt("id") }
+            val movie = j.optJSONArray("movie_results")?.optJSONObject(0)?.optInt("id")?.takeIf { it > 0 } ?: return null
+            return collectionOfMovie(movie)?.let { "collection" to it }
         }
-        ids.second?.let { tvdb ->
-            get("https://api.themoviedb.org/3/find/$tvdb?external_source=tvdb_id")?.let { body ->
-                JSONObject(body).optJSONArray("tv_results")?.optJSONObject(0)?.takeIf { it.optInt("id") > 0 }?.let { return it }
-            }
-        }
+        ids.first?.let { imdb -> from(get("https://api.themoviedb.org/3/find/$imdb?external_source=imdb_id"))?.let { return it } }
+        ids.second?.let { tvdb -> from(get("https://api.themoviedb.org/3/find/$tvdb?external_source=tvdb_id"))?.let { return it } }
         return null
     }
 
-    // ------------------------------------------------------------ episode lengths (TMDB)
+    // ------------------------------------------------------------ collections (shows made of films)
 
-    private val minutes = ConcurrentHashMap<String, Map<String, Int>>()
+    /**
+     * Some shows on Cinemana are a set of films on TMDB, gathered in a collection ("Mobile Suit Gundam:
+     * The Origin" is TMDB's "… The Origin Collection", films I to VI): its pictures are the title's, and
+     * its films, in order, are the show's episodes. Kept for the session.
+     */
+    private val collections = ConcurrentHashMap<Int, JSONObject>()
+
+    /** The collection's details (its name, story and films), or null. Throws when TMDB can't be reached. */
+    private fun collection(id: Int): JSONObject? {
+        collections[id]?.let { return it }
+        val j = JSONObject(get("https://api.themoviedb.org/3/collection/$id") ?: return null)
+        collections[id] = j
+        return j
+    }
+
+    /** The collection's films, in the order they came out (the ones without a date last). */
+    private fun collectionParts(id: Int): List<JSONObject> {
+        val parts = collection(id)?.optJSONArray("parts") ?: return emptyList()
+        return (0 until parts.length()).mapNotNull { parts.optJSONObject(it) }
+            .filter { it.optInt("id") > 0 }
+            .sortedWith(compareBy<JSONObject> { it.optString("release_date").ifBlank { "9999" } })
+    }
+
+    /** A collection's own name, without the word "Collection" ("Mobile Suit Gundam: The Origin"). */
+    private fun collectionName(j: JSONObject): String =
+        j.optString("name").trim().takeIf { it != "null" }.orEmpty().replace(Regex("""(?i)\s*[-–:]?\s*collection$"""), "").trim()
+
+    /**
+     * The collection a film belongs to, for a show TMDB knows only as films. Null when it isn't part of
+     * one. Throws when TMDB can't be reached.
+     */
+    private fun collectionOfMovie(movieId: Int): Int? =
+        get("https://api.themoviedb.org/3/movie/$movieId")?.let { JSONObject(it).optJSONObject("belongs_to_collection")?.optInt("id")?.takeIf { id -> id > 0 } }
+
+    /**
+     * A show found as a collection by its name: the collection named like the show ("… Collection"),
+     * whose first film came out in the right years.
+     */
+    private fun findCollection(video: Video): Int? {
+        val name = video.enTitle?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val year = video.year?.take(4)?.toIntOrNull()
+        val body = get("https://api.themoviedb.org/3/search/collection?query=" + java.net.URLEncoder.encode(name, "UTF-8")) ?: return null
+        val arr = JSONObject(body).optJSONArray("results") ?: return null
+        val want = plainName(name)
+        val same = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+            .filter { o -> listOf("name", "original_name").any { k -> plainName(collectionName(JSONObject().put("name", o.optString(k)))) == want } }
+            .mapNotNull { it.optInt("id").takeIf { id -> id > 0 } }
+        if (year == null) return same.singleOrNull()
+        return same.take(2).firstOrNull { id ->
+            val first = collectionParts(id).firstOrNull()?.optString("release_date")?.take(4)?.toIntOrNull()
+            first != null && first in (year - 15)..(year + 1)
+        }
+    }
+
+    /**
+     * A film's name as an episode of its collection: what comes after the collection's name and the
+     * film's number ("Mobile Suit Gundam: The Origin II - Artesia's Sorrow" → "Artesia's Sorrow").
+     */
+    private fun partName(title: String, collection: String): String {
+        if (collection.isBlank() || !title.startsWith(collection, ignoreCase = true)) return title
+        val rest = title.substring(collection.length).replace(Regex("""^\s*(?:(?:[IVXLC]+|\d+)\b)?\s*[-–—:]?\s*"""), "").trim()
+        return rest.ifBlank { title }
+    }
+
+    // ------------------------------------------------------------ episodes: lengths, names, pictures (TMDB)
+
+    private val episodeData = ConcurrentHashMap<String, TmdbEpisodes>()
     private val minutesDir = cacheDir?.resolve("lengths")?.apply { mkdirs() }
 
     /**
      * How long a show's episodes run, in minutes ("season:episode"), as TMDB lists them, for its
-     * [seasons] (one question per season, kept on the TV for a week). Empty = none known; null = no
-     * key in this build, or TMDB not reachable (asked again next time).
+     * [seasons]. Empty = none known; null = no key in this build, or TMDB not reachable (asked again next time).
      */
-    suspend fun episodeMinutes(show: Video, seasons: Set<Int>): Map<String, Int>? {
+    suspend fun episodeMinutes(show: Video, seasons: Set<Int>): Map<String, Int>? = episodes(show, seasons)?.minutes
+
+    /** Known now (no waiting): the lengths already looked up for [showId] while the app runs. */
+    fun cachedMinutes(showId: String): Map<String, Int>? = episodeData[showId]?.minutes
+
+    /**
+     * A show's episodes on TMDB, for its [seasons]: their lengths, names and pictures ("season:episode";
+     * a show made of films: its collection's films in order, as season 1). One question per season, kept
+     * on the TV for a week. Null = no key in this build, or TMDB not reachable (asked again next time).
+     */
+    suspend fun episodes(show: Video, seasons: Set<Int>): TmdbEpisodes? {
         val wanted = seasons.filter { it > 0 }.toSet()
         if (key.isBlank() || wanted.isEmpty()) return null
-        minutes[show.id]?.let { return it }
+        episodeData[show.id]?.let { return it }
         return withContext(Dispatchers.IO) {
             val f = minutesDir?.resolve("${show.id}.json")
             val saved = runCatching { f?.takeIf { it.exists() }?.let { JSONObject(it.readText()) } }.getOrNull()
             val asked = saved?.optJSONArray("s")?.let { a -> (0 until a.length()).map { a.optInt(it) }.toSet() }.orEmpty()
-            val savedMap = saved?.optJSONObject("m")?.let { o -> o.keys().asSequence().associateWith { o.optInt(it) } }.orEmpty()
-            val fresh = saved != null && System.currentTimeMillis() - saved.optLong("at") < 7 * 24 * 3600_000L
-            if (fresh && asked.containsAll(wanted)) { minutes[show.id] = savedMap; return@withContext savedMap }
-            val got = runCatching { fetchMinutes(show, wanted) }.getOrNull()
-                ?: return@withContext savedMap.takeIf { saved != null }
-            minutes[show.id] = got
+            fun map(name: String) = saved?.optJSONObject(name)?.let { o -> o.keys().asSequence().associateWith { o.optString(it) } }.orEmpty()
+            val savedData = TmdbEpisodes(
+                map("m").mapNotNull { (k, v) -> v.toIntOrNull()?.let { k to it } }.toMap(),
+                map("n"), map("i").mapValues { unpack(it.value) },
+            )
+            // (copies from before names and pictures were kept too are asked again once)
+            val fresh = saved != null && saved.has("v") && System.currentTimeMillis() - saved.optLong("at") < 7 * 24 * 3600_000L
+            if (fresh && asked.containsAll(wanted)) { episodeData[show.id] = savedData; return@withContext savedData }
+            val got = runCatching { fetchEpisodes(show, wanted) }.getOrNull()
+                ?: return@withContext savedData.takeIf { saved != null }
+            episodeData[show.id] = got
             runCatching {
                 f?.writeText(
-                    JSONObject().put("at", System.currentTimeMillis()).put("s", JSONArray(wanted.toList()))
-                        .put("m", JSONObject(got as Map<*, *>)).toString(),
+                    JSONObject().put("at", System.currentTimeMillis()).put("v", 2).put("s", JSONArray(wanted.toList()))
+                        .put("m", JSONObject(got.minutes as Map<*, *>)).put("n", JSONObject(got.names as Map<*, *>))
+                        .put("i", JSONObject(got.stills.mapValues { pack(it.value) } as Map<*, *>)).toString(),
                 )
             }
             got
         }
     }
 
-    /** Known now (no waiting): the lengths already looked up for [showId] while the app runs. */
-    fun cachedMinutes(showId: String): Map<String, Int>? = minutes[showId]
+    /** Known now (no waiting): the episodes already looked up for [showId] while the app runs. */
+    fun cachedEpisodes(showId: String): TmdbEpisodes? = episodeData[showId]
 
-    /** TMDB's lengths, all seasons at once (a few at a time), so a show with many seasons isn't slower. */
-    private suspend fun fetchMinutes(show: Video, seasons: Set<Int>): Map<String, Int> = kotlinx.coroutines.coroutineScope {
-        val (kind, tmdbId) = gate.withPermit { findOnTmdb(show, true) } ?: return@coroutineScope emptyMap()
-        if (kind != "tv") return@coroutineScope emptyMap()
+    /** TMDB's episodes, all seasons at once (a few at a time), so a show with many seasons isn't slower. */
+    private suspend fun fetchEpisodes(show: Video, seasons: Set<Int>): TmdbEpisodes = kotlinx.coroutines.coroutineScope {
+        val none = TmdbEpisodes(emptyMap(), emptyMap(), emptyMap())
+        val (kind, tmdbId) = gate.withPermit { findOnTmdb(show, true) } ?: return@coroutineScope none
+        if (kind == "collection") return@coroutineScope gate.withPermit { collectionEpisodes(tmdbId) }
+        if (kind != "tv") return@coroutineScope none
+        val minutes = HashMap<String, Int>(); val names = HashMap<String, String>(); val stills = HashMap<String, String>()
         seasons.sorted().take(40).map { s ->
             async(Dispatchers.IO) {
                 val body = gate.withPermit { get("https://api.themoviedb.org/3/tv/$tmdbId/season/$s") }
-                val arr = body?.let { runCatching { JSONObject(it).optJSONArray("episodes") }.getOrNull() }
-                val out = HashMap<String, Int>()
-                if (arr != null) for (i in 0 until arr.length()) {
-                    val e = arr.optJSONObject(i) ?: continue
-                    val n = e.optInt("episode_number"); val r = e.optInt("runtime")
-                    if (n > 0 && r > 0) out["$s:$n"] = r
-                }
-                out
+                s to body?.let { runCatching { JSONObject(it).optJSONArray("episodes") }.getOrNull() }
             }
-        }.fold(HashMap<String, Int>()) { all, part -> all.apply { putAll(part.await()) } }
+        }.forEach { part ->
+            val (s, arr) = part.await()
+            if (arr != null) for (i in 0 until arr.length()) {
+                val e = arr.optJSONObject(i) ?: continue
+                val n = e.optInt("episode_number").takeIf { it > 0 } ?: continue
+                val k = "$s:$n"
+                e.optInt("runtime").takeIf { it > 0 }?.let { minutes[k] = it }
+                e.optString("name").trim().takeIf { it.isNotBlank() && it != "null" && latinName(it) && !GENERIC_NAME.matches(it) }?.let { names[k] = it }
+                e.optString("still_path").takeIf { it.startsWith("/") }?.let { stills[k] = "https://image.tmdb.org/t/p/w780$it" }
+            }
+        }
+        TmdbEpisodes(minutes, names, stills)
+    }
+
+    /** A collection's films as a show's episodes: season 1, in the order they came out (names, pictures). */
+    private fun collectionEpisodes(id: Int): TmdbEpisodes {
+        val base = collectionName(collection(id) ?: return TmdbEpisodes(emptyMap(), emptyMap(), emptyMap()))
+        val names = HashMap<String, String>(); val stills = HashMap<String, String>()
+        collectionParts(id).forEachIndexed { i, part ->
+            val k = "1:${i + 1}"
+            part.optString("title").trim().takeIf { it.isNotBlank() && it != "null" }?.let { names[k] = partName(it, base) }
+            part.optString("backdrop_path").takeIf { it.startsWith("/") }?.let { stills[k] = "https://image.tmdb.org/t/p/w780$it" }
+        }
+        return TmdbEpisodes(emptyMap(), names, stills)
     }
 
     // ------------------------------------------------------------ trailers (TMDB)
@@ -622,9 +748,12 @@ class Backdrops(
     }
 
     private fun tmdbVideos(video: Video, isShow: Boolean): List<TmdbVideo> {
-        val (kind, tmdbId) = findOnTmdb(video, isShow)
+        val (found, foundId) = findOnTmdb(video, isShow)
             ?: video.takeIf { !it.isEpisode && imdbOf(it) == null }?.let { findOnTmdb(it, !isShow) }
             ?: return emptyList()
+        // a collection: its first film's trailers
+        val (kind, tmdbId) = if (found != "collection") found to foundId
+            else "movie" to (collectionParts(foundId).firstOrNull()?.optInt("id") ?: return emptyList())
         val base = "https://api.themoviedb.org/3/$kind/$tmdbId"
         // the details come along: they say the title's own language
         val j = JSONObject(get("$base?append_to_response=videos&include_video_language=en,ar,null") ?: return emptyList())
@@ -690,6 +819,8 @@ class Backdrops(
             val j = JSONObject(get("https://api.themoviedb.org/3/find/$imdb?external_source=imdb_id") ?: return null)
             val tv = j.optJSONArray("tv_results")?.optJSONObject(0)?.takeIf { it.optInt("id") > 0 }
             val movie = j.optJSONArray("movie_results")?.optJSONObject(0)?.takeIf { it.optInt("id") > 0 }
+            // a show TMDB knows only as one of a collection's films: the collection
+            if (isShow && tv == null && movie != null) collectionOfMovie(movie.optInt("id"))?.let { return "collection" to it }
             val pick = when {
                 isShow && tv != null -> "tv" to tv
                 !isShow && movie != null -> "movie" to movie
@@ -700,10 +831,19 @@ class Backdrops(
             noteLanguage(video, pick.second)
             return pick.first to pick.second.optInt("id")
         }
-        val o = searchByName(video, isShow) ?: (if (isShow) findThroughTvmaze(video) else null) ?: return null
-        val found = o.optInt("id").takeIf { it > 0 } ?: return null
-        noteLanguage(video, o)
-        return (if (isShow) "tv" else "movie") to found
+        // by name; a show also through TVmaze, then as a collection of films, then by the one close name
+        val byName = searchByName(video, isShow)
+        byName?.exact?.let { o ->
+            val found = o.optInt("id").takeIf { it > 0 } ?: return null
+            noteLanguage(video, o)
+            return (if (isShow) "tv" else "movie") to found
+        }
+        if (!isShow) return null
+        findThroughTvmaze(video)?.let { return it }
+        findCollection(video)?.let { return "collection" to it }
+        val close = byName?.close ?: return null
+        noteLanguage(video, close)
+        return "tv" to (close.optInt("id").takeIf { it > 0 } ?: return null)
     }
 
     /**
@@ -726,6 +866,10 @@ class Backdrops(
     private companion object {
         val YOUTUBE_ID = Regex("""[A-Za-z0-9_-]{11}""")
         const val TMDB_IMAGES = "https://image.tmdb.org/t/p/"
+        /** cardart2.json's format: 2 = saved by a version whose search also finds collections and close names. */
+        const val ART_VERSION = 2
+        /** An episode name that's only its number ("Episode 4"): not a name. */
+        val GENERIC_NAME = Regex("""(?i)^(episode|chapter|part)\s*\d+$""")
     }
 }
 
@@ -806,6 +950,9 @@ enum class ArtKind { TITLED, LOGO, SCENE, POSTER }
 
 /** A card's look: its [picture] (POSTER: the poster, "" = Cinemana's own) and, for LOGO, the [logo]. */
 data class ArtPick(val kind: ArtKind, val picture: String, val logo: String = "")
+
+/** A show's episodes on TMDB, by "season:episode": lengths (minutes), English names, pictures. */
+class TmdbEpisodes(val minutes: Map<String, Int>, val names: Map<String, String>, val stills: Map<String, String>)
 
 /** One of a title's YouTube trailers or teasers, as TMDB lists it ([published]: an ISO date). */
 class TmdbVideo(

@@ -168,8 +168,7 @@ private fun WideArt(p: ArtPick, name: String, titleTop: Boolean = false, fallbac
             onError = { BrokenImages.urls += p.picture; failed = true },
             modifier = Modifier.fillMaxSize(),
         )
-        // Continue watching: a soft shade along the bottom, behind its bar and time left
-        if (titleTop) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.62f))))
+        // (Continue watching's bottom shade, behind its bar and time, is the card's own: see WideCard)
         if (p.kind == ArtKind.TITLED) return@Box
         // a soft shade in the corner where the logo or the name goes
         if (titleTop) {

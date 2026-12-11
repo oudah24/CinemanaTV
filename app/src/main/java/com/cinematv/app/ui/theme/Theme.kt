@@ -60,7 +60,8 @@ object Ui {
     val Divider = Color(0x1FFFFFFF)
     val PanelBg = Color(0xF7121218)
     val Scrim = Color(0xB3000000)       // behind pop-ups
-    val PanelDim = Color(0x8C000000)    // behind side panels (the page stays visible)
+    val PanelDim = Color(0x8C000000)    // behind side panels and the open side menu (the page stays visible)
+    val PlayerDim = Color(0x6B000000)   // the same in the player, a little lighter (the paused picture stays clear)
 }
 
 /**
@@ -98,9 +99,12 @@ object Txt {
     /** The one line under a Continue watching card or an episode (its number and name). */
     val cardLine = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(0xFFD8D8E0), lineHeight = 18.sp)
     val badge = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, lineHeight = 15.sp)
-    /** The time at a card's bottom ("15m left", "44m"), beside its bar. */
+    /** The time at a card's bottom ("15m left", "44m"), at the end of its bar (centred on it). */
     val cardTime = TextStyle(
-        fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White, lineHeight = 16.sp,
+        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White, lineHeight = 14.sp,
+        lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+            androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
+        ),
         shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.8f), blurRadius = 6f),
     )
     /** A title's name written on its wide card (when it has no picture with the title on it, nor a logo). */
