@@ -10,7 +10,9 @@ import kotlinx.coroutines.launch
  * Gets cards' pictures ready before they're on screen. For the titles a page or row is about to
  * show, it finds their wide card pictures (TMDB, Settings → Pictures: see [BannerArt]) and downloads
  * the ones the card shows (its picture, its logo) into the TV's copies, so a card shows its real look
- * at once. Plain pictures (collections) are fetched the same way.
+ * at once; and the title's big logo, so the top of Home (and the title's page) shows it at once when
+ * the card is highlighted, instead of its name first. Plain pictures (collections) are fetched the
+ * same way.
  *
  * Works quietly in the background, two titles at a time and in a download lane of its own (what's on
  * screen always loads first), newest request first (the page you just opened goes before the rest of
@@ -19,7 +21,8 @@ import kotlinx.coroutines.launch
 object PosterWarmer {
     /** One thing to get ready: a title's card, or a plain picture. */
     sealed interface Ahead {
-        data class Card(val video: Video) : Ahead
+        /** [cardLogo]: the card shows the title's logo on another picture (Continue watching's episodes). */
+        data class Card(val video: Video, val cardLogo: Boolean = false) : Ahead
         data class Picture(val url: String) : Ahead
     }
 
@@ -37,8 +40,8 @@ object PosterWarmer {
     fun playerOpened() { players.incrementAndGet() }
     fun playerClosed() { players.updateAndGet { (it - 1).coerceAtLeast(0) } }
 
-    /** Titles' cards about to be shown. */
-    fun warm(videos: List<Video>) = ahead(videos.map { Ahead.Card(it) })
+    /** Titles' cards about to be shown ([cardLogos]: see [Ahead.Card]). */
+    fun warm(videos: List<Video>, cardLogos: Boolean = false) = ahead(videos.map { Ahead.Card(it, cardLogos) })
 
     /** Plain pictures about to be shown. */
     fun prefetch(urls: List<String>) = ahead(urls.filter { it.isNotBlank() }.map { Ahead.Picture(it) })
@@ -60,7 +63,7 @@ object PosterWarmer {
     }
 
     private fun keyOf(a: Ahead): String = when (a) {
-        is Ahead.Card -> "c:" + a.video.showId + ":" + a.video.id + ":" + PictureSettings.hdPosters + ":" + PictureSettings.arabicTitles
+        is Ahead.Card -> "c:" + a.video.showId + ":" + a.cardLogo + ":" + PictureSettings.hdPosters + ":" + PictureSettings.arabicTitles
         is Ahead.Picture -> "u:" + a.url
     }
 
@@ -83,7 +86,7 @@ object PosterWarmer {
         val app = CinemaApp.instance
         val urls = when (item) {
             is Ahead.Picture -> listOf(item.url)
-            is Ahead.Card -> picturesOf(item.video)
+            is Ahead.Card -> picturesOf(item.video, item.cardLogo)
         }
         val loader = app.aheadPictures
         for (url in urls) {
@@ -98,19 +101,25 @@ object PosterWarmer {
         }
     }
 
-    /** The pictures a title's card will show (looked up now if needed); Cinemana's poster without them. */
-    private suspend fun picturesOf(v: Video): List<String> {
+    /**
+     * The pictures a title's card will show (looked up now if needed), then its big logo for the top of
+     * the page; Cinemana's poster without them.
+     */
+    private suspend fun picturesOf(v: Video, cardLogo: Boolean): List<String> {
         val repo = CinemaApp.instance.repo
         val cinemana = listOfNotNull(v.thumb)
         if (!PictureSettings.hdPosters) return cinemana
         val art = repo.backdrops.cachedArt(v)
             ?: runCatching { repo.backdrops.cardArt(v, ahead = true) { repo.cachedInfo(v.showId) ?: repo.info(v.showId) } }.getOrNull()
             ?: return cinemana
-        val pick = art.pick(PictureSettings.arabicTitles || repo.backdrops.isArabicVersion(v))
-        return when (pick.kind) {
+        val arabic = PictureSettings.arabicTitles || repo.backdrops.isArabicVersion(v)
+        val pick = art.pick(arabic)
+        val card = when (pick.kind) {
             ArtKind.LOGO -> listOf(pick.picture, pick.logo)
             ArtKind.POSTER -> listOfNotNull(pick.picture.takeIf { it.isNotEmpty() }).ifEmpty { cinemana }
             else -> listOf(pick.picture)
         }
+        val smallLogo = if (cardLogo) (if (arabic) art.logoAr.ifEmpty { art.logo } else art.logo) else ""
+        return (card + smallLogo + art.bigLogo(arabic)).filter { it.isNotEmpty() }.distinct()
     }
 }

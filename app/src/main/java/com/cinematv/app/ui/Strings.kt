@@ -20,7 +20,7 @@ object Strings {
         // home
         "Play" to "تشغيل", "Resume" to "استئناف", "More info" to "المزيد",
         "Featured" to "مميز", "Continue watching" to "متابعة المشاهدة", "Recently watched" to "شوهد مؤخراً",
-        "Collections" to "المجموعات", "Collection" to "مجموعة",
+        "Collections" to "المجموعات",
         "Login failed" to "فشل تسجيل الدخول",
         "Couldn't load Cinemana. Check your connection (the service is only reachable from some networks)." to
             "تعذّر تحميل سينمانا. تحقّق من الاتصال (الخدمة متاحة من بعض الشبكات فقط).",
@@ -36,11 +36,11 @@ object Strings {
         "None yet. To subscribe to a series, open it and choose Subscribe." to "لا توجد اشتراكات بعد. للاشتراك بمسلسل افتح صفحته واختر اشتراك.",
         "Couldn't load your subscriptions" to "تعذّر تحميل اشتراكاتك",
         "Sign in to subscribe to series and manage them here." to "سجّل الدخول للاشتراك بالمسلسلات وإدارتها من هنا.",
-        "Next episode" to "الحلقة التالية", "NEXT" to "التالي", "NEW SEASON" to "موسم جديد", "NEW EPISODE" to "حلقة جديدة",
-        "Continue" to "متابعة", "Playing now" to "يُعرض الآن",
+        "Next episode" to "الحلقة التالية", "NEW SEASON" to "موسم جديد", "NEW EPISODE" to "حلقة جديدة",
+        "Playing now" to "يُعرض الآن",
         "Reset to default" to "استعادة الإعدادات الافتراضية", "Subtitles are off" to "الترجمة متوقفة",
         "Preview at TV proportions" to "معاينة بنسب شاشة التلفاز",
-        "m left" to " د متبقية", "Previous" to "السابق", "Next" to "التالي",
+        "m left" to " د متبقية",
         "Exit Cinemana?" to "الخروج من سينمانا؟", "Stay" to "البقاء", "Exit" to "خروج",
         // details
         "aired on TV" to "عُرضت على التلفاز", "airs on TV" to "تُعرض على التلفاز", "not on Cinemana yet" to "لم تُضف إلى سينمانا بعد",
@@ -53,10 +53,10 @@ object Strings {
         "titles" to "عمل", "Movie" to "فيلم",
         // lists & search
         "All" to "الكل", "Nothing here yet" to "لا يوجد شيء هنا بعد", "No titles in this genre yet" to "لا توجد أعمال في هذا التصنيف بعد",
-        "Nothing watched yet" to "لم تشاهد شيئاً بعد", "Last watched" to "آخر مشاهدة",
+        "Nothing watched yet" to "لم تشاهد شيئاً بعد",
         "Showing what was watched on this TV. Sign in to include the website and phone app." to
             "يظهر ما شوهد على هذا التلفاز. سجّل الدخول لإضافة الموقع وتطبيق الهاتف.",
-        "Type a title to search Cinemana" to "اكتب اسم عمل للبحث في سينمانا", "No results for" to "لا توجد نتائج لـ",
+        "Type a title to search Cinemana" to "اكتب اسم عمل للبحث في سينمانا",
         "Sign in" to "تسجيل الدخول", "Sign out" to "تسجيل الخروج", "Try again" to "حاول مجدداً",
         "Recently added" to "أضيف مؤخراً", "Newest" to "الأحدث", "Oldest" to "الأقدم", "Top rated" to "الأعلى تقييماً",
         "Most viewed" to "الأكثر مشاهدة", "A–Z" to "أ–ي", "Your My List is empty" to "قائمتك فارغة",
@@ -68,9 +68,9 @@ object Strings {
         "Home rows language" to "لغة صفوف الرئيسية", "Titles" to "العناوين", "English titles" to "عناوين إنجليزية",
         "Arabic titles" to "عناوين عربية", "Subtitles" to "الترجمة", "On by default" to "مفعّلة افتراضياً",
         "Autoplay next episode" to "تشغيل الحلقة التالية تلقائياً",
-        "On" to "تشغيل", "Off" to "إيقاف",
+        "Off" to "إيقاف",
         "App language" to "لغة التطبيق", "Home rows" to "صفوف الرئيسية",
-        "Hidden" to "مخفي", "Move up" to "للأعلى", "Move down" to "للأسفل", "Reset" to "إعادة ضبط",
+        "Move up" to "للأعلى", "Move down" to "للأسفل", "Reset" to "إعادة ضبط",
         "Version" to "الإصدار", "Check for updates" to "البحث عن تحديثات",
         "Checking…" to "جارٍ البحث…", "You have the latest version" to "لديك أحدث إصدار",
         // updates
@@ -109,7 +109,7 @@ object Strings {
         "OK: show / hide" to "OK: إظهار / إخفاء", "▲ ▼: move" to "▲ ▼: نقل",
         "Show every row in Cinemana's order" to "إظهار كل الصفوف بترتيب سينمانا", "NEW" to "جديد",
         // v1.4
-        "Couldn't play this video" to "تعذّر تشغيل هذا الفيديو", "Episode" to "الحلقة", "◀ ▶ to change" to "◀ ▶ للتغيير",
+        "Couldn't play this video" to "تعذّر تشغيل هذا الفيديو", "◀ ▶ to change" to "◀ ▶ للتغيير",
         "Go to show" to "الذهاب إلى المسلسل", "Add to My List" to "إضافة إلى قائمتي", "Remove from My List" to "إزالة من قائمتي",
         "Added to My List" to "أضيف إلى قائمتي", "Removed from My List" to "أزيل من قائمتي",
         "Add to Favourites" to "إضافة إلى المفضلة", "Remove from Favourites" to "إزالة من المفضلة",
@@ -161,23 +161,19 @@ object Strings {
         "Several pictures take turns" to "عدة صور تتبدّل",
         "Change every" to "التبديل كل", "seconds" to "ثانية",
         "Needs pictures that take turns" to "يتطلب تبديل الصور",
-        "Sharp posters" to "ملصقات واضحة",
-        "Clear posters on the cards (TMDB). Off: Cinemana's own posters." to "ملصقات واضحة على البطاقات (TMDB). عند الإيقاف: ملصقات سينمانا نفسها.",
+
         "Episode names and show pictures: TVmaze (tvmaze.com), CC BY-SA." to "أسماء الحلقات وصور المسلسلات: TVmaze (tvmaze.com)، CC BY-SA.",
         // v1.15
         "One picture, a different one each time" to "صورة واحدة، مختلفة في كل مرة",
         "TMDB pictures" to "صور TMDB", "Working" to "يعمل",
         "No key in this version" to "لا يوجد مفتاح في هذا الإصدار", "Key not accepted" to "المفتاح غير مقبول",
         "Pictures blocked" to "الصور محجوبة", "Can't reach TMDB" to "تعذّر الوصول إلى TMDB",
-        "Sharp posters and movie backgrounds come from here" to "الملصقات الواضحة وخلفيات الأفلام تأتي من هنا",
         "The TMDB_API_KEY secret didn't reach the build (check build.yml on GitHub)" to "المفتاح TMDB_API_KEY لم يصل إلى البناء (تحقق من build.yml على GitHub)",
         "Check the TMDB_API_KEY secret on GitHub" to "تحقق من المفتاح TMDB_API_KEY على GitHub",
         "TMDB answers, but its pictures can't be downloaded on this network" to "TMDB يستجيب، لكن لا يمكن تنزيل صوره على هذه الشبكة",
         "OK: check again" to "OK: إعادة الفحص",
         // v1.16
-        "Season posters" to "ملصقات المواسم", "Needs sharp posters" to "يتطلب الملصقات الواضحة",
-        "A series card shows its season's poster (the show's when the season has none)" to "بطاقة المسلسل تعرض ملصق موسمها (أو ملصق المسلسل إن لم يكن للموسم ملصق)",
-        "A series card always shows the show's main poster" to "بطاقة المسلسل تعرض دائماً الملصق الرئيسي للمسلسل",
+
         // v1.20
         "Mark as watched" to "تحديد كمُشاهَدة", "Mark as not watched" to "تحديد كغير مُشاهَدة",
         "Marked as watched" to "تم التحديد كمُشاهَدة", "Marked as not watched" to "تم التحديد كغير مُشاهَدة",

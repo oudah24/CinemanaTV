@@ -43,7 +43,6 @@ object Ui {
     val Gap = 12.dp           // between cards
     val RowGap = 16.dp        // between lines of cards in grids
     val RowSpace = 14.dp      // below each row of cards (Home, show page, person page)
-    val Poster = 150.dp       // a poster's width (collections' pictures)
     /** The wide card everywhere (Home rows, grids, search, a title's episodes): about 4½ across the screen. */
     val Wide = 190.dp
     val RadiusS = 8.dp        // badges, small chips

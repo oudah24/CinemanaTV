@@ -24,17 +24,19 @@ import java.util.concurrent.ConcurrentHashMap
  *  - TMDB (movies and shows, found by the IMDb id Cinemana keeps; needs the key from the GitHub
  *    secret TMDB_API_KEY, otherwise it's simply skipped);
  *  - TVmaze (shows; see [EpisodeTitles]).
- * Only real background pictures, at their original size, the sharpest kept (up to 10); however few
- * there are, nothing else is added. Kept on the TV for two weeks (an old copy shows at once and is
- * refreshed quietly). An empty list means "none found": the title keeps Cinemana's own picture.
+ * Only real background pictures, at their original size (up to 10). They go behind the title's own
+ * logo, so TMDB's pictures without writing come first; TVmaze's (some have the show's name on them)
+ * only when TMDB has few; pictures with the title written on them only when there's nothing else.
+ * Kept on the TV for two weeks (an old copy shows at once and is refreshed quietly). An empty list
+ * means "none found": the title keeps Cinemana's own picture.
  */
 class Backdrops(
     private val http: OkHttpClient,
     cacheDir: File?,
     private val tvmaze: EpisodeTitles,
 ) {
-    // "backdrops2": pictures are now picked by size, at full size; older copies are dropped
-    private val dir = cacheDir?.resolve("backdrops2")?.apply { mkdirs() }
+    // "backdrops3": pictures without writing first (behind the title's logo); older copies are dropped
+    private val dir = cacheDir?.resolve("backdrops3")?.apply { mkdirs() }
     private val memory = ConcurrentHashMap<String, List<String>>()
     private val inflight = ConcurrentHashMap<String, Deferred<List<String>?>>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -75,9 +77,12 @@ class Backdrops(
         val fromTmdb: List<Pic>? = if (key.isBlank()) null else gate.withPermit { runCatching { tmdb(video, isShow) }.getOrNull() }
         // nothing could be asked: nothing is remembered, it's asked again next time
         if (fromTmdb == null && fromTvmaze.isNullOrEmpty()) return null
-        // the sharpest pictures of both; however few there are, nothing else is added
-        val list = (fromTvmaze.orEmpty() + fromTmdb.orEmpty())
-            .sortedByDescending { it.width }
+        // TMDB's pictures without writing first (sharpest first); TVmaze's when TMDB has few of those (some
+        // have the show's name on them); the ones with the title written on them only when there's nothing
+        // else. However few there are, nothing else is added.
+        val clean = fromTmdb.orEmpty().filter { !it.writing }.sortedByDescending { it.width }
+        val tvmaze = if (clean.size < 3) fromTvmaze.orEmpty().sortedByDescending { it.width } else emptyList()
+        val list = (clean + tvmaze).ifEmpty { fromTmdb.orEmpty().sortedByDescending { it.width } }
             .distinctBy { it.url }
             .take(10)
             .map { it.url }
@@ -128,50 +133,43 @@ class Backdrops(
         return (listOf(first) + (list - first).shuffled()) to next
     }
 
-    // ------------------------------------------------------------ posters (TMDB)
+    // ------------------------------------------------------------ titles' own languages (TMDB)
 
-    /** Title id -> sharp poster address ("" = none found). All kept in one small file on the TV. */
-    private val posters = ConcurrentHashMap<String, String>()
-    /** A title's own language on TMDB ("en", "ar"…), by Cinemana id: learnt with its sharp poster, kept with them. */
+    /** A title's own language on TMDB ("en", "ar"…), by Cinemana id: learnt when it's found there, kept on the TV. */
     private val languages = ConcurrentHashMap<String, String>()
     /** Goes up when a title's language is learnt (cards showing DUBBED look again). */
     val languagesChanged = kotlinx.coroutines.flow.MutableStateFlow(0)
-    private val posterFile = cacheDir?.resolve("posters2.json")
+    private val languageFile = cacheDir?.resolve("languages.json")
+    /** Where earlier versions kept the languages (with the posters cards no longer show): read once, then dropped. */
+    private val oldPosterFile = cacheDir?.resolve("posters2.json")
     private val readStarted = java.util.concurrent.atomic.AtomicBoolean(false)
     private val savedRead = kotlinx.coroutines.CompletableDeferred<Unit>()
-    @Volatile private var postersDirty = false
-    /** Posters being looked up right now (a card and the warmer asking at once share one lookup). */
-    private val posterInflight = ConcurrentHashMap<String, Deferred<String?>>()
+    @Volatile private var languagesDirty = false
     /** Lookups made ahead of time take turns here, so a card on screen never waits behind them. */
     private val aheadGate = Semaphore(2)
 
     init {
-        // copies kept by earlier versions (smaller pictures)
+        // copies kept by earlier versions
         scope.launch {
             runCatching {
-                cacheDir?.resolve("backdrops")?.deleteRecursively(); cacheDir?.resolve("posters.json")?.delete()
-                dir?.resolve("_first.json")?.delete()
+                cacheDir?.resolve("backdrops")?.deleteRecursively(); cacheDir?.resolve("backdrops2")?.deleteRecursively()
+                cacheDir?.resolve("posters.json")?.delete()
             }
         }
     }
-
-    /** Known now (no waiting): the address, "" for none, null when not looked up yet. [season] > 0: that season's. */
-    fun cachedPoster(video: Video, season: Int = 0): String? = posters[keyFor(video, season)]
-
-    private fun posterKey(id: String, season: Int) = if (season > 0) "$id:s$season" else id
 
     /**
      * Cinemana lists a title's Arabic-dubbed copy as a title of its own, marked as Arabic
      * (language_lighttigerNb 9; English is 7) — often with the same English name as the original.
      * Arabic films and shows are marked the same way; a title named only in Arabic counts too.
-     * Their cards show TMDB's Arabic poster, or else Cinemana's own one (the Arabic copy's), never
-     * the English poster (and their trailers are looked for in Arabic first).
+     * Their cards show TMDB's Arabic picture and logo first (and their trailers are looked for in
+     * Arabic first).
      */
     fun isArabicVersion(v: Video) = v.isArabicAudio || (v.enTitle.isNullOrBlank() && !v.arTitle.isNullOrBlank())
 
     /**
      * An Arabic-dubbed copy of a foreign title: its name says so, or it's in Arabic on Cinemana while the
-     * title's own language isn't (TMDB, learnt with its sharp poster). Arabic films and shows never are.
+     * title's own language isn't (TMDB, learnt when it's found there). Arabic films and shows never are.
      */
     fun isDubbed(v: Video): Boolean {
         if (v.saysDubbed) return true
@@ -183,53 +181,32 @@ class Backdrops(
     private fun noteLanguage(video: Video, found: JSONObject) {
         val lang = found.optString("original_language").takeIf { it.length in 2..3 } ?: return
         if (languages.put(video.showId, lang) != lang) {
-            postersDirty = true
+            languagesDirty = true
             languagesChanged.value = languagesChanged.value + 1
             saveSoon()
         }
     }
 
-    private fun keyFor(video: Video, season: Int): String {
-        val id = video.showId
-        if (isArabicVersion(video)) return "$id:ar"
-        return posterKey(id, if (video.isSeries || video.isEpisode) season else 0)
-    }
-
     /**
      * Reads what was saved (once, at start) so cards and backgrounds can use it straight away. Everyone
-     * who asks waits until it's read (Home shows its cards after this, so no card starts with
-     * Cinemana's poster just because the list wasn't read yet, then swaps it).
+     * who asks waits until it's read (Home shows its cards after this, so no card starts as a plain one
+     * just because the list wasn't read yet, then changes).
      */
-    suspend fun loadPosters() {
+    suspend fun loadSaved() {
         if (readStarted.compareAndSet(false, true)) {
             try {
-                withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { runCatching { readPosters(); readFirst(); readArts() } }
+                withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { runCatching { readLanguages(); readFirst(); readArts() } }
             } finally { savedRead.complete(Unit) }
         } else savedRead.await()
     }
 
-    /**
-     * A poster's address at the size a card needs on this screen (TMDB keeps each poster at several
-     * widths): a quarter of the download of the full-size one, as sharp on a card.
-     */
-    fun cardPoster(url: String): String = url.replace("/t/p/w780/", "/t/p/$cardWidth/")
-
-    private val cardWidth: String by lazy {
-        // a poster card is 150 wide (a little bigger while highlighted)
-        val px = 150f * 1.05f * (com.cinematv.app.CinemaApp.instance.resources.displayMetrics.density)
-        when { px <= 342f -> "w342"; px <= 500f -> "w500"; else -> "w780" }
-    }
-
-    private fun readPosters() {
-        runCatching {
-            val j = JSONObject(posterFile?.takeIf { it.exists() }?.readText() ?: return@runCatching)
-            if (System.currentTimeMillis() - j.optLong("at") > 30L * 24 * 3600_000L) return@runCatching   // a month: look again
-            val m = j.optJSONObject("p") ?: return@runCatching
-            // titles not found before are asked again (the search gets better)
-            // (an Arabic version without a TMDB Arabic poster keeps Cinemana's: remembered)
-            m.keys().forEach { k -> m.optString(k).takeIf { it.isNotEmpty() || k.endsWith(":ar") }?.let { posters.putIfAbsent(k, it) } }
+    private fun readLanguages() {
+        for (f in listOf(languageFile, oldPosterFile)) runCatching {
+            val j = JSONObject(f?.takeIf { it.exists() }?.readText() ?: return@runCatching)
             j.optJSONObject("l")?.let { l -> l.keys().forEach { k -> l.optString(k).takeIf { it.isNotEmpty() }?.let { languages.putIfAbsent(k, it) } } }
         }
+        // the old file is dropped once its languages are kept in the new one
+        if (oldPosterFile?.exists() == true && languages.isNotEmpty()) { languagesDirty = true; saveSoon() }
     }
 
     private fun readFirst() {
@@ -240,53 +217,6 @@ class Backdrops(
                 firstShown.putIfAbsent(k, (0 until a.length()).map { a.optString(it) }.filter { it.startsWith("http") })
             }
         }
-    }
-
-    /**
-     * The title's sharp poster (TMDB), looked up once; null = none / not reachable.
-     * A series often comes as one of its episodes (its newest): its card shows the show's poster, or
-     * with [season] > 0 that season's (the show's when TMDB has none for it). All of a show's posters
-     * come in one answer and are kept under the show's id. When an episode's own details don't find
-     * the show, the show's are asked for ([show]). [ahead]: asked ahead of time (PosterWarmer), so it
-     * takes its turn after the cards on screen.
-     */
-    suspend fun poster(video: Video, season: Int = 0, ahead: Boolean = false, show: (suspend () -> Video?)? = null): String? {
-        val k = keyFor(video, season)
-        posters[k]?.let { return it.ifEmpty { null } }
-        if (key.isBlank()) return null
-        loadPosters()
-        posters[k]?.let { return it.ifEmpty { null } }
-        // one lookup per poster at a time; it finishes even if the card that asked has scrolled away
-        val job = posterInflight.getOrPut(k) {
-            scope.async(start = CoroutineStart.LAZY) { lookUpPoster(video, k, if (ahead) aheadGate else gate, show) }
-        }
-        job.start()
-        return try { job.await() } finally { posterInflight.remove(k, job) }
-    }
-
-    private suspend fun lookUpPoster(video: Video, k: String, turn: Semaphore, show: (suspend () -> Video?)?): String? {
-        val id = video.showId
-        val isShow = video.isSeries || video.isEpisode
-        val arabic = isArabicVersion(video)
-        suspend fun ask(v: Video, asShow: Boolean): Map<Int, String>? = turn.withPermit {
-            withContext(Dispatchers.IO) { runCatching { tmdbPosters(v, asShow, arabic) }.getOrElse { return@withContext null } }
-        }
-        var found = ask(video, isShow) ?: return null                 // not reachable: ask again another time
-        if (found.isEmpty() && video.isEpisode && show != null) {
-            val root = runCatching { show() }.getOrNull()
-            if (root != null) found = ask(root, true) ?: return null
-        }
-        if (arabic) {
-            posters[k] = found[0].orEmpty()                           // none: Cinemana's own poster stays
-        } else {
-            val main = found[0].orEmpty()
-            posters[posterKey(id, 0)] = main
-            found.forEach { (n, url) -> if (n > 0) posters[posterKey(id, n)] = url.ifEmpty { main } }
-            posters.putIfAbsent(k, main)                              // a season TMDB doesn't know: the show's
-        }
-        postersDirty = true
-        saveSoon()
-        return posters[k]?.ifEmpty { null }
     }
 
     // ------------------------------------------------------------ wide card pictures (TMDB)
@@ -311,7 +241,7 @@ class Backdrops(
         val id = video.showId
         arts[id]?.let { return it }
         if (key.isBlank()) return null
-        loadPosters()
+        loadSaved()
         arts[id]?.let { return it }
         val job = artInflight.getOrPut(id) {
             scope.async(start = CoroutineStart.LAZY) { lookUpArt(video, if (ahead) aheadGate else gate, show) }
@@ -416,12 +346,12 @@ class Backdrops(
                     artFile?.writeText(JSONObject().put("at", System.currentTimeMillis()).put("a", m).toString())
                 }
             }
-            if (postersDirty) {
-                postersDirty = false
+            if (languagesDirty) {
+                languagesDirty = false
                 runCatching {
-                    val m = JSONObject(); posters.entries.toList().takeLast(6000).forEach { (k, v) -> m.put(k, v) }
                     val l = JSONObject(); languages.entries.toList().takeLast(6000).forEach { (k, v) -> l.put(k, v) }
-                    posterFile?.writeText(JSONObject().put("at", System.currentTimeMillis()).put("p", m).put("l", l).toString())
+                    languageFile?.writeText(JSONObject().put("at", System.currentTimeMillis()).put("l", l).toString())
+                    oldPosterFile?.delete()
                 }
             }
             if (firstDirty) {
@@ -453,41 +383,6 @@ class Backdrops(
         }.getOrDefault(false)
         if (pictures) "ok" else "images"
     }
-
-    /**
-     * Season number -> poster address (0 = the title's own poster; "" = none). Empty = not found on TMDB.
-     * A show's answer has every season's poster too.
-     */
-    private fun tmdbPosters(video: Video, isShow: Boolean, arabic: Boolean = false): Map<Int, String> {
-        val (kind, tmdbId) = findOnTmdb(video, isShow)
-            // found by name only: a card may not say whether it's a show, so the other kind is tried too
-            ?: video.takeIf { !it.isEpisode && imdbOf(it) == null }?.let { findOnTmdb(it, !isShow) }
-            ?: return emptyMap()
-        if (arabic) {
-            // the title's Arabic posters only, best rated (then sharpest) first; "" = none
-            val j = JSONObject(get("https://api.themoviedb.org/3/$kind/$tmdbId/images?include_image_language=ar") ?: return mapOf(0 to ""))
-            val arr = j.optJSONArray("posters") ?: return mapOf(0 to "")
-            val best = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
-                .filter { it.optString("iso_639_1") == "ar" && it.optString("file_path").startsWith("/") }
-                .sortedWith(compareByDescending<JSONObject> { it.optDouble("vote_average") }.thenByDescending { it.optInt("width") })
-                .firstOrNull()
-            return mapOf(0 to posterUrl(best?.optString("file_path").orEmpty()))
-        }
-        val j = JSONObject(get("https://api.themoviedb.org/3/$kind/$tmdbId") ?: return emptyMap())
-        val out = HashMap<Int, String>()
-        out[0] = posterUrl(j.optString("poster_path"))
-        j.optJSONArray("seasons")?.let { a ->
-            for (i in 0 until a.length()) {
-                val season = a.optJSONObject(i) ?: continue
-                val n = season.optInt("season_number")
-                if (n > 0) out[n] = posterUrl(season.optString("poster_path"))
-            }
-        }
-        return out
-    }
-
-    /** Posters at 780 pixels wide: sharp on a card at any TV size, and quick to load. */
-    private fun posterUrl(path: String) = path.takeIf { it.startsWith("/") }?.let { "https://image.tmdb.org/t/p/w780$it" }.orEmpty()
 
     private fun imdbOf(video: Video) = Regex("""tt\d{5,10}""").find(video.imdbUrlRef.orEmpty())?.value
 
@@ -615,8 +510,9 @@ class Backdrops(
 
     /**
      * Background pictures from TMDB at their original size, sharpest first (then best rated); only
-     * ones at least 1280 pixels wide, and without writing on them (a title written on the picture looks
-     * odd behind our own) unless there are no others. Empty = none; throws when TMDB can't be reached.
+     * ones at least 1280 pixels wide. The ones with writing on them (marked with a language) are marked
+     * as such (a title written on the picture looks odd behind the title's own logo). Empty = none;
+     * throws when TMDB can't be reached.
      */
     private fun tmdb(video: Video, isShow: Boolean): List<Pic> {
         val kind = findOnTmdb(video, isShow) ?: return emptyList()
@@ -626,10 +522,10 @@ class Backdrops(
         val all = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
             .filter { it.optInt("width") >= 1280 && it.optString("file_path").startsWith("/") }
         fun clean(o: JSONObject) = o.isNull("iso_639_1") || o.optString("iso_639_1").let { it.isBlank() || it == "xx" || it == "null" }
-        return all.filter(::clean).ifEmpty { all }
-            .sortedWith(compareByDescending<JSONObject> { it.optInt("width") }.thenByDescending { it.optDouble("vote_average") })
-            .take(10)
-            .map { Pic("https://image.tmdb.org/t/p/original" + it.optString("file_path"), it.optInt("width")) }
+        return all
+            .sortedWith(compareByDescending<JSONObject> { clean(it) }.thenByDescending { it.optInt("width") }.thenByDescending { it.optDouble("vote_average") })
+            .take(12)
+            .map { Pic("https://image.tmdb.org/t/p/original" + it.optString("file_path"), it.optInt("width"), writing = !clean(it)) }
     }
 
     /** ("movie" | "tv", TMDB id), by IMDb id; else by English title when the year fits too. */

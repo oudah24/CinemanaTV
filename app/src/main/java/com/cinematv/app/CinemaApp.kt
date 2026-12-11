@@ -43,9 +43,9 @@ class CinemaApp : Application(), ImageLoaderFactory {
         appScope.launch {
             runCatching { if (stores.cachedSession != null) repo.watchedServer() }
         }
-        // Settings → Pictures follow the saved settings; saved sharp posters are ready for the first cards
+        // Settings → Pictures follow the saved settings; the cards' saved pictures are ready for the first cards
         appScope.launch { stores.settings.collect { com.cinematv.app.ui.components.PictureSettings.apply(it) } }
-        appScope.launch { runCatching { repo.backdrops.loadPosters() } }
+        appScope.launch { runCatching { repo.backdrops.loadSaved() } }
         // the videos kept on the TV: opened now, so the first video doesn't wait for it
         com.cinematv.app.player.MediaCache.warm()
         // changes made without internet (history, My List) go to Cinemana now, and whenever the

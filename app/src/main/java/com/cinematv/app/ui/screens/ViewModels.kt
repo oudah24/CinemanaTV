@@ -21,8 +21,6 @@ import kotlinx.coroutines.launch
 fun showWithHint(showId: String, lastEpisode: String?): String =
     if (lastEpisode.isNullOrBlank() || lastEpisode == showId) showId else "$showId?last=$lastEpisode"
 
-/** Details route that opens the show and starts the right episode by itself (banner "Play" on a series). */
-fun autoPlayRoute(showId: String): String = "$showId?play=1"
 
 sealed interface Load<out T> {
     data object Loading : Load<Nothing>
@@ -111,8 +109,8 @@ class HomeViewModel : ViewModel() {
      * (only if it actually changed, so nothing moves under the highlight for no reason).
      */
     fun load(reset: Boolean = false) = viewModelScope.launch {
-        // the sharp posters saved on the TV are read first (a moment): the first cards show theirs at once
-        runCatching { app.repo.backdrops.loadPosters() }
+        // the cards' pictures saved on the TV are read first (a moment): the first cards show theirs at once
+        runCatching { app.repo.backdrops.loadSaved() }
         if (reset || _rows.value !is Load.Ok) {
             val cached = runCatching { app.repo.cachedHome() }.getOrNull()
             _rows.value = if (cached != null) Load.Ok(cached) else Load.Loading

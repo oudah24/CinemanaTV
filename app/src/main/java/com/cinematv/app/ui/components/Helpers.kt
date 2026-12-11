@@ -257,6 +257,19 @@ suspend fun androidx.compose.foundation.lazy.LazyListState.followFocus(index: In
     else if (item.offset != 0) animateScrollBy(item.offset.toFloat(), com.cinematv.app.ui.theme.Motion.Glide)
 }
 
+/**
+ * A row of buttons of different widths (a title's seasons, search's suggestions): the highlighted one
+ * comes to the row's start, [startPx] in, as a row's cards do; at the end of the row, where it can't
+ * slide further, the highlight moves on instead. The same either way round (Arabic).
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+class ItemPinToStart(private val startPx: Float, private val rtl: Boolean) : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    @Suppress("DEPRECATION")
+    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> get() = com.cinematv.app.ui.theme.Motion.Glide
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        if (rtl) offset + size - (containerSize - startPx) else offset - startPx
+}
+
 /** Back glides over at most this many items of a list; from further down it first jumps to [LIST_GLIDE_FROM]. */
 private const val LIST_GLIDE_MAX = 6
 private const val LIST_GLIDE_FROM = 3
@@ -295,6 +308,9 @@ suspend fun androidx.compose.foundation.lazy.LazyListState.glideToTop() {
 
 /** ▲ and ▼ (see [steadyHold]). */
 val VERTICAL_ARROWS = setOf(android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+
+/** ◀ and ▶ (see [steadyHold]: a row of buttons sliding along, as the cards' rows do). */
+val HORIZONTAL_ARROWS = setOf(android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
 
 /**
  * Holding an arrow in [codes] moves one step every [com.cinematv.app.ui.theme.Motion.HELD_STEP_MS]
@@ -467,13 +483,11 @@ object PictureSettings {
     var backdropSeconds by mutableIntStateOf(9)
     /** Sharp card pictures (TMDB): the wide pictures with the title on them. Off: built from Cinemana's posters. */
     var hdPosters by mutableStateOf(true)
-    var seasonPosters by mutableStateOf(true)
     /** Titles in Arabic (cards' pictures and logos in Arabic first). */
     @Volatile var arabicTitles = false
     fun apply(s: com.cinematv.app.data.repo.AppSettings) {
         hdBackdrops = s.hdBackdrops; backdropTurns = s.backdropTurns
         backdropSeconds = s.backdropSeconds.coerceIn(4, 60); hdPosters = s.hdPosters
-        seasonPosters = s.seasonPosters
         arabicTitles = s.preferArabicTitles
     }
 }

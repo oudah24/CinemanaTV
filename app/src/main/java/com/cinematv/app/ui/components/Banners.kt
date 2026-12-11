@@ -63,7 +63,7 @@ fun rememberCardArt(video: Video?): CardArt? {
  * come first. While the pictures are being looked up, the card shows the name on a plain background.
  */
 @Composable
-fun BannerArt(video: Video, ar: Boolean, name: String = video.title(ar)) {
+fun BannerArt(video: Video, ar: Boolean, name: String = video.title(ar), aboveBar: Boolean = false) {
     val art = rememberCardArt(video)
     val arabic = ar || CinemaApp.instance.repo.backdrops.isArabicVersion(video)
     val pick = remember(art, arabic) { art?.pick(arabic) }
@@ -72,23 +72,50 @@ fun BannerArt(video: Video, ar: Boolean, name: String = video.title(ar)) {
     // a look already known shows at once; one found while the card shows fades in (meanwhile: its name)
     Crossfade(pick, animationSpec = tween(260), label = "banner") { p ->
         when (p?.kind) {
-            null -> Box(Modifier.fillMaxSize().background(C.Surface)) {
-                Text(
-                    name, style = Txt.bannerNameSmall, color = C.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 9.dp, end = 10.dp),
-                )
-            }
-            ArtKind.TITLED, ArtKind.LOGO, ArtKind.SCENE -> WideArt(p, name, posters, moreFor)
-            ArtKind.POSTER -> PosterBanner(listOf(p.picture) + posters, name, moreFor)
+            null -> PendingArt(name)
+            ArtKind.TITLED, ArtKind.LOGO, ArtKind.SCENE -> WideArt(p, name, aboveBar) { PosterBanner(posters, name, moreFor, aboveBar) }
+            ArtKind.POSTER -> PosterBanner(listOf(p.picture) + posters, name, moreFor, aboveBar)
         }
     }
 }
 
-/** Cases 1–3 of [BannerArt]: the wide picture, and the logo or the name on it. A picture that fails: case 4. */
+/** A card whose pictures are still being looked up: its name on a plain background. */
 @Composable
-private fun WideArt(p: ArtPick, name: String, posters: List<String?>, moreFor: String?) {
+private fun PendingArt(name: String) {
+    Box(Modifier.fillMaxSize().background(C.Surface)) {
+        Text(
+            name, style = Txt.bannerNameSmall, color = C.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 9.dp, end = 10.dp),
+        )
+    }
+}
+
+/**
+ * An episode's card (Continue watching): the episode's own picture, with its show's logo (else its
+ * name) at the bottom corner, as on the titles' cards. Without a picture of its own, or when it fails:
+ * the show's card ([BannerArt]).
+ */
+@Composable
+fun EpisodeArt(still: String?, show: Video, ar: Boolean, aboveBar: Boolean = false, known: Boolean = true) {
+    // still being looked up: the name on a plain background meanwhile (no swap from the show's card)
+    if (still.isNullOrBlank() && !known) { PendingArt(show.title(ar)); return }
+    if (still.isNullOrBlank()) { BannerArt(show, ar, aboveBar = aboveBar); return }
+    val art = rememberCardArt(show)
+    val arabic = ar || CinemaApp.instance.repo.backdrops.isArabicVersion(show)
+    val logo = art?.let { if (arabic) it.logoAr.ifEmpty { it.logo } else it.logo }.orEmpty()
+    // the name until the show's logo is known (then the logo, if it has one)
+    val pick = ArtPick(if (logo.isNotEmpty()) ArtKind.LOGO else ArtKind.SCENE, still, logo)
+    WideArt(pick, show.title(ar), aboveBar) { BannerArt(show, ar, aboveBar = aboveBar) }
+}
+
+/**
+ * Cases 1–3 of [BannerArt]: the wide picture, and the logo or the name on it. A picture that fails:
+ * [fallback]. [aboveBar]: the card has a bar along its bottom, so the logo or name sits above it.
+ */
+@Composable
+private fun WideArt(p: ArtPick, name: String, aboveBar: Boolean = false, fallback: @Composable () -> Unit) {
     var failed by remember(p.picture) { mutableStateOf(p.picture in BrokenImages.urls) }
-    if (failed) { PosterBanner(posters, name, moreFor); return }
+    if (failed) { fallback(); return }
     Box(Modifier.fillMaxSize()) {
         AsyncImage(
             model = p.picture, contentDescription = name, contentScale = ContentScale.Crop,
@@ -99,19 +126,27 @@ private fun WideArt(p: ArtPick, name: String, posters: List<String?>, moreFor: S
         // a soft shade in the corner where the logo or the name goes
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.7f))))
         Box(Modifier.fillMaxSize().background(startToEndGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent, Color.Transparent))))
+        val bottom = if (aboveBar) 24.dp else 10.dp
         var logoFailed by remember(p.logo) { mutableStateOf(p.logo.isEmpty() || p.logo in BrokenImages.urls) }
-        if (p.kind == ArtKind.LOGO && !logoFailed) {
+        var logoShown by remember(p.logo) { mutableStateOf(false) }
+        // a logo on its way shows without the name flashing first; a slow one has the name meanwhile
+        var waited by remember(p.logo) { mutableStateOf(false) }
+        LaunchedEffect(p.logo) { delay(300); waited = true }
+        val wantLogo = p.kind == ArtKind.LOGO && !logoFailed
+        if (wantLogo) {
             // always the same box, so every logo sits alike
-            Box(Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 10.dp).fillMaxWidth(0.6f).fillMaxHeight(0.42f)) {
+            Box(Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = bottom).fillMaxWidth(0.6f).fillMaxHeight(0.42f)) {
                 AsyncImage(
                     model = p.logo, contentDescription = name, contentScale = ContentScale.Fit, alignment = Alignment.BottomStart,
+                    onSuccess = { logoShown = true },
                     onError = { BrokenImages.urls += p.logo; logoFailed = true },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-        } else Text(
+        }
+        if (!wantLogo || (!logoShown && waited)) Text(
             name, style = Txt.bannerName, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth(0.82f).padding(start = 10.dp, bottom = 9.dp),
+            modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth(0.82f).padding(start = 10.dp, bottom = bottom - 1.dp),
         )
     }
 }
@@ -123,7 +158,7 @@ private fun WideArt(p: ArtPick, name: String, posters: List<String?>, moreFor: S
  * poster too); the poster itself at the far side, in its real colours.
  */
 @Composable
-fun PosterBanner(pictures: List<String?>, name: String, moreFor: String? = null) {
+fun PosterBanner(pictures: List<String?>, name: String, moreFor: String? = null, aboveBar: Boolean = false) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val list = remember(pictures) { pictures.mapNotNull { it?.takeIf { u -> u.isNotBlank() } }.distinct() }
     val first = list.firstOrNull { it !in BrokenImages.urls }
@@ -152,7 +187,7 @@ fun PosterBanner(pictures: List<String?>, name: String, moreFor: String? = null)
         Text(
             name.ifBlank { "CINEMANA" }, style = Txt.bannerNameSmall, maxLines = 3, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.align(Alignment.BottomStart)
-                .padding(start = 10.dp, bottom = 9.dp, end = if (list.isNotEmpty()) posterW + inset + 10.dp else 10.dp),
+                .padding(start = 10.dp, bottom = if (aboveBar) 23.dp else 9.dp, end = if (list.isNotEmpty()) posterW + inset + 10.dp else 10.dp),
         )
     }
 }
@@ -183,7 +218,7 @@ fun TitleLogo(
     // logo found while the name already shows takes its place once it's there.
     val nameWasOn = remember(titleKey) { BooleanArray(1) }
     var waited by remember(titleKey, url) { mutableStateOf(url.isEmpty() || nameWasOn[0]) }
-    LaunchedEffect(titleKey, url) { if (!waited) { delay(350); waited = true } }
+    LaunchedEffect(titleKey, url) { if (!waited) { delay(500); waited = true } }
     if (!shown && waited) nameWasOn[0] = true
     val logoAlpha by animateFloatAsState(if (shown) 1f else 0f, tween(220), label = "logo")
     val nameAlpha by animateFloatAsState(if (!shown && waited) 1f else 0f, tween(180), label = "name")

@@ -675,10 +675,13 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                 }
                 .focusGroup()
         ) {
-            // one row of suggestions (always the same height, so the results never move up or down)
+            // one row of suggestions (always the same height, so the results never move up or down); like
+            // every row, the highlighted one comes to the start and the others slide along
             Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.CenterStart) {
-                if (chips.isNotEmpty()) Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(end = Ui.Edge),
+                if (chips.isNotEmpty()) CompositionLocalProvider(
+                    androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides remember(rtl) { ItemPinToStart(0f, rtl) },
+                ) { Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).steadyHold(HORIZONTAL_ARROWS).padding(end = Ui.Edge),
                     horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
                     chips.forEach { (c, recent) ->
@@ -689,7 +692,7 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                             }
                         }
                     }
-                }
+                } }
             }
             // a small heading over the results: All / Movies / Series with how many of each
             Row(

@@ -53,7 +53,6 @@ import kotlinx.coroutines.launch
 class CardFrame(val cardWidth: Dp, val width: Dp, val height: Dp, val corner: Dp, val scale: Float, val inset: Dp = 0.dp)
 
 object CardFrames {
-    val Poster = CardFrame(Ui.Poster, Ui.Poster, Ui.Poster * 1.5f, Ui.RadiusM, Motion.GROW)
     val Wide = CardFrame(Ui.Wide, Ui.Wide, Ui.Wide * (9f / 16f), Ui.RadiusM, Motion.GROW)
     /** Cast & crew: a round photo in the middle of a slightly wider card. */
     val Person = CardFrame(112.dp, 96.dp, 96.dp, 48.dp, Motion.GROW_ROUND, inset = 8.dp)
@@ -110,8 +109,12 @@ private const val GLIDE_FROM = 8
 private const val NEAR_END = 8
 /** Room above and below the cards (they grow when highlighted). */
 private val ROW_PAD = 12.dp
-/** Cards that slid past the highlight are hidden from this far before it (the ring and the grown card still show). */
-private val HIDE_BEFORE = 16.dp
+/**
+ * Cards that slid past the highlight are hidden from this far before it: just past the ring of the
+ * grown card (about 10 dp: half its 5 % growth, the gap and the ring), and less than the gap between
+ * cards, so no sliver of the card before it ever shows.
+ */
+private val HIDE_BEFORE = Ui.Gap - 1.dp
 private val RING_STROKE = Ui.Ring       // the same ring as a card's own (tvFocusable)
 private val RING_GAP = Ui.RingGap
 

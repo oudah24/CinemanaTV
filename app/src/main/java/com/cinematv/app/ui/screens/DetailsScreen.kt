@@ -32,6 +32,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.draw.drawWithContent
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -120,8 +122,10 @@ fun DetailsScreen(
                     .background(startToEndGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.5f), Color.Transparent))))
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.40f to Color.Transparent, 0.80f to C.Bg)))
 
-                // (the page's content starts where every page's does, past where the side menu's strip would be)
-                Column(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED, top = Ui.EdgeTop, bottom = 16.dp)) {
+                // (the page's content starts where every page's does, past where the side menu's strip would be;
+                // its spacing is kept tight so the episodes, their names and the season buttons all show whole
+                // below the buttons)
+                Column(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED, top = 24.dp, bottom = 16.dp)) {
                     // ---------- the title (animates between full and compact) ----------
                     // Its logo (its name while it loads, or when it has none), its details on one line, two
                     // lines of its story and who's in it; only the logo and the details while you browse below.
@@ -136,28 +140,28 @@ fun DetailsScreen(
                     ) { compact ->
                         Column(Modifier.fillMaxWidth(0.6f)) {
                             TitleLogo(
-                                v, ar, height = if (compact) 44.dp else 88.dp, maxWidth = if (compact) 240.dp else 420.dp,
+                                v, ar, height = if (compact) 44.dp else 76.dp, maxWidth = if (compact) 240.dp else 380.dp,
                                 style = if (compact) MaterialTheme.typography.headlineSmall else com.cinematv.app.ui.theme.Txt.pageTitle,
                             )
-                            Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+                            Spacer(Modifier.height(if (compact) 8.dp else 10.dp))
                             MetaLine(v, more = seasonsLine)
                             if (!compact) {
                                 // a show still on air: its next episode's date on TV (Cinemana adds it when it can)
                                 d.extras.airing?.let { a -> AiringLine(a) }
-                                Spacer(Modifier.height(10.dp))
+                                Spacer(Modifier.height(8.dp))
                                 Text(
                                     v.description(ar), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp),
                                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 )
                                 if (v.actors.isNotEmpty()) {
-                                    Spacer(Modifier.height(6.dp))
+                                    Spacer(Modifier.height(4.dp))
                                     Text(t("Starring") + ": " + v.actors.take(5).joinToString(", "), style = MaterialTheme.typography.bodyMedium,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
                     }
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(14.dp))
 
                     val lowerState = rememberLazyListState()
                     val scope = rememberCoroutineScope()
@@ -232,7 +236,7 @@ fun DetailsScreen(
                     // ---------- lower area: episodes, cast, more like this ----------
                     val cast = remember(v) { v.cast.filter { !it.id.isNullOrBlank() }.distinctBy { castKey(it) }.take(15) }
                     val defaultSpec = androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(12.dp))
                     CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides NoNudge) {
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                     // Each section is as tall as its content, with the same gap as rows on Home; the
@@ -327,28 +331,37 @@ fun DetailsScreen(
                                         onClick = { play(ep.id, Start.ASK) },
                                     )
                                 }
-                                // season tabs, one step down from the episodes
+                                // Season buttons, one step down from the episodes. Like every row: the highlight stays at
+                                // the start and the buttons slide into it (the ones it passed are hidden).
                                 if (seasons.size > 1) {
                                     val seasonMem = rememberFocusMemory("$screen|seasons")
                                     LaunchedEffect(season) { seasonMem.last = season }   // entering lands on the season shown
-                                    // Moving along the episodes into another season: the season buttons glide so the
-                                    // season shown stays in view (with the one before it), highlighted.
-                                    val chipState = rememberLazyListState((seasons.indexOf(season) - 1).coerceAtLeast(0))
+                                    val chipState = rememberLazyListState(seasons.indexOf(season).coerceAtLeast(0))
                                     var chipsFocused by remember { mutableStateOf(false) }
+                                    // Moving along the episodes into another season: that season's button glides to the start.
                                     LaunchedEffect(season) {
                                         if (chipsFocused) return@LaunchedEffect
                                         val i = seasons.indexOf(season)
-                                        if (i < 0) return@LaunchedEffect
-                                        val info = chipState.layoutInfo
-                                        val room = info.viewportSize.width - info.beforeContentPadding - info.afterContentPadding
-                                        val at = info.visibleItemsInfo.firstOrNull { it.index == i }
-                                        if (at == null || at.offset < 0 || at.offset + at.size > room)
-                                            runCatching { chipState.animateScrollToItem((i - 1).coerceAtLeast(0)) }
+                                        if (i >= 0) runCatching { chipState.animateScrollToItem(i) }
                                     }
+                                    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+                                    val chipStart = with(LocalDensity.current) { Ui.Edge.toPx() }
+                                    val pin = remember(chipStart, rtl) { ItemPinToStart(chipStart, rtl) }
+                                    CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides pin) {
                                     LazyRow(
                                         state = chipState,
-                                        modifier = Modifier.onFocusChanged { chipsFocused = it.hasFocus }.enterRemembered(seasonMem) { season },
-                                        contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 4.dp),
+                                        modifier = Modifier
+                                            // the buttons that slid past the start are hidden, as a row's cards are
+                                            .drawWithContent {
+                                                val hideAt = chipStart - 4.dp.toPx()
+                                                val far = 100_000f
+                                                if (rtl) clipRect(-far, -far, size.width - hideAt, size.height + far) { this@drawWithContent.drawContent() }
+                                                else clipRect(hideAt, -far, size.width + far, size.height + far) { this@drawWithContent.drawContent() }
+                                            }
+                                            .onFocusChanged { chipsFocused = it.hasFocus }
+                                            .steadyHold(HORIZONTAL_ARROWS)
+                                            .enterRemembered(seasonMem) { season },
+                                        contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = 2.dp),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
                                         items(seasons) { s ->
@@ -365,6 +378,7 @@ fun DetailsScreen(
                                                 }
                                             }
                                         }
+                                    }
                                     }
                                 }
                             }

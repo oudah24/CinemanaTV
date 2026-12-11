@@ -133,7 +133,6 @@ class MainActivity : ComponentActivity() {
                             composable(Routes.MAIN) {
                                 MainScreen(
                                     openDetails = { nav.navigate(Routes.details(it)) },
-                                    play = { id, start -> nav.navigate(Routes.player(id, start)) },
                                     // Continue watching: show page underneath, so Back returns to it. Resumes silently.
                                     playViaDetails = { detailsId, videoId ->
                                         nav.navigate(Routes.details(detailsId))

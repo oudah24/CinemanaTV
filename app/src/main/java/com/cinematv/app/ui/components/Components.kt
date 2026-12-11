@@ -35,6 +35,8 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.unit.constrainWidth
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Brush
@@ -211,7 +213,7 @@ fun WideCard(
                 )
             }
         }
-        if (lines > 0) Spacer(Modifier.height(10.dp))
+        if (lines > 0) Spacer(Modifier.height(8.dp))
         if (lines >= 2) CardTitleText(title, scrollTitle && cardFocused)
         // always reserve the line (fixed card height → rows never change height while scrolling)
         if (lines >= 1) {
@@ -241,12 +243,13 @@ fun BannerCard(
     focusKey: String? = null,
     onFocus: () -> Unit = {},
     onMenu: (() -> Unit)? = null,
+    art: (@Composable () -> Unit)? = null,     // another picture (Continue watching: the episode's own)
     onClick: () -> Unit,
 ) = WideCard(
     title = video.title(ar), subtitle = line, image = null, progress = progress, modifier = modifier,
     badge = badge, badgeIcon = badgeIcon, note = note, playable = playable, focusKey = focusKey,
     onFocus = { Prefetch.onFocus(video); onFocus() }, onMenu = onMenu ?: { QuickOptions.forVideo(video, ar) },
-    art = { BannerArt(video, ar) }, scrollSubtitle = line != null,
+    art = art ?: { BannerArt(video, ar, aboveBar = progress > 0f) }, scrollSubtitle = line != null,
     width = width, lines = if (line != null) 1 else 0, shade = false,
     overlay = if (badge == null) ({ DubbedBadge(video, Modifier.align(Alignment.TopStart).padding(8.dp)) }) else null,
     onClick = onClick,
@@ -465,22 +468,28 @@ fun TvButton(
     }
 }
 
+/**
+ * A button among others in a line (a title's seasons). The chosen one stands out quietly (a lighter
+ * pill, bold words), the highlighted one is white, as every button.
+ */
 @Composable
 fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val bg by androidx.compose.animation.animateColorAsState(
-        when { focused -> Color.White; selected -> C.Accent; else -> C.SurfaceHi }, androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "chip",
+        when { focused -> Color.White; selected -> Color.White.copy(alpha = 0.22f); else -> Color.White.copy(alpha = 0.08f) },
+        androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "chip",
     )
-    val fg = if (focused) Color.Black else Color.White
+    val fg = when { focused -> Color.Black; selected -> Color.White; else -> C.TextDim }
     Text(
-        text, color = fg, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false,
+        text, color = fg, maxLines = 1, softWrap = false,
+        style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium),
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         modifier = modifier
             .clip(Ui.Pill)
             .background(bg)
             .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = 16.dp, vertical = 7.dp)
     )
 }
 
@@ -586,9 +595,10 @@ class RailController {
  * The side menu, as on Prime Video. Closed: a slim strip of small icons at the screen's edge, in the
  * middle of its height, no panel behind them (Home, Movies, Series, and the page you're on). Open (◀,
  * ▶ in Arabic): it doesn't push the page; a dark shade comes in over the page from the edge, every
- * entry shows with its name, your account at the top and Settings at the bottom. Every icon stays in
- * its place, open or closed. The highlighted entry has a white rounded square behind its icon and its
- * name in bold; the page you're on has its icon in red.
+ * entry shows with its name, your account at the top and Settings at the bottom. The strip's icons
+ * stay in their places, open or closed; the page you're on, when it isn't one of them, sits right
+ * under them while the menu is closed. The highlighted entry has a white rounded square behind its
+ * icon and its name in bold; the page you're on has a white icon, the others grey.
  */
 @Composable
 fun SideRail(
@@ -670,6 +680,10 @@ fun SideRail(
     LaunchedEffect(hasFocus) {
         if (hasFocus) runCatching { requesters[currentSelected]?.requestFocus() }
     }
+    // where each entry is placed in the menu (the page you're on moves up under the strip while it's closed)
+    val placedAt = remember { mutableStateMapOf<String, Float>() }
+    val lastStrip = remember(items) { items.lastOrNull { it.strip }?.key }
+    val pitchPx = with(androidx.compose.ui.platform.LocalDensity.current) { (MENU_ITEM + MENU_PITCH).toPx() }
 
     Box(Modifier.fillMaxHeight()) {
         // the page darkens from the menu's side while it's open (it doesn't move)
@@ -718,6 +732,11 @@ fun SideRail(
                 val isSel = item.key == selected
                 // closed, only the strip's icons show (and the page you're on); open, every entry
                 val closedAlpha = if (item.strip || isSel) 1f else 0f
+                // Closed, the page you're on (when it isn't one of the strip's) sits right under the strip's last
+                // icon, with no gap; it moves to its own place as the menu opens.
+                val own = placedAt[item.key]
+                val anchor = lastStrip?.let { placedAt[it] }
+                val lift = if (!item.strip && isSel && own != null && anchor != null) anchor + pitchPx - own else 0f
                 val square by androidx.compose.animation.animateColorAsState(
                     if (focused) Color.White else Color.Transparent, androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "menuSquare",
                 )
@@ -725,16 +744,21 @@ fun SideRail(
                     Modifier
                         .fillMaxWidth()
                         .height(MENU_ITEM)
+                        .onGloballyPositioned { val y = it.positionInParent().y; if (placedAt[item.key] != y) placedAt[item.key] = y }
                         .focusRequester(requesters.getValue(item.key))
-                        .graphicsLayer { alpha = closedAlpha + (1f - closedAlpha) * open }
+                        .graphicsLayer {
+                            alpha = closedAlpha + (1f - closedAlpha) * open
+                            translationY = lift * (1f - open)
+                        }
                         .clickable(interactionSource = source, indication = null) { choose(item.key) }
                         .padding(start = MENU_START),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.size(MENU_SQUARE).clip(RoundedCornerShape(9.dp)).background(square), contentAlignment = Alignment.Center) {
+                        // the page you're on: a white icon; the others grey
                         Icon(
                             item.icon, t(item.label),
-                            tint = when { focused -> Color.Black; isSel -> C.Accent; else -> C.Text.copy(alpha = 0.8f) },
+                            tint = when { focused -> Color.Black; isSel -> Color.White; else -> C.TextDim },
                             modifier = Modifier.size(MENU_ICON),
                         )
                     }
@@ -800,28 +824,6 @@ fun collectionPictures(c: com.cinematv.app.data.model.CollectionItem): List<Stri
     val first = c.content?.firstOrNull()
     return listOf(c.imgMediumThumbObjUrl, c.imgObjUrl, c.imgThumbObjUrl, first?.imgMediumThumbObjUrl, first?.imgObjUrl)
         .mapNotNull { it?.takeIf { u -> u.isNotBlank() } }
-}
-
-/** Small round icon button (carousel arrows etc.). */
-@Composable
-fun RoundIconButton(icon: ImageVector, description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    val focused by source.collectIsFocusedAsState()
-    val scale by animateFloatAsState(if (focused) Motion.GROW_ROUND else 1f, Motion.Grow, label = "rib")
-    val bg by androidx.compose.animation.animateColorAsState(
-        if (focused) Color.White else Color.White.copy(alpha = 0.12f), androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "ribBg",
-    )
-    Box(
-        modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .size(40.dp)
-            .clip(Ui.Pill)
-            .background(bg)
-            .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, description, tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(24.dp))
-    }
 }
 
 /** Round photo + name + role, used in t("Cast & crew"). */

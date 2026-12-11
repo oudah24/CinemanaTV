@@ -61,6 +61,8 @@ class CinemanaRepository(
     /** Episode id -> its TVmaze still ("" = none), for Continue watching on Home. */
     private val stills = java.util.concurrent.ConcurrentHashMap<String, String>()
     fun cachedStill(videoId: String): String? = stills[videoId]?.takeIf { it.isNotEmpty() }
+    /** Whether the episode's still has been looked up this session (found or not). */
+    fun stillKnown(videoId: String): Boolean = stills.containsKey(videoId)
 
     /** Episode id -> its name for Continue watching ("" = none), per title language ("a:"/"e:" first). */
     private val episodeNames = java.util.concurrent.ConcurrentHashMap<String, String>()

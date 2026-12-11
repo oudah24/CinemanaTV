@@ -65,7 +65,6 @@ private val railItems = listOf(
 @Composable
 fun MainScreen(
     openDetails: (String) -> Unit,
-    play: (String, Long) -> Unit,
     playViaDetails: (String, String) -> Unit,
     openGroup: (String, String) -> Unit,
     signIn: () -> Unit,
@@ -103,7 +102,7 @@ fun MainScreen(
             Crossfade(section, animationSpec = tween(Motion.IN_MS), label = "section") { s ->
                 CompositionLocalProvider(LocalSection provides s) {
                 when (s) {
-                    "home" -> HomeSection(appState, openDetails, play, playViaDetails, openGroup, restart = homeRestart)
+                    "home" -> HomeSection(appState, openDetails, playViaDetails, openGroup, restart = homeRestart)
                     "search" -> SearchSection(appState, openDetails)
                     "movies" -> BrowseSection("1", t("Movies"), appState, openDetails)
                     "series" -> BrowseSection("2", t("Series"), appState, openDetails)
@@ -179,7 +178,6 @@ data class HeaderInfo(
 fun HomeSection(
     appState: AppStateViewModel,
     openDetails: (String) -> Unit,
-    play: (String, Long) -> Unit,
     playViaDetails: (String, String) -> Unit,
     openGroup: (String, String) -> Unit,
     restart: Int = 0,                       // goes up when Home is chosen again in the side menu: Home starts over
@@ -692,10 +690,11 @@ private fun Slideshow(titleId: String, list: List<String>, modifier: Modifier) {
 fun MetaLine(video: Video, year: String? = null, more: String? = null) {
     val parts = buildList {
         (year?.takeIf { it.isNotBlank() && it != "0" } ?: video.year?.takeIf { it.isNotBlank() && it != "0" })?.let { add(it) }
-        if (video.isSeries || video.isEpisode) add(t("Series")) else add(t("Movie"))
+        // (a show's seasons and episodes already say it's a series; then two genres, so the line fits)
+        if (more == null) add(if (video.isSeries || video.isEpisode) t("Series") else t("Movie"))
         if (!video.isSeries && !video.isEpisode) video.durationSeconds.takeIf { it > 0 }?.let { add(com.cinematv.app.ui.Labels.length(it)) }
         video.rating?.takeIf { r -> r.any { it.isLetter() } }?.let { add(it) }
-        addAll(video.displayGenres.take(3))
+        addAll(video.displayGenres.take(if (more == null) 3 else 2))
         more?.let { add(it) }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -703,14 +702,19 @@ fun MetaLine(video: Video, year: String? = null, more: String? = null) {
             Text(com.cinematv.app.ui.Labels.stars(it), color = C.Gold, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             Spacer(Modifier.width(14.dp))
         }
-        Text(parts.joinToString(com.cinematv.app.ui.Labels.SEP), style = MaterialTheme.typography.bodyMedium.copy(color = C.Text), maxLines = 1)
+        Text(
+            parts.joinToString(com.cinematv.app.ui.Labels.SEP), style = MaterialTheme.typography.bodyMedium.copy(color = C.Text),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
 /**
- * Continue watching: each title's wide card (its picture with its name on it), the same size as every
- * card, with its bar and one line under it (the episode's number and name; a movie: the time left).
- * On the picture: what the card is (UP NEXT, NEW EPISODE…) and its length, or the time left.
+ * Continue watching: cards the same size as every card, each with its bar and one line under it (the
+ * episode's number and name; a movie: the time left). An episode shows its own picture with its show's
+ * logo (else its name) in the corner, as the titles' cards do; a movie (or an episode without a picture
+ * of its own) its title's wide card. On the picture: what the card is (UP NEXT, NEW EPISODE…) and its
+ * length, or the time left.
  */
 @Composable
 fun ContinueRow(
@@ -724,18 +728,24 @@ fun ContinueRow(
     val mem = rememberFocusMemory("row:home|continue")
     val unique = remember(items) { items.distinctBy { it.videoId } }
     val app = CinemaApp.instance
-    // the titles' cards get their pictures ready
-    LaunchedEffect(unique) { PosterWarmer.warm(unique.map { app.repo.cachedInfo(it.seriesId ?: it.videoId) ?: videoFromProgress(it) }) }
+    // the titles' pictures and logos get ready (the episodes' cards show their show's logo)
+    LaunchedEffect(unique) {
+        PosterWarmer.warm(unique.map { app.repo.cachedInfo(it.seriesId ?: it.videoId) ?: videoFromProgress(it) }, cardLogos = true)
+    }
     Column(Modifier.fillMaxWidth().padding(bottom = Ui.RowSpace)) {
         RowTitle(t("Continue watching"))
         // a Home row: goes round, Back returns to the first card
         TvRow(unique, key = { it.videoId }, frame = CardFrames.Wide, memory = mem, home = true, handle = handle) { e, _, slot ->
             val badge = badges[e.videoId] ?: if (e.upNext) t("UP NEXT") else null
-            // the episode's name and length when known (TVmaze / TMDB)
+            // the episode's picture, name and length when known (TVmaze / TMDB)
+            // (lookedUp: whether its picture is known by now; until then the card waits for it rather than
+            // showing the show's card and swapping it)
+            var lookedUp by remember(e.videoId) { mutableStateOf(e.seriesId == null || app.repo.stillKnown(e.videoId)) }
             val look by produceState(app.repo.cachedEpisodeLook(e.videoId, ar), e.videoId, ar) {
-                if (e.seriesId != null && (value.name == null || value.seconds == null)) {
+                if (e.seriesId != null && (value.still == null || value.name == null || value.seconds == null)) {
                     runCatching { app.repo.episodeLook(e.seriesId, e.videoId, ar) }.getOrNull()?.let { value = it }
                 }
+                lookedUp = true
             }
             val name = look.name
             val L = com.cinematv.app.ui.Labels
@@ -744,8 +754,11 @@ fun ContinueRow(
             val line = if (episodic) L.episode(e.season, e.episode) + (name?.let { L.SEP + it } ?: "") else L.minutesLeft(e)
             val sid = e.seriesId ?: e.videoId
             val show = remember(sid) { app.repo.cachedInfo(sid) ?: videoFromProgress(e) }
+            val fraction = if (e.upNext) 0f else e.fraction
             BannerCard(
-                show, ar, progress = if (e.upNext) 0f else e.fraction,
+                show, ar, progress = fraction,
+                // an episode: its own picture (as before the new look), with its show's logo
+                art = if (e.seriesId != null) ({ EpisodeArt(look.still, show, ar, aboveBar = fraction > 0f, known = lookedUp) }) else null,
                 badge = badge,
                 // started: how much is left; not started yet (up next, a new episode): its length
                 note = when {

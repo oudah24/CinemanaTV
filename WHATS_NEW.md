@@ -1,10 +1,9 @@
-- A new look: every title is a wide picture with its name or logo on it, on Home, the Movies and Series pages, My List, Favourites, History, search and a title's page
-- Home: the top shows the highlighted title with its logo, details and story; the rotating banner is gone and Home starts on Continue watching
-- Continue watching cards keep their progress bar and the episode's name under them
-- A slimmer side menu: just Home, Movies and Series at the screen's edge; ◀ opens the full menu over the page
-- A title's page: the title's logo at the top, and episodes and More like this as wide cards
-- Resume goes back a few seconds after a long break (about 5 seconds after several minutes, 10 after an hour or more)
-- Search no longer shows unrelated titles when nothing matches: it says so and offers a shorter search
-- Search finds a title from all the words you type, in any order ("gundam hathaway")
-- Titles with the same name show their year in search
-- Continue watching and Recently watched show the same year for a show (the year of the episode)
+- Continue watching shows each episode's own picture again, with the show's logo in the corner
+- The logo at the top of Home and of a title's page shows straight away (it's downloaded in the background)
+- No more sliver of the previous card at the left of a row
+- The closed side menu: the page you're on sits right under Home, Movies and Series, in white (no more red)
+- A title's page: the episodes, their names and the season buttons show in full
+- Season buttons slide like the rows: the highlighted one stays at the left (search suggestions too)
+- The season you're in is shown in white instead of red
+- A title's details line fits (the seasons and episodes are no longer cut off)
+- The big picture behind a title's logo no longer has the title written on it when there's another picture

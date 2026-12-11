@@ -44,8 +44,11 @@ data class Airing(val season: Int, val episode: Int, val at: Long, val aired: Bo
  *    counts agree.
  * Anything else keeps Cinemana's own label and picture. Results are kept on the TV for a week.
  */
-/** A background picture and its width in pixels (0 = not known). */
-data class Pic(val url: String, val width: Int)
+/**
+ * A background picture and its width in pixels (0 = not known). [writing]: the title is written on it
+ * (TMDB marks those with a language); not wanted behind a page's own logo.
+ */
+data class Pic(val url: String, val width: Int, val writing: Boolean = false)
 
 class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
     private val dir = cacheDir?.resolve("episode_info")?.apply { mkdirs() }
