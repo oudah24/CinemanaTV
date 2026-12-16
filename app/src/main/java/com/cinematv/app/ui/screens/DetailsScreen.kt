@@ -2,17 +2,21 @@
 
 package com.cinematv.app.ui.screens
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import kotlinx.coroutines.delay
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,12 +38,29 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import kotlinx.coroutines.launch
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -70,11 +91,12 @@ fun DetailsScreen(
     val screen = "details/$id"
     val appState: AppStateViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
-    val progress by appState.progress.collectAsStateWithLifecycle()
+    val ownProgress by appState.progress.collectAsStateWithLifecycle()
     val settings by appState.settings.collectAsStateWithLifecycle()
     val pickedSeason by vm.selectedSeason.collectAsStateWithLifecycle()
     val similar by vm.similar.collectAsStateWithLifecycle()
     val trailer by vm.trailer.collectAsStateWithLifecycle()
+    val castPhotos by vm.castPhotos.collectAsStateWithLifecycle()
     val ar = settings.preferArabicTitles
 
     when (val st = state) {
@@ -83,6 +105,8 @@ fun DetailsScreen(
         is Load.Ok -> {
             val d = st.data
             val v = d.video
+            // (an episode whose copy Cinemana replaced keeps its mark: WatchedRule.withSlots)
+            val progress = remember(ownProgress, v.id, d.episodes) { com.cinematv.app.data.repo.WatchedRule.withSlots(ownProgress, v.id, d.episodes) }
             val playFocus = remember { FocusRequester() }
             // the title's card pictures and names (TMDB): the page shows its clean name
             val art = rememberCardArt(v)
@@ -128,7 +152,8 @@ fun DetailsScreen(
                 // (the page's content starts where every page's does, past where the side menu's strip would be;
                 // its spacing is kept tight so the episodes, their names and the season buttons all show whole
                 // below the buttons)
-                Column(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED, top = 24.dp, bottom = 16.dp)) {
+                // (no margin at the bottom: the lower list runs to the screen's edge, as on every page)
+                Column(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED, top = 24.dp)) {
                     // ---------- the title (animates between full and compact) ----------
                     // Its logo (its name while it loads, or when it has none), its details on one line, two
                     // lines of its story and who's in it; only the logo and the details while you browse below.
@@ -138,35 +163,48 @@ fun DetailsScreen(
                     val watchedCount = remember(d, progress, ready) { if (ready) d.episodes.distinctBy { it.id }.count { d.isWatched(it, progress) } else 0 }
                     val seasonsLine = if (d.episodes.isEmpty()) null else
                         "\u2066${seasons.size}\u2069 " + t(if (seasons.size == 1) "season" else "seasons")
-                    AnimatedContent(
-                        targetState = lower,
-                        transitionSpec = { headerSwap() },
-                        modifier = Modifier.padding(horizontal = Ui.Edge),
-                        label = "detailsHeader",
-                    ) { compact ->
-                        Column(Modifier.fillMaxWidth(0.6f)) {
+                    // One header that changes smoothly between full and compact: the logo (or the name) keeps
+                    // its full-size layout and is scaled in place (from its top corner), in a box whose height
+                    // follows, so the details line glides with it; the other lines fold away and unfold at the
+                    // same pace, and everything below moves along (nothing jumps).
+                    val pace = tween<Float>(Motion.IN_MS)
+                    val shrink by animateFloatAsState(if (lower) 1f else 0f, pace, label = "header")
+                    val unfolding = fadeIn(pace) + expandVertically(tween(Motion.IN_MS), expandFrom = Alignment.Top)
+                    val folding = fadeOut(pace) + shrinkVertically(tween(Motion.IN_MS), shrinkTowards = Alignment.Top)
+                    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                    Column(Modifier.padding(horizontal = Ui.Edge).fillMaxWidth(0.6f)) {
+                        val k = 1f - (1f - LOGO_SMALL / LOGO_FULL) * shrink
+                        Box(Modifier.fillMaxWidth().height(LOGO_FULL * k)) {
                             TitleLogo(
-                                v, ar, height = if (compact) 44.dp else 76.dp, maxWidth = if (compact) 240.dp else 380.dp,
-                                style = if (compact) MaterialTheme.typography.headlineSmall else com.cinematv.app.ui.theme.Txt.pageTitle,
+                                v, ar,
+                                Modifier.wrapContentHeight(Alignment.Top, unbounded = true).graphicsLayer {
+                                    scaleX = k; scaleY = k
+                                    transformOrigin = TransformOrigin(if (rtl) 1f else 0f, 0f)
+                                },
+                                height = LOGO_FULL, maxWidth = 380.dp, style = com.cinematv.app.ui.theme.Txt.pageTitle,
                             )
-                            // Cinemana's own name, when the page shows TMDB's (nothing Cinemana's name says is lost)
-                            val own = v.title(ar)
-                            val shownName = if (art != null) cardName(v, ar) else own
-                            if (!compact && plainWords(own) != plainWords(shownName)) Text(
+                        }
+                        // Cinemana's own name, when the page shows TMDB's and it says more than it
+                        // ("House M.D." under the HOUSE logo adds nothing: hidden)
+                        val own = v.title(ar)
+                        val shownName = if (art != null) cardName(v, ar) else own
+                        AnimatedVisibility(!lower && ownNameAdds(own, shownName), enter = unfolding, exit = folding) {
+                            Text(
                                 own, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(top = 4.dp),
                             )
-                            Spacer(Modifier.height(if (compact) 8.dp else 10.dp))
-                            MetaLine(v, more = seasonsLine)
-                            if (!compact && watchedCount > 0 && episodeCount > 0) WatchedLine(watchedCount, episodeCount)
-                            if (!compact) {
+                        }
+                        Spacer(Modifier.height(8.dp - 2.dp * shrink))
+                        MetaLine(v, more = seasonsLine)
+                        AnimatedVisibility(!lower, enter = unfolding, exit = folding) {
+                            Column {
+                                if (watchedCount > 0 && episodeCount > 0) WatchedLine(watchedCount, episodeCount)
                                 // a show still on air: its next episode's date on TV (Cinemana adds it when it can)
                                 d.extras.airing?.let { a -> AiringLine(a) }
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    storyOf(v, v.isSeries || d.episodes.isNotEmpty(), ar), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp),
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                )
+                                Spacer(Modifier.height(6.dp))
+                                // two lines of its story; a longer one can be highlighted (▲ from the buttons),
+                                // and OK shows all of it with the title's details (the About panel)
+                                StoryLines(storyOf(v, v.isSeries || d.episodes.isNotEmpty(), ar)) { AboutPanel.show(v, ar) }
                                 if (v.actors.isNotEmpty()) {
                                     Spacer(Modifier.height(4.dp))
                                     Text(t("Starring") + ": " + v.actors.take(5).joinToString(", "), style = MaterialTheme.typography.bodyMedium,
@@ -175,7 +213,7 @@ fun DetailsScreen(
                             }
                         }
                     }
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(12.dp))
 
                     val lowerState = rememberLazyListState()
                     val scope = rememberCoroutineScope()
@@ -250,12 +288,13 @@ fun DetailsScreen(
                     // ---------- lower area: episodes, cast, more like this ----------
                     val cast = remember(v) { v.cast.filter { !it.id.isNullOrBlank() }.distinctBy { castKey(it) }.take(15) }
                     val defaultSpec = androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(8.dp))
                     CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides NoNudge) {
-                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                    // Each section is as tall as its content, with the same gap as rows on Home; the
-                    // highlighted one slides to the top of this area (room at the end lets the last one too).
-                    val pageH = (maxHeight - 46.dp).coerceAtLeast(0.dp)
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                    // Each section is as tall as its content, with the same gap as rows on Home. The highlighted
+                    // one slides to the top of this area while there's more below it; the list stops with its
+                    // last section at the screen's bottom (no empty room after it), and when everything fits,
+                    // nothing moves at all.
                     val sectionModifier: (Int) -> Modifier = { index ->
                         Modifier.padding(bottom = Ui.RowSpace).onFocusChanged { f ->
                             if (f.hasFocus) scope.launch { runCatching { lowerState.followFocus(index) } }
@@ -264,7 +303,7 @@ fun DetailsScreen(
                     LazyColumn(
                         state = lowerState,
                         modifier = Modifier.fillMaxSize().clipToBounds().onFocusChanged { if (it.hasFocus) lower = true }.steadyHold(),
-                        contentPadding = PaddingValues(bottom = pageH * 0.6f),
+                        contentPadding = PaddingValues(bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
                         var section = if (d.complete) 0 else 1
@@ -409,7 +448,10 @@ fun DetailsScreen(
                                 SectionLabel(t("Cast & crew"))
                                 val castMem = rememberFocusMemory("$screen|cast")
                                 TvRow(cast, key = { castKey(it) }, frame = CardFrames.Person, memory = castMem) { person, _, slot ->
-                                    PersonCard(person, focusKey = "$screen|cast/$slot") { openPerson(person.id!!, person.name) }
+                                    PersonCard(
+                                        person, focusKey = "$screen|cast/$slot",
+                                        photo = castPhotos[com.cinematv.app.data.repo.personKey(person.name)],
+                                    ) { openPerson(person.id!!, person.name) }
                                 }
                             }
                             }
@@ -443,7 +485,7 @@ fun DetailsScreen(
 @Composable
 private fun WatchedLine(watched: Int, total: Int) {
     val all = watched >= total
-    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(96.dp).height(5.dp).clip(Ui.Pill).background(Color.White.copy(alpha = 0.28f))) {
             Box(Modifier.fillMaxHeight().fillMaxWidth((watched.toFloat() / total).coerceIn(0.08f, 1f)).clip(Ui.Pill).background(C.Accent))
         }
@@ -479,6 +521,76 @@ private fun AiringLine(a: com.cinematv.app.data.repo.Airing) {
 
 /** A name reduced to plain words for comparing ("Sousou no Frieren!" → "sousou no frieren"). */
 private fun plainWords(t: String) = t.lowercase().replace(Regex("""['’`]"""), "").replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+
+/** Cinemana's own name says more than the name shown: neither holds the other ("House M.D." and "House" don't). */
+private fun ownNameAdds(own: String, shown: String): Boolean {
+    val a = plainWords(own)
+    val b = plainWords(shown)
+    if (a.isEmpty() || b.isEmpty() || a == b) return false
+    return !(" $a ".contains(" $b ") || " $b ".contains(" $a "))
+}
+
+/** The title's logo (or name) at its full size, and at its compact size (scaled: see the header). */
+private val LOGO_FULL = 76.dp
+private val LOGO_SMALL = 44.dp
+
+/**
+ * A title's story in two lines. When it's cut, it can be highlighted (a soft pill around it, the words
+ * staying where they are) and its end says "OK: more" after the "…"; OK calls [onMore].
+ */
+@Composable
+private fun StoryLines(story: String, onMore: () -> Unit) {
+    val style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp)
+    var cut by remember(story) { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
+    val self = remember { FocusRequester() }
+    val source = remember { MutableInteractionSource() }
+    val measurer = rememberTextMeasurer()
+    val hint = t("OK: more")
+    val pill = Color.White.copy(alpha = 0.14f)
+    BoxWithConstraints(
+        Modifier.fillMaxWidth()
+            .then(
+                if (!cut) Modifier
+                else Modifier.focusRequester(self).onFocusChanged { focused = it.isFocused }
+                    .clickable(interactionSource = source, indication = null) { PanelFocus.set(self) { focused }; onMore() }
+            )
+            .drawBehind {
+                if (focused) {
+                    val pad = 8.dp.toPx()
+                    drawRoundRect(
+                        pill, topLeft = Offset(-pad, -pad / 2), size = Size(size.width + pad * 2, size.height + pad),
+                        cornerRadius = CornerRadius(pad * 1.5f, pad * 1.5f),
+                    )
+                }
+            },
+    ) {
+        val w = constraints.maxWidth
+        val text = if (focused && cut) remember(story, hint, w) { storyWithHint(measurer, story, hint, style, w) } else AnnotatedString(story)
+        Text(
+            text, style = style, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (!focused) cut = it.hasVisualOverflow },
+        )
+    }
+}
+
+/** As much of [story] as fits two lines with "… OK: more" after it. */
+private fun storyWithHint(m: TextMeasurer, story: String, hint: String, style: TextStyle, width: Int): AnnotatedString {
+    val words = story.split(' ')
+    fun build(n: Int) = buildAnnotatedString {
+        append(words.take(n).joinToString(" ").trimEnd(',', '.', ';', ':', '،'))
+        append("…  ")
+        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(hint) }
+    }
+    fun fits(n: Int) = !m.measure(build(n), style, maxLines = 2, constraints = Constraints(maxWidth = width)).hasVisualOverflow
+    var lo = 0
+    var hi = words.size
+    while (lo < hi) {
+        val mid = (lo + hi + 1) / 2
+        if (fits(mid)) lo = mid else hi = mid - 1
+    }
+    return build(lo)
+}
 
 /** The narrowest season button ("Season 1"): the row keeps this much room after its last one. */
 private val CHIP_MIN = 96.dp

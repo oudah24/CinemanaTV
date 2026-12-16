@@ -221,10 +221,10 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
         }.onFailure { runCatching { rootFocus.requestFocus() } }
     }
 
-    // pause when the app goes to the background
+    // pause when the player leaves the screen (another app, the screensaver, the TV sleeping)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
-        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) vm.player.pause() }
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) vm.onStopped() }
         lifecycle.addObserver(obs)
         onDispose { lifecycle.removeObserver(obs) }
     }
@@ -378,7 +378,10 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                         .animateEnterExit(enter = slideInVertically(tween(260)) { -it / 2 }, exit = slideOutVertically(tween(200)) { -it / 2 })
                         .padding(start = Ui.Edge, end = Ui.Edge, top = Ui.EdgeTop)
                 ) {
-                    Text(ui.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // one line: a long name slides along until its end shows, as card names do
+                    com.cinematv.app.ui.components.CardTitleText(
+                        ui.title, focused = true, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                    )
                     if (ui.subtitleLine.isNotBlank()) Text(
                         ui.subtitleLine, style = MaterialTheme.typography.bodyMedium, color = Palette.TextDim,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,

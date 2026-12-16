@@ -18,6 +18,30 @@ object WatchedRule {
         return own?.isFinished ?: onServer
     }
 
+    /**
+     * [progress] where each of the show's [episodes] without a record of its own also finds the record of
+     * the same season + episode number: Cinemana sometimes replaces an episode's copy (a new id), and the
+     * episode keeps its mark and its place. The same map when nothing is added.
+     */
+    fun withSlots(progress: Map<String, ProgressEntry>, showId: String, episodes: List<Video>): Map<String, ProgressEntry> {
+        if (episodes.isEmpty() || progress.isEmpty() || showId.isBlank()) return progress
+        val ids = episodes.mapTo(HashSet()) { it.id }
+        val bySlot = HashMap<String, ProgressEntry>()
+        for (p in progress.values) {
+            if (p.upNext || p.episode <= 0 || p.seriesId != showId || p.videoId in ids) continue
+            val k = "${p.season}:${p.episode}"
+            if ((bySlot[k]?.updatedAt ?: -1L) < p.updatedAt) bySlot[k] = p
+        }
+        if (bySlot.isEmpty()) return progress
+        var out: HashMap<String, ProgressEntry>? = null
+        for (e in episodes) {
+            if (e.episodeNo <= 0 || e.id in progress) continue
+            val p = bySlot["${e.seasonNo}:${e.episodeNo}"] ?: continue
+            (out ?: HashMap(progress).also { out = it })[e.id] = p.copy(videoId = e.id)
+        }
+        return out ?: progress
+    }
+
     /** "Is this episode in the server history?" for one show. */
     fun serverMatcher(showId: String, showTitle: String, server: List<Video>): (Video) -> Boolean {
         if (server.isEmpty()) return { false }

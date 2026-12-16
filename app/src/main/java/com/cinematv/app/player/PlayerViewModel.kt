@@ -55,11 +55,14 @@ private fun playbackMessage(e: PlaybackException): String = when (e.errorCode) {
 private class Scenes(val intros: List<LongRange>, val creditsAtMs: Long)
 private val NO_SCENES = Scenes(emptyList(), 0L)
 
+/** How many seconds before an intro's end (as Cinemana gives it) Skip intro lands. */
+private const val SKIP_EARLY_S = 3L
+
 /**
  * How far back a title goes on after a break, as YouTube does: nothing after a short pause, about 5
  * seconds after several minutes, about 10 after an hour or more (the next day…). Used when a saved
- * place is resumed (Continue watching, a title's page, Watch Next) and when playing again after a
- * long pause.
+ * place is resumed (Continue watching, a title's page, Watch Next); in the player, only after being
+ * away (see [PlayerViewModel.onStopped]).
  */
 internal fun resumeStepBackMs(breakMs: Long): Long = when {
     breakMs >= 60 * 60_000L -> 10_000L
@@ -67,7 +70,6 @@ internal fun resumeStepBackMs(breakMs: Long): Long = when {
     else -> 0L
 }
 
-/** Start modes passed in the route. */
 /** The file the player starts with: the show's last chosen quality, else 1080p or lower (smoother on most TV boxes). */
 internal fun pickStream(streams: List<com.cinematv.app.data.model.TranscodedFile>, qualityHeight: Int?): Int =
     qualityHeight?.takeIf { it > 0 }?.let { h -> streams.indexOfFirst { it.height == h }.takeIf { it >= 0 } }
@@ -238,6 +240,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     private var retryJob: Job? = null
     private var autoPlayedInRow = 0
     private var pausedSince = 0L
+    /** The player left the screen while paused (the screensaver came on, the TV slept, another app opened). */
+    private var awayDuringPause = false
     // Declared before init (which loads the first title): declared after it, their initial values
     // would overwrite what that first load set (the first title of every viewing had session 0).
     private var session = 0L
@@ -615,16 +619,27 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         if (player.playWhenReady) player.pause()
         else {
             if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
-            else stepBackAfterLongPause()
+            else stepBackAfterBreak()
             player.play()
         }
         _ui.value = _ui.value.copy(wantPlay = player.playWhenReady)
     }
 
-    /** Paused for several minutes or more: it goes on from a few seconds earlier (see [resumeStepBackMs]). */
-    private fun stepBackAfterLongPause() {
+    /**
+     * Play after a pause: a few seconds back only when you were really away — the player left the screen
+     * during the pause (the screensaver came on, the TV slept, another app opened), or the pause lasted 30
+     * minutes or more (see [resumeStepBackMs]). Otherwise it goes on exactly where it stopped.
+     */
+    private fun stepBackAfterBreak() {
+        val away = awayDuringPause
+        awayDuringPause = false
         if (pausedSince <= 0L) return
-        val back = resumeStepBackMs(System.currentTimeMillis() - pausedSince)
+        val pause = System.currentTimeMillis() - pausedSince
+        val back = when {
+            away -> maxOf(5_000L, resumeStepBackMs(pause))
+            pause >= 30 * 60_000L -> resumeStepBackMs(pause)
+            else -> 0L
+        }
         if (back <= 0L) return
         val to = (player.currentPosition - back).coerceAtLeast(0L)
         player.setSeekParameters(SeekParameters.EXACT)
@@ -633,6 +648,12 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     }
 
     fun pause() { if (player.playWhenReady) togglePlay() }
+
+    /** The player is no longer on screen (lifecycle stop): it pauses, and Play later steps back a little. */
+    fun onStopped() {
+        awayDuringPause = true
+        player.pause()
+    }
 
     /**
      * ◀/▶ while seeking: the target moves immediately on screen, and the player seeks once the
@@ -670,9 +691,13 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
 
     fun skipIntro() { interaction(); _ui.value.skipRange?.let { skipPast(it, auto = false) } }
 
-    /** Jumps just past [range]. Other ranges the jump lands inside count as passed (no chain of skips). */
+    /**
+     * Jumps to the end of [range], [SKIP_EARLY_S] seconds before the end Cinemana gives (it's often a little
+     * late: nothing of the episode is missed), never before the intro's start; the button isn't offered in
+     * those last seconds. Other ranges the jump lands inside count as passed (no chain of skips).
+     */
     private fun skipPast(range: LongRange, auto: Boolean) {
-        val landing = range.last + 1
+        val landing = maxOf(range.first, range.last - SKIP_EARLY_S)
         skippedRanges += range
         passedRanges += scenes(_ui.value.video, player.duration.coerceAtLeast(0)).intros.filter { it != range && landing in it }
         if (auto) {
@@ -854,7 +879,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     fun stillHere() {
         interaction()
         _ui.value = _ui.value.copy(stillWatching = false)
-        stepBackAfterLongPause()
+        stepBackAfterBreak()
         player.play()
     }
 
@@ -896,14 +921,14 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         // from a stale 0:00), and only for ranges that can be an intro.
         val sc = if (current && dur > 0) scenes(video, dur) else NO_SCENES
         val intros = sc.intros
-        val range = intros.firstOrNull { secs >= it.first && secs < it.last - 2 && it !in passedRanges }
+        val range = intros.firstOrNull { secs >= it.first && secs < it.last - SKIP_EARLY_S && it !in passedRanges }
         // Auto-skip intro, only for shows where you turned it on, and only when playback runs into the
         // intro's start: never when a seek, a resume or another skip lands in its middle, never a range
         // over 3 minutes or one starting after the first quarter (the Skip intro button is there for
         // those). Each range is skipped once, so seeking back into it works; a message says so, and ◀
         // undoes it.
         val autoRange = if (!_ui.value.autoSkip) null else intros.firstOrNull {
-            secs >= it.first && secs <= it.first + 3 && secs < it.last - 2 && it.last - it.first <= 180 &&
+            secs >= it.first && secs <= it.first + 3 && secs < it.last - SKIP_EARLY_S && it.last - it.first <= 180 &&
                 it.first * 1000 <= dur / 4 && it !in skippedRanges && it !in passedRanges
         }
         val scrubbing = _ui.value.scrubMs != null

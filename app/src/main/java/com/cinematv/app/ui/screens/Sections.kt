@@ -158,9 +158,13 @@ private class GridTop { var headerPx = 0; var heightPx = 0; var widthPx by mutab
 /**
  * What a grid card says on its picture besides the title (nothing is written under the cards), as the
  * Continue watching cards do: a badge in the top corner (UP NEXT, WATCHED) and, at the bottom, where
- * you are (the episode, the time left). No bar: bars are only on Continue watching and a title's episodes.
+ * you are: the episode ([label]) at the start, the bar of a title under way ([progress]) and the time
+ * left at the far end.
  */
-class CardSigns(val badge: String? = null, val time: String? = null, val watched: Boolean = false)
+class CardSigns(
+    val badge: String? = null, val time: String? = null, val watched: Boolean = false,
+    val progress: Float = 0f, val label: String? = null,
+)
 
 /**
  * A page's grid of titles' wide cards (see [BannerCard]), as many across as fit at about Home's card
@@ -183,7 +187,7 @@ fun VideoGrid(
 ) {
     val state = rememberLazyGridState()
     // the page's posters are got ready in the background (the ones further down before you get there)
-    LaunchedEffect(items) { PosterWarmer.warm(items) }
+    LaunchedEffect(items) { PosterWarmer.warm(items, cardLogos = signsOf != null) }
     var seenReplaced by remember { mutableIntStateOf(replaced) }
     LaunchedEffect(replaced) {
         if (replaced != seenReplaced) { seenReplaced = replaced; runCatching { state.scrollToItem(0) } }
@@ -298,7 +302,7 @@ fun VideoGrid(
             val signs = signsOf?.invoke(v)
             BannerCard(
                 v, ar, modifier = m, width = null,
-                badge = signs?.badge, time = signs?.time, titleTop = signs != null,
+                badge = signs?.badge, time = signs?.time, label = signs?.label, progress = signs?.progress ?: 0f, titleTop = signs != null,
                 badgeIcon = if (signs?.watched == true) Icons.Default.CheckCircle else null,
                 focusKey = focusKeyPrefix?.let { "$it/${v.id}" }, onClick = { onClick(v) },
             )
@@ -902,19 +906,19 @@ private fun historyState(v: Video, showId: String, progress: Map<String, com.cin
     if (!isShow) {
         val p = progress[v.id]
         return when {
-            p?.isInProgress == true -> CardSigns(time = L.minutesLeft(p))
+            p?.isInProgress == true -> CardSigns(time = L.minutesLeft(p), progress = p.fraction)
             p?.isFinished == true -> CardSigns(badge = t("WATCHED"), watched = true)
             else -> CardSigns()
         }
     }
     val entries = progress.values.filter { it.seriesId == showId }
     val latest = entries.filter { it.inContinue || it.upNext }.maxByOrNull { it.updatedAt }
-    // the same signs as the Continue watching cards
+    // the same signs as the Continue watching cards: the episode at the start, the bar and the time left
     return when {
         // nothing under way on this TV: the episode watched last
-        latest == null -> CardSigns(time = v.takeIf { it.episodeNo > 0 }?.let { L.episode(it.seasonNo, it.episodeNo) })
-        latest.upNext -> CardSigns(badge = t("UP NEXT"), time = L.episode(latest.season, latest.episode))
-        latest.isInProgress -> CardSigns(time = L.episode(latest.season, latest.episode) + L.SEP + L.minutesLeft(latest))
-        else -> CardSigns(time = L.episode(latest.season, latest.episode))
+        latest == null -> CardSigns(label = v.takeIf { it.episodeNo > 0 }?.let { L.episode(it.seasonNo, it.episodeNo) })
+        latest.upNext -> CardSigns(badge = t("UP NEXT"), label = L.episode(latest.season, latest.episode))
+        latest.isInProgress -> CardSigns(label = L.episode(latest.season, latest.episode), time = L.minutesLeft(latest), progress = latest.fraction)
+        else -> CardSigns(label = L.episode(latest.season, latest.episode))
     }
 }

@@ -30,12 +30,15 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -118,9 +121,9 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
                 Text(
                     t(shown.about) + when (cat) {
                         "subscriptions" -> com.cinematv.app.ui.Labels.SEP + t("OK: on / off")
-                        // the arrows sit beside each line, toward the screen's edge (▶; ◀ in Arabic)
+                        // ▶ (◀ in Arabic) picks a line up to move it
                         "home" -> com.cinematv.app.ui.Labels.SEP + t("OK: show / hide") + com.cinematv.app.ui.Labels.SEP +
-                            (if (rtl) "◀ " else "▶ ") + t("then OK: move up or down")
+                            (if (rtl) "◀: " else "▶: ") + t("move")
                         else -> ""
                     },
                     style = Txt.listNote, color = C.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -453,7 +456,7 @@ private fun AboutPane(first: SafeRequester, rowMod: Modifier) {
 
 // ------------------------------------------------------------------ Home rows editor
 
-/** Show / hide each Home row and move it up or down. OK = show/hide, ▲▼ = move. */
+/** Show / hide each Home row and move it up or down: OK shows / hides a line; ▶ picks it up, ▲ ▼ move it. */
 @Composable
 private fun HomeRowsPane(s: AppSettings, first: SafeRequester, rowMod: Modifier, app: AppStateViewModel) {
     val home: HomeViewModel = viewModel()
@@ -483,13 +486,16 @@ private fun HomeRowsPane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
     ordered.forEachIndexed { i, key ->
         val hidden = key in s.homeHidden
         val isNew = seenAtOpen.isNotEmpty() && key !in seenAtOpen
-        HomeRowItem(
-            label(key), hidden, isNew,
-            modifier = if (i == 0) rowMod.safeRequester(first) else rowMod,
-            onToggle = { app.update { it.copy(homeHidden = if (hidden) it.homeHidden - key else it.homeHidden + key) } },
-            onUp = { if (i > 0) save(ordered.toMutableList().also { l -> l[i] = l[i - 1]; l[i - 1] = key }) },
-            onDown = { if (i < ordered.lastIndex) save(ordered.toMutableList().also { l -> l[i] = l[i + 1]; l[i + 1] = key }) },
-        )
+        // (each line keeps its own place in the page as it moves, so the highlight moves with it)
+        key(key) {
+            HomeRowItem(
+                label(key), hidden, isNew,
+                modifier = if (i == 0) rowMod.safeRequester(first) else rowMod,
+                onToggle = { app.update { it.copy(homeHidden = if (hidden) it.homeHidden - key else it.homeHidden + key) } },
+                onUp = { if (i > 0) save(ordered.toMutableList().also { l -> l[i] = l[i - 1]; l[i - 1] = key }) },
+                onDown = { if (i < ordered.lastIndex) save(ordered.toMutableList().also { l -> l[i] = l[i + 1]; l[i + 1] = key }) },
+            )
+        }
     }
     OptionRow(t("Reset"), rowMod, icon = Icons.Default.RestartAlt, sub = t("Show every row in Cinemana's order")) {
         app.update { it.copy(homeOrder = emptyList(), homeHidden = emptySet()) }
@@ -497,81 +503,84 @@ private fun HomeRowsPane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
 }
 
 /**
- * One of Home's rows, as a line of the list: its name (struck through while hidden), NEW for a row
- * Cinemana added lately, and its switch at the far end; ▲ ▼ beside it, lit while the line is highlighted.
+ * One of Home's rows, as a line of the list running to the far edge like every list's: its name (struck
+ * through while hidden), NEW for a row Cinemana added lately, and its switch at the far end. At its start
+ * the ⠿ dots; on the highlighted line ▲ ▼ instead. ▶ (◀ in Arabic) picks the line up: its ▲ ▼ light up,
+ * it's marked as moving, and ▲ / ▼ move it; OK, ◀ (▶) or Back put it down. OK on a line not picked up
+ * shows / hides it, and ◀ (▶) goes back to the Settings list.
  */
 @Composable
 private fun HomeRowItem(
     label: String, hidden: Boolean, isNew: Boolean, modifier: Modifier,
     onToggle: () -> Unit, onUp: () -> Unit, onDown: () -> Unit,
 ) {
-    var rowFocus by remember { mutableStateOf(false) }
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
+    var moving by remember { mutableStateOf(false) }
+    LaunchedEffect(focused) { if (!focused) moving = false }
+    // (Back puts a picked-up line down, also where Back doesn't come as a key press)
+    androidx.activity.compose.BackHandler(enabled = moving) { moving = false }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val pickUp = if (rtl) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+    val putDown = if (rtl) android.view.KeyEvent.KEYCODE_DPAD_RIGHT else android.view.KeyEvent.KEYCODE_DPAD_LEFT
     val bg by animateColorAsState(if (focused) Color.White else Color.Transparent, tween(Motion.HIGHLIGHT_MS), label = "hrBg")
     val fg = when { focused -> Color.Black; hidden -> C.TextFaint; else -> C.Text }
     Row(
-        Modifier.fillMaxWidth().onFocusChanged { rowFocus = it.hasFocus },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            modifier.weight(1f)
-                // the thin line under it, as every list's line (the highlight's pill covers it)
-                .drawBehind {
-                    if (!focused) {
-                        val inset = 16.dp.toPx()
-                        drawRect(Ui.Divider, topLeft = androidx.compose.ui.geometry.Offset(inset, size.height - 1.dp.toPx()),
-                            size = androidx.compose.ui.geometry.Size(size.width - 2 * inset, 1.dp.toPx()))
-                    }
-                }
-                .clip(Ui.ShapeM).background(bg)
-                .pageSpot().clickable(interactionSource = source, indication = null, onClick = onToggle)
-                .padding(horizontal = 16.dp, vertical = 12.dp),      // as tall as the other lines
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Default.DragIndicator, null, tint = if (focused) Color.Black else C.TextDim, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(14.dp))
-            // the name (and NEW right after it) take the line's room, so every switch sits at the far end
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    label, color = fg, style = Txt.listLine, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    textDecoration = if (hidden) TextDecoration.LineThrough else null, modifier = Modifier.weight(1f, fill = false),
-                )
-                if (isNew) {
-                    Spacer(Modifier.width(10.dp))
-                    // a badge like the cards' (dark on the highlighted line, so it still shows)
-                    Text(
-                        t("NEW"), style = Txt.badge, color = if (focused) Color.White else Color.Black, maxLines = 1,
-                        modifier = Modifier.background(if (focused) Color.Black else Color.White.copy(alpha = 0.93f), Ui.ShapeS)
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                    )
+        modifier.fillMaxWidth()
+            .onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val code = e.nativeKeyEvent.keyCode
+                val ok = code == android.view.KeyEvent.KEYCODE_DPAD_CENTER || code == android.view.KeyEvent.KEYCODE_ENTER
+                when {
+                    !moving -> if (code == pickUp) { moving = true; true } else false
+                    code == android.view.KeyEvent.KEYCODE_DPAD_UP -> { onUp(); true }
+                    code == android.view.KeyEvent.KEYCODE_DPAD_DOWN -> { onDown(); true }
+                    ok || code == putDown || code == android.view.KeyEvent.KEYCODE_BACK -> { moving = false; true }
+                    else -> true
                 }
             }
-            Spacer(Modifier.width(12.dp))
-            ToggleSwitch(!hidden, focused)
+            // the thin line under it, as every list's line (the highlight's pill covers it)
+            .drawBehind {
+                if (!focused) {
+                    val inset = 16.dp.toPx()
+                    drawRect(Ui.Divider, topLeft = androidx.compose.ui.geometry.Offset(inset, size.height - 1.dp.toPx()),
+                        size = androidx.compose.ui.geometry.Size(size.width - 2 * inset, 1.dp.toPx()))
+                }
+            }
+            .clip(Ui.ShapeM).background(bg)
+            .pageSpot().clickable(interactionSource = source, indication = null, onClick = onToggle)
+            .padding(horizontal = 16.dp, vertical = 12.dp),      // as tall as the other lines
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // the ⠿ dots; ▲ ▼ on the highlighted line (dim until it's picked up)
+        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+            if (!focused) Icon(Icons.Default.DragIndicator, null, tint = C.TextDim, modifier = Modifier.size(20.dp))
+            else {
+                val tint = if (moving) Color.Black else Color.Black.copy(alpha = 0.35f)
+                Icon(Icons.Default.ArrowDropUp, t("Move up"), tint = tint, modifier = Modifier.size(22.dp).offset(y = (-5).dp))
+                Icon(Icons.Default.ArrowDropDown, t("Move down"), tint = tint, modifier = Modifier.size(22.dp).offset(y = 5.dp))
+            }
         }
-        Spacer(Modifier.width(10.dp))
-        // ▲▼ only beside the highlighted line (the others keep their room, so every line stays the same length)
-        val arrows by androidx.compose.animation.core.animateFloatAsState(if (rowFocus) 1f else 0f, tween(Motion.HIGHLIGHT_MS), label = "hrArrows")
-        Row(Modifier.graphicsLayer { alpha = arrows }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SmallArrow(Icons.Default.KeyboardArrowUp, t("Move up"), onUp)
-            SmallArrow(Icons.Default.KeyboardArrowDown, t("Move down"), onDown)
+        Spacer(Modifier.width(14.dp))
+        // the name (and NEW, or "moving", right after it) take the line's room, so every switch sits at the far end
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                label, color = fg, style = Txt.listLine, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                textDecoration = if (hidden) TextDecoration.LineThrough else null, modifier = Modifier.weight(1f, fill = false),
+            )
+            val tag = if (moving) t("MOVING") else if (isNew) t("NEW") else null
+            if (tag != null) {
+                Spacer(Modifier.width(10.dp))
+                // a badge like the cards' (dark on the highlighted line, so it still shows)
+                Text(
+                    tag, style = Txt.badge, color = if (focused) Color.White else Color.Black, maxLines = 1,
+                    modifier = Modifier.background(if (focused) Color.Black else Color.White.copy(alpha = 0.93f), Ui.ShapeS)
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                )
+            }
         }
+        Spacer(Modifier.width(12.dp))
+        ToggleSwitch(!hidden, focused)
     }
 }
 
-@Composable
-private fun SmallArrow(icon: ImageVector, description: String, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    val focused by source.collectIsFocusedAsState()
-    // like the other round buttons: it lights up and grows the same way
-    val bg by animateColorAsState(if (focused) Color.White else Color.White.copy(alpha = 0.12f), tween(Motion.HIGHLIGHT_MS), label = "arrowBg")
-    val scale by androidx.compose.animation.core.animateFloatAsState(if (focused) Motion.GROW_ROUND else 1f, Motion.Grow, label = "arrow")
-    Box(
-        Modifier.size(34.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(Ui.Pill).background(bg)
-            .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, description, tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(22.dp))
-    }
-}

@@ -14,14 +14,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.ManageAccounts
-import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -61,15 +53,15 @@ import kotlinx.coroutines.launch
 // Closed, the menu is a slim strip of Search, Home, Movies and Series (and the page you're on); open, all of
 // them. Search keeps its own place at the top, open or closed.
 private val railItems = listOf(
-    // one family of outlined icons, so they all weigh the same in the strip
-    RailItem("search", "Search", Icons.Outlined.Search, strip = true),
-    RailItem("home", "Home", Icons.Outlined.Home, strip = true),
-    RailItem("movies", "Movies", Icons.Outlined.Movie, strip = true),
-    RailItem("series", "Series", Icons.Outlined.Tv, strip = true),
-    RailItem("mylist", "My List", Icons.Outlined.BookmarkBorder),
-    RailItem("favorites", "Favourites", Icons.Outlined.FavoriteBorder),
-    RailItem("history", "History", Icons.Outlined.History),
-    RailItem("settings", "Settings", Icons.Outlined.ManageAccounts, bottom = true),
+    // filled icons, as on the title pages and in Settings
+    RailItem("search", "Search", Icons.Default.Search, strip = true),
+    RailItem("home", "Home", Icons.Default.Home, strip = true),
+    RailItem("movies", "Movies", Icons.Default.Movie, strip = true),
+    RailItem("series", "Series", Icons.Default.Tv, strip = true),
+    RailItem("mylist", "My List", Icons.Default.Bookmark),
+    RailItem("favorites", "Favourites", Icons.Default.Favorite),
+    RailItem("history", "History", Icons.Default.History),
+    RailItem("settings", "Settings", Icons.Default.ManageAccounts, bottom = true),
 )
 
 @Composable
@@ -479,7 +471,8 @@ private fun HomeHeader(info: HeaderInfo?, ar: Boolean, modifier: Modifier) {
         Crossfade(info.key, animationSpec = tween(160), label = "homeHeader") { k ->
             val h = byKey[k] ?: info
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
-                TitleLogo(h.video, ar, text = h.titleText, height = 88.dp, maxWidth = 400.dp)
+                // (the name stays clear of the picture on the right: the logo's width at most)
+                TitleLogo(h.video, ar, Modifier.widthIn(max = 400.dp), text = h.titleText, height = 88.dp, maxWidth = 400.dp)
                 Spacer(Modifier.height(12.dp))
                 if (h.badge != null || h.line != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

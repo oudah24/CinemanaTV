@@ -24,8 +24,8 @@ import java.util.concurrent.TimeUnit
  *
  * Each picture is read once (the answer is kept on the TV). One picture at a time, in the background:
  * the cards on screen first, then the ones about to be shown; nothing while a video plays. It reads
- * Latin letters only: Arabic writing isn't found, so those pictures keep TMDB's marks. If the reader
- * can't work on this TV, it switches itself off and cards follow TMDB's marks, as before.
+ * Latin letters only: Arabic writing can at most be found as writing it can't read ([Writing.OTHER]). If
+ * the reader can't work on this TV, it switches itself off and cards follow TMDB's marks, as before.
  */
 object TitleReader {
     private val app get() = CinemaApp.instance
@@ -33,6 +33,9 @@ object TitleReader {
 
     /** A line is "the title written big" from this share of the picture's height (letters about 6% tall and up). */
     private const val BIG_LINE = 0.06f
+
+    /** A place naming the title counts towards "written twice" from this share of the height (not fine print). */
+    private const val PLACE_LINE = 0.03f
 
     /** Didn't work on this TV (several failures in a row): off for the rest of the session. */
     @Volatile private var broken = false
@@ -64,9 +67,10 @@ object TitleReader {
     /**
      * Reads the picture at [url] (once): [soon] when a card on screen waits for it (it goes first).
      * The answer is null when it couldn't be read (no picture, reader off): the card then follows TMDB.
+     * [again]: read even though an answer is kept (one from an earlier version).
      */
-    fun request(url: String, names: List<String>, soon: Boolean): Deferred<Writing?> {
-        backdrops.writing(url)?.let { return CompletableDeferred(it) }
+    fun request(url: String, names: List<String>, soon: Boolean, again: Boolean = false): Deferred<Writing?> {
+        if (!again) backdrops.writing(url)?.let { return CompletableDeferred(it) }
         if (!on || url.isBlank()) return CompletableDeferred(null as Writing?)
         synchronized(lock) {
             waiting[url]?.let { j ->
@@ -87,6 +91,15 @@ object TitleReader {
 
     /** [request], waiting for the answer. */
     suspend fun read(url: String, names: List<String>, soon: Boolean = false): Writing? = request(url, names, soon).await()
+
+    /**
+     * Pictures read by an earlier version of the reader (it didn't look for a title written twice, or for
+     * writing it can't read): read again in the background, their earlier answer counting meanwhile.
+     */
+    fun refresh(urls: List<String>, names: List<String>) {
+        if (!on) return
+        for (u in urls) if (u.isNotBlank() && backdrops.writingIsOld(u)) request(u, names, soon = false, again = true)
+    }
 
     private suspend fun work() {
         while (true) {
@@ -128,11 +141,16 @@ object TitleReader {
 
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
-    /** The lines of writing found on the picture, with their height in pixels; null when the reader failed. */
-    private fun recognize(picture: Bitmap): List<Pair<String, Int>>? = try {
+    /** A line of writing found on a picture: its text, its height in pixels, and the place ([block]) it's in. */
+    internal class Line(val text: String, val height: Int, val block: Int)
+
+    /** The lines of writing found on the picture; null when the reader failed. */
+    private fun recognize(picture: Bitmap): List<Line>? = try {
         val text = Tasks.await(recognizer.process(InputImage.fromBitmap(picture, 0)), 20, TimeUnit.SECONDS)
         failures = 0
-        text.textBlocks.flatMap { it.lines }.mapNotNull { line -> line.boundingBox?.let { box -> line.text to box.height() } }
+        text.textBlocks.flatMapIndexed { b, block ->
+            block.lines.mapNotNull { line -> line.boundingBox?.let { box -> Line(line.text, box.height(), b) } }
+        }
     } catch (e: Throwable) {
         // the reader's parts missing on this TV, or failing again and again: it's switched off
         if (e is LinkageError || ++failures >= 4) broken = true
@@ -140,27 +158,51 @@ object TitleReader {
     }
 
     /**
-     * BIG: a line naming the title is at least [BIG_LINE] of the picture's height; SMALL: the title is
-     * there, smaller; NONE: no line names it (other writing, such as a channel's logo, doesn't count).
+     * TWICE: the title is written in two places or more (two blocks of writing, each with most of the
+     * title's own words: a tour's logo on one side and the full title in the middle); BIG: a line naming
+     * the title is at least [BIG_LINE] of the picture's height; SMALL: the title is there, smaller; OTHER:
+     * no line names it, but there is big writing (letters the reader can't read, such as Arabic, come out
+     * as nonsense); NONE: no line names it (small writing, such as a channel's logo, doesn't count).
      * A line names the title when it has one of the title's own words (short common words aside; a
      * long word may be misread by one letter), or is the whole title.
      */
-    internal fun judge(lines: List<Pair<String, Int>>, height: Int, names: List<String>): Writing {
+    internal fun judge(lines: List<Line>, height: Int, names: List<String>): Writing {
         if (height <= 0) return Writing.NONE
         val all = names.flatMap { words(it) }.toSet()
         val strong = all.filter { it.length >= 3 && it !in COMMON }.toSet().ifEmpty { all.filter { it.length >= 2 }.toSet() }
         val whole = names.map { words(it).joinToString(" ") }.filter { it.isNotEmpty() }.toSet()
+        // each name's own words, for "the title is written here" (most of them in one place)
+        val perName = names.map { n -> words(n).filter { it.length >= 3 && it !in COMMON }.toSet() }.filter { it.isNotEmpty() }
         var tallest = 0f
-        for ((text, h) in lines) {
-            val w = words(text)
+        var otherBig = false
+        val placeWords = HashMap<Int, MutableSet<String>>()
+        val wholeIn = HashSet<Int>()
+        for (line in lines) {
+            val w = words(line.text)
             if (w.isEmpty()) continue
-            val hit = w.joinToString(" ") in whole || w.any { word -> strong.any { same(word, it) } }
-            if (hit) tallest = maxOf(tallest, h.toFloat() / height)
+            val share = line.height.toFloat() / height
+            val isWhole = w.joinToString(" ") in whole
+            val hit = isWhole || w.any { word -> strong.any { same(word, it) } }
+            if (hit) {
+                tallest = maxOf(tallest, share)
+                if (share >= PLACE_LINE) {
+                    placeWords.getOrPut(line.block) { HashSet() }.addAll(w)
+                    if (isWhole) wholeIn += line.block
+                }
+            } else if (share >= BIG_LINE && line.text.count { it.isLetter() } >= 2) otherBig = true
+        }
+        val places = placeWords.count { (block, ws) ->
+            block in wholeIn || perName.any { n ->
+                val need = minOf(3, kotlin.math.ceil(n.size * 0.6).toInt())
+                n.count { word -> ws.any { same(it, word) } } >= need
+            }
         }
         return when {
-            tallest <= 0f -> Writing.NONE
+            places >= 2 -> Writing.TWICE
             tallest >= BIG_LINE -> Writing.BIG
-            else -> Writing.SMALL
+            tallest > 0f -> Writing.SMALL
+            otherBig -> Writing.OTHER
+            else -> Writing.NONE
         }
     }
 

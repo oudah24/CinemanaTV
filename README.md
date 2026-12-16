@@ -10,7 +10,7 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
   of Cinemana's home rows. Every title is a wide card with its name on its picture (Prime Video-like), on every page.
   Rows keep the highlight in one spot while the cards slide into it, go round, and load the rest of their category
   as you scroll along them.
-- **Browse** Movies / Series with category filters, **Search**, **Details** with seasons & episodes and Netflix-style "next up" logic.
+- **Browse** Movies / Series with category filters, **Search**, **Details** with seasons & episodes, an **About** panel (the whole story, details, cast & crew) and Netflix-style "next up" logic.
 - **Player**: auto-hiding overlay, seek bar with accelerated hold-to-seek, ±10 s, quality picker (auto fallback on errors),
   subtitles picker (Arabic picked by default, Windows-1256 files fixed automatically), adjustable subtitle size,
   **Skip intro** (uses Cinemana's own intro timings), **Next episode** countdown + autoplay, media-remote keys,
@@ -24,6 +24,22 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
   sent, in order, when the connection is back.
 - **Continue watching on the TV's home screen** (Android TV / Google TV "Play Next").
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
+
+## New in 1.38
+- Season numbering (#177): `SeasonMatch` lines up Cinemana's seasons with TVmaze's and TMDB's for names, pictures, lengths and the "next episode airs" line. A season keeps its own number when its episode numbers are there (as before); a shift is used only when the episode counts clearly line up with it (one side counting films or specials as a season), found as the best-scoring pairing in order. TMDB's seasons around Cinemana's are fetched too (lengths saved by older versions are asked again once).
+- Finding titles on TMDB: an IMDb id TMDB doesn't know no longer stops the search (#184: it goes on by name, TVmaze, collections); titles named in Arabic are searched in Arabic with the spelling evened out (#181: أ إ آ → ا, ة → ه, ى → ي…); a long film name is searched again by its first part, checked against the rest in the results' names and other names, and the other way round (#185: "Kimetsu no Yaiba Movie: Mugen Ressha-hen"). Titles an older version didn't find are looked up again once (`ART_VERSION` 3).
+- DUBBED (#196): not on titles TMDB lists as Arabic originals by their country (an Arab country; for an English-language title only with Arabic spoken too) or spoken languages (Arabic, when the original language isn't English), nor on titles whose cast Cinemana writes mostly in Arabic (checked in the background for a card marked DUBBED). Decided from TMDB's full details, which a later search result never undoes (kept in `languages.json`). A title filmed twice (The Message) with an Arabic cast takes TMDB's Arabic version when there is one.
+- Cast photos (#183): cast and crew Cinemana has no photo of take TMDB's, matched by name (no accents, any order, long vowels written once).
+- Short answers from Cinemana (#195): an episode list shorter than the last one seen (counts kept in `episodecounts.json`), a show's watched list missing episodes, or a History list that got shorter is asked for again after 3 s; a shorter answer is only taken when it comes twice. An episode whose copy Cinemana replaced keeps its watched mark and place (`WatchedRule.withSlots`: same show, season and number).
+- Text reader (#182/#186): it also says when the title is written in two places or more (`Writing.TWICE`: never used as the card) and when there's big writing it can't read (`OTHER`: counts as the title on Arabic titles' cards). Answers from older versions are kept and read again when their card shows.
+- Card looks: a picture marked as titled is used only when the title is seen written big on it, else the plain picture with the logo (#188); cards whose bottom says where you are (Continue watching, History) never use a picture with the title written on it (#190); a slow picture shows the name meanwhile, and a card is never blank (#187).
+- History (#190): the episode at the bottom's start, the bar and the time left at its end, like Continue watching; the name in the top corner gets three quarters of the card.
+- Long names (#191, `FitName`): on one line when they fit; else split at the last ":" or dash with the rest smaller under it; up to two lines, smaller step by step, "…" only at the smallest size. On cards, at the top of a title's page (which may use the header's whole width) and Home; the player's title slides along when too long.
+- A title's page: one header that scales the logo in place and folds the other lines at the same pace (#194); Cinemana's own name only when it adds something; tighter spacing; the list below stops at its end (#193) and runs to the screen's bottom (#197).
+- About panel (#192): a cut story can be highlighted (▲ from the buttons; "OK: more"), and OK opens the About side panel with the whole story, the year, length or seasons, genres, rating, audio and the full cast and crew. Also "About" in the ☰ quick options of every card and Continue watching.
+- Side menu: filled icons again (20 dp), as in the rest of the app (#178; the remove and error icons are filled too; the heart and bell keep their outline when off); the dim covers the whole screen as the menu opens, so the panel's place is never lighter (#198).
+- Settings → Home rows (#189): the lines run to the edge; ▲▼ replace the ⠿ dots on the highlighted line; ▶ picks a row up (MOVING), ▲▼ move it, OK, ◀ or Back put it down.
+- Player: Skip intro lands 3 s before the end Cinemana gives, never before the start (#179); Play after a pause steps back only when the player left the screen during it (screensaver, sleep, another app) or after 30 minutes (#180).
 
 ## New in 1.37
 - One rule for everything that comes in from the side (#174): the side menu, the pages' side panels and the player's panels are the same solid dark panel (`Ui.PanelBg`) over an even dim (`Ui.PanelDim`; in the player the lighter `Ui.PlayerDim`, so the paused picture stays clear), and they come in the same way (half a panel's slide and a fade, `Motion.IN_MS` / `OUT_MS`). The open side menu is no longer a fading shade.

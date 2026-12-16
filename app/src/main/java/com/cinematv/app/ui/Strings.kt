@@ -104,7 +104,7 @@ object Strings {
             "سجّل الدخول لمزامنة قائمتي والمفضلة وسجل المشاهدة مع الموقع وتطبيق الهاتف.",
         "Starts the next episode when one ends" to "يبدأ الحلقة التالية عند انتهاء الحالية",
         "This is how subtitles will look" to "هكذا ستظهر الترجمة",
-        "OK: show / hide" to "OK: إظهار / إخفاء", "then OK: move up or down" to "ثم OK: نقل للأعلى أو للأسفل",
+        "OK: show / hide" to "OK: إظهار / إخفاء", "move" to "نقل", "MOVING" to "نقل",
         "Show every row in Cinemana's order" to "إظهار كل الصفوف بترتيب سينمانا", "NEW" to "جديد",
         // v1.4
         "Couldn't play this video" to "تعذّر تشغيل هذا الفيديو", "◀ ▶ to change" to "◀ ▶ للتغيير",
@@ -198,6 +198,9 @@ object Strings {
         "Needs sharp card pictures" to "يتطلب صوراً واضحة للبطاقات",
         "Popular now" to "رائج الآن",
         "of" to "من", "episodes watched" to "حلقة مُشاهَدة", "All %d episodes watched" to "تمت مشاهدة الحلقات الـ%d كلها",
+        // v1.38: the About panel
+        "About" to "عن العمل", "OK: more" to "OK: المزيد", "Year" to "السنة", "Length" to "المدة", "Genres" to "النوع",
+        "Rating" to "التقييم", "English" to "إنجليزي", "Dubbed into Arabic" to "مدبلج إلى العربية", "episodes" to "حلقة",
         // login
         "for Android TV" to "لأجهزة أندرويد TV", "Sign in with your Shabakaty account." to "سجّل الدخول بحساب شبكتي.",
         "Username" to "اسم المستخدم", "Password" to "كلمة المرور", "Skip for now" to "تخطٍ الآن", "Signing in…" to "جارٍ تسجيل الدخول…",

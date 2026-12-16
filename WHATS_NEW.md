@@ -1,8 +1,9 @@
-- Side menu, side panels and the player's panels share one look: a solid panel and an even dim
-- The player's Subtitles, Quality and More panels open on the side of their buttons
-- The closed side menu's icons sit in the middle of the screen, in one even style
-- Cards: a darker bottom, a bar across the card with the time at its end
-- A series' page shows how many episodes you watched on a line of its own, with a bar
-- Home rows (Settings): every switch lined up, ▲▼ only beside the highlighted row, real "Because you watched" names
-- More titles get their wide pictures (shows made of films, like Gundam: The Origin)
-- Shows like Frieren get all their background pictures and episode pictures and names
+- A title's page: the top shrinks and grows smoothly, and the list below never scrolls past its end or stops short of the screen
+- The whole story and the title's details in a new About panel: highlight the story (▲ from the buttons) or ☰ → About on any card
+- Long names fit on cards and title pages (split at ":" or "-", smaller text before any "…")
+- History cards look like Continue watching: the episode, a bar and the time left
+- Cards are never empty, and no longer show a title twice or under the bar
+- More titles found: by their Arabic name, and long anime film names
+- Fewer wrong DUBBED labels on Arabic films and shows; missing cast photos filled in
+- Skip intro lands just before the intro ends; after a pause, playback steps back only if you were away
+- Home rows: ▶ picks a row up, ▲▼ move it; the side menu has its filled icons back and dims evenly

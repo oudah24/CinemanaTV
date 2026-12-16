@@ -19,6 +19,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.cinematv.app.CinemaApp
 import com.cinematv.app.data.model.Video
@@ -69,20 +71,22 @@ fun cardName(video: Video, ar: Boolean): String = CinemaApp.instance.repo.backdr
  * answer; meanwhile [Decision.next] isn't null. Null while the card's pictures are being looked up.
  */
 @Composable
-private fun rememberDecision(video: Video, art: CardArt?, arabic: Boolean): Decision? {
+private fun rememberDecision(video: Video, art: CardArt?, arabic: Boolean, plainOnly: Boolean): Decision? {
     val answers = TitleReader.answers()
     val reading = answers != null
-    var decision by remember(art, arabic, reading) { mutableStateOf(art?.decide(arabic, answers)) }
-    LaunchedEffect(art, arabic, reading) {
+    var decision by remember(art, arabic, reading, plainOnly) { mutableStateOf(art?.decide(arabic, answers, plainOnly)) }
+    LaunchedEffect(art, arabic, reading, plainOnly) {
         if (art == null || answers == null) return@LaunchedEffect
         val names = TitleReader.namesOf(video, art)
-        for (step in 0 until 3) {
-            val d = art.decide(arabic, answers)
+        for (step in 0 until 4) {
+            val d = art.decide(arabic, answers, plainOnly)
             decision = d
             val next = d.next ?: break
             // couldn't be read (no picture, reader off): the look TMDB's marks give
             if (TitleReader.read(next, names, soon = true) == null) { decision = Decision(d.pick, null); break }
         }
+        // answers kept by an earlier version are checked again, for the next time the card shows
+        TitleReader.refresh(listOf(art.titled, art.titledAr, art.scene), names)
     }
     return decision
 }
@@ -97,15 +101,15 @@ private fun rememberDecision(video: Video, art: CardArt?, arabic: Boolean): Deci
  * Never a poster stretched to fit. Arabic titles (or a title in Arabic): the Arabic picture and logo
  * come first. The text reader (Settings → Pictures) checks the pictures' marks (see [CardArt.decide]).
  * While the pictures are being looked up (or the reader is asked), the card shows the name on a plain
- * background. [titleTop]: the logo or the name goes small in the top corner (Continue watching, whose
- * bottom holds the bar and the time left).
+ * background. [titleTop]: the logo or the name goes small in the top corner, and never a picture with
+ * the title written on it (Continue watching and History, whose bottom says where you are).
  */
 @Composable
 fun BannerArt(video: Video, ar: Boolean, name: String? = null, titleTop: Boolean = false) {
     val art = rememberCardArt(video)
     val arabic = ar || CinemaApp.instance.repo.backdrops.isArabicVersion(video)
     val shown = name ?: cardName(video, ar)
-    val decision = rememberDecision(video, art, arabic)
+    val decision = rememberDecision(video, art, arabic, plainOnly = titleTop)
     // a moment's patience for the reader's answer (no look that changes a moment later)
     var patient by remember(art) { mutableStateOf(true) }
     LaunchedEffect(art) { delay(READER_PATIENCE_MS); patient = false }
@@ -122,15 +126,110 @@ fun BannerArt(video: Video, ar: Boolean, name: String? = null, titleTop: Boolean
     }
 }
 
-/** A card whose pictures are still being looked up: its name on a plain background. */
+/** A card whose pictures are still being looked up (or loading): its name on a plain background, never blank. */
 @Composable
 private fun PendingArt(name: String, titleTop: Boolean = false) {
     Box(Modifier.fillMaxSize().background(C.Surface)) {
-        Text(
-            name, style = Txt.bannerNameSmall, color = C.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.align(if (titleTop) Alignment.TopStart else Alignment.BottomStart)
-                .padding(start = 10.dp, top = 9.dp, bottom = 9.dp, end = 10.dp),
-        )
+        CardName(name.ifBlank { "CINEMANA" }, titleTop, color = C.TextDim)
+    }
+}
+
+/**
+ * A title's name written on its card (no logo): at the bottom corner, or small in the top corner ([titleTop],
+ * in a box about three quarters of the card wide), fitted by [FitName].
+ */
+@Composable
+private fun BoxScope.CardName(name: String, titleTop: Boolean, color: Color = Color.Unspecified) {
+    FitName(
+        name, if (titleTop) Txt.bannerNameSmall else Txt.bannerName, color = color, bottom = !titleTop,
+        modifier = Modifier.align(if (titleTop) Alignment.TopStart else Alignment.BottomStart)
+            .fillMaxWidth(if (titleTop) 0.75f else 0.82f).fillMaxHeight(if (titleTop) 0.5f else 0.6f)
+            .padding(start = 10.dp, top = 9.dp, bottom = 9.dp, end = 10.dp),
+    )
+}
+
+/** Sizes [FitName] tries, from the full size down (the last one at or above its floor is the smallest). */
+private val NAME_SCALES = floatArrayOf(1f, 0.88f, 0.78f, 0.7f, 0.62f)
+
+/** The part after a name's last ":" or dash is its subtitle, on a smaller line ([FitName]). */
+private val NAME_SPLIT = Regex("""(:)\s+|\s+[-–—]\s+""")
+
+/**
+ * A title's name written as text (no logo), the same way everywhere (cards, the top of a page): on one
+ * line when it fits; else split at its last ":" or " - ", the rest on a smaller line under it ("Mobile Suit
+ * Gundam:" / "The Origin"); up to [maxLines] lines; the text gets smaller step by step until the whole name
+ * fits its room (down to [minScale] of its size), and only then "…". [bottom]: the lines sit at the
+ * bottom of the room. A name that doesn't need it is never split ("Mission: Impossible" on one line).
+ */
+@Composable
+fun FitName(
+    name: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    maxLines: Int = 2,
+    minScale: Float = 0.7f,
+    bottom: Boolean = false,
+    color: Color = Color.Unspecified,
+) {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 16)
+    BoxWithConstraints(modifier, contentAlignment = if (bottom) Alignment.BottomStart else Alignment.TopStart) {
+        val w = constraints.maxWidth
+        val h = if (constraints.hasBoundedHeight) constraints.maxHeight else Int.MAX_VALUE
+        val plan = remember(name, style, w, h, maxLines, minScale) { planName(measurer, name, style, w, h, maxLines, minScale) }
+        Column {
+            Text(plan.main, style = plan.mainStyle, color = color, maxLines = plan.mainLines, overflow = TextOverflow.Ellipsis)
+            if (plan.sub != null) Text(plan.sub, style = plan.subStyle, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+private class NamePlan(val main: String, val mainStyle: TextStyle, val mainLines: Int, val sub: String?, val subStyle: TextStyle)
+
+private fun TextStyle.scaled(f: Float): TextStyle {
+    val size = if (fontSize.isSpecified) fontSize else 14.sp
+    val line = if (lineHeight.isSpecified) lineHeight else size * 1.2f
+    return copy(fontSize = size * f, lineHeight = line * f)
+}
+
+private fun planName(
+    m: androidx.compose.ui.text.TextMeasurer, name: String, style: TextStyle, w: Int, h: Int, maxLines: Int, minScale: Float,
+): NamePlan {
+    if (w <= 0 || name.isBlank()) return NamePlan(name, style, maxLines, null, style)
+    val box = androidx.compose.ui.unit.Constraints(maxWidth = w)
+    fun measure(text: String, st: TextStyle, lines: Int) =
+        m.measure(text, st, maxLines = lines, overflow = TextOverflow.Clip, constraints = box)
+    // the split: at the last ":" (kept on the first line) or dash (dropped)
+    val cut = NAME_SPLIT.findAll(name).lastOrNull()?.takeIf { it.range.first > 0 && it.range.last < name.length - 1 }
+    val main = cut?.let { name.substring(0, it.range.first) + (if (it.groupValues[1] == ":") ":" else "") }
+    val sub = cut?.let { name.substring(it.range.last + 1).trim() }
+    val scales = NAME_SCALES.filter { it >= minScale - 0.001f }.ifEmpty { listOf(1f) }
+    for (f in scales) {
+        val st = style.scaled(f)
+        val one = measure(name, st, 1)
+        if (!one.hasVisualOverflow && one.size.height <= h) return NamePlan(name, st, 1, null, st)
+        if (main != null && sub != null) {
+            val subSt = style.scaled(f * 0.72f)
+            val top = measure(main, st, maxLines)
+            if (!top.hasVisualOverflow && top.size.height < h) {
+                val under = measure(sub, subSt, 1)
+                if (!under.hasVisualOverflow && top.size.height + under.size.height <= h) return NamePlan(main, st, maxLines, sub, subSt)
+            }
+        } else {
+            val all = measure(name, st, maxLines)
+            if (!all.hasVisualOverflow && all.size.height <= h) return NamePlan(name, st, maxLines, null, st)
+        }
+    }
+    // doesn't fit even at the smallest size: "…" where it's cut
+    val st = style.scaled(scales.last())
+    return if (main != null && sub != null) {
+        val subSt = style.scaled(scales.last() * 0.72f)
+        // room for the subtitle's line first, the rest for the name
+        val subH = measure(sub, subSt, 1).size.height
+        val lines = (1..maxLines).lastOrNull { n -> measure(main, st, n).size.height + subH <= h } ?: 1
+        NamePlan(main, st, lines, sub, subSt)
+    } else {
+        val lines = (1..maxLines).lastOrNull { n -> measure(name, st, n).size.height <= h } ?: 1
+        NamePlan(name, st, lines, null, st)
     }
 }
 
@@ -162,12 +261,19 @@ fun EpisodeArt(still: String?, show: Video, ar: Boolean, known: Boolean = true) 
 private fun WideArt(p: ArtPick, name: String, titleTop: Boolean = false, fallback: @Composable () -> Unit) {
     var failed by remember(p.picture) { mutableStateOf(p.picture in BrokenImages.urls) }
     if (failed) { fallback(); return }
+    // a picture that takes a while (not one already on the TV): the name on the plain background meanwhile
+    var loaded by remember(p.picture) { mutableStateOf(false) }
+    var slow by remember(p.picture) { mutableStateOf(false) }
+    LaunchedEffect(p.picture) { delay(150); slow = true }
     Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
+        if (!loaded && slow) PendingArt(name, titleTop)
         AsyncImage(
             model = p.picture, contentDescription = name, contentScale = ContentScale.Crop,
+            onSuccess = { loaded = true },
             onError = { BrokenImages.urls += p.picture; failed = true },
             modifier = Modifier.fillMaxSize(),
         )
+        if (!loaded) return@Box
         // (Continue watching's bottom shade, behind its bar and time, is the card's own: see WideCard)
         if (p.kind == ArtKind.TITLED) return@Box
         // a soft shade in the corner where the logo or the name goes
@@ -200,11 +306,7 @@ private fun WideArt(p: ArtPick, name: String, titleTop: Boolean = false, fallbac
                 )
             }
         }
-        if (!wantLogo || (!logoShown && waited)) Text(
-            name, style = if (titleTop) Txt.bannerNameSmall else Txt.bannerName, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.align(corner).fillMaxWidth(if (titleTop) 0.6f else 0.82f)
-                .padding(start = 10.dp, top = 9.dp, bottom = 9.dp),
-        )
+        if (!wantLogo || (!logoShown && waited)) CardName(name, titleTop)
     }
 }
 
@@ -245,9 +347,9 @@ fun PosterBanner(pictures: List<String?>, name: String, moreFor: String? = null,
         ) {
             FallbackImage(list, name, Modifier.fillMaxSize(), moreFor = moreFor) {}
         }
-        Text(
-            name.ifBlank { "CINEMANA" }, style = Txt.bannerNameSmall, maxLines = 3, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.align(if (titleTop) Alignment.TopStart else Alignment.BottomStart)
+        FitName(
+            name.ifBlank { "CINEMANA" }, Txt.bannerNameSmall, maxLines = 3, bottom = !titleTop,
+            modifier = Modifier.align(if (titleTop) Alignment.TopStart else Alignment.BottomStart).fillMaxSize()
                 .padding(start = 10.dp, top = 9.dp, bottom = 9.dp, end = if (list.isNotEmpty()) posterW + inset + 10.dp else 10.dp),
         )
     }
@@ -255,9 +357,10 @@ fun PosterBanner(pictures: List<String?>, name: String, moreFor: String? = null,
 
 /**
  * The title at the top of a page (Home, a title's page): its logo (TMDB, transparent; the Arabic one
- * first with Arabic titles), always in the same box, at its bottom corner. Its name in plain words in
- * the same place while the logo loads or when there's none ([text] instead of a logo: a collection's
- * name). The box never changes size, so nothing below it moves.
+ * first with Arabic titles), always in the same box ([maxWidth] wide at most), at its bottom corner. Its
+ * name in plain words in the same place while the logo loads or when there's none ([text] instead of a
+ * logo: a collection's name), fitted by [FitName], and free to use the whole width it's given. The box
+ * never changes size, so nothing below it moves.
  */
 @Composable
 fun TitleLogo(
@@ -283,16 +386,15 @@ fun TitleLogo(
     if (!shown && waited) nameWasOn[0] = true
     val logoAlpha by animateFloatAsState(if (shown) 1f else 0f, tween(220), label = "logo")
     val nameAlpha by animateFloatAsState(if (!shown && waited) 1f else 0f, tween(180), label = "name")
-    Box(modifier.height(height).widthIn(max = maxWidth).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
-        if (nameAlpha > 0f) Text(
-            name, style = style, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.graphicsLayer { alpha = nameAlpha },
+    Box(modifier.height(height).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
+        if (nameAlpha > 0f) FitName(
+            name, style, bottom = true, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = nameAlpha },
         )
         if (url.isNotEmpty() && url !in BrokenImages.urls) AsyncImage(
             model = url, contentDescription = name, contentScale = ContentScale.Fit, alignment = Alignment.BottomStart,
             onSuccess = { shown = true },
             onError = { BrokenImages.urls += url; shown = false; waited = true },
-            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = logoAlpha },
+            modifier = Modifier.widthIn(max = maxWidth).fillMaxSize().graphicsLayer { alpha = logoAlpha },
         )
     }
 }

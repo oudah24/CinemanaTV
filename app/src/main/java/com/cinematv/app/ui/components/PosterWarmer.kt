@@ -117,11 +117,12 @@ object PosterWarmer {
         val arabic = PictureSettings.arabicTitles || repo.backdrops.isArabicVersion(v)
         // the text reader reads the pictures the card may show first, so the card has its final look at once
         val answers = TitleReader.answers()
-        var decision = art.decide(arabic, answers)
-        for (step in 0 until 3) {
+        // (cards with the logo small in the top corner never use a picture with the title written on it)
+        var decision = art.decide(arabic, answers, plainOnly = cardLogo)
+        for (step in 0 until 4) {
             val next = decision.next ?: break
             kotlinx.coroutines.withTimeoutOrNull(12_000) { TitleReader.read(next, TitleReader.namesOf(v, art)) } ?: break
-            decision = art.decide(arabic, answers)
+            decision = art.decide(arabic, answers, plainOnly = cardLogo)
         }
         val pick = decision.pick
         val card = when (pick.kind) {

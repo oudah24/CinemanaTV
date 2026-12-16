@@ -12,7 +12,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -562,10 +561,6 @@ fun EmptyState(
         }
     }
 }
-
-/** How a page's header changes between its full and compact forms (Home's banner, a show's page). */
-fun headerSwap(): androidx.compose.animation.ContentTransform =
-    fadeIn(tween(Motion.IN_MS)) togetherWith fadeOut(tween(Motion.OUT_MS))
 
 /** The small ring beside a page's title or tabs while it refreshes (Movies / Series, search). */
 @Composable

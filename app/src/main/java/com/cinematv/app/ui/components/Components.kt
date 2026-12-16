@@ -149,8 +149,9 @@ fun dubbedLabel(video: Video): String? {
  *  - the top corner opposite the title (top right; top left in Arabic) says what the card is: its
  *    badge (UP NEXT, NEW EPISODE, WATCHED, DUBBED…), and a short detail before it ([note]: a year);
  *  - the bottom says where you are: a bar across the card of how much was watched ([progress], only
- *    where it means something: Continue watching and a title's episodes) with the time left at its far
- *    end, or just the length of what isn't started ([time]), over a darker bottom;
+ *    where it means something: Continue watching, History and a title's episodes) with the time left at
+ *    its far end, or just the length of what isn't started ([time]), and History's episode ([label]) at
+ *    its start, over a darker bottom;
  *  - the title's name or logo goes on the picture itself (see [BannerArt]).
  *
  * [lines] under the picture: 0 (a title's card: its name is on the picture), 1 (Continue watching and
@@ -169,6 +170,7 @@ fun WideCard(
     badgeIcon: ImageVector? = null,            // drawn before the badge's words (the WATCHED check)
     note: String? = null,                      // a short detail before the badge (a year)
     time: String? = null,                      // at the bottom: the time left (beside the bar), or a length
+    label: String? = null,                     // at the bottom's start: the episode ("S2 · E4"; History)
     focusKey: String? = null,
     onFocus: () -> Unit = {},
     onMenu: (() -> Unit)? = null,
@@ -194,7 +196,7 @@ fun WideCard(
                 .tvFocusable(ringOutside = true, onFocus = onFocus, onMenu = onMenu, onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() })
                 .background(C.Surface)
         ) {
-            val bottomLine = progress > 0f || time != null
+            val bottomLine = progress > 0f || time != null || label != null
             // the picture and its shade as one layer, so the card's rounded corners cut them cleanly (only
             // when there is a shade: a layer per card costs a little on the TV)
             Box(
@@ -215,7 +217,7 @@ fun WideCard(
                 note?.let { CardNote(it) }
                 badge?.let { CardBadge(it, icon = badgeIcon) }
             }
-            if (bottomLine) CardProgress(progress, time, Modifier.align(Alignment.BottomStart))
+            if (bottomLine) CardProgress(progress, time, Modifier.align(Alignment.BottomStart), label)
         }
         if (lines > 0) Spacer(Modifier.height(8.dp))
         if (lines >= 2) CardTitleText(title, scrollTitle && cardFocused)
@@ -229,16 +231,21 @@ fun WideCard(
 
 /**
  * The bottom of a card: a bar across the card of how much was watched ([progress], 0 = none), with the
- * time at its far end ("15m left"); not started, the time alone at the far end (a length: "44m"). The
- * bar is a dim see-through track with round ends; what was watched is a red segment, never shorter than
- * a short dash (a title barely started never shows a dot). Mirrored in Arabic.
+ * time at its far end ("15m left"); not started, the time alone at the far end (a length: "44m"). [label]
+ * (History: the episode, "S2 · E4") comes first, at the start. The bar is a dim see-through track with
+ * round ends; what was watched is a red segment, never shorter than a short dash (a title barely started
+ * never shows a dot). Mirrored in Arabic.
  */
 @Composable
-fun CardProgress(progress: Float, time: String?, modifier: Modifier = Modifier) {
+fun CardProgress(progress: Float, time: String?, modifier: Modifier = Modifier, label: String? = null) {
     Row(
         modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (label != null) {
+            Text(label, style = Txt.cardTime, maxLines = 1, softWrap = false)
+            Spacer(Modifier.width(10.dp))
+        }
         if (progress > 0f) {
             BoxWithConstraints(Modifier.weight(1f).height(5.dp).clip(Ui.Pill).background(Color.White.copy(alpha = 0.28f))) {
                 val done = (maxWidth * progress.coerceIn(0f, 1f)).coerceIn(CARD_BAR_MIN.coerceAtMost(maxWidth), maxWidth)
@@ -271,6 +278,7 @@ fun BannerCard(
     badgeIcon: ImageVector? = null,
     note: String? = null,
     time: String? = null,
+    label: String? = null,
     line: String? = null,
     titleTop: Boolean = false,
     focusKey: String? = null,
@@ -282,7 +290,7 @@ fun BannerCard(
     val sign = badge ?: dubbedLabel(video)
     WideCard(
         title = cardName(video, ar), subtitle = line, image = null, progress = progress, modifier = modifier,
-        badge = sign, badgeIcon = if (badge != null) badgeIcon else null, note = note, time = time, focusKey = focusKey,
+        badge = sign, badgeIcon = if (badge != null) badgeIcon else null, note = note, time = time, label = label, focusKey = focusKey,
         onFocus = { Prefetch.onFocus(video); onFocus() }, onMenu = onMenu ?: { QuickOptions.forVideo(video, ar) },
         art = art ?: { BannerArt(video, ar, titleTop = titleTop) }, scrollSubtitle = line != null,
         width = width, lines = if (line != null) 1 else 0, shade = false,
@@ -611,7 +619,7 @@ private val MENU_CLOSED = 60.dp      // the closed menu: just its strip of icons
 private val MENU_ITEM = 36.dp        // one entry's height
 private val MENU_PITCH = 6.dp        // between entries
 private val MENU_SQUARE = 32.dp      // the white square behind the highlighted entry's icon
-private val MENU_ICON = 22.dp
+private val MENU_ICON = 20.dp
 private val MENU_MARGIN = 24.dp      // above the first entry and below Settings
 private val MENU_START = 14.dp       // the icons' square from the screen's edge
 
@@ -734,20 +742,19 @@ fun SideRail(
     val marginPx = with(density) { MENU_MARGIN.toPx() }
     val centring = if (stripTop == null || stripBottom == null || menuHeight == 0) 0f
         else menuHeight / 2f - marginPx - (stripTop + stripBottom) / 2f
-    val panelPx = with(density) { MENU_OPEN.toPx() }
 
     Box(
         Modifier.fillMaxHeight()
             .onSizeChanged { menuHeight = it.height }
-            // Open: the rest of the page dims evenly (as behind every side panel), from the panel's edge
-            // across the whole screen
+            // Open: the whole page dims evenly (as behind every side panel), under the panel too, so the
+            // place the panel slides into is never lighter while it comes in
             .drawBehind {
                 if (open > 0.01f) {
                     val far = 20_000f
                     drawRect(
                         Ui.PanelDim.copy(alpha = Ui.PanelDim.alpha * open),
-                        topLeft = androidx.compose.ui.geometry.Offset(if (rtl) size.width - panelPx - far else panelPx, 0f),
-                        size = androidx.compose.ui.geometry.Size(far, size.height),
+                        topLeft = androidx.compose.ui.geometry.Offset(-far, 0f),
+                        size = androidx.compose.ui.geometry.Size(far * 2 + size.width, size.height),
                     )
                 }
             }
@@ -891,9 +898,12 @@ fun collectionPictures(c: com.cinematv.app.data.model.CollectionItem): List<Stri
         .mapNotNull { it?.takeIf { u -> u.isNotBlank() } }
 }
 
-/** Round photo + name + role, used in t("Cast & crew"). */
+/** Round photo + name + role, used in t("Cast & crew"). [photo]: another photo, for when Cinemana's is missing or fails. */
 @Composable
-fun PersonCard(person: com.cinematv.app.data.model.Person, focusKey: String? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun PersonCard(
+    person: com.cinematv.app.data.model.Person, focusKey: String? = null, modifier: Modifier = Modifier,
+    photo: String? = null, onClick: () -> Unit,
+) {
     var cardFocused by remember { mutableStateOf(false) }
     Column(modifier.width(112.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
@@ -905,12 +915,15 @@ fun PersonCard(person: com.cinematv.app.data.model.Person, focusKey: String? = n
             contentAlignment = Alignment.Center,
         ) {
             Text(person.name.take(1).uppercase(), color = C.TextDim, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-            var failed by remember(person.image) { mutableStateOf(false) }
-            if (!person.image.isNullOrBlank() && !failed) AsyncImage(
-                model = person.image, contentDescription = person.name, contentScale = ContentScale.Crop,
-                onError = { failed = true },
-                modifier = Modifier.fillMaxSize().clip(Ui.Pill),
-            )
+            val photos = remember(person.image, photo) { listOfNotNull(person.image, photo).filter { it.isNotBlank() }.distinct() }
+            var failed by remember(photos) { mutableIntStateOf(0) }
+            photos.getOrNull(failed)?.let { url ->
+                AsyncImage(
+                    model = url, contentDescription = person.name, contentScale = ContentScale.Crop,
+                    onError = { failed++ },
+                    modifier = Modifier.fillMaxSize().clip(Ui.Pill),
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
         CardTitleText(person.name, cardFocused, style = Txt.cardTitle.copy(fontSize = 14.sp))

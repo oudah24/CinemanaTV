@@ -54,7 +54,7 @@ class CinemanaRepository(
     /** Episode names and stills from TVmaze (see [EpisodeTitles]). */
     val episodeInfo by lazy { EpisodeTitles(net.mediaHttp, cacheDir) }
     /** Sharp background pictures for movies and shows (TMDB + TVmaze, see [Backdrops]). */
-    val backdrops by lazy { Backdrops(net.mediaHttp, cacheDir, episodeInfo) }
+    val backdrops by lazy { Backdrops(net.mediaHttp, cacheDir, episodeInfo).also { b -> b.details = { id -> info(id) } } }
     /** Trailers: Cinemana's own, else YouTube's (found through TMDB, see [Trailers]). */
     val trailers by lazy { Trailers(backdrops, cacheDir) }
 
@@ -112,26 +112,11 @@ class CinemanaRepository(
     }
 
     /**
-     * Cinemana episode id -> minutes, from TMDB's lengths ("season:episode"), season by season only where
-     * the numbering lines up (see [keysById]).
+     * Cinemana episode id -> minutes, from TMDB's lengths ("season:episode"), only where the seasons line
+     * up (see [SeasonMatch]).
      */
     fun minutesById(eps: List<Video>, byKey: Map<String, Int>): Map<String, Int> =
-        keysById(eps, byKey.keys).mapNotNull { (id, k) -> byKey[k]?.let { id to it } }.toMap()
-
-    /**
-     * Cinemana episode id -> TMDB's "season:episode", season by season, only where the numbering lines
-     * up (most of Cinemana's episodes of the season are there with the same numbers).
-     */
-    private fun keysById(eps: List<Video>, keys: Set<String>): Map<String, String> {
-        if (keys.isEmpty()) return emptyMap()
-        val out = HashMap<String, String>()
-        for ((season, list) in eps.filter { it.episodeNo > 0 && it.seasonNo > 0 }.groupBy { it.seasonNo }) {
-            val hits = list.count { "$season:${it.episodeNo}" in keys }
-            if (hits == 0 || hits < list.size * 0.8f) continue
-            list.forEach { e -> "$season:${e.episodeNo}".takeIf { it in keys }?.let { out[e.id] = it } }
-        }
-        return out
-    }
+        SeasonMatch.byId(eps, byKey.keys).mapNotNull { (id, k) -> byKey[k]?.let { id to it } }.toMap()
 
     /**
      * Episode names and pictures: TVmaze's, with TMDB's where TVmaze has none (a show TVmaze doesn't know,
@@ -152,7 +137,7 @@ class CinemanaRepository(
 
     private fun withTmdb(tv: EpisodeExtras?, tmdb: TmdbEpisodes?, eps: List<Video>): EpisodeExtras? {
         if (tmdb == null || (tmdb.names.isEmpty() && tmdb.stills.isEmpty())) return tv
-        val keyOf = keysById(eps, tmdb.names.keys + tmdb.stills.keys)
+        val keyOf = SeasonMatch.byId(eps, tmdb.names.keys + tmdb.stills.keys)
         if (keyOf.isEmpty()) return tv
         val base = tv ?: EpisodeExtras()
         return base.copy(
@@ -438,19 +423,62 @@ class CinemanaRepository(
 
     suspend fun info(id: String, force: Boolean = false): Video {
         if (!force) infoCache[id]?.let { return it }
-        return api.videoInfo(id).also { infoCache[id] = it }
+        return api.videoInfo(id).also { infoCache[id] = it; backdrops.noteCast(it) }
     }
 
     fun cachedInfo(id: String): Video? = infoCache[id]
     fun cachedEpisodes(rootId: String): List<Video>? = episodesCache[rootId]?.second
 
-    /** All episodes of a series, sorted by season / episode (kept for a while, then reloaded). */
+    /**
+     * All episodes of a series, sorted by season / episode (kept for a while, then reloaded). A list shorter
+     * than the last one seen (kept on the TV) is asked for again after a few seconds: Cinemana sometimes sends
+     * part of it. A shorter list is only believed when it comes twice (an episode really removed); meanwhile
+     * the fuller one stays.
+     */
     suspend fun episodes(rootId: String, force: Boolean = false): List<Video> {
-        if (!force) episodesCache[rootId]?.let { (at, list) -> if (System.currentTimeMillis() - at < episodesMaxAge) return list }
-        return api.seasons(rootId)
-            .filter { !it.nb.isNullOrBlank() }
-            .sortedWith(compareBy({ it.seasonNo }, { it.episodeNo }))
-            .also { if (it.isNotEmpty()) episodesCache[rootId] = System.currentTimeMillis() to it }
+        val cached = episodesCache[rootId]
+        if (!force) cached?.let { (at, list) -> if (System.currentTimeMillis() - at < episodesMaxAge) return list }
+        val first = loadEpisodes(rootId)
+        val known = maxOf(cached?.second?.size ?: 0, knownEpisodeCount(rootId))
+        val list = if (first.size >= known) first else {
+            kotlinx.coroutines.delay(3_000)
+            val again = try { loadEpisodes(rootId) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+            again ?: cached?.second?.takeIf { it.size > first.size } ?: first
+        }
+        if (list.isNotEmpty()) {
+            episodesCache[rootId] = System.currentTimeMillis() to list
+            noteEpisodeCount(rootId, list.size)
+        }
+        return list
+    }
+
+    private suspend fun loadEpisodes(rootId: String): List<Video> = api.seasons(rootId)
+        .filter { !it.nb.isNullOrBlank() }
+        .sortedWith(compareBy({ it.seasonNo }, { it.episodeNo }))
+
+    /** How many episodes each show had when its list last came (kept on the TV, for [episodes]). */
+    private val episodeCounts = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    @Volatile private var episodeCountsRead = false
+    private fun episodeCountFile() = cacheDir?.resolve("episodecounts.json")
+
+    private suspend fun knownEpisodeCount(rootId: String): Int {
+        if (!episodeCountsRead) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val j = org.json.JSONObject(episodeCountFile()?.takeIf { it.exists() }?.readText() ?: return@runCatching)
+                j.keys().forEach { k -> episodeCounts.putIfAbsent(k, j.optInt(k)) }
+            }
+            episodeCountsRead = true
+        }
+        return episodeCounts[rootId] ?: 0
+    }
+
+    private fun noteEpisodeCount(rootId: String, n: Int) {
+        if (episodeCounts.put(rootId, n) == n) return
+        if (episodeCounts.size > 600) episodeCounts.keys.take(100).forEach { if (it != rootId) episodeCounts.remove(it) }
+        val copy = HashMap(episodeCounts)
+        com.cinematv.app.CinemaApp.instance.appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { episodeCountFile()?.writeText(org.json.JSONObject(copy as Map<*, *>).toString()) }
+        }
     }
 
     /**
@@ -745,7 +773,15 @@ class CinemanaRepository(
         watchedRefreshing = true
         com.cinematv.app.CinemaApp.instance.appScope.launch {
             try {
-                val fresh = userList(UserListKind.WATCHED, 25)
+                var fresh = userList(UserListKind.WATCHED, 25)
+                // Shorter than the copy shown (not through this TV: its own changes start the list afresh):
+                // Cinemana sometimes sends part of it. Asked again in a few seconds; a shorter list is only
+                // believed when it comes twice, and the copy shown stays meanwhile.
+                val shown = listCache[uid + ":" + UserListKind.WATCHED.code]?.items
+                if (shown != null && fresh.size < shown.size) {
+                    kotlinx.coroutines.delay(3_000)
+                    fresh = userList(UserListKind.WATCHED, 25)
+                }
                 if (fresh.isNotEmpty()) {
                     listCache[uid + ":" + UserListKind.WATCHED.code] = Cached(fresh, System.currentTimeMillis(), 25)
                     runCatching { watchedFile(uid)?.writeText(gson.toJson(fresh)) }
@@ -761,7 +797,8 @@ class CinemanaRepository(
     fun watchedEpisodeIds(showId: String, showTitle: String, episodes: List<Video>, progress: Map<String, ProgressEntry>, server: List<Video>? = watchedList.value): Set<String> {
         val matcher = WatchedRule.serverMatcher(showId, showTitle, server.orEmpty())
         val inShow = cachedWatchedInShow(showId)
-        return episodes.filter { WatchedRule.isWatched(progress[it.id], it.id in inShow || matcher(it)) }.map { it.id }.toSet()
+        val own = WatchedRule.withSlots(progress, showId, episodes)
+        return episodes.filter { WatchedRule.isWatched(own[it.id], it.id in inShow || matcher(it)) }.map { it.id }.toSet()
     }
 
     // ---------------- one show's watched episodes, straight from Cinemana ----------------
@@ -775,13 +812,19 @@ class CinemanaRepository(
     suspend fun watchedInShow(showId: String): Set<String> {
         if (userId() == null || showId.isBlank()) return emptySet()
         val now = System.currentTimeMillis()
-        showWatched[showId]?.let { (at, ids) -> if (now - at < 2 * 60_000L) return ids }
-        val ids = try {
+        val before = showWatched[showId]
+        before?.let { (at, ids) -> if (now - at < 2 * 60_000L) return ids }
+        suspend fun ask(): Set<String>? = try {
             api.watchedEpisodes(showId).filter { it.isNotBlank() }.toSet()
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-            return showWatched[showId]?.second.orEmpty()
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+        var ids = ask() ?: return before?.second.orEmpty()
+        // Fewer than before (and not through this TV: its own changes start the list afresh): Cinemana sometimes
+        // sends part of it. Asked again in a few seconds; the second answer is kept (the fuller one meanwhile).
+        if (before != null && !ids.containsAll(before.second)) {
+            kotlinx.coroutines.delay(3_000)
+            ids = ask() ?: (before.second + ids)
         }
-        showWatched[showId] = now to ids
+        showWatched[showId] = System.currentTimeMillis() to ids
         return ids
     }
 

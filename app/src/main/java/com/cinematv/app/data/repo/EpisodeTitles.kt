@@ -118,8 +118,9 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
 
     /**
      * What comes after Cinemana's last episode: an episode that aired on TV but isn't on Cinemana yet,
-     * else the next one announced. Only when Cinemana's numbering lines up with TVmaze's (else nothing
-     * is said), and only for news: aired within the last two months, or announced for the next four.
+     * else the next one announced. Only when Cinemana's last season lines up with one of TVmaze's (else
+     * nothing is said), told in Cinemana's numbering, and only for news: aired within the last two months,
+     * or announced for the next four.
      */
     private fun airing(data: ShowEpisodes, episodes: List<Video>, keyOf: Map<String, String>): Airing? {
         if (data.airs.isEmpty()) return null
@@ -128,6 +129,7 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
         val lastKey = keyOf[last.id] ?: return null
         val ls = lastKey.substringBefore(':').toIntOrNull() ?: return null
         val le = lastKey.substringAfter(':').toIntOrNull() ?: return null
+        val shift = ls - last.seasonNo                   // TVmaze's season number - Cinemana's (SeasonMatch)
         val now = System.currentTimeMillis()
         val day = 24 * 3600_000L
         val after = data.airs.mapNotNull { (k, at) ->
@@ -135,28 +137,21 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
             val n = k.substringAfter(':').toIntOrNull() ?: return@mapNotNull null
             if (s > ls || (s == ls && n > le)) Triple(s, n, at) else null
         }.sortedWith(compareBy({ it.third }, { it.first }, { it.second }))
-        // shown in Cinemana's numbering: the same as TVmaze's when the seasons line up
         val aired = after.filter { it.third <= now }
         if (aired.isNotEmpty()) {
             val first = aired.first()
-            return if (now - first.third <= 60 * day) Airing(first.first, first.second, first.third, aired = true, count = aired.size) else null
+            return if (now - first.third <= 60 * day) Airing(first.first - shift, first.second, first.third, aired = true, count = aired.size) else null
         }
         val next = after.firstOrNull() ?: return null
-        return if (next.third - now <= 120 * day) Airing(next.first, next.second, next.third, aired = false) else null
+        return if (next.third - now <= 120 * day) Airing(next.first - shift, next.second, next.third, aired = false) else null
     }
 
     /** Cinemana episode id -> TVmaze "season:number", where the numbering lines up. */
     private fun match(keys: Set<String>, episodes: List<Video>): Map<String, String> {
-        val out = HashMap<String, String>()
+        // 1) season by season (shifted when the seasons' episode counts say so: SeasonMatch)
+        val out = HashMap(SeasonMatch.byId(episodes, keys))
         val bySeason = episodes.filter { it.episodeNo > 0 }.groupBy { it.seasonNo }
         val tvSeasons = keys.mapNotNull { it.substringBefore(':').toIntOrNull() }.toSet()
-        // 1) season by season
-        for ((season, eps) in bySeason) {
-            val hits = eps.count { "$season:${it.episodeNo}" in keys }
-            if (hits > 0 && hits >= (eps.size * 0.8f)) {
-                eps.forEach { e -> "$season:${e.episodeNo}".takeIf { it in keys }?.let { out[e.id] = it } }
-            }
-        }
         // 2) one long season here, several there: in order
         if (out.isEmpty() && bySeason.size == 1 && tvSeasons.size > 1) {
             val flat = keys

@@ -87,6 +87,8 @@ object QuickOptions {
         val actions = mutableListOf<DialogAction>()
         val isShowPart = v.isEpisode && showId != v.id
         actions += DialogAction(if (isShowPart) t("Go to show") else t("More info"), Icons.Default.Info) { request = null; AppNav.openDetails(showId) }
+        // the whole story, the details and the cast, in the panel itself
+        actions += DialogAction(t("About"), Icons.Default.Description) { request = null; AboutPanel.show(v, ar) }
         if (loggedIn()) {
             actions += listToggle(UserListKind.WATCH_LATER, v, t("Add to My List"), t("Remove from My List"), t("Added to My List"), t("Removed from My List"), Icons.Default.BookmarkAdd, Icons.Default.BookmarkRemove)
             actions += listToggle(UserListKind.FAVORITES, v, t("Add to Favourites"), t("Remove from Favourites"), t("Added to Favourites"), t("Removed from Favourites"), Icons.Default.FavoriteBorder, Icons.Default.HeartBroken)
@@ -125,7 +127,7 @@ object QuickOptions {
         val showId = e.seriesId ?: e.videoId
         val actions = mutableListOf(
             DialogAction(if (e.seriesId != null) t("Go to show") else t("More info"), Icons.Default.Info) { request = null; AppNav.openDetails(showId) },
-            DialogAction(t("Remove from Continue watching"), Icons.Default.RemoveCircleOutline) {
+            DialogAction(t("Remove from Continue watching"), Icons.Default.RemoveCircle) {
                 request = null
                 app.appScope.launch {
                     app.stores.clearProgressWhere { p ->
@@ -139,6 +141,7 @@ object QuickOptions {
         val show = app.repo.cachedInfo(showId) ?: com.cinematv.app.data.model.Video(
             nb = showId, enTitle = e.title, imgObjUrl = e.image, kind = if (e.seriesId != null) "2" else "1",
         )
+        actions.add(1, DialogAction(t("About"), Icons.Default.Description) { request = null; AboutPanel.show(show, PictureSettings.arabicTitles) })
         if (loggedIn()) {
             actions += listToggle(UserListKind.WATCH_LATER, show, t("Add to My List"), t("Remove from My List"), t("Added to My List"), t("Removed from My List"), Icons.Default.BookmarkAdd, Icons.Default.BookmarkRemove)
         }
@@ -262,19 +265,24 @@ object QuickOptions {
     }
 }
 
-/** Draws the quick-options panel and the toast above everything. Place last in the root Box. */
+/** Draws the quick-options panel, the About panel and the toast above everything. Place last in the root Box. */
 @Composable
 fun BoxScope.OverlayHost() {
     val req = QuickOptions.request
+    val about = AboutPanel.video
     if (req != null) androidx.activity.compose.BackHandler { QuickOptions.request = null }
+    if (about != null) androidx.activity.compose.BackHandler { AboutPanel.close() }
     var wasOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(req) {
-        if (req != null) wasOpen = true
+    LaunchedEffect(req, about) {
+        if (req != null || about != null) wasOpen = true
         else if (wasOpen) { wasOpen = false; QuickOptions.holdingOk = false; PanelFocus.restore() }
     }
-    PanelLayer(req != null) {
+    PanelLayer(req != null || about != null) {
         var last by remember { mutableStateOf<QuickRequest?>(null) }
-        if (req != null && req !== last) last = req
+        var lastAbout by remember { mutableStateOf<Video?>(null) }
+        // the panel shown stays while it closes (the quick options give way to About in place)
+        if (about != null) { lastAbout = about; last = null } else if (req != null && req !== last) { last = req; lastAbout = null }
+        lastAbout?.let { v -> AboutContent(v, AboutPanel.arabic) { AboutPanel.close() } }
         last?.let { r ->
             val first = remember(r) { FocusRequester() }
             LaunchedEffect(r) { delay(60); runCatching { first.requestFocus() } }
@@ -325,7 +333,7 @@ fun BoxScope.OverlayHost() {
             Modifier.background(C.SurfaceHi, Ui.Pill).padding(horizontal = 22.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(if (Toaster.isError) Icons.Default.ErrorOutline else Icons.Default.CheckCircle, null, tint = if (Toaster.isError) C.Error else Color.White, modifier = Modifier.size(22.dp))
+            Icon(if (Toaster.isError) Icons.Default.Error else Icons.Default.CheckCircle, null, tint = if (Toaster.isError) C.Error else Color.White, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(10.dp))
             Text(lastMsg, style = MaterialTheme.typography.titleMedium)
         }

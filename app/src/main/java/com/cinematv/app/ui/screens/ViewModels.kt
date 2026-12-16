@@ -621,6 +621,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
             // episode names / stills start loading now, alongside Cinemana's own episode list
             if (series) app.repo.episodeInfo.warm(show)
             findTrailer(show, series)
+            findCastPhotos(show, series)
             val eps = if (series) runCatching { app.repo.episodes(rootId ?: v.id) }.getOrDefault(emptyList()) else emptyList()
             val focusEp = if (isEpisode) v.id else null
             val prev = (_state.value as? Load.Ok<DetailsState>)?.data
@@ -683,6 +684,18 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
      * Looks for the title's trailer once (what's known already shows at once). A button that is on
      * screen stays: a later look that finds nothing never takes it away from under the highlight.
      */
+    /** Photos for the cast and crew Cinemana has none of (TMDB's, matched by name); empty until found. */
+    val castPhotos = MutableStateFlow<Map<String, String>>(emptyMap())
+    private var castPhotosOf: String? = null
+
+    private fun findCastPhotos(show: Video, series: Boolean) {
+        if (castPhotosOf == show.id || show.cast.none { it.image.isNullOrBlank() }) return
+        castPhotosOf = show.id
+        viewModelScope.launch {
+            app.repo.backdrops.castPhotos(show, series)?.takeIf { it.isNotEmpty() }?.let { castPhotos.value = it }
+        }
+    }
+
     private fun findTrailer(show: Video, series: Boolean) {
         if (trailerOf == show.id) return
         trailerOf = show.id
