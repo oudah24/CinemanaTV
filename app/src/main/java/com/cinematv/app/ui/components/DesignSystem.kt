@@ -429,7 +429,8 @@ object OpenDialogs {
 }
 
 /** A button inside a pop-up. */
-class DialogAction(val text: String, val icon: ImageVector? = null, val onClick: () -> Unit)
+/** [keepsOpen]: a menu action that leaves the menu open (Change picture: pressed again and again). */
+class DialogAction(val text: String, val icon: ImageVector? = null, val keepsOpen: Boolean = false, val onClick: () -> Unit)
 
 /**
  * The one pop-up style (Resume / Still watching / Exit / Update): dimmed background, a card that

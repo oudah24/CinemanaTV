@@ -72,6 +72,18 @@ fun cardName(video: Video, ar: Boolean): String = CinemaApp.instance.repo.backdr
  */
 @Composable
 private fun rememberDecision(video: Video, art: CardArt?, arabic: Boolean, plainOnly: Boolean): Decision? {
+    // a look chosen by hand (Change picture) comes first, when the card can show it
+    val backdrops = CinemaApp.instance.repo.backdrops
+    val looksChanged by backdrops.looksChanged.collectAsState()
+    val chosen = remember(art, plainOnly, looksChanged) {
+        backdrops.chosenLook(video.showId)?.let { key -> art?.looks(plainOnly)?.firstOrNull { it.key == key } }
+    }
+    val automatic = rememberAutomaticDecision(video, art, arabic, plainOnly)
+    return chosen?.let { Decision(it, null) } ?: automatic
+}
+
+@Composable
+private fun rememberAutomaticDecision(video: Video, art: CardArt?, arabic: Boolean, plainOnly: Boolean): Decision? {
     val answers = TitleReader.answers()
     val reading = answers != null
     var decision by remember(art, arabic, reading, plainOnly) { mutableStateOf(art?.decide(arabic, answers, plainOnly)) }

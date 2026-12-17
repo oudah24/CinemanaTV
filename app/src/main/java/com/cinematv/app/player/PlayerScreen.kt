@@ -359,7 +359,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                 t("Couldn't play this video"), subtitle = err,
                 actions = listOf(
                     DialogAction(t("Retry"), Icons.Default.Refresh) { vm.load(ui.video?.id ?: videoId, Start.RESUME) },
-                    DialogAction(t("Back"), Icons.AutoMirrored.Filled.ArrowBack, exit),
+                    DialogAction(t("Back"), Icons.AutoMirrored.Filled.ArrowBack, onClick = exit),
                 ),
             )
         }
@@ -651,7 +651,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                 t("Are you still watching?"), subtitle = ui.title,
                 actions = listOf(
                     DialogAction(t("Continue watching"), Icons.Default.PlayArrow) { vm.stillHere() },
-                    DialogAction(t("Stop"), Icons.Default.Close, exit),
+                    DialogAction(t("Stop"), Icons.Default.Close, onClick = exit),
                 ),
             )
         }

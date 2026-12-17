@@ -89,6 +89,7 @@ object QuickOptions {
         actions += DialogAction(if (isShowPart) t("Go to show") else t("More info"), Icons.Default.Info) { request = null; AppNav.openDetails(showId) }
         // the whole story, the details and the cast, in the panel itself
         actions += DialogAction(t("About"), Icons.Default.Description) { request = null; AboutPanel.show(v, ar) }
+        changePicture(showId, plainOnly = false)?.let { actions += it }
         if (loggedIn()) {
             actions += listToggle(UserListKind.WATCH_LATER, v, t("Add to My List"), t("Remove from My List"), t("Added to My List"), t("Removed from My List"), Icons.Default.BookmarkAdd, Icons.Default.BookmarkRemove)
             actions += listToggle(UserListKind.FAVORITES, v, t("Add to Favourites"), t("Remove from Favourites"), t("Added to Favourites"), t("Removed from Favourites"), Icons.Default.FavoriteBorder, Icons.Default.HeartBroken)
@@ -107,6 +108,21 @@ object QuickOptions {
         }
         actions += extra
         request = QuickRequest(cardName(v, ar), v.year?.takeIf { it.isNotBlank() && it != "0" }, actions)
+    }
+
+    /**
+     * Change picture: each press shows the card's next look (the menu stays open, the card changes behind it),
+     * round to the automatic one; kept on the TV for the title, wherever its card shows. Null: one look only.
+     */
+    private fun changePicture(showId: String, plainOnly: Boolean): DialogAction? {
+        val backdrops = app.repo.backdrops
+        val looks = backdrops.cachedArtOf(showId)?.looks(plainOnly)?.takeIf { it.size >= 2 } ?: return null
+        return DialogAction(t("Change picture"), Icons.Default.Image, keepsOpen = true) {
+            val stops = listOf<String?>(null) + looks.map { it.key }
+            val next = (stops.indexOf(backdrops.chosenLook(showId)).coerceAtLeast(0) + 1) % stops.size
+            backdrops.chooseLook(showId, stops[next])
+            Toaster.show(if (next == 0) t("Picture: automatic") else t("Picture") + " $next / ${stops.size - 1}")
+        }
     }
 
     /** A film marked as watched (also into the Cinemana history) or not watched: this TV's record decides. */
@@ -142,6 +158,7 @@ object QuickOptions {
             nb = showId, enTitle = e.title, imgObjUrl = e.image, kind = if (e.seriesId != null) "2" else "1",
         )
         actions.add(1, DialogAction(t("About"), Icons.Default.Description) { request = null; AboutPanel.show(show, PictureSettings.arabicTitles) })
+        changePicture(showId, plainOnly = true)?.let { actions.add(2, it) }
         if (loggedIn()) {
             actions += listToggle(UserListKind.WATCH_LATER, show, t("Add to My List"), t("Remove from My List"), t("Added to My List"), t("Removed from My List"), Icons.Default.BookmarkAdd, Icons.Default.BookmarkRemove)
         }
@@ -212,6 +229,19 @@ object QuickOptions {
             if (eps.any { isWatched(it) }) actions += DialogAction(t("Mark") + " " + label + " " + t("as not watched"), Icons.Default.RemoveDone) {
                 markAll(show, eps, watched = false, next = null, ar = ar)
             }
+        }
+        // how the episode names are lined up: each press tries the next way (the page shows it behind the menu)
+        actions += DialogAction(t("Episode names"), Icons.Default.FormatListNumbered, keepsOpen = true) {
+            val b = app.repo.backdrops
+            val modes = com.cinematv.app.data.repo.EpisodeNames.entries
+            val next = modes[(modes.indexOf(b.episodeNames(show.id)) + 1) % modes.size]
+            b.setEpisodeNames(show.id, next)
+            Toaster.show(t("Episode names") + ": " + t(when (next) {
+                com.cinematv.app.data.repo.EpisodeNames.AUTOMATIC -> "Automatic"
+                com.cinematv.app.data.repo.EpisodeNames.IN_ORDER -> "In order"
+                com.cinematv.app.data.repo.EpisodeNames.AS_NUMBERED -> "As numbered"
+                com.cinematv.app.data.repo.EpisodeNames.OFF -> "Off"
+            }))
         }
         val name = com.cinematv.app.ui.Labels.episode(ep.seasonNo, ep.episodeNo)
         request = QuickRequest(cardName(show, ar), name, actions)
@@ -311,7 +341,7 @@ fun BoxScope.OverlayHost() {
                             icon = a.icon, opensPanel = false, divider = i < r.actions.lastIndex,
                             // the highlight goes back to the card first: it's never left without a place
                             // while the panel closes (it used to land on a card of the row above)
-                            onClick = { PanelFocus.giveBack(); a.onClick() },
+                            onClick = { if (!a.keepsOpen) PanelFocus.giveBack(); a.onClick() },
                         )
                     }
                 }

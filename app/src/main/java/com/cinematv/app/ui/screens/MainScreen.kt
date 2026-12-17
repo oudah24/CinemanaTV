@@ -130,7 +130,7 @@ private fun ExitDialog(onStay: () -> Unit) {
     AppDialog(
         t("Exit Cinemana?"),
         actions = listOf(
-            DialogAction(t("Stay"), Icons.Default.PlayArrow, onStay),
+            DialogAction(t("Stay"), Icons.Default.PlayArrow, onClick = onStay),
             DialogAction(t("Exit"), Icons.Default.Close) { exitApp(context) },
         ),
     )
@@ -242,11 +242,16 @@ fun HomeSection(
                     ) to (if (w.newSeason) t("NEW SEASON") else t("NEW EPISODE"))
                 }
             }
-            val continueWatching = remember(progress, alerts) {
-                (alerts.map { it.first } + progress.values.filter { it.inContinue || it.upNext }.sortedByDescending { it.updatedAt })
-                    .distinctBy { it.seriesId ?: it.videoId }.take(20)
+            // a show you're in the middle of keeps its own card (your place in it), with the label
+            val own = remember(progress) { progress.values.filter { it.inContinue || it.upNext }.sortedByDescending { it.updatedAt } }
+            val alertCards = remember(own, alerts) {
+                val bySeries = own.filter { it.seriesId != null }.distinctBy { it.seriesId }.associateBy { it.seriesId }
+                alerts.map { (e, label) -> (bySeries[e.seriesId] ?: e) to label }
             }
-            val badges = remember(alerts) { alerts.associate { it.first.videoId to it.second } }
+            val continueWatching = remember(own, alertCards) {
+                (alertCards.map { it.first } + own).distinctBy { it.seriesId ?: it.videoId }.take(20)
+            }
+            val badges = remember(alertCards) { alertCards.associate { it.first.videoId to it.second } }
 
             /** The top's words for a title's card in a row (an episode stands for its show, with its own year). */
             fun titleHeader(v: Video, prefix: String, badge: String? = null, line: String? = null) = HeaderInfo(
@@ -392,7 +397,7 @@ fun HomeSection(
             }
 
             Box(Modifier.fillMaxSize()) {
-                HeroBackdropOf(backdrop, Modifier)
+                HeroBackdropOf(backdrop, Modifier, shared = true)
                 Column(Modifier.fillMaxSize()) {
                     HomeHeader(header, ar, Modifier.fillMaxWidth().height(headerH))
                     // The rows' vertical position is managed explicitly (the highlighted row comes to the top
@@ -476,7 +481,9 @@ private fun HomeHeader(info: HeaderInfo?, ar: Boolean, modifier: Modifier) {
             val h = byKey[k] ?: info
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
                 // (the name stays clear of the picture on the right: the logo's width at most)
-                TitleLogo(h.video, ar, Modifier.widthIn(max = 400.dp), text = h.titleText, height = 88.dp, maxWidth = 400.dp)
+                // (the current card's logo glides to the title page's top when it opens)
+                val piece = if (k == info.key && h.showId.isNotBlank()) Modifier.sharedPiece("logo:${h.showId}") else Modifier
+                TitleLogo(h.video, ar, piece.widthIn(max = 400.dp), text = h.titleText, height = 88.dp, maxWidth = 400.dp)
                 Spacer(Modifier.height(12.dp))
                 if (h.badge != null || h.line != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -581,10 +588,10 @@ private fun videoFromProgress(e: ProgressEntry) =
 
 /** Reads the banner's title itself, so changing it redraws only the backdrop. */
 @Composable
-private fun HeroBackdropOf(state: State<Video?>, modifier: Modifier) = HeroBackdrop(state.value, modifier)
+private fun HeroBackdropOf(state: State<Video?>, modifier: Modifier, shared: Boolean = false) = HeroBackdrop(state.value, modifier, shared)
 
 @Composable
-fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
+fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier, shared: Boolean = false) {
     Box(modifier.fillMaxSize()) {
         // an episode stands for its show: the show's pictures (looked up and kept once per show)
         Crossfade(video?.let { Triple(it.poster, it.showId, it.isSeries || it.isEpisode) }, animationSpec = tween(450), label = "hero",
@@ -594,7 +601,9 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
             val zoom = remember(url) { androidx.compose.animation.core.Animatable(1f) }
             LaunchedEffect(url) { zoom.animateTo(1.06f, tween(9_000, easing = androidx.compose.animation.core.LinearEasing)) }
             // shows: their sharp pictures, taking turns (Cinemana's small one only until they're known)
-            ShowBackdrop(url, shown?.second, shown?.third == true, Modifier.fillMaxSize().graphicsLayer { scaleX = zoom.value; scaleY = zoom.value })
+            // (Home's: the same picture as the title page's, which it glides to when the title opens)
+            val piece = if (shared && shown?.second != null && shown.second == video?.showId) Modifier.sharedPiece("bg:${shown.second}", bounds = true) else Modifier
+            ShowBackdrop(url, shown?.second, shown?.third == true, piece.fillMaxSize().graphicsLayer { scaleX = zoom.value; scaleY = zoom.value })
         }
         Box(
             Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.72f).background(

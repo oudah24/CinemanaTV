@@ -629,6 +629,18 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
 
     init {
         seed(); load()
+        // Episode names changed from an episode's menu: the names come again, lined up the new way
+        viewModelScope.launch {
+            app.repo.backdrops.episodeNamesChanged.drop(1).collect {
+                val cur = (_state.value as? Load.Ok<DetailsState>)?.data ?: return@collect
+                if (cur.episodes.isEmpty()) return@collect
+                val show = cur.video
+                _state.value = Load.Ok(cur.copy(extras = app.repo.cachedEpisodeExtras(show, cur.episodes)))
+                runCatching { app.repo.episodeExtras(show, cur.episodes) }.getOrNull()?.let { found ->
+                    (_state.value as? Load.Ok<DetailsState>)?.let { now -> _state.value = Load.Ok(now.data.copy(extras = found)) }
+                }
+            }
+        }
         // the Subscribe button follows the shared list (also while a change is on its way)
         viewModelScope.launch {
             app.repo.subscribedShows.collect { set ->

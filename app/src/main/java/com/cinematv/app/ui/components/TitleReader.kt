@@ -136,14 +136,18 @@ object TitleReader {
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
     /** A line of writing found on a picture: its text, its height in pixels, and the place ([block]) it's in. */
-    internal class Line(val text: String, val height: Int, val block: Int)
+    /** A line of writing: its block (as the reader groups them) and where it is (all 0: not known). */
+    internal class Line(
+        val text: String, val height: Int, val block: Int,
+        val left: Int = 0, val top: Int = 0, val right: Int = 0, val bottom: Int = 0,
+    )
 
     /** The lines of writing found on the picture; null when the reader failed. */
     private fun recognize(picture: Bitmap): List<Line>? = try {
         val text = Tasks.await(recognizer.process(InputImage.fromBitmap(picture, 0)), 20, TimeUnit.SECONDS)
         failures = 0
         text.textBlocks.flatMapIndexed { b, block ->
-            block.lines.mapNotNull { line -> line.boundingBox?.let { box -> Line(line.text, box.height(), b) } }
+            block.lines.mapNotNull { line -> line.boundingBox?.let { box -> Line(line.text, box.height(), b, box.left, box.top, box.right, box.bottom) } }
         }
     } catch (e: Throwable) {
         // the reader's parts missing on this TV, or failing again and again: it's switched off
@@ -171,7 +175,8 @@ object TitleReader {
         var otherBig = false
         val placeWords = HashMap<Int, MutableSet<String>>()
         val wholeIn = HashSet<Int>()
-        for (line in lines) {
+        val place = placesOf(lines)
+        for ((index, line) in lines.withIndex()) {
             val w = words(line.text)
             if (w.isEmpty()) continue
             val share = line.height.toFloat() / height
@@ -180,8 +185,8 @@ object TitleReader {
             if (hit) {
                 tallest = maxOf(tallest, share)
                 if (share >= PLACE_LINE) {
-                    placeWords.getOrPut(line.block) { HashSet() }.addAll(w)
-                    if (isWhole) wholeIn += line.block
+                    placeWords.getOrPut(place[index]) { HashSet() }.addAll(w)
+                    if (isWhole) wholeIn += place[index]
                 }
             } else if (share >= BIG_LINE && line.text.count { it.isLetter() } >= 2) otherBig = true
         }
@@ -202,6 +207,28 @@ object TitleReader {
             otherBig -> Writing.OTHER
             else -> Writing.NONE
         }
+    }
+
+    /**
+     * Which place each line is in: lines the reader put in one block, and lines stacked close together (one
+     * above the other, overlapping sideways: a logo written over several lines, "THE / 1989 / WORLD / TOUR", or
+     * in two parts, "MOBILE SUIT" over "GUNDAM THE ORIGIN"), are one place. Lines with no position: by block.
+     */
+    private fun placesOf(lines: List<Line>): IntArray {
+        val root = IntArray(lines.size) { it }
+        fun find(i: Int): Int { var x = i; while (root[x] != x) { root[x] = root[root[x]]; x = root[x] }; return x }
+        fun join(a: Int, b: Int) { val ra = find(a); val rb = find(b); if (ra != rb) root[rb] = ra }
+        fun placed(l: Line) = l.right > l.left && l.bottom > l.top
+        for (i in lines.indices) for (j in i + 1 until lines.size) {
+            val a = lines[i]; val b = lines[j]
+            if (a.block == b.block) { join(i, j); continue }
+            if (!placed(a) || !placed(b)) continue
+            val h = maxOf(a.height, b.height)
+            val sideways = minOf(a.right, b.right) - maxOf(a.left, b.left)       // > 0: they overlap sideways
+            val gap = maxOf(a.top, b.top) - minOf(a.bottom, b.bottom)            // < 0: they overlap up and down
+            if (sideways > 0 && gap <= h) join(i, j)
+        }
+        return IntArray(lines.size) { find(it) }
     }
 
     private val COMMON = setOf(

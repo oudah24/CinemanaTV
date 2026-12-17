@@ -125,21 +125,37 @@ class CinemanaRepository(
      * or knows without pictures: TMDB is asked only then). Null when neither could answer.
      */
     suspend fun episodeExtras(show: Video, eps: List<Video>): EpisodeExtras? {
-        val tv = runCatching { episodeInfo.forShow(show, eps) }.getOrNull()
+        val mode = backdrops.episodeNames(show.id)
+        val matcher = matcherFor(mode)
+        val tv = runCatching { episodeInfo.forShow(show, eps, matcher) }.getOrNull()
         val numbered = eps.count { it.episodeNo > 0 }
         val thin = tv == null || tv.images.size < numbered / 2 || tv.names.size < numbered / 2
-        if (!thin) return tv
+        if (!thin) return tv.shownAs(mode)
         val tmdb = runCatching { backdrops.episodes(show, eps.map { it.seasonNo }.toSet()) }.getOrNull()
-        return withTmdb(tv, tmdb, eps)
+        return withTmdb(tv, tmdb, eps, matcher).shownAs(mode)
     }
 
     /** The same, from what's already known (no waiting). */
-    fun cachedEpisodeExtras(show: Video, eps: List<Video>): EpisodeExtras =
-        withTmdb(episodeInfo.cached(show, eps), backdrops.cachedEpisodes(show.id), eps) ?: EpisodeExtras()
+    fun cachedEpisodeExtras(show: Video, eps: List<Video>): EpisodeExtras {
+        val mode = backdrops.episodeNames(show.id)
+        val matcher = matcherFor(mode)
+        return withTmdb(episodeInfo.cached(show, eps, matcher), backdrops.cachedEpisodes(show.id), eps, matcher).shownAs(mode) ?: EpisodeExtras()
+    }
 
-    private fun withTmdb(tv: EpisodeExtras?, tmdb: TmdbEpisodes?, eps: List<Video>): EpisodeExtras? {
+    /** How episodes are lined up with TVmaze's and TMDB's (Episode names, chosen per show; null: automatic). */
+    private fun matcherFor(mode: EpisodeNames): Matcher? = when (mode) {
+        EpisodeNames.IN_ORDER -> SeasonMatch::flat
+        EpisodeNames.AS_NUMBERED -> SeasonMatch::asNumbered
+        else -> null
+    }
+
+    /** Episode names off: Cinemana's own numbers only (what's coming next stays). */
+    private fun EpisodeExtras?.shownAs(mode: EpisodeNames): EpisodeExtras? =
+        if (mode == EpisodeNames.OFF) this?.copy(names = emptyMap(), images = emptyMap()) else this
+
+    private fun withTmdb(tv: EpisodeExtras?, tmdb: TmdbEpisodes?, eps: List<Video>, matcher: Matcher? = null): EpisodeExtras? {
         if (tmdb == null || (tmdb.names.isEmpty() && tmdb.stills.isEmpty())) return tv
-        val keyOf = SeasonMatch.byId(eps, tmdb.names.keys + tmdb.stills.keys)
+        val keyOf = (matcher ?: SeasonMatch::byId).invoke(eps, tmdb.names.keys + tmdb.stills.keys)
         if (keyOf.isEmpty()) return tv
         val base = tv ?: EpisodeExtras()
         return base.copy(
@@ -398,14 +414,33 @@ class CinemanaRepository(
 
         val titleFound = java.util.Collections.synchronizedList(ArrayList<Video>())
         val personFound = java.util.Collections.synchronizedList(ArrayList<Video>())
-        val local = knownTitles().filter { typeOk(it) && matchScore(it) <= 3 }
+        val known = knownTitles()
+        val local = known.filter { typeOk(it) && matchScore(it) <= 3 }
+
+        // By the names people know: TMDB's names (English and Arabic) of the titles the TV has looked up ("Demon
+        // Slayer" finds Cinemana's "Kimetsu no Yaiba"); only names that start with what's typed, or have every
+        // word typed. They come first.
+        val byKnownName = if (plain.length < 3) emptyList() else runCatching {
+            backdrops.knownNames().filter { (_, names) ->
+                names.map { com.cinematv.app.ui.components.plainForSearch(it) }.any { n ->
+                    n.startsWith(plain) || " $n".contains(" $plain") || (typedWords.size >= 2 && allWordsIn(typedWords, n))
+                }
+            }.keys.take(8)
+        }.getOrDefault(emptyList())
+        val knownFound = java.util.Collections.synchronizedList(ArrayList<Video>())
+        val knownById = known.associateBy { it.id }
+        val knownCalls = byKnownName.map { id ->
+            async { knownById[id] ?: attempt { listOf(info(id)) }.getOrNull()?.firstOrNull() }
+        }
 
         fun realMatches(): List<Video> {
             val titles = synchronized(titleFound) { ArrayList(titleFound) }
-            return (local + titles).filter { !it.nb.isNullOrBlank() && typeOk(it) }.distinctBy { it.id }
+            val byName = synchronized(knownFound) { ArrayList(knownFound) }.filter { !it.nb.isNullOrBlank() && typeOk(it) }
+            val own = (local + titles).filter { !it.nb.isNullOrBlank() && typeOk(it) }.distinctBy { it.id }
                 .map { it to matchScore(it) }.filter { it.second < 9 }
                 .sortedWith(compareBy<Pair<Video, Int>> { it.second }.thenByDescending { popularity(it.first) })
                 .map { it.first }
+            return (byName + own).distinctBy { it.id }
         }
         fun merged(): List<Video> {
             val people = synchronized(personFound) { ArrayList(personFound) }
@@ -420,6 +455,7 @@ class CinemanaRepository(
             }
         }
         if (local.isNotEmpty()) onPartial(merged())
+        knownCalls.map { d -> launch { d.await()?.takeIf { !it.isEpisode }?.let { knownFound.add(it); onPartial(merged()) } } }.forEach { it.join() }
         val jobs = titleCalls.map { d -> launch { titleFound.addAll(d.await()); onPartial(merged()) } } +
             listOfNotNull(personCall?.let { d -> launch { personFound.addAll(d.await()); onPartial(merged()) } })
         jobs.forEach { it.join() }
@@ -1088,6 +1124,7 @@ class CinemanaRepository(
     /** Checks finished shows (at most every 6 hours each) for episodes added since. */
     suspend fun checkNewEpisodes() {
         val now = System.currentTimeMillis()
+        runCatching { watchFollowedAndRecent(now) }
         val due = stores.seriesWatch.first().values
             .filter { it.newEpisodeId == null && now - it.checkedAt > 6 * 3600_000L }
             .sortedByDescending { it.checkedAt }.take(12)
@@ -1103,6 +1140,40 @@ class CinemanaRepository(
                     newEpisodeId = next.id, newSeason = next.seasonNo > (last?.seasonNo ?: 0),
                     newSeasonNo = next.seasonNo, newEpisodeNo = next.episodeNo, checkedAt = now,
                 ) else c.copy(checkedAt = now, episodeCount = eps.size)
+            }
+        }
+    }
+
+    /**
+     * Shows you follow (their bell) and shows you watched in the last 3 weeks are watched for new episodes too
+     * (their episodes now are the starting point); dropped when no longer followed, or not watched for 2 months
+     * (unless a new episode is waiting).
+     */
+    private suspend fun watchFollowedAndRecent(now: Long) {
+        val DAY = 24 * 3600_000L
+        val watch = stores.seriesWatch.first()
+        val followed = subscribedShows.value
+        val lately = stores.progressNow().values.mapNotNull { p -> p.seriesId?.let { it to p.updatedAt } }
+            .groupBy({ it.first }, { it.second }).mapValues { (_, at) -> at.max() }
+        // no longer followed / watched: let go
+        for (w in watch.values) {
+            if (w.newEpisodeId != null) continue
+            val drop = when (w.reason) {
+                "followed" -> followed != null && w.seriesId !in followed && now - (lately[w.seriesId] ?: 0L) > 21 * DAY
+                "recent" -> now - (lately[w.seriesId] ?: 0L) > 60 * DAY && followed?.contains(w.seriesId) != true
+                else -> false
+            }
+            if (drop) stores.updateSeriesWatch(w.seriesId) { null }
+        }
+        val wanted = (followed.orEmpty().map { it to "followed" } +
+            lately.filter { now - it.value < 21 * DAY }.keys.map { it to "recent" })
+            .distinctBy { it.first }.filter { it.first !in watch }.take(6)
+        for ((id, reason) in wanted) {
+            val eps = safe { episodes(id) }
+            if (eps.isEmpty()) continue
+            val show = runCatching { info(id) }.getOrNull() ?: continue
+            stores.updateSeriesWatch(id) { cur ->
+                cur ?: SeriesWatch(id, show.enTitle ?: show.title(false), show.thumb, eps.last().id, eps.size, checkedAt = now, reason = reason)
             }
         }
     }

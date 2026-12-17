@@ -32,6 +32,23 @@ internal object SeasonMatch {
     }
 
     /**
+     * Counted on in order, whatever the seasons (Episode names → "In order": a dub cut into seasons its own way):
+     * Cinemana's episodes one after another, against the other side's one after another.
+     */
+    fun flat(episodes: List<Video>, keys: Set<String>): Map<String, String> {
+        val own = episodes.filter { it.episodeNo > 0 && it.seasonNo > 0 }.sortedWith(compareBy({ it.seasonNo }, { it.episodeNo }))
+        val theirs = keys.mapNotNull { k ->
+            val s = k.substringBefore(':').toIntOrNull(); val n = k.substringAfter(':', "").toIntOrNull()
+            if (s != null && n != null && s > 0 && n > 0) s to n else null
+        }.sortedWith(compareBy({ it.first }, { it.second })).map { "${it.first}:${it.second}" }
+        return own.zip(theirs).associate { (e, k) -> e.id to k }
+    }
+
+    /** Season and number as Cinemana gives them, nothing moved (Episode names → "As numbered"). */
+    fun asNumbered(episodes: List<Video>, keys: Set<String>): Map<String, String> =
+        episodes.filter { it.episodeNo > 0 }.mapNotNull { e -> "${e.seasonNo}:${e.episodeNo}".takeIf { it in keys }?.let { e.id to it } }.toMap()
+
+    /**
      * Several seasons here, one long season there: Cinemana's episodes counted on from season to season (each
      * season numbered from 1, or going on from the one before), when the other side has one season whose
      * length agrees with the total (within a couple of episodes). Null when none does.

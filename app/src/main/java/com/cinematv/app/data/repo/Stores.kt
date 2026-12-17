@@ -78,7 +78,10 @@ data class ShowPrefs(
     val title: String? = null,      // the show's name, for the list in Settings
 )
 
-/** What we knew about a finished series, to detect new episodes later. */
+/**
+ * What we knew about a series, to detect new episodes later: a finished one, a followed one (its bell) or one
+ * watched lately ([reason]: null = finished, "followed", "recent").
+ */
 data class SeriesWatch(
     val seriesId: String = "",
     val title: String = "",
@@ -90,6 +93,7 @@ data class SeriesWatch(
     val newSeasonNo: Int = 0,
     val newEpisodeNo: Int = 0,
     val checkedAt: Long = 0,
+    val reason: String? = null,
 )
 
 /**

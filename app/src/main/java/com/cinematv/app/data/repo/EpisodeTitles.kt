@@ -17,6 +17,10 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
+
+/** Lines Cinemana's episodes up with another site's "season:number" list (see SeasonMatch). */
+typealias Matcher = (List<Video>, Set<String>) -> Map<String, String>
+
 /** Names and stills of a show's episodes, by Cinemana episode id, and what comes next on TV. */
 data class EpisodeExtras(
     val names: Map<String, String> = emptyMap(),
@@ -85,15 +89,15 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
     }
 
     /** For the episodes whose numbering matches. Empty when nothing reliable is found. */
-    suspend fun forShow(show: Video, episodes: List<Video>): EpisodeExtras {
+    suspend fun forShow(show: Video, episodes: List<Video>, matcher: Matcher? = null): EpisodeExtras {
         if (episodes.isEmpty()) return EpisodeExtras()
         val data = byNumber(show) ?: return EpisodeExtras()
-        return extras(data, episodes)
+        return extras(data, episodes, matcher)
     }
 
     /** Already known (no network): for drawing straight away. */
-    fun cached(show: Video, episodes: List<Video>): EpisodeExtras =
-        memory[show.id]?.let { extras(it, episodes) } ?: EpisodeExtras()
+    fun cached(show: Video, episodes: List<Video>, matcher: Matcher? = null): EpisodeExtras =
+        memory[show.id]?.let { extras(it, episodes, matcher) } ?: EpisodeExtras()
 
     /**
      * The show's own background pictures on TVmaze (no episode stills), sharpest first.
@@ -106,9 +110,9 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
         return refreshAsync(show, dir?.resolve("${show.id}.json"), d.tvId).await()?.takeIf { it.picsChecked }?.backdrops
     }
 
-    private fun extras(data: ShowEpisodes, episodes: List<Video>): EpisodeExtras {
+    private fun extras(data: ShowEpisodes, episodes: List<Video>, matcher: Matcher?): EpisodeExtras {
         if (data.keys.isEmpty() && data.airs.isEmpty()) return EpisodeExtras()
-        val keyOf = match(data.keys + data.airs.keys, episodes)
+        val keyOf = matcher?.invoke(episodes, data.keys) ?: match(data.keys + data.airs.keys, episodes)
         return EpisodeExtras(
             names = keyOf.mapNotNull { (id, k) -> data.names[k]?.let { id to it } }.toMap(),
             images = keyOf.mapNotNull { (id, k) -> data.images[k]?.let { id to it } }.toMap(),

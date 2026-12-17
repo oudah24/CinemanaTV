@@ -203,6 +203,9 @@ object Strings {
         "Rating" to "التقييم", "English" to "إنجليزي", "Dubbed into Arabic" to "مدبلج إلى العربية", "episodes" to "حلقة",
         // v1.39: weak internet
         "Reconnecting…" to "جارٍ إعادة الاتصال…",
+        // v1.40
+        "Change picture" to "تغيير الصورة", "Picture: automatic" to "الصورة: تلقائية", "Picture" to "الصورة",
+        "Episode names" to "أسماء الحلقات", "Automatic" to "تلقائي", "In order" to "بالترتيب", "As numbered" to "حسب الترقيم",
         // login
         "for Android TV" to "لأجهزة أندرويد TV", "Sign in with your Shabakaty account." to "سجّل الدخول بحساب شبكتي.",
         "Username" to "اسم المستخدم", "Password" to "كلمة المرور", "Skip for now" to "تخطٍ الآن", "Signing in…" to "جارٍ تسجيل الدخول…",

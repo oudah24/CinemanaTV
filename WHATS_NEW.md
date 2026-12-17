@@ -1,9 +1,9 @@
-- Fixed the app closing when a film's page was opened a second time
-- A weak connection no longer stops Movies, Series or any list at its first titles: lists, pages and searches try again by themselves, with a small "Reconnecting…" note
-- The Message has its wide picture again; Slam Dunk and other titles are found
-- DUBBED stays on dubbed cartoons and anime (Your Name, Captain Majid), and stays off Arabic titles
-- Captain Tsubasa's episodes get their names and pictures
-- Cards no longer use a picture with the title written twice; earlier checks are redone first
-- No more odd ratings ("1") or "Several Directors"; cast photos fill in when Cinemana's don't load
-- Smoother and lighter: background work waits while you scroll or when the app is hidden, Home opens sooner, and answers are kept on the TV for a few days
-- If the app ever closes, its message now says exactly where, so it can be fixed quickly
+- Change a card's picture: ☰ on any card → "Change picture", each press shows the next look, round to "Automatic"
+- Search by the names people know: "Demon Slayer" finds Kimetsu no Yaiba (titles the app has already looked up)
+- New episodes in Continue watching: shows you follow or watched lately show NEW EPISODE when one arrives
+- Episode names: ☰ on an episode → "Episode names" to try another way of matching (In order, As numbered, Off)
+- Opening a title from Home glides its picture and logo into place (and back)
+- The Message has its wide picture
+- Dubbed cards keep their Arabic logo again (Toy Story and others)
+- Pictures with the title written twice are checked again (Taylor Swift's 1989 tour)
+- Arabic episode names when TMDB has no English ones; "nostaff" no longer shows as a cast member

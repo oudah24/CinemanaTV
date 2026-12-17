@@ -339,6 +339,41 @@ class Backdrops(
 
     /** Known now (no waiting); null when not looked up yet. */
     fun cachedArt(video: Video): CardArt? = arts[video.showId]
+    fun cachedArtOf(showId: String): CardArt? = arts[showId]
+
+    /** Show id -> how its episode names are lined up (Episode names; none: automatic). */
+    private val episodeNameModes = ConcurrentHashMap<String, String>()
+    /** Goes up when a show's Episode names choice changes (its page shows the names again). */
+    val episodeNamesChanged = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    fun episodeNames(showId: String): EpisodeNames =
+        episodeNameModes[showId]?.let { m -> EpisodeNames.entries.firstOrNull { it.name == m } } ?: EpisodeNames.AUTOMATIC
+
+    fun setEpisodeNames(showId: String, mode: EpisodeNames) {
+        if (mode == EpisodeNames.AUTOMATIC) episodeNameModes.remove(showId) else episodeNameModes[showId] = mode.name
+        changed(EPNAMES, showId)
+        episodeNamesChanged.update { it + 1 }
+    }
+
+    /** The titles the TV knows TMDB's names of (English and Arabic), by show id: searched by them too. */
+    fun knownNames(): Map<String, List<String>> =
+        arts.mapNotNull { (id, a) -> listOf(a.name, a.nameAr).filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { id to it } }.toMap()
+
+    // ------------------------------------------------------------ a card's look chosen by hand (Change picture)
+
+    /** Show id -> the look chosen for its cards ([ArtPick.key]); none = the automatic one. */
+    private val looks = ConcurrentHashMap<String, String>()
+    /** Goes up when a look is chosen (the title's cards change at once). */
+    val looksChanged = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    fun chosenLook(showId: String): String? = looks[showId]
+
+    /** [key] null: back to the automatic look. */
+    fun chooseLook(showId: String, key: String?) {
+        if (key == null) looks.remove(showId) else looks[showId] = key
+        changed(LOOK, showId)
+        looksChanged.update { it + 1 }
+    }
 
     /**
      * What the title's wide card is made from (TMDB), looked up once: its wide pictures with and
@@ -401,11 +436,16 @@ class Backdrops(
         if (writings.put(url, w) != w || wasOld) changed(TEXT, url)
     }
 
-    /** Saved as "2" + a letter; a letter alone: read by an earlier version. */
+    /**
+     * Saved as the reader's version + a letter ([READER] now); anything else was read by an earlier version of the
+     * reader (it's read again before a card uses it: each version reads titles better, 1.40's "written twice").
+     */
     private fun writingOf(code: String): Writing? = when (code.lastOrNull()) {
         'B' -> Writing.BIG; 'S' -> Writing.SMALL; 'N' -> Writing.NONE; 'T' -> Writing.TWICE; 'O' -> Writing.OTHER
         else -> null
     }
+
+    private fun isCurrent(code: String) = code.length == 2 && code.startsWith(READER)
 
     private fun letterOf(w: Writing) = when (w) { Writing.BIG -> "B"; Writing.SMALL -> "S"; Writing.NONE -> "N"; Writing.TWICE -> "T"; Writing.OTHER -> "O" }
 
@@ -416,7 +456,7 @@ class Backdrops(
                 val code = j.optString(k)
                 val w = writingOf(code) ?: return@forEach
                 val url = unpack(k)
-                if (writings.putIfAbsent(url, w) == null && code.length == 1) oldWritings.add(url)
+                if (writings.putIfAbsent(url, w) == null && !isCurrent(code)) oldWritings.add(url)
             }
         }
     }
@@ -634,7 +674,7 @@ class Backdrops(
                     JSONArray(listOf(pack(it.titled), pack(it.titledAr), pack(it.scene), pack(it.logo), pack(it.logoAr), pack(it.poster), it.name, it.nameAr, ART_VERSION)).toString()
                 }, a?.at ?: now)
             }
-            TEXT -> SavedStore.Change(name, pack(k), writings[k]?.let { w -> letterOf(w).let { if (k in oldWritings) it else "2$it" } }, now)
+            TEXT -> SavedStore.Change(name, pack(k), writings[k]?.let { w -> letterOf(w).let { if (k in oldWritings) "1$it" else "$READER$it" } }, now)
             LANG -> SavedStore.Change(name, k, languages[k], now)
             VOTES -> SavedStore.Change(name, k, votes[k]?.toString(), now)
             FIRST -> SavedStore.Change(name, k, firstShown[k]?.let { JSONArray(it).toString() }, now)
@@ -642,6 +682,8 @@ class Backdrops(
             ACAST -> flag(arabicCast)
             KCAST -> flag(castChecked)
             TWIN -> flag(twins)
+            LOOK -> SavedStore.Change(name, k, looks[k], now)
+            EPNAMES -> SavedStore.Change(name, k, episodeNameModes[k], now)
             else -> SavedStore.Change(name, k, null, now)
         }
     }
@@ -664,6 +706,8 @@ class Backdrops(
         store.read(ACAST, 2000).forEach { arabicCast.add(it.key) }
         store.read(KCAST, 6000).forEach { castChecked.add(it.key) }
         store.read(TWIN, 2000).forEach { twins.add(it.key) }
+        store.read(LOOK, 3000).forEach { looks.putIfAbsent(it.key, it.value) }
+        store.read(EPNAMES, 2000).forEach { episodeNameModes.putIfAbsent(it.key, it.value) }
         store.read(VOTES, 6000).forEach { r -> r.value.toIntOrNull()?.let { votes.putIfAbsent(r.key, it) } }
         store.read(FIRST, 2000).forEach { r ->
             val a = runCatching { JSONArray(r.value) }.getOrNull() ?: return@forEach
@@ -680,7 +724,7 @@ class Backdrops(
         store.read(TEXT, 8000).forEach { r ->
             val w = writingOf(r.value) ?: return@forEach
             val url = unpack(r.key)
-            if (writings.putIfAbsent(url, w) == null && r.value.length == 1) oldWritings.add(url)
+            if (writings.putIfAbsent(url, w) == null && !isCurrent(r.value)) oldWritings.add(url)
         }
     }
 
@@ -971,14 +1015,14 @@ class Backdrops(
             )
             // (copies from before names and pictures were kept, or before the seasons around Cinemana's were
             // asked too, are asked again once)
-            val fresh = saved != null && saved.optInt("v") >= 3 && System.currentTimeMillis() - saved.optLong("at") < 7 * 24 * 3600_000L
+            val fresh = saved != null && saved.optInt("v") >= 4 && System.currentTimeMillis() - saved.optLong("at") < 7 * 24 * 3600_000L
             if (fresh && asked.containsAll(wanted)) { episodeData[show.id] = savedData; return@withContext savedData }
             val got = runCatching { fetchEpisodes(show, wanted) }.getOrNull()
                 ?: return@withContext savedData.takeIf { saved != null }
             episodeData[show.id] = got
             runCatching {
                 f?.writeText(
-                    JSONObject().put("at", System.currentTimeMillis()).put("v", 3).put("s", JSONArray(wanted.toList()))
+                    JSONObject().put("at", System.currentTimeMillis()).put("v", 4).put("s", JSONArray(wanted.toList()))
                         .put("m", JSONObject(got.minutes as Map<*, *>)).put("n", JSONObject(got.names as Map<*, *>))
                         .put("i", JSONObject(got.stills.mapValues { pack(it.value) } as Map<*, *>)).toString(),
                 )
@@ -1007,6 +1051,7 @@ class Backdrops(
         val high = seasons.max() + 3
         val ask = listed?.filter { it in low..high }?.toSet() ?: seasons
         val minutes = HashMap<String, Int>(); val names = HashMap<String, String>(); val stills = HashMap<String, String>()
+        val count = HashMap<Int, Int>()
         ask.sorted().take(40).map { s ->
             async(Dispatchers.IO) {
                 val body = gate.withPermit { get("https://api.themoviedb.org/3/tv/$tmdbId/season/$s") }
@@ -1018,9 +1063,26 @@ class Backdrops(
                 val e = arr.optJSONObject(i) ?: continue
                 val n = e.optInt("episode_number").takeIf { it > 0 } ?: continue
                 val k = "$s:$n"
+                count[s] = (count[s] ?: 0) + 1
                 e.optInt("runtime").takeIf { it > 0 }?.let { minutes[k] = it }
                 e.optString("name").trim().takeIf { it.isNotBlank() && it != "null" && latinName(it) && !GENERIC_NAME.matches(it) }?.let { names[k] = it }
                 e.optString("still_path").takeIf { it.startsWith("/") }?.let { stills[k] = "https://image.tmdb.org/t/p/w780$it" }
+            }
+        }
+        // seasons with (almost) no English names (an anime TMDB names only in Japanese: Captain Tsubasa): their
+        // Arabic names, when TMDB has them
+        count.filter { (s, n) -> names.keys.count { it.startsWith("$s:") } * 2 < n }.keys.map { s ->
+            async(Dispatchers.IO) {
+                val body = gate.withPermit { runCatching { get("https://api.themoviedb.org/3/tv/$tmdbId/season/$s?language=ar") }.getOrNull() }
+                s to body?.let { runCatching { JSONObject(it).optJSONArray("episodes") }.getOrNull() }
+            }
+        }.forEach { part ->
+            val (s, arr) = part.await()
+            if (arr != null) for (i in 0 until arr.length()) {
+                val e = arr.optJSONObject(i) ?: continue
+                val n = e.optInt("episode_number").takeIf { it > 0 } ?: continue
+                e.optString("name").trim().takeIf { it.isNotBlank() && arabicName(it) && !GENERIC_NAME_AR.matches(it) }
+                    ?.let { names.putIfAbsent("$s:$n", it) }
             }
         }
         TmdbEpisodes(minutes, names, stills)
@@ -1205,12 +1267,47 @@ class Backdrops(
     private fun found(video: Video, isShow: Boolean, o: JSONObject): Pair<String, Int>? {
         val twin = if (o.optString("original_language") != "en" || !hasArabicCast(video)) null
             else runCatching { arabicTitle(video)?.let { byArabicName(it, video.year?.take(4)?.toIntOrNull(), isShow, arabicOnly = true) } }.getOrNull()
-        if (twin != null && twins.add(video.showId)) { changed(TWIN, video.showId); languageNews() }
-        val pick = twin?.takeIf { it.optString("backdrop_path").startsWith("/") && hasWide(if (isShow) "tv" else "movie", it.optInt("id")) } ?: o
+        // the other way round: Cinemana's copy is the Arabic version, found directly (The Message's has its own IMDb
+        // entry), with no wide picture: the English version's pictures (same year, same director)
+        val english = if (twin != null || isShow || o.optString("original_language") != "ar" || hasWide("movie", o.optInt("id"))) null
+            else runCatching { englishTwin(video, o) }.getOrNull()
+        if ((twin != null || english != null) && twins.add(video.showId)) { changed(TWIN, video.showId); languageNews() }
+        val pick = english
+            ?: twin?.takeIf { it.optString("backdrop_path").startsWith("/") && hasWide(if (isShow) "tv" else "movie", it.optInt("id")) }
+            ?: o
         val id = pick.optInt("id").takeIf { it > 0 } ?: return null
         noteLanguage(video, pick)
         return (if (isShow) "tv" else "movie") to id
     }
+
+    /**
+     * The English version of an Arabic film filmed twice ([o]: TMDB's Arabic entry): a film in English of the same
+     * year, by the same director, named as the Arabic entry is in English (or as Cinemana names it), that has wide
+     * pictures. Null when there's none.
+     */
+    private fun englishTwin(video: Video, o: JSONObject): JSONObject? {
+        val year = yearOf(o, false) ?: video.year?.take(4)?.toIntOrNull() ?: return null
+        val names = listOf(o.optString("title"), video.enTitle.orEmpty()).map { it.trim() }
+            .filter { it.isNotBlank() && it != "null" && latinName(it) }.distinctBy { plainName(it) }
+        if (names.isEmpty()) return null
+        val directors = directorsOf(o.optInt("id")).ifEmpty { return null }
+        for (n in names) {
+            search("movie", n, null).orEmpty()
+                .filter { it.optString("original_language") == "en" && it.optInt("id") != o.optInt("id") && yearOf(it, false) == year }
+                .take(3)
+                .firstOrNull { c -> directorsOf(c.optInt("id")).any { it in directors } && hasWide("movie", c.optInt("id")) }
+                ?.let { return it }
+        }
+        return null
+    }
+
+    /** A film's directors on TMDB (their ids). */
+    private fun directorsOf(id: Int): Set<Int> = if (id <= 0) emptySet() else runCatching {
+        val crew = JSONObject(get("https://api.themoviedb.org/3/movie/$id/credits") ?: return emptySet()).optJSONArray("crew")
+            ?: return emptySet()
+        (0 until crew.length()).mapNotNull { crew.optJSONObject(it) }.filter { it.optString("job") == "Director" }
+            .map { it.optInt("id") }.filter { it > 0 }.toSet()
+    }.getOrDefault(emptySet())
 
     /** Whether the title has a wide picture sharp enough for a card (as [tmdbArt] takes them). */
     private fun hasWide(kind: String, id: Int): Boolean = id > 0 && runCatching {
@@ -1244,17 +1341,23 @@ class Backdrops(
         /**
          * cardart2.json's format: 2 = saved by a version whose search also finds collections and close names;
          * 3 = also by Arabic names, by shorter film names, and by name when TMDB doesn't know the IMDb id;
-         * 4 = also by shorter show names, and a title filmed twice keeps the version with wide pictures.
+         * 4 = also by shorter show names, and a title filmed twice keeps the version with wide pictures;
+         * 5 = an Arabic film found directly with no wide picture takes its English version's (The Message).
          * Titles an older version found nothing for (or no wide picture) are looked for again.
          */
-        const val ART_VERSION = 4
+        const val ART_VERSION = 5
+        /** The text reader's version, saved with each answer (3 = 1.40: "written twice" with the same words). */
+        const val READER = "3"
         /** The database's stores (see [row]). */
         const val ART = "art"; const val TEXT = "text"; const val LANG = "lang"; const val VOTES = "votes"; const val FIRST = "first"
         const val CHECKED = "checked"; const val ACAST = "acast"; const val KCAST = "kcast"; const val TWIN = "twin"
+        const val LOOK = "look"; const val EPNAMES = "epnames"
         /** An entry with fewer votes on TMDB is little known (its details may be sloppy: see [isDubbed]). */
         const val LITTLE_KNOWN = 25
         /** An episode name that's only its number ("Episode 4"): not a name. */
         val GENERIC_NAME = Regex("""(?i)^(episode|chapter|part)\s*\d+$""")
+        /** The same in Arabic ("الحلقة 1"). */
+        val GENERIC_NAME_AR = Regex("""^(الحلقة|حلقة|الجزء)\s*[\d٠-٩]+$""")
         /** Countries whose films and shows are in Arabic (ISO 3166-1). */
         val ARAB_COUNTRIES = setOf(
             "AE", "BH", "DZ", "EG", "IQ", "JO", "KW", "LB", "LY", "MA", "OM", "PS", "QA", "SA", "SD", "SY", "TN", "YE",
@@ -1297,7 +1400,8 @@ class CardArt(
      *  - a picture with the title written in two places or more is never used;
      *  - a plain picture that turns out to have the title written big on it shows as it is (no logo or
      *    name added over the title). Arabic titles: big writing the reader can't read (Arabic letters)
-     *    counts as the title.
+     *    counts as the title on TMDB's Arabic picture with the title only; on a plain picture it's other writing
+     *    (a sign, Buzz Lightyear's box on Toy Story's), and the Arabic logo is added as usual.
      * [Decision.next]: the picture whose answer is still needed (the pick is final when it's null).
      */
     fun decide(arabic: Boolean, read: ((String) -> Writing?)?, plainOnly: Boolean = false): Decision {
@@ -1326,7 +1430,7 @@ class CardArt(
                 }
                 is Option.Plain -> when {
                     answer == Writing.TWICE -> {}
-                    big -> if (!plainOnly) return Decision(ArtPick(ArtKind.TITLED, o.picture), null)
+                    answer == Writing.BIG -> if (!plainOnly) return Decision(ArtPick(ArtKind.TITLED, o.picture), null)
                     else -> return Decision(o.pick(), null)
                 }
             }
@@ -1346,6 +1450,24 @@ class CardArt(
         }
     }
 
+    /**
+     * Every look the card can have, for choosing one by hand: the pictures with the title written on them (not on
+     * cards whose bottom says where you are: [plainOnly]), each plain picture with each logo, with the name, and
+     * the poster card.
+     */
+    fun looks(plainOnly: Boolean = false): List<ArtPick> = buildList {
+        if (!plainOnly) {
+            if (titledAr.isNotEmpty()) add(ArtPick(ArtKind.TITLED, titledAr))
+            if (titled.isNotEmpty()) add(ArtPick(ArtKind.TITLED, titled))
+        }
+        if (scene.isNotEmpty()) {
+            if (logoAr.isNotEmpty()) add(ArtPick(ArtKind.LOGO, scene, logoAr))
+            if (logo.isNotEmpty()) add(ArtPick(ArtKind.LOGO, scene, logo))
+            add(ArtPick(ArtKind.SCENE, scene))
+        }
+        add(ArtPick(ArtKind.POSTER, poster))
+    }.distinctBy { it.key }
+
     /** The logo for the top of a page, at its size ([arabic]: the Arabic one first); "" = none. */
     fun bigLogo(arabic: Boolean): String =
         (if (arabic) logoAr.ifEmpty { logo } else logo).replace("/t/p/w300/", "/t/p/w500/")
@@ -1364,8 +1486,17 @@ class Decision(val pick: ArtPick, val next: String?)
 /** How a wide card looks (see [CardArt.decide]). */
 enum class ArtKind { TITLED, LOGO, SCENE, POSTER }
 
+/**
+ * How a show's episode names and pictures are lined up with TVmaze's and TMDB's (chosen per show from an episode's
+ * menu): the automatic matching, counted on in order whatever the seasons, as Cinemana numbers them, or none.
+ */
+enum class EpisodeNames { AUTOMATIC, IN_ORDER, AS_NUMBERED, OFF }
+
 /** A card's look: its [picture] (POSTER: the poster, "" = Cinemana's own) and, for LOGO, the [logo]. */
-data class ArtPick(val kind: ArtKind, val picture: String, val logo: String = "")
+data class ArtPick(val kind: ArtKind, val picture: String, val logo: String = "") {
+    /** As a chosen look is kept on the TV. */
+    val key: String get() = "${kind.name}|$picture|$logo"
+}
 
 /** A show's episodes on TMDB, by "season:episode": lengths (minutes), English names, pictures. */
 class TmdbEpisodes(val minutes: Map<String, Int>, val names: Map<String, String>, val stills: Map<String, String>)

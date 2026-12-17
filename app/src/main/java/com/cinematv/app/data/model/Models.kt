@@ -277,7 +277,7 @@ data class Person(val id: String?, val name: String, val role: String, val image
 /** Cinemana's stand-ins for a missing name ("Several Directors", "Unknown"…): not people. */
 private val NOT_A_PERSON = Regex(
     """(?i)(?:several|various|multiple|many|other)\s+(?:directors?|writers?|actors?|actress(?:es)?|cast|artists?|producers?|people)""" +
-        """|unknown|n/?a|none|-+|عدة\s+(?:مخرجين|ممثلين|كتاب)|غير\s+معروف|مجهول"""
+        """|unknown|n/?a|none|-+|no\s*(?:staff|cast|actors?)|عدة\s+(?:مخرجين|ممثلين|كتاب)|غير\s+معروف|مجهول"""
 )
 
 /** An age rating as cards and pages show it: PG-13, TV-14, R, +13, 18+… */

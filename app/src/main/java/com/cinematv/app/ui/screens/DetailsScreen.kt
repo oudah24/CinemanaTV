@@ -144,7 +144,10 @@ fun DetailsScreen(
 
             Box(Modifier.fillMaxSize().background(C.Bg)) {
                 // sharp pictures taking turns (Cinemana's small one only until they're known)
-                ShowBackdrop(v.poster, v.id, v.isSeries || d.episodes.isNotEmpty(), Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f))
+                ShowBackdrop(
+                    v.poster, v.id, v.isSeries || d.episodes.isNotEmpty(),
+                    Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f).sharedPiece("bg:${v.showId}", bounds = true),
+                )
                 Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f)
                     .background(startToEndGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.5f), Color.Transparent))))
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.40f to Color.Transparent, 0.80f to C.Bg)))
@@ -178,7 +181,7 @@ fun DetailsScreen(
                         Box(Modifier.fillMaxWidth().fixedHeight { LOGO_FULL * k() }) {
                             TitleLogo(
                                 v, ar,
-                                Modifier.wrapContentHeight(Alignment.Top, unbounded = true).graphicsLayer {
+                                Modifier.sharedPiece("logo:${v.showId}").wrapContentHeight(Alignment.Top, unbounded = true).graphicsLayer {
                                     scaleX = k(); scaleY = k()
                                     transformOrigin = TransformOrigin(if (rtl) 1f else 0f, 0f)
                                 },

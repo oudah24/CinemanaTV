@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+
 package com.cinematv.app
 
 import android.content.Intent
@@ -115,6 +117,8 @@ class MainActivity : ComponentActivity() {
                         val nav = rememberNavController()
                         com.cinematv.app.ui.components.AppNav.openDetails = { nav.navigate(Routes.details(it)) }
                         val openPerson: (String, String) -> Unit = { id, name -> nav.navigate(Routes.person(id, name)) }
+                        androidx.compose.animation.SharedTransitionLayout(Modifier.fillMaxSize()) {
+                        CompositionLocalProvider(com.cinematv.app.ui.components.LocalSharedScope provides this) {
                         NavHost(
                             nav, startDestination = if (app.auth.isLoggedIn) Routes.MAIN else Routes.LOGIN,
                             // Pages open with a gentle zoom + fade and close with a fade (one moving layer at a time:
@@ -131,6 +135,7 @@ class MainActivity : ComponentActivity() {
                                 })
                             }
                             composable(Routes.MAIN) {
+                                CompositionLocalProvider(com.cinematv.app.ui.components.LocalPageScope provides this) {
                                 MainScreen(
                                     openDetails = { nav.navigate(Routes.details(it)) },
                                     // Continue watching: show page underneath, so Back returns to it. Resumes silently.
@@ -144,6 +149,7 @@ class MainActivity : ComponentActivity() {
                                         nav.navigate(Routes.LOGIN) { popUpTo(Routes.MAIN) { inclusive = true } }
                                     },
                                 )
+                                }
                             }
                             composable(
                                 "details/{id}?last={last}&play={play}",
@@ -153,6 +159,7 @@ class MainActivity : ComponentActivity() {
                                     navArgument("play") { type = NavType.StringType; nullable = true; defaultValue = null },
                                 ),
                             ) { e ->
+                                CompositionLocalProvider(com.cinematv.app.ui.components.LocalPageScope provides this) {
                                 DetailsScreen(
                                     id = e.arguments?.getString("id").orEmpty(),
                                     lastHint = e.arguments?.getString("last"),
@@ -163,6 +170,7 @@ class MainActivity : ComponentActivity() {
                                     openTrailer = { trailer, title, picture -> nav.navigate(Routes.trailer(trailer, title, picture)) },
                                     back = { nav.popBackStack() },
                                 )
+                                }
                             }
                             composable(
                                 "trailer?file={file}&yt={yt}&title={title}&pic={pic}",
@@ -226,6 +234,8 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             }
+                        }
+                        }
                         }
                         // A card picked in the TV's own Continue watching row: the title's page, then playing on
                         // from where it was left (Back returns to the page, then Home).
