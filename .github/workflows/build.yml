@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+# The actions below run on Node 24 (GitHub's current runtime: no warnings about Node 20).
+# A new upload cancels a build that is still running, so only the latest change is built.
 concurrency:
   group: build-apk
   cancel-in-progress: true
@@ -11,21 +13,24 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
+      # (v5: v6 moved its caching to separate terms of use)
+      - uses: gradle/actions/setup-gradle@v5
       - run: chmod +x gradlew && ./gradlew assembleRelease -PbuildNumber=${{ github.run_number }} --stacktrace
         env:
+          # movie / show background pictures (Settings → Secrets and variables → Actions)
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
       - run: cp app/build/outputs/apk/release/app-release.apk CinemanaTV.apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: CinemanaTV-apk
           path: CinemanaTV.apk
-      - uses: softprops/action-gh-release@v2
+      # Published as a Release: the app's built-in updater finds the newest one here.
+      - uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ github.run_number }}
           name: Cinemana TV build ${{ github.run_number }}
