@@ -92,6 +92,14 @@ class HomeViewModel : ViewModel() {
     /** Everything watched, one card per show (before Recently watched leaves out the hidden ones). */
     private var allHistory: List<com.cinematv.app.data.repo.WatchedItem> = emptyList()
     private var hidden: Map<String, Long> = emptyMap()
+    /** Home's fresh rows didn't come (a bad connection): asked again by itself (the saved copy shows meanwhile). */
+    private val retry: Retry = Retry(viewModelScope) { load(quietly = true) }
+    // (everything Home's loading touches is made before it starts: see DetailsViewModel)
+    private val _more = MutableStateFlow<Map<String, RowMore>>(emptyMap())
+    /** What each row loaded beyond its first titles (see [RowMore]). */
+    val more: StateFlow<Map<String, RowMore>> = _more
+    private var moreGeneration = 0             // results of a load started before Home was reloaded are dropped
+    private var lastKey: String? = null
 
     init {
         load()
@@ -108,11 +116,13 @@ class HomeViewModel : ViewModel() {
      * Shows the saved copy of Home straight away, then swaps in the fresh one from Cinemana
      * (only if it actually changed, so nothing moves under the highlight for no reason).
      */
-    fun load(reset: Boolean = false) = viewModelScope.launch {
-        // the cards' pictures saved on the TV are read first (a moment): the first cards show theirs at once
-        runCatching { app.repo.backdrops.loadSaved() }
-        if (reset || _rows.value !is Load.Ok) {
-            val cached = runCatching { app.repo.cachedHome() }.getOrNull()
+    fun load(reset: Boolean = false, quietly: Boolean = false) = viewModelScope.launch {
+        if (reset || (_rows.value !is Load.Ok && !(quietly && _rows.value is Load.Err))) {
+            // the saved copy of Home and the cards' saved pictures are read side by side (a moment each); the
+            // first cards show their pictures at once
+            val saved = async { runCatching { app.repo.cachedHome() }.getOrNull() }
+            runCatching { app.repo.backdrops.loadSaved() }
+            val cached = saved.await()
             _rows.value = if (cached != null) Load.Ok(cached) else Load.Loading
             cached?.let { prefetchImages(it) }
         }
@@ -127,8 +137,12 @@ class HomeViewModel : ViewModel() {
                     _rows.value = Load.Ok(fresh)
                 }
                 prefetchImages(fresh)
+                retry.worked()
             }
-            .onFailure { if (_rows.value !is Load.Ok) _rows.value = Load.Err(it.friendly()) }
+            .onFailure {
+                if (_rows.value !is Load.Ok) _rows.value = Load.Err(it.friendly())
+                if (it !is kotlinx.coroutines.CancellationException) retry.failed()
+            }
         refreshHistory()
         // new season / new episode alerts (cheap: at most every 6 hours per show)
         app.appScope.launch { runCatching { app.repo.checkNewEpisodes() } }
@@ -145,10 +159,6 @@ class HomeViewModel : ViewModel() {
         val retryAt: Long = 0L,                 // after a failed try: not before this time
         val fails: Int = 0,                     // failed tries in a row (after three the row stops asking)
     )
-
-    private val _more = MutableStateFlow<Map<String, RowMore>>(emptyMap())
-    val more: StateFlow<Map<String, RowMore>> = _more
-    private var moreGeneration = 0             // results of a load started before Home was reloaded are dropped
 
     fun moreKey(r: Row) = r.id + "|" + r.title
 
@@ -236,7 +246,6 @@ class HomeViewModel : ViewModel() {
         )
     }
 
-    private var lastKey: String? = null
     fun onSettings(key: String) {
         val prev = lastKey
         lastKey = key
@@ -256,7 +265,32 @@ class HomeViewModel : ViewModel() {
     }
 }
 
-/** Generic endless list used by grids (browse, "see all", user lists, search). */
+/**
+ * Tries something again after it failed (a bad connection): a few seconds later, a little longer each time
+ * (a few times), and at once when the TV's connection comes back. [again] runs on the main thread.
+ */
+class Retry(private val scope: kotlinx.coroutines.CoroutineScope, private val again: () -> Unit) {
+    private var tries = 0
+    private var job: Job? = null
+
+    init {
+        scope.launch { com.cinematv.app.data.repo.Connection.back.collect { if (tries > 0) { job?.cancel(); again() } } }
+    }
+
+    fun failed() {
+        tries++
+        job?.cancel()
+        if (tries > 8) return                  // then only when the connection comes back (or you ask)
+        job = scope.launch { kotlinx.coroutines.delay(minOf(30_000L, 3_000L shl (tries - 1).coerceAtMost(4))); again() }
+    }
+
+    fun worked() { tries = 0; job?.cancel(); job = null }
+}
+
+/**
+ * Generic endless list used by grids (browse, "see all", user lists, search). A page that fails to load (a bad
+ * connection) never ends the list: it's asked again by itself ([Retry]), and when the grid nears its end.
+ */
 class PagedViewModel(private val loader: suspend (page: Int) -> List<Video>, private val firstPage: Int = 1) : ViewModel() {
     private val _items = MutableStateFlow<List<Video>>(emptyList())
     val items: StateFlow<List<Video>> = _items
@@ -270,11 +304,15 @@ class PagedViewModel(private val loader: suspend (page: Int) -> List<Video>, pri
     val refreshing = MutableStateFlow(false)
     /** Goes up each time the list is replaced by a new order / filter (the grid then scrolls to the top). */
     val replaced = MutableStateFlow(0)
+    /** A reload failed (the cards on screen are the older list): it's the reload that's tried again. */
+    private var reloadFailed = false
+    private val retry: Retry = Retry(viewModelScope) { if (reloadFailed || _items.value.isEmpty()) reload(quietly = true) else loadMore() }
 
     init { loadMore() }
 
     fun loadMore() {
         if (end || job?.isActive == true) return
+        if (reloadFailed) { reload(); return }
         val gen = generation
         job = viewModelScope.launch {
             try {
@@ -286,11 +324,13 @@ class PagedViewModel(private val loader: suspend (page: Int) -> List<Video>, pri
                 _items.value = _items.value + fresh
                 page++
                 _state.value = Load.Ok(Unit)
+                retry.worked()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (gen != generation) return@launch
-                if (_items.value.isEmpty()) _state.value = Load.Err(e.friendly()) else end = true
+                if (_items.value.isEmpty()) _state.value = Load.Err(e.friendly())
+                retry.failed()
             }
         }
     }
@@ -300,11 +340,12 @@ class PagedViewModel(private val loader: suspend (page: Int) -> List<Video>, pri
      * highlight never loses its place). [newOrder]: a different sort / filter, so the grid goes back
      * to the top when the new list arrives.
      */
-    fun reload(newOrder: Boolean = false) {
+    fun reload(newOrder: Boolean = false, quietly: Boolean = false) {
         generation++
         job?.cancel(); job = null
         page = firstPage; end = false
-        if (_items.value.isEmpty()) _state.value = Load.Loading
+        // (tried again by itself: the message stays until the list comes)
+        if (_items.value.isEmpty() && !(quietly && _state.value is Load.Err)) _state.value = Load.Loading
         if (newOrder) refreshing.value = true
         val gen = generation
         job = viewModelScope.launch {
@@ -316,11 +357,15 @@ class PagedViewModel(private val loader: suspend (page: Int) -> List<Video>, pri
                 page++
                 _state.value = Load.Ok(Unit)
                 if (newOrder) replaced.value++
+                reloadFailed = false
+                retry.worked()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (gen != generation) return@launch
                 if (_items.value.isEmpty() || newOrder) { _items.value = emptyList(); _state.value = Load.Err(e.friendly()) }
+                reloadFailed = true
+                retry.failed()
             } finally {
                 if (gen == generation) refreshing.value = false
             }
@@ -398,6 +443,8 @@ class SearchViewModel : ViewModel() {
 
     /** Shorter searches found for a search with no results (kept like the results). */
     private val shorterFound = HashMap<String, List<String>>()
+    /** A search that failed (a bad connection) is tried again by itself. */
+    private val retry: Retry = Retry(viewModelScope) { if (_results.value.error != null) run(debounce = false) }
 
     private fun run(debounce: Boolean) {
         val q = query.value.trim()
@@ -419,6 +466,7 @@ class SearchViewModel : ViewModel() {
                     if (partial.isNotEmpty()) _results.value = Results(partial, loading = true)
                 }.distinctBy { v -> v.id }
                 cache[key] = all
+                retry.worked()
                 if (all.isNotEmpty()) { _results.value = Results(all); return@launch }
                 // nothing found: say so at once, then look for shorter searches that do find something
                 _results.value = Results(findingShorter = true)
@@ -430,6 +478,7 @@ class SearchViewModel : ViewModel() {
             } catch (e: Exception) {
                 lastRun = ""
                 _results.value = Results(_results.value.items, error = e.friendly())
+                retry.failed()
             }
         }
     }
@@ -561,12 +610,22 @@ data class DetailsState(
 class DetailsViewModel(private val id: String, private val lastHint: String? = null) : ViewModel() {
     private val _state = MutableStateFlow<Load<DetailsState>>(Load.Loading)
     val state: StateFlow<Load<DetailsState>> = _state
+    /** The page (or its episodes) couldn't load (a bad connection): loaded again by itself. */
+    private val retry: Retry = Retry(viewModelScope) { load(quietly = true) }
     val selectedSeason = MutableStateFlow(-1)
     /** "More like this"; stays empty — row hidden — if there aren't enough good matches. */
     val similar = MutableStateFlow<List<Video>>(emptyList())
     /** The title's trailer (null: none, or not known yet); the page has a Trailer button while there is one. */
     val trailer = MutableStateFlow<com.cinematv.app.data.repo.Trailer?>(null)
     private var trailerOf: String? = null
+    /**
+     * Photos of the cast and crew on TMDB, matched by name: for the people Cinemana has no photo of, and for
+     * those whose photo doesn't load (its link may be broken). Empty until found. (Everything the page's
+     * loading touches is made before it starts: a title opened again finds its details and photos in memory
+     * at once, before the rest of this model would be made — 1.38's crash.)
+     */
+    val castPhotos = MutableStateFlow<Map<String, String>>(emptyMap())
+    private var castPhotosOf: String? = null
 
     init {
         seed(); load()
@@ -610,8 +669,9 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
         _state.value = Load.Ok(d.copy(watchedIds = d.watchedIds + app.repo.cachedWatchedInShow(rootId ?: v.id)))
     }
 
-    fun load() = viewModelScope.launch {
-        if (_state.value !is Load.Ok) _state.value = Load.Loading
+    fun load(quietly: Boolean = false) = viewModelScope.launch {
+        // (tried again by itself: the message stays until the page comes)
+        if (_state.value !is Load.Ok && !(quietly && _state.value is Load.Err)) _state.value = Load.Loading
         try {
             val v = app.repo.info(id)
             val rootId = v.rootSeries?.takeIf { it.isNotBlank() && it != "0" }
@@ -622,12 +682,15 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
             if (series) app.repo.episodeInfo.warm(show)
             findTrailer(show, series)
             findCastPhotos(show, series)
-            val eps = if (series) runCatching { app.repo.episodes(rootId ?: v.id) }.getOrDefault(emptyList()) else emptyList()
-            val focusEp = if (isEpisode) v.id else null
             val prev = (_state.value as? Load.Ok<DetailsState>)?.data
+            // episodes that didn't come: the ones already shown stay (else the page waits for them), asked again
+            val loaded = if (series) runCatching { app.repo.episodes(rootId ?: v.id) }.getOrNull() else emptyList()
+            val eps = loaded ?: prev?.episodes?.takeIf { prev.video.id == show.id }.orEmpty()
+            if (loaded == null) retry.failed() else retry.worked()
+            val focusEp = if (isEpisode) v.id else null
             _state.value = Load.Ok(
                 (prev ?: DetailsState(show)).copy(
-                    video = show, episodes = eps, focusEpisodeId = focusEp, complete = true, lastHint = lastHint,
+                    video = show, episodes = eps, focusEpisodeId = focusEp, complete = loaded != null || eps.isNotEmpty(), lastHint = lastHint,
                     extras = prev?.extras?.takeIf { !it.isEmpty() } ?: app.repo.cachedEpisodeExtras(show, eps),
                     minutes = prev?.minutes?.takeIf { it.isNotEmpty() } ?: knownMinutes(show, eps),
                 )
@@ -671,6 +734,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
             throw e
         } catch (e: Exception) {
             if (_state.value !is Load.Ok) _state.value = Load.Err(e.friendly())
+            retry.failed()
         }
     }
 
@@ -680,22 +744,19 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
 
     private fun episodeMinutes(eps: List<Video>, byKey: Map<String, Int>): Map<String, Int> = app.repo.minutesById(eps, byKey)
 
+    private fun findCastPhotos(show: Video, series: Boolean) {
+        if (castPhotosOf == show.id || runCatching { show.cast.isEmpty() }.getOrDefault(true)) return
+        castPhotosOf = show.id
+        viewModelScope.launch {
+            runCatching { app.repo.backdrops.castPhotos(show, series) }.getOrNull()
+                ?.takeIf { it.isNotEmpty() }?.let { castPhotos.value = it }
+        }
+    }
+
     /**
      * Looks for the title's trailer once (what's known already shows at once). A button that is on
      * screen stays: a later look that finds nothing never takes it away from under the highlight.
      */
-    /** Photos for the cast and crew Cinemana has none of (TMDB's, matched by name); empty until found. */
-    val castPhotos = MutableStateFlow<Map<String, String>>(emptyMap())
-    private var castPhotosOf: String? = null
-
-    private fun findCastPhotos(show: Video, series: Boolean) {
-        if (castPhotosOf == show.id || show.cast.none { it.image.isNullOrBlank() }) return
-        castPhotosOf = show.id
-        viewModelScope.launch {
-            app.repo.backdrops.castPhotos(show, series)?.takeIf { it.isNotEmpty() }?.let { castPhotos.value = it }
-        }
-    }
-
     private fun findTrailer(show: Video, series: Boolean) {
         if (trailerOf == show.id) return
         trailerOf = show.id

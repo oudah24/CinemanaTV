@@ -72,6 +72,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.drawBehind
 
 private enum class Menu { SUBTITLES, SUB_STYLE, QUALITY, MORE, SPEED, AUDIO, SLEEP, EPISODES }
 
@@ -762,7 +763,7 @@ internal fun ControlButton(icon: ImageVector, label: String, modifier: Modifier 
                     .size(size)
                     .graphicsLayer { scaleX = scale; scaleY = scale }
                     .clip(CircleShape)
-                    .background(bg)
+                    .drawBehind { drawRect(bg) }
                     .clickable(interactionSource = source, indication = null, onClick = onClick),
                 contentAlignment = Alignment.Center,
             ) {

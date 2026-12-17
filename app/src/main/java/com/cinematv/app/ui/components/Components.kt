@@ -483,7 +483,7 @@ fun TvButton(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(Ui.Pill)
-            .background(bg)
+            .drawBehind { drawRect(bg) }
             .then(
                 if (progress == null) Modifier else Modifier.drawWithContent {
                     drawContent()
@@ -530,7 +530,7 @@ fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         modifier = modifier
             .clip(Ui.Pill)
-            .background(bg)
+            .drawBehind { drawRect(bg) }
             .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 7.dp)
     )

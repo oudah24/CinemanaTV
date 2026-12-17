@@ -201,6 +201,8 @@ object Strings {
         // v1.38: the About panel
         "About" to "عن العمل", "OK: more" to "OK: المزيد", "Year" to "السنة", "Length" to "المدة", "Genres" to "النوع",
         "Rating" to "التقييم", "English" to "إنجليزي", "Dubbed into Arabic" to "مدبلج إلى العربية", "episodes" to "حلقة",
+        // v1.39: weak internet
+        "Reconnecting…" to "جارٍ إعادة الاتصال…",
         // login
         "for Android TV" to "لأجهزة أندرويد TV", "Sign in with your Shabakaty account." to "سجّل الدخول بحساب شبكتي.",
         "Username" to "اسم المستخدم", "Password" to "كلمة المرور", "Skip for now" to "تخطٍ الآن", "Signing in…" to "جارٍ تسجيل الدخول…",

@@ -51,10 +51,12 @@ class CinemanaRepository(
 
     // Kept in memory while the app runs (a TV app can stay open for days): the most recently used only.
     private val infoCache = BoundedCache<String, Video>(400)
+    /** TMDB's and TVmaze's answers, kept on the TV for a while (see [Network.lookupHttp]). */
+    private val lookupHttp by lazy { net.lookupHttp(cacheDir) }
     /** Episode names and stills from TVmaze (see [EpisodeTitles]). */
-    val episodeInfo by lazy { EpisodeTitles(net.mediaHttp, cacheDir) }
+    val episodeInfo by lazy { EpisodeTitles(lookupHttp, cacheDir) }
     /** Sharp background pictures for movies and shows (TMDB + TVmaze, see [Backdrops]). */
-    val backdrops by lazy { Backdrops(net.mediaHttp, cacheDir, episodeInfo).also { b -> b.details = { id -> info(id) } } }
+    val backdrops by lazy { Backdrops(lookupHttp, cacheDir, episodeInfo).also { b -> b.details = { id -> info(id) } } }
     /** Trailers: Cinemana's own, else YouTube's (found through TMDB, see [Trailers]). */
     val trailers by lazy { Trailers(backdrops, cacheDir) }
 
@@ -156,13 +158,15 @@ class CinemanaRepository(
         auth.ensureFresh()
         val s = stores.currentSettings()
         val banner = async { runCatching { api.banner(s.parentalLevel) }.getOrDefault(emptyList()) }
-        val groups = async { runCatching { api.homeGroups(s.contentLang, s.parentalLevel).groups }.getOrNull().orEmpty() }
+        val groups = async { runCatching { api.homeGroups(s.contentLang, s.parentalLevel).groups } }
         val recent = async { runCatching { api.recentlyAdded(s.parentalLevel) }.getOrDefault(emptyList()) }
         val collections = async { runCatching { api.collections(s.parentalLevel) }.getOrDefault(emptyList()) }
         val rows = mutableListOf<Row>()
         banner.await().takeIf { it.isNotEmpty() }?.let { rows += Row("banner", "Featured", it, wide = true) }
         val groupRows = mutableListOf<Row>()
-        groups.await().forEach { g ->
+        // Home's own rows didn't come (a bad connection): an error, never a Home of the banner alone (the copy
+        // from last time stays on screen, and it's asked again)
+        groups.await().getOrThrow().orEmpty().forEach { g ->
             val items = g.content.orEmpty().filter { !it.nb.isNullOrBlank() }
             val listId = items.firstNotNullOfOrNull { it.listId?.takeIf { l -> l.isNotBlank() && l != "0" } } ?: g.groupsID.orEmpty()
             // a row with a list id loads the rest of its category as you scroll along it
@@ -186,7 +190,7 @@ class CinemanaRepository(
         }
         rows += groupRows
         if (rows.isEmpty()) throw IllegalStateException(com.cinematv.app.ui.t("Couldn't load Cinemana. Check your connection (the service is only reachable from some networks)."))
-        saveHomeCache(s.contentLang + "_" + s.parentalLevel, rows)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { saveHomeCache(s.contentLang + "_" + s.parentalLevel, rows) }
         rows
     }
 
@@ -198,15 +202,19 @@ class CinemanaRepository(
         runCatching { homeFile(key)?.writeText(gson.toJson(rows)) }
     }
 
-    /** The Home rows from last time (null if none / unreadable). */
+    /** The Home rows from last time (null if none / unreadable). Read away from the screen's own thread. */
     suspend fun cachedHome(): List<Row>? {
         val s = stores.currentSettings()
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { readHome(s.contentLang + "_" + s.parentalLevel) }
+    }
+
+    private fun readHome(key: String): List<Row>? {
         return runCatching {
-            val f = homeFile(s.contentLang + "_" + s.parentalLevel) ?: return null
+            val f = homeFile(key) ?: return null
             if (!f.exists()) return null
             gson.fromJson<List<Row>>(f.readText(), rowListType)
-                // (Gson can leave these empty despite their types: a damaged copy is skipped)
-                ?.filter { it.title != null && it.items != null }
+                // (Gson can leave these empty despite their types: a damaged row is skipped)
+                ?.filter { r -> runCatching { r.id.length + r.title.length + r.items.size }.isSuccess }
                 ?.takeIf { it.isNotEmpty() }
                 ?.also { list ->
                     list.forEach { r ->
@@ -224,6 +232,10 @@ class CinemanaRepository(
      */
     suspend fun groupPage(listId: String, page: Int): List<Video> {
         val lvl = level()
+        return remembered("g|$listId|$page|$lvl") { groupPageNow(listId, page, lvl) }
+    }
+
+    private suspend fun groupPageNow(listId: String, page: Int, lvl: String): List<Video> {
         // a collection (from Home's collections row): all of its titles on one page
         if (listId.startsWith(COLLECTION_PREFIX)) {
             if (page > 0) return emptyList()
@@ -232,11 +244,15 @@ class CinemanaRepository(
             val full = safe { api.collection(id, lvl).flatMap { it.content.orEmpty() } }.filter { !it.nb.isNullOrBlank() }
             return (if (full.size >= known.size) full else known).distinctBy { it.id }
         }
-        val paged = safe { api.groupPage(listId, lvl, "12", page) }
-        if (paged.isNotEmpty() || page > 0) return paged
-        val collection = safe { api.collection(listId, lvl).flatMap { it.content.orEmpty() } }
-        if (collection.isNotEmpty()) return collection
-        return rowItems[listId].orEmpty()
+        // a page that doesn't come (a bad connection) is an error, asked again: never the end of the list
+        val paged = attempt { api.groupPage(listId, lvl, "12", page) }
+        if (page > 0) return paged.getOrThrow()
+        paged.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it }
+        val collection = attempt { api.collection(listId, lvl).flatMap { it.content.orEmpty() } }
+        collection.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it }
+        rowItems[listId]?.takeIf { it.isNotEmpty() }?.let { return it }
+        if (paged.isFailure && collection.isFailure) paged.getOrThrow()
+        return emptyList()
     }
 
     /**
@@ -263,8 +279,23 @@ class CinemanaRepository(
      *  - movies: only AdvancedSearch with category_id returns results
      *  - series: video/V/2 by categoryNb (AdvancedSearch merged in as a safety net)
      */
-    suspend fun browse(kind: String, category: String, page: Int, sort: SortOption = SortOption.ADDED, lang: String = ""): List<Video> = coroutineScope {
+    suspend fun browse(kind: String, category: String, page: Int, sort: SortOption = SortOption.ADDED, lang: String = ""): List<Video> {
         val lvl = level()
+        return remembered("b|$kind|$category|$page|${sort.name}|$lang|$lvl") { browseNow(kind, category, page, sort, lang, lvl) }
+    }
+
+    /**
+     * Pages of lists asked for lately (5 minutes): going back to a list, or opening it again, shows it at once.
+     * Only pages that came (a failure is never kept).
+     */
+    private val pageMemory = BoundedCache<String, Pair<Long, List<Video>>>(80)
+
+    private suspend fun remembered(key: String, load: suspend () -> List<Video>): List<Video> {
+        pageMemory[key]?.let { (at, list) -> if (System.currentTimeMillis() - at < 5 * 60_000L) return list }
+        return load().also { if (it.isNotEmpty()) pageMemory[key] = System.currentTimeMillis() to it }
+    }
+
+    private suspend fun browseNow(kind: String, category: String, page: Int, sort: SortOption, lang: String, lvl: String): List<Video> = coroutineScope {
         if (category.isBlank() || category == "0") {
             return@coroutineScope api.browse("", kind, lang, "30", page.toString(), lvl, sort.server)
         }
@@ -274,16 +305,21 @@ class CinemanaRepository(
         // and sort them here so each loaded block is in order.
         val span = if (sort == SortOption.ADDED) 1 else 3
         val searches = (0 until span).map { k ->
-            async { safe { api.search(null, null, type, "1900,${year + 1}", page * span + k, lvl, category) } }
+            async { attempt { api.search(null, null, type, "1900,${year + 1}", page * span + k, lvl, category) } }
         }
-        val listing = if (kind == "2") async { safe { api.browse(category, kind, "", "30", page.toString(), lvl, sort.server) } } else null
-        val merged = (searches.flatMap { it.await() } + (listing?.await() ?: emptyList())).distinctBy { it.id }
-        sort.local(merged)
+        val listing = if (kind == "2") async { attempt { api.browse(category, kind, "", "30", page.toString(), lvl, sort.server) } } else null
+        val parts = searches.map { it.await() } + listOfNotNull(listing?.await())
+        // nothing came (a bad connection): an error, asked again, never the end of the list
+        if (parts.all { it.isFailure }) parts.first().getOrThrow()
+        sort.local(parts.flatMap { it.getOrDefault(emptyList()) }.distinctBy { it.id })
     }
 
     /** Like runCatching, but lets coroutine cancellation through (so stale loads can't post "empty"). */
-    private suspend fun <T> safe(block: suspend () -> List<T>): List<T> =
-        try { block() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
+    private suspend fun <T> safe(block: suspend () -> List<T>): List<T> = attempt(block).getOrDefault(emptyList())
+
+    /** The answer, or what went wrong (coroutine cancellation goes through). */
+    private suspend fun <T> attempt(block: suspend () -> List<T>): Result<List<T>> =
+        try { Result.success(block()) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 
     /** Genres, biggest first (the server lists tiny niche tags before Action, Drama, …). */
     suspend fun categories(): List<Category> =
@@ -311,6 +347,11 @@ class CinemanaRepository(
         val series = type != "movies"
         val q = com.cinematv.app.ui.components.normalizeForSearch(query)
         val short = q.length <= 3
+        // every call failing (a bad connection) is an error, not "nothing found"
+        val failed = java.util.concurrent.atomic.AtomicInteger(0)
+        var firstError: Exception? = null
+        suspend fun safe(block: suspend () -> List<Video>): List<Video> =
+            attempt(block).onFailure { e -> if (failed.getAndIncrement() == 0) firstError = e as? Exception }.getOrDefault(emptyList())
         val titleCalls = buildList {
             if (movies) {
                 add(async { safe { api.search(query, null, "movies", years, 0, lvl) } })
@@ -382,6 +423,7 @@ class CinemanaRepository(
         val jobs = titleCalls.map { d -> launch { titleFound.addAll(d.await()); onPartial(merged()) } } +
             listOfNotNull(personCall?.let { d -> launch { personFound.addAll(d.await()); onPartial(merged()) } })
         jobs.forEach { it.join() }
+        if (failed.get() == jobs.size && merged().isEmpty()) throw firstError ?: java.io.IOException("No connection")
         // The server found nothing for the whole phrase: its words are searched on their own as well (the
         // longest ones), and what has every word typed, in any order, is kept.
         if (wordsToo && realMatches().isEmpty() && typedWords.size >= 2) {
@@ -438,7 +480,10 @@ class CinemanaRepository(
     suspend fun episodes(rootId: String, force: Boolean = false): List<Video> {
         val cached = episodesCache[rootId]
         if (!force) cached?.let { (at, list) -> if (System.currentTimeMillis() - at < episodesMaxAge) return list }
-        val first = loadEpisodes(rootId)
+        // no answer (a bad connection): the list from earlier as it was, if there is one (asked again next time)
+        val first = try { loadEpisodes(rootId) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+            return cached?.second ?: throw e
+        }
         val known = maxOf(cached?.second?.size ?: 0, knownEpisodeCount(rootId))
         val list = if (first.size >= known) first else {
             kotlinx.coroutines.delay(3_000)

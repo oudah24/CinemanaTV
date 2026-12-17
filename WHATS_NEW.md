@@ -1,9 +1,9 @@
-- A title's page: the top shrinks and grows smoothly, and the list below never scrolls past its end or stops short of the screen
-- The whole story and the title's details in a new About panel: highlight the story (▲ from the buttons) or ☰ → About on any card
-- Long names fit on cards and title pages (split at ":" or "-", smaller text before any "…")
-- History cards look like Continue watching: the episode, a bar and the time left
-- Cards are never empty, and no longer show a title twice or under the bar
-- More titles found: by their Arabic name, and long anime film names
-- Fewer wrong DUBBED labels on Arabic films and shows; missing cast photos filled in
-- Skip intro lands just before the intro ends; after a pause, playback steps back only if you were away
-- Home rows: ▶ picks a row up, ▲▼ move it; the side menu has its filled icons back and dims evenly
+- Fixed the app closing when a film's page was opened a second time
+- A weak connection no longer stops Movies, Series or any list at its first titles: lists, pages and searches try again by themselves, with a small "Reconnecting…" note
+- The Message has its wide picture again; Slam Dunk and other titles are found
+- DUBBED stays on dubbed cartoons and anime (Your Name, Captain Majid), and stays off Arabic titles
+- Captain Tsubasa's episodes get their names and pictures
+- Cards no longer use a picture with the title written twice; earlier checks are redone first
+- No more odd ratings ("1") or "Several Directors"; cast photos fill in when Cinemana's don't load
+- Smoother and lighter: background work waits while you scroll or when the app is hidden, Home opens sooner, and answers are kept on the TV for a few days
+- If the app ever closes, its message now says exactly where, so it can be fixed quickly

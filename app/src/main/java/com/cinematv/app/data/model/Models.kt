@@ -82,6 +82,8 @@ data class Video(
     val thumb: String? get() = imgMediumThumbObjUrl.nb() ?: imgObjUrl.nb() ?: imgThumbObjUrl.nb()
     private fun String?.nb(): String? = this?.takeIf { it.isNotBlank() }
     val rating: String? get() = (filmRating ?: seriesRating)?.takeIf { it.isNotBlank() && it != "0" }
+    /** The age rating (PG-13, TV-14, R, +13…), when Cinemana's rating field holds one (it may hold a bare "1"). */
+    val ageRating: String? get() = rating?.trim()?.takeIf { AGE_RATING.matches(it) }
     val seasonNo: Int get() = season?.toIntOrNull() ?: 0
     val episodeNo: Int get() = episodeNummer?.toIntOrNull() ?: 0
 
@@ -134,7 +136,7 @@ data class Video(
         el?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { e ->
             val o = e.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
             fun s(k: String) = o.get(k)?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
-            val name = s("name") ?: return@mapNotNull null
+            val name = s("name")?.takeIf { !NOT_A_PERSON.matches(it.trim()) } ?: return@mapNotNull null
             Person(s("nb"), name, roleLabel(s("role")) ?: defaultRole, s("staff_img_medium_thumb") ?: s("staff_img") ?: s("staff_img_thumb"))
         }
     }.getOrNull().orEmpty().distinctBy { (it.id ?: "") + it.name }
@@ -245,11 +247,6 @@ data class CategoryLang(
     @SerializedName("langFreq") val langFreq: String? = null,
 )
 
-data class ApiStatus(
-    @SerializedName("status") val status: String? = null,
-    @SerializedName("message") val message: String? = null,
-)
-
 data class TokenResponse(
     @SerializedName("access_token") val accessToken: String? = null,
     @SerializedName("refresh_token") val refreshToken: String? = null,
@@ -276,6 +273,17 @@ enum class UserListKind(val code: String) {
 }
 
 data class Person(val id: String?, val name: String, val role: String, val image: String?)
+
+/** Cinemana's stand-ins for a missing name ("Several Directors", "Unknown"…): not people. */
+private val NOT_A_PERSON = Regex(
+    """(?i)(?:several|various|multiple|many|other)\s+(?:directors?|writers?|actors?|actress(?:es)?|cast|artists?|producers?|people)""" +
+        """|unknown|n/?a|none|-+|عدة\s+(?:مخرجين|ممثلين|كتاب)|غير\s+معروف|مجهول"""
+)
+
+/** An age rating as cards and pages show it: PG-13, TV-14, R, +13, 18+… */
+private val AGE_RATING = Regex(
+    """(?i)G|PG|PG-13|R|NC-17|NR|Not Rated|Unrated|TV-(?:Y|Y7|Y7-FV|G|PG|14|MA)|\+?(?:3|6|7|9|10|12|13|14|15|16|17|18|21)\+?"""
+)
 
 /**
  * Cinemana sends staff roles as codes ("1" = director, "2" = actor). Known codes become words,

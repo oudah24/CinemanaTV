@@ -19,3 +19,7 @@
 -dontwarn com.google.android.gms.**
 -dontwarn com.google.android.datatransport.**
 -dontwarn com.google.firebase.**
+# Crash reports name the real place: class and method names are kept (the build is still shrunk and
+# optimised), with file names and line numbers
+-dontobfuscate
+-keepattributes SourceFile,LineNumberTable

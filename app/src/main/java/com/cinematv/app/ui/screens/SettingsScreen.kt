@@ -166,7 +166,7 @@ private fun CategoryItem(c: SettingsCategory, selected: Boolean, modifier: Modif
     Text(
         t(c.label), color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
         style = Txt.listLine.copy(fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium),
-        modifier = modifier.fillMaxWidth().padding(vertical = 1.dp).clip(Ui.ShapeM).background(bg)
+        modifier = modifier.fillMaxWidth().padding(vertical = 1.dp).clip(Ui.ShapeM).drawBehind { drawRect(bg) }
             .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 11.dp),
     )
@@ -547,7 +547,7 @@ private fun HomeRowItem(
                         size = androidx.compose.ui.geometry.Size(size.width - 2 * inset, 1.dp.toPx()))
                 }
             }
-            .clip(Ui.ShapeM).background(bg)
+            .clip(Ui.ShapeM).drawBehind { drawRect(bg) }
             .pageSpot().clickable(interactionSource = source, indication = null, onClick = onToggle)
             .padding(horizontal = 16.dp, vertical = 12.dp),      // as tall as the other lines
         verticalAlignment = Alignment.CenterVertically,

@@ -31,14 +31,17 @@ import kotlinx.coroutines.launch
 
 class PersonViewModel(private val id: String) : ViewModel() {
     val state = MutableStateFlow<Load<StaffPage>>(Load.Loading)
+    /** The page couldn't load (a bad connection): loaded again by itself (the message stays meanwhile). */
+    private val retry: Retry = Retry(viewModelScope) { load(quietly = true) }
     init { load() }
-    fun load() = viewModelScope.launch {
-        state.value = Load.Loading
+    fun load(quietly: Boolean = false) = viewModelScope.launch {
+        if (!quietly) state.value = Load.Loading
         state.value = try {
-            Load.Ok(CinemaApp.instance.repo.person(id))
+            Load.Ok(CinemaApp.instance.repo.person(id)).also { retry.worked() }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
+            retry.failed()
             Load.Err(e.message ?: t("Couldn't load this page"))
         }
     }

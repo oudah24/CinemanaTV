@@ -8,6 +8,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -104,7 +105,7 @@ class Backdrops(
         if (f == null || !f.exists()) return null
         val j = JSONObject(f.readText())
         val a = j.optJSONArray("urls") ?: JSONArray()
-        val list = (0 until a.length()).mapNotNull { a.optString(it).takeIf { u -> u.startsWith("http") } }
+        val list = (0 until a.length()).mapNotNull { a.optString(it).takeIf { u -> u.startsWith("http") }?.let { u -> sized(u) } }
         val age = System.currentTimeMillis() - j.optLong("at")
         // A list TMDB gave nothing for (or one saved before that was noted), two days on: looked up again
         // right away, as if there were none (the page shows Cinemana's picture meanwhile, and the sharp
@@ -118,8 +119,8 @@ class Backdrops(
 
     /** Title id -> [the picture planned to start the next visit, then the latest first pictures]. */
     private val firstShown = ConcurrentHashMap<String, List<String>>()
+    /** Where earlier versions kept them: moved into the database once. */
     private val firstFile = dir?.resolve("_first2.json")
-    @Volatile private var firstDirty = false
 
     /**
      * This visit's order, and the picture planned to start the next visit (to be fetched quietly in
@@ -137,8 +138,7 @@ class Backdrops(
         val history = (listOf(first) + recent.filter { it != first }).take((list.size / 2).coerceIn(1, 4))
         val next = (list - history.toSet()).ifEmpty { list - first }.random()
         firstShown[id] = listOf(next) + history
-        firstDirty = true
-        saveSoon()
+        changed(FIRST, id)
         return (listOf(first) + (list - first).shuffled()) to next
     }
 
@@ -148,12 +148,12 @@ class Backdrops(
     private val languages = ConcurrentHashMap<String, String>()
     /** Goes up when a title's language is learnt (cards showing DUBBED look again). */
     val languagesChanged = kotlinx.coroutines.flow.MutableStateFlow(0)
+    private fun languageNews() = languagesChanged.update { it + 1 }
+    /** Where earlier versions kept the languages: moved into the database once ([loadSaved]). */
     private val languageFile = cacheDir?.resolve("languages.json")
-    /** Where earlier versions kept the languages (with the posters cards no longer show): read once, then dropped. */
     private val oldPosterFile = cacheDir?.resolve("posters2.json")
     private val readStarted = java.util.concurrent.atomic.AtomicBoolean(false)
     private val savedRead = kotlinx.coroutines.CompletableDeferred<Unit>()
-    @Volatile private var languagesDirty = false
     /** Lookups made ahead of time take turns here, so a card on screen never waits behind them. */
     private val aheadGate = Semaphore(2)
 
@@ -179,16 +179,21 @@ class Backdrops(
     /**
      * An Arabic-dubbed copy of a foreign title: its name says so, or it's in Arabic on Cinemana while the
      * title's own language isn't (TMDB, learnt when it's found there: see [ownLanguage]). Arabic films and
-     * shows never are, nor a title whose cast Cinemana writes in Arabic ([noteCast]).
+     * shows never are, nor a title filmed in Arabic too ([twins]). A cast Cinemana writes in Arabic
+     * ([noteCast]) outweighs TMDB only where TMDB may well be wrong: an English title on a little-known
+     * entry (Mawkib Al-Ebaa's), or while that isn't known yet. A Japanese, Korean, Turkish… original stays
+     * DUBBED whatever its cast (a dubbed cartoon lists its Arabic voices: Captain Majid, Your Name).
      */
     fun isDubbed(v: Video): Boolean {
         if (v.saysDubbed) return true
         if (v.languageNb?.trim() != "9") return false
-        if (v.showId in arabicCast) return false
-        val own = languages[v.showId] ?: return false
+        val id = v.showId
+        if (id in twins) return false
+        val own = languages[id] ?: return false
         if (own == "ar") return false
-        if (v.showId !in checked || v.showId !in castChecked) checkLanguage(v)
-        return true
+        val castSays = id in arabicCast && own == "en"
+        if (id !in checked || id !in castChecked || (castSays && !votes.containsKey(id))) checkLanguage(v)
+        return !castSays || (votes[id] ?: 0) >= LITTLE_KNOWN
     }
 
     /** Titles whose language was decided from their full details on TMDB (countries, spoken languages). */
@@ -197,6 +202,10 @@ class Backdrops(
     private val arabicCast: MutableSet<String> = ConcurrentHashMap.newKeySet()
     /** Titles whose cast was looked at ([noteCast]). */
     private val castChecked: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** Titles filmed twice, in English and in Arabic (The Message): never DUBBED, whichever's pictures they show. */
+    private val twins: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** How many votes the title's entry has on TMDB (how well known it is: see [isDubbed]). */
+    private val votes = ConcurrentHashMap<String, Int>()
     private val checking: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** Loads a title's full details from Cinemana (its cast: see [noteCast]); set by the repository. */
@@ -204,27 +213,22 @@ class Backdrops(
 
     /**
      * The title's cast, as its full details on Cinemana list it: mostly written in Arabic means an Arabic
-     * title (dubbed copies list the original actors in Latin letters).
+     * title (dubbed copies list the original actors in Latin letters), or Arabic voices.
      */
     fun noteCast(video: Video) {
         if (video.actorsInfo == null && video.directorsInfo == null) return
         val id = video.showId
         val arabic = hasArabicCast(video, ownOnly = true)
-        val first = castChecked.add(id)
-        val changed = if (arabic) arabicCast.add(id) else arabicCast.remove(id)
-        if (!changed) {
-            if (first) { languagesDirty = true; saveSoon() }
-            return
-        }
-        // found before its cast was known, under a language other than Arabic: looked up again, so a title
-        // filmed twice gets its Arabic version's pictures ([found])
-        if (arabic && languages[id].let { it != null && it != "ar" }) {
+        if (castChecked.add(id)) changed(KCAST, id)
+        if (!(if (arabic) arabicCast.add(id) else arabicCast.remove(id))) return
+        changed(ACAST, id)
+        // an English title found before its cast was known: looked up again, so a title filmed twice gets its
+        // Arabic version's pictures when that has wide ones ([found])
+        if (arabic && languages[id] == "en" && id !in twins) {
             foundOn.keys.removeIf { it.startsWith("$id:") }
-            if (arts.remove(id) != null) artsDirty = true
+            if (arts.remove(id) != null) changed(ART, id)
         }
-        languagesDirty = true
-        languagesChanged.value = languagesChanged.value + 1
-        saveSoon()
+        languageNews()
     }
 
     private fun hasArabicCast(video: Video, ownOnly: Boolean = false): Boolean {
@@ -234,16 +238,16 @@ class Backdrops(
     }
 
     /**
-     * A title shown as DUBBED before its cast, countries and spoken languages were looked at: its full
-     * details are asked for once, on Cinemana (its cast) and on TMDB (in turn with the other lookups made
-     * ahead), and its DUBBED sign follows.
+     * A title shown as DUBBED before its cast, countries and spoken languages (or how well known it is) were
+     * looked at: its full details are asked for once, on Cinemana (its cast) and on TMDB (in turn with the
+     * other lookups made ahead), and its DUBBED sign follows.
      */
     private fun checkLanguage(v: Video) {
         if (key.isBlank() || !checking.add(v.showId)) return
         scope.launch {
             aheadGate.withPermit {
                 if (v.showId !in castChecked) runCatching { details?.invoke(v.showId) }
-                if (v.showId in arabicCast || v.showId in checked) return@withPermit
+                if (v.showId in checked && votes.containsKey(v.showId)) return@withPermit
                 withContext(Dispatchers.IO) {
                     runCatching {
                         val (kind, id) = findOnTmdb(v, v.isSeries || v.isEpisode) ?: return@runCatching
@@ -280,16 +284,13 @@ class Backdrops(
     private fun noteLanguage(video: Video, found: JSONObject, full: Boolean = false) {
         val lang = ownLanguage(found) ?: return
         val id = video.showId
+        // how well known its entry is
+        found.optInt("vote_count", -1).takeIf { it >= 0 }?.let { n ->
+            if (votes.put(id, n) != n) { changed(VOTES, id); if (id in arabicCast) languageNews() }
+        }
         if (!full && id in checked && languages[id] != null) return
-        var changed = full && checked.add(id)
-        if (languages.put(id, lang) != lang) {
-            changed = true
-            languagesChanged.value = languagesChanged.value + 1
-        }
-        if (changed) {
-            languagesDirty = true
-            saveSoon()
-        }
+        if (full && checked.add(id)) changed(CHECKED, id)
+        if (languages.put(id, lang) != lang) { changed(LANG, id); languageNews() }
     }
 
     /**
@@ -300,10 +301,12 @@ class Backdrops(
     suspend fun loadSaved() {
         if (readStarted.compareAndSet(false, true)) {
             try {
-                withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { runCatching { readLanguages(); readFirst(); readArts(); readWritings() } }
+                withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { runCatching { readSaved() } }
             } finally { savedRead.complete(Unit) }
         } else savedRead.await()
     }
+
+    // Earlier versions' files (read once, to move them into the database)
 
     private fun readLanguages() {
         for (f in listOf(languageFile, oldPosterFile)) runCatching {
@@ -313,8 +316,6 @@ class Backdrops(
             j.optJSONArray("a")?.let { a -> for (i in 0 until a.length()) a.optString(i).takeIf { it.isNotEmpty() }?.let { arabicCast.add(it) } }
             j.optJSONArray("k")?.let { a -> for (i in 0 until a.length()) a.optString(i).takeIf { it.isNotEmpty() }?.let { castChecked.add(it) } }
         }
-        // the old file is dropped once its languages are kept in the new one
-        if (oldPosterFile?.exists() == true && languages.isNotEmpty()) { languagesDirty = true; saveSoon() }
     }
 
     private fun readFirst() {
@@ -329,12 +330,11 @@ class Backdrops(
 
     // ------------------------------------------------------------ wide card pictures (TMDB)
 
-    /** Show id -> what its wide card is made from. All kept in one small file on the TV. */
+    /** Show id -> what its wide card is made from (kept on the TV). */
     private val arts = ConcurrentHashMap<String, CardArt>()
-    /** "cardart2": with the titles' names, and a date for each (the older copy had neither). */
+    /** Where earlier versions kept them: moved into the database once. */
     private val artFile = cacheDir?.resolve("cardart2.json")
     private val oldArtFile = cacheDir?.resolve("cardart.json")
-    @Volatile private var artsDirty = false
     private val artInflight = ConcurrentHashMap<String, Deferred<CardArt?>>()
 
     /** Known now (no waiting); null when not looked up yet. */
@@ -373,8 +373,7 @@ class Backdrops(
             if (root != null) found = ask(root, true) ?: return null
         }
         arts[video.showId] = found
-        artsDirty = true
-        saveSoon()
+        changed(ART, video.showId)
         return found
     }
 
@@ -387,8 +386,8 @@ class Backdrops(
      * can't read: read again when a card shows them (their answer counts meanwhile).
      */
     private val oldWritings: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** Where earlier versions kept them: moved into the database once. */
     private val writingFile = cacheDir?.resolve("titletext.json")
-    @Volatile private var writingsDirty = false
 
     /** What's written on the picture at [url], when it was read already (null = not read yet). */
     fun writing(url: String): Writing? = writings[url]
@@ -399,19 +398,23 @@ class Backdrops(
     /** Notes what the text reader found on the picture at [url]. */
     fun noteWriting(url: String, w: Writing) {
         val wasOld = oldWritings.remove(url)
-        if (writings.put(url, w) != w || wasOld) { writingsDirty = true; saveSoon() }
+        if (writings.put(url, w) != w || wasOld) changed(TEXT, url)
     }
 
     /** Saved as "2" + a letter; a letter alone: read by an earlier version. */
+    private fun writingOf(code: String): Writing? = when (code.lastOrNull()) {
+        'B' -> Writing.BIG; 'S' -> Writing.SMALL; 'N' -> Writing.NONE; 'T' -> Writing.TWICE; 'O' -> Writing.OTHER
+        else -> null
+    }
+
+    private fun letterOf(w: Writing) = when (w) { Writing.BIG -> "B"; Writing.SMALL -> "S"; Writing.NONE -> "N"; Writing.TWICE -> "T"; Writing.OTHER -> "O" }
+
     private fun readWritings() {
         runCatching {
             val j = JSONObject(writingFile?.takeIf { it.exists() }?.readText() ?: return@runCatching)
             j.keys().forEach { k ->
-                val code = j.optString(k).takeIf { it.isNotEmpty() } ?: return@forEach
-                val w = when (code.last()) {
-                    'B' -> Writing.BIG; 'S' -> Writing.SMALL; 'N' -> Writing.NONE; 'T' -> Writing.TWICE; 'O' -> Writing.OTHER
-                    else -> return@forEach
-                }
+                val code = j.optString(k)
+                val w = writingOf(code) ?: return@forEach
                 val url = unpack(k)
                 if (writings.putIfAbsent(url, w) == null && code.length == 1) oldWritings.add(url)
             }
@@ -536,23 +539,27 @@ class Backdrops(
     }.getOrDefault(false)
 
     private fun readArts() {
-        runCatching { oldArtFile?.delete() }               // the copy kept by earlier versions (no names)
         runCatching {
             val j = JSONObject(artFile?.takeIf { it.exists() }?.readText() ?: return@runCatching)
             val m = j.optJSONObject("a") ?: return@runCatching
             val now = System.currentTimeMillis()
-            // titles not found by an older version's search are looked up again (it finds more now)
             val version = j.optInt("v", 1)
             m.keys().forEach { k ->
                 val a = m.optJSONArray(k) ?: return@forEach
                 fun s(i: Int) = unpack(a.optString(i))
                 val art = CardArt(s(0), s(1), s(2), s(3), s(4), s(5), a.optString(6), a.optString(7), at = a.optLong(8))
-                if (art.isEmpty && version < ART_VERSION) return@forEach
-                // looked up again after a month; a title not found, after a week (the search gets better)
-                val keep = if (art.isEmpty) 7L else 30L
-                if (now - art.at < keep * 24 * 3600_000L) arts.putIfAbsent(k, art)
+                if (fresh(art, version, now)) arts.putIfAbsent(k, art)
             }
         }
+    }
+
+    /** A saved card look still used: not one an older version's search found no wide picture for, and not old. */
+    private fun fresh(art: CardArt, version: Int, now: Long): Boolean {
+        // looked for again: an older version's search found nothing, or no wide picture (it finds more now)
+        if ((art.isEmpty || !art.hasWide) && version < ART_VERSION) return false
+        // looked up again after a month; a title not found, after a week (the search gets better)
+        val keep = if (art.isEmpty) 7L else 30L
+        return now - art.at < keep * 24 * 3600_000L
     }
 
     /** Picture addresses are kept without TMDB's part every one shares. */
@@ -563,51 +570,117 @@ class Backdrops(
         else -> TMDB_IMAGES + v
     }
 
+    // ------------------------------------------------------------ kept on the TV (a small database)
+
+    private val store = SavedStore(cacheDir?.resolve("saved.db"))
+    /** What changed since the last save: store -> keys. */
+    private val dirty = ConcurrentHashMap<String, MutableSet<String>>()
+    private val saveLock = Any()
     private var saveJob: kotlinx.coroutines.Job? = null
-    @Synchronized private fun saveSoon() {
-        if (saveJob?.isActive == true) return
-        saveJob = scope.launch {
-            kotlinx.coroutines.delay(5_000)
-            if (artsDirty) {
-                artsDirty = false
-                runCatching {
-                    val m = JSONObject()
-                    arts.entries.toList().takeLast(6000).forEach { (k, a) ->
-                        m.put(k, JSONArray(listOf(pack(a.titled), pack(a.titledAr), pack(a.scene), pack(a.logo), pack(a.logoAr), pack(a.poster), a.name, a.nameAr, a.at)))
+    private var savePending = false
+
+    /** Notes a change to keep ([key] in [name]): saved a few seconds later, with the others made meanwhile. */
+    private fun changed(name: String, key: String) {
+        dirty.getOrPut(name) { ConcurrentHashMap.newKeySet() }.add(key)
+        saveSoon()
+    }
+
+    private fun saveSoon() {
+        synchronized(saveLock) {
+            savePending = true
+            if (saveJob?.isActive == true) return
+            saveJob = scope.launch {
+                while (true) {
+                    kotlinx.coroutines.delay(5_000)
+                    synchronized(saveLock) {
+                        if (!savePending) { saveJob = null; return@launch }
+                        savePending = false
                     }
-                    artFile?.writeText(JSONObject().put("at", System.currentTimeMillis()).put("v", ART_VERSION).put("a", m).toString())
+                    runCatching { save() }
                 }
             }
-            if (writingsDirty) {
-                writingsDirty = false
-                runCatching {
-                    val m = JSONObject()
-                    writings.entries.toList().takeLast(8000).forEach { (k, w) ->
-                        val letter = when (w) { Writing.BIG -> "B"; Writing.SMALL -> "S"; Writing.NONE -> "N"; Writing.TWICE -> "T"; Writing.OTHER -> "O" }
-                        m.put(pack(k), if (k in oldWritings) letter else "2$letter")
-                    }
-                    writingFile?.writeText(m.toString())
-                }
+        }
+    }
+
+    /** Saves what changed, now (the app goes to the background, where it may be closed). */
+    fun saveNow() {
+        scope.launch { runCatching { save() } }
+    }
+
+    /** Writes what changed in one go; false when it couldn't (tried again with the next change). */
+    @Synchronized private fun save(): Boolean {
+        if (!store.works) { dirty.clear(); return false }
+        val taken = HashMap<String, List<String>>()
+        val rows = ArrayList<SavedStore.Change>()
+        for ((name, keys) in dirty) {
+            val now = keys.toList()
+            if (now.isEmpty()) continue
+            keys.removeAll(now.toSet())
+            taken[name] = now
+            now.forEach { k -> rows += row(name, k) }
+        }
+        if (rows.isEmpty() || store.write(rows)) return true
+        taken.forEach { (name, keys) -> dirty.getOrPut(name) { ConcurrentHashMap.newKeySet() }.addAll(keys) }
+        return false
+    }
+
+    /** A change as the database keeps it (no value: removed). */
+    private fun row(name: String, k: String): SavedStore.Change {
+        val now = System.currentTimeMillis()
+        fun flag(set: Set<String>) = SavedStore.Change(name, k, if (k in set) "1" else null, now)
+        return when (name) {
+            ART -> arts[k].let { a ->
+                SavedStore.Change(name, k, a?.let {
+                    JSONArray(listOf(pack(it.titled), pack(it.titledAr), pack(it.scene), pack(it.logo), pack(it.logoAr), pack(it.poster), it.name, it.nameAr, ART_VERSION)).toString()
+                }, a?.at ?: now)
             }
-            if (languagesDirty) {
-                languagesDirty = false
-                runCatching {
-                    val l = JSONObject(); languages.entries.toList().takeLast(6000).forEach { (k, v) -> l.put(k, v) }
-                    languageFile?.writeText(
-                        JSONObject().put("at", System.currentTimeMillis()).put("l", l)
-                            .put("c", JSONArray(checked.toList().takeLast(6000))).put("a", JSONArray(arabicCast.toList().takeLast(2000)))
-                            .put("k", JSONArray(castChecked.toList().takeLast(6000))).toString(),
-                    )
-                    oldPosterFile?.delete()
-                }
-            }
-            if (firstDirty) {
-                firstDirty = false
-                runCatching {
-                    val m = JSONObject(); firstShown.entries.toList().takeLast(2000).forEach { (k, v) -> m.put(k, JSONArray(v)) }
-                    firstFile?.writeText(m.toString())
-                }
-            }
+            TEXT -> SavedStore.Change(name, pack(k), writings[k]?.let { w -> letterOf(w).let { if (k in oldWritings) it else "2$it" } }, now)
+            LANG -> SavedStore.Change(name, k, languages[k], now)
+            VOTES -> SavedStore.Change(name, k, votes[k]?.toString(), now)
+            FIRST -> SavedStore.Change(name, k, firstShown[k]?.let { JSONArray(it).toString() }, now)
+            CHECKED -> flag(checked)
+            ACAST -> flag(arabicCast)
+            KCAST -> flag(castChecked)
+            TWIN -> flag(twins)
+            else -> SavedStore.Change(name, k, null, now)
+        }
+    }
+
+    /** Everything kept on the TV, read once at start ([loadSaved]). */
+    private fun readSaved() {
+        if (!store.works || store.isEmpty()) {
+            // the files earlier versions kept: moved into the database (once); only read when it can't be used
+            readLanguages(); readFirst(); readArts(); readWritings()
+            if (!store.works) return
+            for ((name, keys) in listOf(
+                LANG to languages.keys, CHECKED to checked, ACAST to arabicCast, KCAST to castChecked,
+                FIRST to firstShown.keys, ART to arts.keys, TEXT to writings.keys,
+            )) dirty.getOrPut(name) { ConcurrentHashMap.newKeySet() }.addAll(keys)
+            if (save()) listOf(languageFile, oldPosterFile, artFile, oldArtFile, writingFile, firstFile).forEach { f -> runCatching { f?.delete() } }
+            return
+        }
+        store.read(LANG, 6000).forEach { languages.putIfAbsent(it.key, it.value) }
+        store.read(CHECKED, 6000).forEach { checked.add(it.key) }
+        store.read(ACAST, 2000).forEach { arabicCast.add(it.key) }
+        store.read(KCAST, 6000).forEach { castChecked.add(it.key) }
+        store.read(TWIN, 2000).forEach { twins.add(it.key) }
+        store.read(VOTES, 6000).forEach { r -> r.value.toIntOrNull()?.let { votes.putIfAbsent(r.key, it) } }
+        store.read(FIRST, 2000).forEach { r ->
+            val a = runCatching { JSONArray(r.value) }.getOrNull() ?: return@forEach
+            firstShown.putIfAbsent(r.key, (0 until a.length()).map { a.optString(it) }.filter { it.startsWith("http") })
+        }
+        val now = System.currentTimeMillis()
+        store.read(ART, 6000).forEach { r ->
+            val a = runCatching { JSONArray(r.value) }.getOrNull() ?: return@forEach
+            fun s(i: Int) = unpack(a.optString(i))
+            val art = CardArt(s(0), s(1), s(2), s(3), s(4), s(5), a.optString(6), a.optString(7), at = r.at)
+            // an old one is dropped (looked up again when its card shows)
+            if (fresh(art, a.optInt(8, 1), now)) arts.putIfAbsent(r.key, art) else changed(ART, r.key)
+        }
+        store.read(TEXT, 8000).forEach { r ->
+            val w = writingOf(r.value) ?: return@forEach
+            val url = unpack(r.key)
+            if (writings.putIfAbsent(url, w) == null && r.value.length == 1) oldWritings.add(url)
         }
     }
 
@@ -617,7 +690,7 @@ class Backdrops(
     suspend fun check(): String = withContext(Dispatchers.IO) {
         if (key.isBlank()) return@withContext "nokey"
         val body = try {
-            get("https://api.themoviedb.org/3/movie/550")
+            get("https://api.themoviedb.org/3/movie/550", fresh = true)
         } catch (e: Exception) {
             val m = e.message.orEmpty()
             return@withContext if ("HTTP 401" in m || "HTTP 403" in m) "badkey"
@@ -668,14 +741,15 @@ class Backdrops(
     }
 
     /**
-     * A long film name TMDB doesn't know as written (anime films in Japanese written in Latin letters:
-     * "Kimetsu no Yaiba Movie: Mugen Ressha-hen" is TMDB's "Demon Slayer -Kimetsu no Yaiba- The Movie: Mugen
-     * Train"): searched again by the part before ":" or " - " (without "Movie" / "Film"), and kept when a
-     * result in the right years has the rest of the name in one of its names or other names; else searched
+     * A long name TMDB doesn't know as written (anime in Japanese written in Latin letters: "Kimetsu no Yaiba
+     * Movie: Mugen Ressha-hen" is TMDB's "Demon Slayer -Kimetsu no Yaiba- The Movie: Mugen Train"): searched
+     * again by the part before ":" or " - " (without "Movie" / "Film"), and kept when a result in the right
+     * years has the rest of the name in one of its names or other names; a show named twice ("Slam Dunk:
+     * Suramu danku": its name, then said in Japanese) is the one show of the first part's name; else searched
      * by the rest, kept when a result has the first part in its names. Films have no TVmaze to fall back on,
-     * so this is their other way in.
+     * so this is their other way in; shows try it after TVmaze and collections.
      */
-    private fun byShorterName(name: String, year: Int?): JSONObject? {
+    private fun byShorterName(name: String, year: Int?, isShow: Boolean): JSONObject? {
         year ?: return null
         val cut = Regex("""\s*(?::|\s[-–—]\s)\s*""").find(name) ?: return null
         val short = plainName(name.substring(0, cut.range.first))
@@ -684,14 +758,16 @@ class Backdrops(
         val restText = name.substring(cut.range.last + 1).replace(Regex("""(?i)[-\s]hen$"""), "").trim()
         val rest = squeezed(restText)
         if (short.length < 4 || rest.length < 4) return null
+        val type = if (isShow) "tv" else "movie"
         fun has(o: JSONObject, part: String) = NAME_KEYS.any { k -> squeezed(o.optString(k)).contains(part) }
-        fun hasOther(o: JSONObject, part: String) = otherNames(o, false).any { squeezed(it).contains(part) }
-        val byFirst = search("movie", short, null)?.filter { yearFits(it, year, false) }.orEmpty()
+        fun hasOther(o: JSONObject, part: String) = otherNames(o, isShow).any { squeezed(it).contains(part) }
+        val byFirst = search(type, short, null)?.filter { yearFits(it, year, isShow) }.orEmpty()
         byFirst.firstOrNull { has(it, rest) }?.let { return it }
         byFirst.take(4).firstOrNull { hasOther(it, rest) }?.let { return it }
+        if (isShow) byFirst.filter { o -> NAME_KEYS.any { k -> plainName(o.optString(k)) == short } }.singleOrNull()?.let { return it }
         if (rest.length < 8) return null                         // a short rest ("Part 2") says too little on its own
         val first = squeezed(short)
-        val byRest = search("movie", restText, null)?.filter { yearFits(it, year, false) }.orEmpty()
+        val byRest = search(type, restText, null)?.filter { yearFits(it, year, isShow) }.orEmpty()
         byRest.firstOrNull { has(it, first) }?.let { return it }
         return byRest.take(3).firstOrNull { hasOther(it, first) }
     }
@@ -1060,8 +1136,15 @@ class Backdrops(
         return all
             .sortedWith(compareByDescending<JSONObject> { clean(it) }.thenByDescending { it.optInt("width") }.thenByDescending { it.optDouble("vote_average") })
             .take(12)
-            .map { Pic("https://image.tmdb.org/t/p/original" + it.optString("file_path"), it.optInt("width"), writing = !clean(it)) }
+            .map { Pic("https://image.tmdb.org/t/p/$backgroundSize" + it.optString("file_path"), it.optInt("width"), writing = !clean(it)) }
     }
+
+    /**
+     * Background pictures at the screen's size: on a TV 1280 wide or less, TMDB's 1280-wide copy (a much smaller
+     * file, the same on that screen); else the original.
+     */
+    private val backgroundSize = if (android.content.res.Resources.getSystem().displayMetrics.widthPixels in 1..1280) "w1280" else "original"
+    private fun sized(url: String) = if (backgroundSize == "original") url else url.replace("/t/p/original/", "/t/p/$backgroundSize/")
 
     /** Titles found on TMDB this session ("show id:kind" → where), and the ones not found (when). */
     private val foundOn = ConcurrentHashMap<String, Pair<String, Int>>()
@@ -1082,8 +1165,8 @@ class Backdrops(
 
     private fun lookUp(video: Video, isShow: Boolean): Pair<String, Int>? {
         imdbOf(video)?.let { imdb -> byImdb(video, imdb, isShow)?.let { return it } }
-        // by name (no IMDb id, or one TMDB doesn't know): English, then a film by a shorter name, a show through
-        // TVmaze or as a collection of films; then the Arabic name; then a show by the one close name
+        // by name (no IMDb id, or one TMDB doesn't know): English, then a show through TVmaze or as a collection
+        // of films, then by a shorter name; then the Arabic name; then a show by the one close name
         val year = video.year?.take(4)?.toIntOrNull()
         val en = video.enTitle?.trim()?.takeIf { it.isNotBlank() && latinName(it) }
         val english = en?.let { byEnglishName(it, year, isShow) }
@@ -1091,7 +1174,8 @@ class Backdrops(
         if (isShow) {
             findThroughTvmaze(video)?.let { return it }
             findCollection(video)?.let { return "collection" to it }
-        } else en?.let { byShorterName(it, year) }?.let { return found(video, false, it) }
+        }
+        en?.let { byShorterName(it, year, isShow) }?.let { return found(video, isShow, it) }
         arabicTitle(video)?.let { byArabicName(it, year, isShow) }?.let { return found(video, isShow, it) }
         return english?.close?.let { found(video, true, it) }
     }
@@ -1114,27 +1198,38 @@ class Backdrops(
 
     /**
      * The title found ([o]: a search or /find result), its language noted. A title filmed twice, in English
-     * and in Arabic (The Message), whose cast on Cinemana is Arabic: TMDB's Arabic-language one of the same
-     * name and year instead, when there is one.
+     * and in Arabic (The Message), whose cast on Cinemana is Arabic: noted as such ([twins]: never DUBBED),
+     * and TMDB's Arabic-language one of the same name and year is used instead when it has wide pictures of
+     * its own (The Message's has none: the English one's are kept).
      */
     private fun found(video: Video, isShow: Boolean, o: JSONObject): Pair<String, Int>? {
-        val twin = if (o.optString("original_language") == "ar" || !hasArabicCast(video)) null
+        val twin = if (o.optString("original_language") != "en" || !hasArabicCast(video)) null
             else runCatching { arabicTitle(video)?.let { byArabicName(it, video.year?.take(4)?.toIntOrNull(), isShow, arabicOnly = true) } }.getOrNull()
-        val pick = twin ?: o
+        if (twin != null && twins.add(video.showId)) { changed(TWIN, video.showId); languageNews() }
+        val pick = twin?.takeIf { it.optString("backdrop_path").startsWith("/") && hasWide(if (isShow) "tv" else "movie", it.optInt("id")) } ?: o
         val id = pick.optInt("id").takeIf { it > 0 } ?: return null
         noteLanguage(video, pick)
         return (if (isShow) "tv" else "movie") to id
     }
 
+    /** Whether the title has a wide picture sharp enough for a card (as [tmdbArt] takes them). */
+    private fun hasWide(kind: String, id: Int): Boolean = id > 0 && runCatching {
+        val a = JSONObject(get("https://api.themoviedb.org/3/$kind/$id/images?include_image_language=en,ar,null") ?: return false)
+            .optJSONArray("backdrops") ?: return false
+        (0 until a.length()).any { (a.optJSONObject(it)?.optInt("width") ?: 0) >= 780 }
+    }.getOrDefault(false)
+
     /**
-     * Body of a successful answer; null for "not found". Throws when TMDB can't be reached.
+     * Body of a successful answer; null for "not found". Throws when TMDB can't be reached. Answers are kept
+     * on the TV for a few days (Network.lookupHttp); [fresh]: asked again anyway (Settings' check).
      * Works with either kind of TMDB key: the short "API Key" or the long "Read Access Token".
      */
-    private fun get(url: String): String? {
+    private fun get(url: String, fresh: Boolean = false): String? {
         val token = key.startsWith("eyJ")
         val full = if (token) url else url + (if ('?' in url) "&" else "?") + "api_key=" + key
         val req = Request.Builder().url(full).header("Accept", "application/json")
             .apply { if (token) header("Authorization", "Bearer $key") }
+            .apply { if (fresh) cacheControl(okhttp3.CacheControl.FORCE_NETWORK) }
             .build()
         http.newCall(req).execute().use { r ->
             if (r.code == 404) return null
@@ -1148,10 +1243,16 @@ class Backdrops(
         const val TMDB_IMAGES = "https://image.tmdb.org/t/p/"
         /**
          * cardart2.json's format: 2 = saved by a version whose search also finds collections and close names;
-         * 3 = also by Arabic names, by shorter film names, and by name when TMDB doesn't know the IMDb id.
-         * Titles not found by an older version are looked for again.
+         * 3 = also by Arabic names, by shorter film names, and by name when TMDB doesn't know the IMDb id;
+         * 4 = also by shorter show names, and a title filmed twice keeps the version with wide pictures.
+         * Titles an older version found nothing for (or no wide picture) are looked for again.
          */
-        const val ART_VERSION = 3
+        const val ART_VERSION = 4
+        /** The database's stores (see [row]). */
+        const val ART = "art"; const val TEXT = "text"; const val LANG = "lang"; const val VOTES = "votes"; const val FIRST = "first"
+        const val CHECKED = "checked"; const val ACAST = "acast"; const val KCAST = "kcast"; const val TWIN = "twin"
+        /** An entry with fewer votes on TMDB is little known (its details may be sloppy: see [isDubbed]). */
+        const val LITTLE_KNOWN = 25
         /** An episode name that's only its number ("Episode 4"): not a name. */
         val GENERIC_NAME = Regex("""(?i)^(episode|chapter|part)\s*\d+$""")
         /** Countries whose films and shows are in Arabic (ISO 3166-1). */
@@ -1175,6 +1276,9 @@ class CardArt(
 ) {
     val isEmpty: Boolean
         get() = titled.isEmpty() && titledAr.isEmpty() && scene.isEmpty() && logo.isEmpty() && logoAr.isEmpty() && poster.isEmpty()
+
+    /** Has a wide picture (with or without the title written on it). */
+    val hasWide: Boolean get() = titled.isNotEmpty() || titledAr.isNotEmpty() || scene.isNotEmpty()
 
     /**
      * The look a card gets, the same way for every title: the picture with the title written on it;

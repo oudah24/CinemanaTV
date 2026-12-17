@@ -46,18 +46,27 @@ object CrashReport {
         runCatching { File(context.filesDir, FILE).delete() }
     }
 
-    /** The error, where in the app it happened, and the version. */
+    /**
+     * The error, where in the app it happened (the app's own steps, up to three, as file:line), what caused
+     * it, and the version; then the whole trace. The screen shows everything up to the version.
+     */
     private fun summary(error: Throwable): String {
-        val root = generateSequence(error) { it.cause }.last()
-        val where = (root.stackTrace.firstOrNull { it.className.startsWith("com.cinematv") }
-            ?: error.stackTrace.firstOrNull { it.className.startsWith("com.cinematv") }
-            ?: root.stackTrace.firstOrNull())
-            ?.let { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }.orEmpty()
+        val chain = generateSequence(error) { it.cause }.take(6).toList()
+        val root = chain.last()
+        val own = (root.stackTrace.filter { it.className.startsWith("com.cinematv") }
+            .ifEmpty { error.stackTrace.filter { it.className.startsWith("com.cinematv") } }
+            .ifEmpty { root.stackTrace.take(1) })
+            .take(3)
+        fun line(t: Throwable) = t::class.java.simpleName + ": " + t.message.orEmpty().replace('\n', ' ').take(160)
         return buildString {
-            append(root::class.java.simpleName).append(": ").append(root.message.orEmpty().take(160)).append('\n')
-            append(where).append('\n')
+            append(line(error)).append('\n')
+            own.forEach { f ->
+                append("at ").append(f.className.substringAfterLast('.')).append('.').append(f.methodName)
+                    .append(" (").append(f.fileName ?: "?").append(':').append(f.lineNumber).append(")\n")
+            }
+            if (root !== error) append("caused by ").append(line(root)).append('\n')
             append("v").append(BuildConfig.VERSION_NAME).append('\n')
-            append(error.stackTraceToString().take(4000))
+            append(error.stackTraceToString().take(6000))
         }
     }
 }
@@ -67,14 +76,18 @@ fun CrashNotice() {
     val report = CrashReport.report ?: return
     val context = androidx.compose.ui.platform.LocalContext.current
     androidx.activity.compose.BackHandler { CrashReport.dismiss(context) }
-    val lines = report.lines()
+    // up to the version line (older reports: their first three lines)
+    val lines = report.lines().let { all ->
+        val v = all.indexOfFirst { it.startsWith("v") && it.drop(1).firstOrNull()?.isDigit() == true }
+        if (v in 0..7) all.take(v + 1) else all.take(3)
+    }
     AppDialog(
         t("Cinemana closed unexpectedly"),
         subtitle = t("A photo of this screen helps fix it."),
         actions = listOf(DialogAction(t("OK"), Icons.Default.Check) { CrashReport.dismiss(context) }),
         body = {
             Column(Modifier.fillMaxWidth()) {
-                lines.take(3).forEach {
+                lines.forEach {
                     Text(it, color = C.TextDim, fontSize = 13.sp, maxLines = 3, style = MaterialTheme.typography.bodySmall)
                 }
             }

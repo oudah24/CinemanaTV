@@ -44,8 +44,12 @@ object TitleReader {
     /** On (Settings → Pictures) and working. */
     val on: Boolean get() = PictureSettings.readTitles && !broken
 
-    /** What's written on the picture at [url], when it was read already; null = not yet (or the reader is off). */
-    fun known(url: String): Writing? = if (on) backdrops.writing(url) else null
+    /**
+     * What's written on the picture at [url], when it was read already; null = not yet (or the reader is off).
+     * An answer kept by an earlier version of the reader counts as not read: it's read again before a card
+     * uses it (earlier versions missed a title written twice, or writing they can't read).
+     */
+    fun known(url: String): Writing? = if (on && !backdrops.writingIsOld(url)) backdrops.writing(url) else null
 
     /** The reader's answers for [CardArt.decide] (null: the reader is off, TMDB's marks are trusted). */
     fun answers(): ((String) -> Writing?)? = if (on) ::known else null
@@ -67,10 +71,9 @@ object TitleReader {
     /**
      * Reads the picture at [url] (once): [soon] when a card on screen waits for it (it goes first).
      * The answer is null when it couldn't be read (no picture, reader off): the card then follows TMDB.
-     * [again]: read even though an answer is kept (one from an earlier version).
      */
-    fun request(url: String, names: List<String>, soon: Boolean, again: Boolean = false): Deferred<Writing?> {
-        if (!again) backdrops.writing(url)?.let { return CompletableDeferred(it) }
+    fun request(url: String, names: List<String>, soon: Boolean): Deferred<Writing?> {
+        known(url)?.let { return CompletableDeferred(it) }
         if (!on || url.isBlank()) return CompletableDeferred(null as Writing?)
         synchronized(lock) {
             waiting[url]?.let { j ->
@@ -92,19 +95,10 @@ object TitleReader {
     /** [request], waiting for the answer. */
     suspend fun read(url: String, names: List<String>, soon: Boolean = false): Writing? = request(url, names, soon).await()
 
-    /**
-     * Pictures read by an earlier version of the reader (it didn't look for a title written twice, or for
-     * writing it can't read): read again in the background, their earlier answer counting meanwhile.
-     */
-    fun refresh(urls: List<String>, names: List<String>) {
-        if (!on) return
-        for (u in urls) if (u.isNotBlank() && backdrops.writingIsOld(u)) request(u, names, soon = false, again = true)
-    }
-
     private suspend fun work() {
         while (true) {
-            // a video playing gets the TV's whole attention
-            while (PosterWarmer.playerOpen) delay(1_000)
+            // a video playing gets the TV's whole attention; scrolling and the app in the background wait too
+            while (PosterWarmer.playerOpen || Quiet.busy) delay(if (PosterWarmer.playerOpen || Quiet.hidden) 1_000 else 150)
             val job = synchronized(lock) {
                 urgent.removeFirstOrNull() ?: later.removeFirstOrNull() ?: run { running = false; null }
             } ?: return
@@ -159,7 +153,7 @@ object TitleReader {
 
     /**
      * TWICE: the title is written in two places or more (two blocks of writing, each with most of the
-     * title's own words: a tour's logo on one side and the full title in the middle); BIG: a line naming
+     * title's own words, the same ones: a tour's logo on one side and the full title in the middle); BIG: a line naming
      * the title is at least [BIG_LINE] of the picture's height; SMALL: the title is there, smaller; OTHER:
      * no line names it, but there is big writing (letters the reader can't read, such as Arabic, come out
      * as nonsense); NONE: no line names it (small writing, such as a channel's logo, doesn't count).
@@ -191,14 +185,18 @@ object TitleReader {
                 }
             } else if (share >= BIG_LINE && line.text.count { it.isLetter() } >= 2) otherBig = true
         }
-        val places = placeWords.count { (block, ws) ->
-            block in wholeIn || perName.any { n ->
-                val need = minOf(3, kotlin.math.ceil(n.size * 0.6).toInt())
-                n.count { word -> ws.any { same(it, word) } } >= need
+        // A place names the title with most of a name's own words (two of a long name's: a stylised logo may be
+        // misread, "WORLD" as "VVORLD"); written twice = two places naming it with the same words (a logo in
+        // two parts, "MOBILE SUIT" and "GUNDAM THE ORIGIN", is one title).
+        val twice = if (perName.isEmpty()) wholeIn.size >= 2 else perName.any { n ->
+            val need = if (n.size >= 4) 2 else minOf(3, kotlin.math.ceil(n.size * 0.6).toInt())
+            val named = placeWords.mapNotNull { (block, ws) ->
+                (if (block in wholeIn) n else n.filter { word -> ws.any { same(it, word) } }.toSet()).takeIf { it.size >= need }
             }
+            named.indices.any { i -> (i + 1 until named.size).any { j -> named[i].intersect(named[j]).size >= minOf(2, need) } }
         }
         return when {
-            places >= 2 -> Writing.TWICE
+            twice -> Writing.TWICE
             tallest >= BIG_LINE -> Writing.BIG
             tallest > 0f -> Writing.SMALL
             otherBig -> Writing.OTHER

@@ -58,6 +58,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.draw.drawBehind
 
 // ------------------------------------------------------------------ shared grid
 
@@ -449,7 +450,7 @@ private fun SuggestionChip(text: String, typed: String, recent: Boolean, modifie
         if (focused) Color.White else Color.Transparent, androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "suggestionBg",
     )
     Row(
-        modifier.clip(Ui.Pill).background(bg)
+        modifier.clip(Ui.Pill).drawBehind { drawRect(bg) }
             .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -480,7 +481,7 @@ private fun FilterTab(text: String, selected: Boolean, modifier: Modifier = Modi
         style = com.cinematv.app.ui.theme.Txt.listLine.copy(
             fontWeight = if (selected || focused) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
         ),
-        modifier = modifier.clip(Ui.Pill).background(bg)
+        modifier = modifier.clip(Ui.Pill).drawBehind { drawRect(bg) }
             .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
     )

@@ -4,7 +4,6 @@ package com.cinematv.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -32,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.drawBehind
 import com.cinematv.app.ui.t
 import com.cinematv.app.ui.theme.Motion
 import com.cinematv.app.ui.theme.Ui
@@ -151,7 +151,7 @@ private fun KeyCap(
     val bg by animateColorAsState(if (focused) Color.White else Color.Transparent, tween(Motion.KEY_HIGHLIGHT_MS), label = "key")
     val fg = if (focused) Color.Black else Color.White
     Box(
-        modifier.clip(KEY_SHAPE).background(bg).pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick),
+        modifier.clip(KEY_SHAPE).drawBehind { drawRect(bg) }.pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         if (icon != null) Icon(icon, description, tint = fg, modifier = Modifier.size(22.dp))

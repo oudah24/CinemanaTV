@@ -77,16 +77,21 @@ private fun rememberDecision(video: Video, art: CardArt?, arabic: Boolean, plain
     var decision by remember(art, arabic, reading, plainOnly) { mutableStateOf(art?.decide(arabic, answers, plainOnly)) }
     LaunchedEffect(art, arabic, reading, plainOnly) {
         if (art == null || answers == null) return@LaunchedEffect
-        val names = TitleReader.namesOf(video, art)
-        for (step in 0 until 4) {
-            val d = art.decide(arabic, answers, plainOnly)
-            decision = d
-            val next = d.next ?: break
-            // couldn't be read (no picture, reader off): the look TMDB's marks give
-            if (TitleReader.read(next, names, soon = true) == null) { decision = Decision(d.pick, null); break }
+        try {
+            val names = TitleReader.namesOf(video, art)
+            for (step in 0 until 4) {
+                val d = art.decide(arabic, answers, plainOnly)
+                decision = d
+                val next = d.next ?: break
+                // couldn't be read (no picture, reader off): the look TMDB's marks give
+                if (TitleReader.read(next, names, soon = true) == null) { decision = Decision(d.pick, null); break }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // something unexpected: the look TMDB's marks give (never a closed app)
+            decision = art.decide(arabic, null, plainOnly)
         }
-        // answers kept by an earlier version are checked again, for the next time the card shows
-        TitleReader.refresh(listOf(art.titled, art.titledAr, art.scene), names)
     }
     return decision
 }
@@ -384,17 +389,19 @@ fun TitleLogo(
     var waited by remember(titleKey, url) { mutableStateOf(url.isEmpty() || nameWasOn[0]) }
     LaunchedEffect(titleKey, url) { if (!waited) { delay(500); waited = true } }
     if (!shown && waited) nameWasOn[0] = true
-    val logoAlpha by animateFloatAsState(if (shown) 1f else 0f, tween(220), label = "logo")
-    val nameAlpha by animateFloatAsState(if (!shown && waited) 1f else 0f, tween(180), label = "name")
+    // (the fades are read while drawing: a fade redraws, nothing else)
+    val logoAlpha = animateFloatAsState(if (shown) 1f else 0f, tween(220), label = "logo")
+    val nameAlpha = animateFloatAsState(if (!shown && waited) 1f else 0f, tween(180), label = "name")
+    val nameOn by remember { derivedStateOf { nameAlpha.value > 0f } }
     Box(modifier.height(height).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
-        if (nameAlpha > 0f) FitName(
-            name, style, bottom = true, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = nameAlpha },
+        if (nameOn) FitName(
+            name, style, bottom = true, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = nameAlpha.value },
         )
         if (url.isNotEmpty() && url !in BrokenImages.urls) AsyncImage(
             model = url, contentDescription = name, contentScale = ContentScale.Fit, alignment = Alignment.BottomStart,
             onSuccess = { shown = true },
             onError = { BrokenImages.urls += url; shown = false; waited = true },
-            modifier = Modifier.widthIn(max = maxWidth).fillMaxSize().graphicsLayer { alpha = logoAlpha },
+            modifier = Modifier.widthIn(max = maxWidth).fillMaxSize().graphicsLayer { alpha = logoAlpha.value },
         )
     }
 }

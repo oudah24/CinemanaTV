@@ -28,6 +28,31 @@ object Endpoints {
         "Android ${Build.VERSION.RELEASE}; Cinemana 5.3.4; ${Build.MANUFACTURER} ${Build.MODEL}"
 }
 
+/**
+ * Whether Cinemana can be reached: requests that fail for want of a connection (after their own quick retries)
+ * and answers that come back. Lists and pages that couldn't load try again by themselves, at once when the TV
+ * says its connection is back ([back]); meanwhile a small note says so (ReconnectingPill).
+ */
+object Connection {
+    /** Since when requests fail (0: the last one was answered). */
+    val troubleSince = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    @Volatile private var lastFailure = 0L
+    private val _back = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** The TV's connection came back (Android says so). */
+    val back: kotlinx.coroutines.flow.SharedFlow<Unit> = _back
+
+    fun failed() {
+        lastFailure = System.currentTimeMillis()
+        troubleSince.compareAndSet(0L, lastFailure)
+    }
+    fun answered() { if (troubleSince.value != 0L) troubleSince.value = 0L }
+    fun cameBack() { _back.tryEmit(Unit) }
+    /** A request failed in the last 20 seconds. */
+    fun failingLately(): Boolean = System.currentTimeMillis() - lastFailure < 20_000
+    /** Nothing failed for a while: a later failure counts as new trouble. */
+    fun settle(since: Long) { troubleSince.compareAndSet(since, 0L) }
+}
+
 data class OAuthClient(val id: String, val secret: String = "secret") {
     val basic: String
         get() = "Basic " + android.util.Base64.encodeToString("$id:$secret".toByteArray(), android.util.Base64.NO_WRAP)
@@ -57,6 +82,16 @@ class Network(private val stores: Stores, private val refresher: suspend (failed
         else response.request.newBuilder().header("authorization", after).build()
     }
 
+    /** Notes whether Cinemana answers (see [Connection]); a call cancelled by the app itself says nothing. */
+    private val watch = Interceptor { chain ->
+        try {
+            chain.proceed(chain.request()).also { Connection.answered() }
+        } catch (e: java.io.IOException) {
+            if (!chain.call().isCanceled()) Connection.failed()
+            throw e
+        }
+    }
+
     /**
      * Fire TV Wi-Fi drops for a moment now and then: reads (GET, and the history list) are retried
      * twice with a short pause before an error is shown. Writes are never repeated.
@@ -83,26 +118,32 @@ class Network(private val stores: Stores, private val refresher: suspend (failed
      */
     private fun keptOpen() = okhttp3.ConnectionPool(8, 10, TimeUnit.MINUTES)
 
-    val okHttp: OkHttpClient = OkHttpClient.Builder()
-        .connectionPool(keptOpen())
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .addInterceptor(retry)
-        .addInterceptor(headers)
-        .authenticator(authenticator)
-        .build()
+    // (the clients are made when first used, away from the start: CinemaApp warms them up in the background)
+    val okHttp: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectionPool(keptOpen())
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .addInterceptor(watch)
+            .addInterceptor(retry)
+            .addInterceptor(headers)
+            .authenticator(authenticator)
+            .build()
+    }
 
     /**
      * Plain client for pictures and subtitles (no auth header, longer timeouts). Pictures load 8 at a
      * time per server (instead of 5), so a row you scroll into fills in sooner.
      */
-    val mediaHttp: OkHttpClient = OkHttpClient.Builder()
-        .connectionPool(keptOpen())
-        .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 8 })
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .addInterceptor { c -> c.proceed(c.request().newBuilder().header("User-Agent", Endpoints.USER_AGENT).build()) }
-        .build()
+    val mediaHttp: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectionPool(keptOpen())
+            .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 8 })
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .addInterceptor { c -> c.proceed(c.request().newBuilder().header("User-Agent", Endpoints.USER_AGENT).build()) }
+            .build()
+    }
 
     /**
      * The same client for the video itself, with a queue of its own: Home's pictures loading in the
@@ -110,34 +151,65 @@ class Network(private val stores: Stores, private val refresher: suspend (failed
      * connection that stops answering is given up sooner, so the player turns to the part already on
      * the TV instead of waiting.
      */
-    val videoHttp: OkHttpClient = mediaHttp.newBuilder().dispatcher(okhttp3.Dispatcher())
-        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
+    val videoHttp: OkHttpClient by lazy {
+        mediaHttp.newBuilder().dispatcher(okhttp3.Dispatcher())
+            .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
+    }
 
     /**
      * Big background pictures (full-size, often 4K files) have a queue of their own, 3 at a time per
      * server: the posters on the cards never wait behind them for a free connection.
      */
-    val bigPicturesHttp: OkHttpClient = mediaHttp.newBuilder()
-        .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 3 }).build()
+    val bigPicturesHttp: OkHttpClient by lazy {
+        mediaHttp.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 3 }).build()
+    }
 
     /**
      * Pictures fetched ahead of time (cards not on screen yet): a slow lane of their own, 2 at a time,
      * so whatever is on screen always loads first.
      */
-    val aheadHttp: OkHttpClient = mediaHttp.newBuilder()
-        .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 2; maxRequestsPerHost = 2 }).build()
+    val aheadHttp: OkHttpClient by lazy {
+        mediaHttp.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequests = 2; maxRequestsPerHost = 2 }).build()
+    }
 
-    val cinemana: CinemanaApi = Retrofit.Builder()
-        .baseUrl(Endpoints.CINEMANA)
-        .client(okHttp)
-        .addConverterFactory(GsonConverterFactory.create())
-        .build()
-        .create(CinemanaApi::class.java)
+    /**
+     * TMDB's and TVmaze's answers (titles' details and pictures lists, episodes, cast) are kept on the TV for a
+     * while (TMDB's 3 days, TVmaze's 12 hours), so a restart doesn't ask them again; pictures aren't kept here
+     * (the picture loader keeps its own). [dir]: where (none: nothing kept).
+     */
+    fun lookupHttp(dir: java.io.File?): OkHttpClient {
+        if (dir == null) return mediaHttp
+        return mediaHttp.newBuilder()
+            .cache(okhttp3.Cache(dir.resolve("lookups"), 24L * 1024 * 1024))
+            .addNetworkInterceptor { chain ->
+                val answer = chain.proceed(chain.request())
+                val keep = when (chain.request().url.host) {
+                    "api.themoviedb.org" -> 3 * 24 * 3600
+                    "api.tvmaze.com" -> 12 * 3600
+                    else -> 0
+                }
+                if (keep > 0 && (answer.isSuccessful || answer.code == 404)) {
+                    answer.newBuilder().removeHeader("Pragma").removeHeader("Expires").header("Cache-Control", "public, max-age=$keep").build()
+                } else answer.newBuilder().header("Cache-Control", "no-store").build()
+            }
+            .build()
+    }
 
-    val account: AccountApi = Retrofit.Builder()
-        .baseUrl(Endpoints.ACCOUNT)
-        .client(okHttp)
-        .addConverterFactory(GsonConverterFactory.create())
-        .build()
-        .create(AccountApi::class.java)
+    val cinemana: CinemanaApi by lazy {
+        Retrofit.Builder()
+            .baseUrl(Endpoints.CINEMANA)
+            .client(okHttp)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(CinemanaApi::class.java)
+    }
+
+    val account: AccountApi by lazy {
+        Retrofit.Builder()
+            .baseUrl(Endpoints.ACCOUNT)
+            .client(okHttp)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(AccountApi::class.java)
+    }
 }

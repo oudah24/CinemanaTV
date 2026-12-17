@@ -252,9 +252,19 @@ class MainActivity : ComponentActivity() {
         WatchNext.linkFrom(intent)?.let { link = it }
     }
 
-    /** The app is left: the TV's own Continue watching row catches up. */
+    override fun onStart() {
+        super.onStart()
+        com.cinematv.app.ui.components.Quiet.hidden = false
+    }
+
+    /**
+     * The app is left: the TV's own Continue watching row catches up, what the app learnt is saved now (it
+     * may be closed while away), and background work waits until it's back.
+     */
     override fun onStop() {
         super.onStop()
+        com.cinematv.app.ui.components.Quiet.hidden = true
         WatchNext.sync(application as CinemaApp)
+        runCatching { (application as CinemaApp).repo.backdrops.saveNow() }
     }
 }

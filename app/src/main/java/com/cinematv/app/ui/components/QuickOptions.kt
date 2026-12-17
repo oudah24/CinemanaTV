@@ -318,6 +318,8 @@ fun BoxScope.OverlayHost() {
             }
         }
     }
+    // the connection's trouble, in the top corner
+    ReconnectingPill()
     // toast
     val msg = Toaster.message
     LaunchedEffect(Toaster.stamp) { if (msg != null) { delay(Toaster.durationMs); Toaster.hide() } }

@@ -71,7 +71,7 @@ internal fun AboutContent(start: Video, ar: Boolean, onClose: () -> Unit) {
         } else v.durationSeconds.takeIf { it > 0 }?.let { add(t("Length") to Labels.length(it)) }
         v.displayGenres.takeIf { it.isNotEmpty() }?.let { add(t("Genres") to it.joinToString(", ")) }
         val stars = v.stars?.toDoubleOrNull()?.takeIf { it > 0 }?.let { Labels.stars(it) }
-        listOfNotNull(stars, v.rating).takeIf { it.isNotEmpty() }?.let { add(t("Rating") to it.joinToString(Labels.SEP)) }
+        listOfNotNull(stars, v.ageRating).takeIf { it.isNotEmpty() }?.let { add(t("Rating") to it.joinToString(Labels.SEP)) }
         when (v.languageNb?.trim()) {
             "9" -> add(t("Audio") to if (repo.backdrops.isDubbed(v)) t("Dubbed into Arabic") else t("Arabic"))
             "7" -> add(t("Audio") to t("English"))

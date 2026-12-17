@@ -32,7 +32,8 @@ object PosterWarmer {
     private val queue = ArrayDeque<Task>()
     private val done = LinkedHashSet<String>()
     private var workers = 0
-    private const val WORKERS = 2
+    /** At once (one on a TV short of memory). */
+    private val WORKERS = if (CinemaApp.instance.lowMemory) 1 else 2
 
     /** Player pages open (two can overlap while one replaces the other): nothing is downloaded meanwhile. */
     private val players = java.util.concurrent.atomic.AtomicInteger(0)
@@ -72,7 +73,8 @@ object PosterWarmer {
     private fun startWorker() {
         CinemaApp.instance.appScope.launch {
             while (true) {
-                while (paused) delay(1_000)
+                // nothing while a video plays; scrolling and the app in the background wait too
+                while (paused || Quiet.busy) delay(if (paused || Quiet.hidden) 1_000 else 150)
                 // taken off the list and the worker count lowered together: nothing is ever left waiting
                 val task = synchronized(lock) { queue.removeFirstOrNull() ?: run { workers--; null } } ?: return@launch
                 synchronized(lock) {

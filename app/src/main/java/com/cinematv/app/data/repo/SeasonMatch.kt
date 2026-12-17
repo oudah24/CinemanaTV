@@ -9,7 +9,8 @@ import com.cinematv.app.data.model.Video
  * A season keeps its own number when (almost) all its episode numbers are there, as before. A shift is used
  * only when the episode counts clearly line up with it: a season that doesn't fit under its own number, then
  * seasons whose counts match exactly under the shift (a newest season may be partly uploaded). Seasons that
- * fit nowhere get nothing, so Cinemana's own names and pictures stay.
+ * fit nowhere get nothing, so Cinemana's own names and pictures stay. Several seasons here and one long season
+ * there (Captain Tsubasa: 5 on Cinemana, one of 128 episodes on TMDB) are lined up in order ([inOrder]).
  */
 internal object SeasonMatch {
     /** Shifts tried, the season's own number first. */
@@ -18,14 +19,49 @@ internal object SeasonMatch {
     /** Cinemana episode id -> the other side's "season:number". [keys]: the other side's "season:number" list. */
     fun byId(episodes: List<Video>, keys: Set<String>): Map<String, String> {
         val target = seasons(episodes, keys)
-        if (target.isEmpty()) return emptyMap()
         val out = HashMap<String, String>()
         for (e in episodes) {
             if (e.episodeNo <= 0) continue
             val t = target[e.seasonNo] ?: continue
             "$t:${e.episodeNo}".takeIf { it in keys }?.let { out[e.id] = it }
         }
+        // most episodes left out: perhaps several seasons here for one long season there
+        val numbered = episodes.count { it.episodeNo > 0 && it.seasonNo > 0 }
+        if (out.size * 2 < numbered) inOrder(episodes, keys)?.let { return it }
         return out
+    }
+
+    /**
+     * Several seasons here, one long season there: Cinemana's episodes counted on from season to season (each
+     * season numbered from 1, or going on from the one before), when the other side has one season whose
+     * length agrees with the total (within a couple of episodes). Null when none does.
+     */
+    fun inOrder(episodes: List<Video>, keys: Set<String>): Map<String, String>? {
+        val own = episodes.filter { it.episodeNo > 0 && it.seasonNo > 0 }.groupBy({ it.seasonNo }, { it.episodeNo })
+        if (own.size < 2) return null
+        val list = own.keys.sorted()
+        val last = HashMap<Int, Int>()                       // the other side's seasons: their last episode
+        for (k in keys) {
+            val s = k.substringBefore(':').toIntOrNull() ?: continue
+            val n = k.substringAfter(':', "").toIntOrNull() ?: continue
+            if (s > 0 && n > 0) last[s] = maxOf(last[s] ?: 0, n)
+        }
+        // numbered on (26, then 27…) or from 1 in each season
+        val goesOn = list.zipWithNext().all { (a, b) -> own.getValue(b).min() == own.getValue(a).max() + 1 }
+        val start = HashMap<Int, Int>()
+        var total = 0
+        for (s in list) {
+            start[s] = if (goesOn) 0 else total
+            total = if (goesOn) own.getValue(s).max() else total + own.getValue(s).max()
+        }
+        val longest = own.values.maxOf { it.max() - it.min() + 1 }
+        val target = last.filterValues { kotlin.math.abs(it - total) <= 2 && it > longest }.keys.singleOrNull() ?: return null
+        val out = HashMap<String, String>()
+        for (e in episodes) {
+            if (e.episodeNo <= 0 || e.seasonNo <= 0) continue
+            "$target:${start.getValue(e.seasonNo) + e.episodeNo}".takeIf { it in keys }?.let { out[e.id] = it }
+        }
+        return out.takeIf { it.isNotEmpty() }
     }
 
     /**

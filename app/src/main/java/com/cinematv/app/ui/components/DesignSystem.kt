@@ -148,7 +148,7 @@ fun OptionRow(
                         size = androidx.compose.ui.geometry.Size(size.width - 2 * inset, 1.dp.toPx()))
                 }
             })
-            .clip(Ui.ShapeM).background(bg)
+            .clip(Ui.ShapeM).drawBehind { drawRect(bg) }
             .then(
                 if (!interactive) Modifier
                 else Modifier
@@ -214,8 +214,8 @@ fun ToggleSwitch(on: Boolean, focused: Boolean = false) {
         if (on) C.Accent else if (focused) Color.Black.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.2f), tween(160), label = "track",
     )
     val offset by animateDpAsState(if (on) 20.dp else 0.dp, tween(160), label = "knob")
-    Box(Modifier.width(46.dp).height(26.dp).clip(Ui.Pill).background(track).padding(3.dp)) {
-        Box(Modifier.offset(x = offset).size(20.dp).clip(Ui.Pill).background(Color.White))
+    Box(Modifier.width(46.dp).height(26.dp).clip(Ui.Pill).drawBehind { drawRect(track) }.padding(3.dp)) {
+        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(offset.roundToPx(), 0) }.size(20.dp).clip(Ui.Pill).background(Color.White))
     }
 }
 
@@ -576,7 +576,7 @@ fun FilterButton(label: String, value: String, modifier: Modifier = Modifier, on
     val self = remember { FocusRequester() }
     val bg by animateColorAsState(if (focused) Color.White else Color.White.copy(alpha = 0.12f), tween(Motion.HIGHLIGHT_MS), label = "filterBg")
     Row(
-        modifier.focusRequester(self).clip(Ui.Pill).background(bg)
+        modifier.focusRequester(self).clip(Ui.Pill).drawBehind { drawRect(bg) }
             .pageSpot().clickable(interactionSource = source, indication = null) { PanelFocus.set(self) { focused }; onClick() }
             .padding(start = 18.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,

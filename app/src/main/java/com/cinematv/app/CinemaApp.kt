@@ -41,6 +41,8 @@ class CinemaApp : Application(), ImageLoaderFactory {
      */
     private fun warmUp() {
         appScope.launch {
+            // the connections' clients are made here, in the background (the first screen never waits for them)
+            runCatching { network.cinemana; network.mediaHttp }
             runCatching { if (stores.cachedSession != null) repo.watchedServer() }
         }
         // Settings → Pictures follow the saved settings; the cards' saved pictures are ready for the first cards
@@ -56,6 +58,8 @@ class CinemaApp : Application(), ImageLoaderFactory {
                 android.net.NetworkRequest.Builder().addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),
                 object : android.net.ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: android.net.Network) {
+                        // what couldn't load is asked again (lists, pages: see Connection)
+                        com.cinematv.app.data.repo.Connection.cameBack()
                         appScope.launch { kotlinx.coroutines.delay(3_000); runCatching { repo.flushOutbox() } }
                     }
                 },
@@ -70,10 +74,19 @@ class CinemaApp : Application(), ImageLoaderFactory {
         }
     }
 
+    /**
+     * A TV short of memory (Android says so, or gives the app little): fewer pictures are kept in memory, and
+     * fewer fetched ahead at once. Nothing else changes.
+     */
+    val lowMemory: Boolean by lazy {
+        val am = getSystemService(android.app.ActivityManager::class.java)
+        am != null && (am.isLowRamDevice || am.memoryClass <= 128)
+    }
+
     /** The cards' pictures (posters, episode pictures, photos). Big backgrounds use [bigPictures]. */
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
         .okHttpClient { network.mediaHttp }
-        .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.22).build() }
+        .memoryCache { MemoryCache.Builder(this).maxSizePercent(if (lowMemory) 0.16 else 0.22).build() }
         .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(220L * 1024 * 1024).build() }
         // a picture coming over the network fades in; one already on the TV shows at once (a fade there
         // only looked like a picture still loading)
@@ -89,11 +102,23 @@ class CinemaApp : Application(), ImageLoaderFactory {
      * the TV, so a few backgrounds never push the posters out of the TV's copies or hold them up.
      */
     val bigPictures: ImageLoader by lazy {
+        bigMade = true
         coil.Coil.imageLoader(this).newBuilder()
             .okHttpClient { network.bigPicturesHttp }
-            .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.10).build() }
+            .memoryCache { MemoryCache.Builder(this).maxSizePercent(if (lowMemory) 0.07 else 0.10).build() }
             .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images-big")).maxSizeBytes(300L * 1024 * 1024).build() }
             .build()
+    }
+
+    @Volatile private var bigMade = false
+
+    /**
+     * Android asks for memory back: with the app hidden, the big backgrounds kept in memory go (they come
+     * back from the TV's copies in a moment); the cards' are trimmed by the picture loader itself.
+     */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && bigMade) runCatching { bigPictures.memoryCache?.clear() }
     }
 
     /** Cards' pictures fetched ahead of time: kept with the cards' copies, downloaded in the slow lane. */

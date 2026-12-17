@@ -420,7 +420,11 @@ fun HomeSection(
                             },
                         contentPadding = PaddingValues(top = 2.dp, bottom = 300.dp),
                     ) {
-                        itemsIndexed(rowEntries, key = { _, row -> row.first }) { i, (rowKey, content) ->
+                        // (rows of one kind reuse each other's parts as they scroll in and out)
+                        itemsIndexed(
+                            rowEntries, key = { _, row -> row.first },
+                            contentType = { _, row -> when (row.first) { HOME_CONTINUE -> 1; HOME_RECENT -> 2; else -> 0 } },
+                        ) { i, (rowKey, content) ->
                             Box(Modifier.onFocusChanged {
                                 if (it.hasFocus) {
                                     focusedKey = rowKey
@@ -698,7 +702,7 @@ fun MetaLine(video: Video, year: String? = null, more: String? = null, kind: Boo
         // (then two genres when there's one more detail, so the line fits)
         if (kind) add(if (video.isSeries || video.isEpisode) t("Series") else t("Movie"))
         if (!video.isSeries && !video.isEpisode) video.durationSeconds.takeIf { it > 0 }?.let { add(com.cinematv.app.ui.Labels.length(it)) }
-        video.rating?.takeIf { r -> r.any { it.isLetter() } }?.let { add(it) }
+        video.ageRating?.let { add(it) }
         addAll(video.displayGenres.take(if (more == null) 3 else 2))
         more?.let { add(it) }
     }

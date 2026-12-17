@@ -23,6 +23,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cinematv.app.CinemaApp
@@ -492,4 +493,14 @@ object PictureSettings {
         backdropSeconds = s.backdropSeconds.coerceIn(4, 60); hdPosters = s.hdPosters; readTitles = s.readTitles
         arabicTitles = s.preferArabicTitles
     }
+}
+
+/**
+ * A height that changes on every frame of an animation, read while laying out (as [height] would be, but a
+ * change only lays out again: nothing is rebuilt).
+ */
+fun Modifier.fixedHeight(height: () -> Dp): Modifier = this.layout { measurable, constraints ->
+    val h = height().roundToPx().coerceIn(constraints.minHeight, constraints.maxHeight)
+    val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
+    layout(placeable.width, h) { placeable.place(0, 0) }
 }

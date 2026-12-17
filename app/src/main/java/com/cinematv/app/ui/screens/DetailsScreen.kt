@@ -168,17 +168,18 @@ fun DetailsScreen(
                     // follows, so the details line glides with it; the other lines fold away and unfold at the
                     // same pace, and everything below moves along (nothing jumps).
                     val pace = tween<Float>(Motion.IN_MS)
-                    val shrink by animateFloatAsState(if (lower) 1f else 0f, pace, label = "header")
+                    // (read while laying out and drawing: the header doesn't rebuild on every frame of the change)
+                    val shrink = animateFloatAsState(if (lower) 1f else 0f, pace, label = "header")
                     val unfolding = fadeIn(pace) + expandVertically(tween(Motion.IN_MS), expandFrom = Alignment.Top)
                     val folding = fadeOut(pace) + shrinkVertically(tween(Motion.IN_MS), shrinkTowards = Alignment.Top)
                     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                     Column(Modifier.padding(horizontal = Ui.Edge).fillMaxWidth(0.6f)) {
-                        val k = 1f - (1f - LOGO_SMALL / LOGO_FULL) * shrink
-                        Box(Modifier.fillMaxWidth().height(LOGO_FULL * k)) {
+                        val k = { 1f - (1f - LOGO_SMALL / LOGO_FULL) * shrink.value }
+                        Box(Modifier.fillMaxWidth().fixedHeight { LOGO_FULL * k() }) {
                             TitleLogo(
                                 v, ar,
                                 Modifier.wrapContentHeight(Alignment.Top, unbounded = true).graphicsLayer {
-                                    scaleX = k; scaleY = k
+                                    scaleX = k(); scaleY = k()
                                     transformOrigin = TransformOrigin(if (rtl) 1f else 0f, 0f)
                                 },
                                 height = LOGO_FULL, maxWidth = 380.dp, style = com.cinematv.app.ui.theme.Txt.pageTitle,
@@ -194,7 +195,7 @@ fun DetailsScreen(
                                 modifier = Modifier.padding(top = 4.dp),
                             )
                         }
-                        Spacer(Modifier.height(8.dp - 2.dp * shrink))
+                        Spacer(Modifier.fixedHeight { 8.dp - 2.dp * shrink.value })
                         MetaLine(v, more = seasonsLine)
                         AnimatedVisibility(!lower, enter = unfolding, exit = folding) {
                             Column {
