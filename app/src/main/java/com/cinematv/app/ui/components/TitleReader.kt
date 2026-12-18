@@ -129,8 +129,11 @@ object TitleReader {
         return judge(lines, picture.height, names) to corners(lines, picture.width, picture.height)
     }
 
-    /** The share of a picture's width and height a card's label covers in its corner (with room around it). */
-    private const val CORNER_W = 0.36f
+    /**
+     * The share of a picture's width and height a card's label covers in its corner (with room around it): as wide
+     * as DUBBED reaches on a card (just over 40 %: 1.41's 36 % missed a title starting at 39 %).
+     */
+    private const val CORNER_W = 0.46f
     private const val CORNER_H = 0.27f
 
     /** The corners ([Corners]) with writing in them: any line of two letters or more reaching into one. */

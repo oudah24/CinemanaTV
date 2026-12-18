@@ -66,14 +66,12 @@ object Ui {
 
 /**
  * Motion shared by every screen, so everything moves the same way: the white highlight fades in
- * quickly, whatever is highlighted grows with the same soft spring, and pages, panels, pop-ups and
- * messages come in and go out with the same timings.
+ * quickly (and in lists of words, slides from one to the next), whatever is highlighted grows with the
+ * same soft spring, and pages, panels, pop-ups and messages come in and go out with the same timings.
  */
 object Motion {
     /** The white highlight of buttons, chips, rows and menu items fading in and out (ms). */
     const val HIGHLIGHT_MS = 140
-    /** The search keyboard's keys: passed over quickly, so a shorter fade (ms). */
-    const val KEY_HIGHLIGHT_MS = 90
     /** Pages, panels, pop-ups and messages coming in (ms). */
     const val IN_MS = 220
     /** … and going away (ms). */
@@ -83,6 +81,13 @@ object Motion {
      * lists. Quick and smooth, no bounce.
      */
     val Glide: AnimationSpec<Float> = spring(dampingRatio = 1f, stiffness = 650f)
+    /**
+     * How the white highlight slides from one item to the next in the side menu, Settings' pages and Search's
+     * tabs and keys (Netflix): a little quicker than the pages, to keep up with the arrows.
+     */
+    val Slide: AnimationSpec<Float> = spring(dampingRatio = 1f, stiffness = 820f)
+    /** … quicker still on the search keyboard, whose keys are passed over fast. */
+    val KeySlide: AnimationSpec<Float> = spring(dampingRatio = 1f, stiffness = 1300f)
     /** Holding an arrow: one step this often (ms), a pace the sliding page keeps up with. */
     const val HELD_STEP_MS = 110L
     /** How a highlighted card, button or circle grows: a soft spring with a hint of bounce. */

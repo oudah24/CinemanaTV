@@ -1,9 +1,10 @@
-- Opening a title, Prime Video style: Home dims, the logo glides into place, the page comes in step by step (and back)
-- Fixed the crash on Home that came with 1.40's page move
-- The Message and other cards stuck on a poster get their wide picture
-- Arabic titles no longer get the English name written over their Arabic title
-- The DUBBED label moves to a corner where nothing is written on the picture
-- Change picture: the title's other pictures too, one stop each; the menu opens away from the card
-- Search: Demon Slayer's series found by "dem", no more unrelated titles from the people search
-- One director split in two by Cinemana is shown as one person
-- Pictures that failed on a weak connection load again; posters aren't stretched on a title's page
+- The side menu's highlight glides from page to page, the names sliding out beside the icons (also in Settings, Search's tabs and the keyboard)
+- Pages chosen from the menu fade through and rise in smoothly
+- Opening a title from Home: its big picture and logo glide and resize into the title's page, the words rising from where they were
+- Back to Home: the picture glides back to its size and Home's slow zoom carries on
+- Opening from Movies, Search or More like this: one smooth fade, no double flash
+- Back pressed while a title opens is no longer lost
+- A title's page no longer jumps when late parts arrive (Trailer button, watched line, episodes)
+- The Message's card gets its wide picture; About shows where a card's pictures come from
+- Search puts the best-known match first (Demon Slayer for "dem")
+- Directors split in two by Cinemana are shown as one person; DUBBED keeps clear of titles

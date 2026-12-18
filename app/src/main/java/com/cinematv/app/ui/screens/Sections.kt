@@ -466,23 +466,19 @@ private fun SuggestionChip(text: String, typed: String, recent: Boolean, modifie
 
 /**
  * One of All / Movies / Series above the results: plain words with the count, as Settings' list of
- * pages: the chosen one white, the others grey; highlighted, a white pill.
+ * pages: the chosen one white, the others grey; the tabs' one highlight ([glide]) slides onto the
+ * highlighted one, its words dark on it.
  */
 @Composable
-private fun FilterTab(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val focused by source.collectIsFocusedAsState()
-    val bg by androidx.compose.animation.animateColorAsState(
-        if (focused) Color.White else Color.Transparent, androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "tabBg",
-    )
+private fun FilterTab(text: String, selected: Boolean, glide: GlideHighlight, key: String, onClick: () -> Unit) {
     Text(
         text, maxLines = 1, softWrap = false,
-        color = when { focused -> Color.Black; selected -> C.Text; else -> C.TextDim },
+        color = if (selected) C.Text else C.TextDim,
         style = com.cinematv.app.ui.theme.Txt.listLine.copy(
-            fontWeight = if (selected || focused) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
+            fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
         ),
-        modifier = modifier.clip(Ui.Pill).drawBehind { drawRect(bg) }
-            .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
+        modifier = Modifier.glideItem(glide, key)
+            .pageSpot().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
     )
 }
@@ -708,8 +704,10 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
             }
             // a small heading over the results: All / Movies / Series with how many of each (nothing typed yet:
             // "Popular now")
+            // (one white highlight slides from tab to tab: GlideHighlight)
+            val tabGlide = rememberGlideHighlight(18.dp)
             Row(
-                Modifier.fillMaxWidth().height(44.dp).padding(top = 6.dp),
+                Modifier.fillMaxWidth().height(44.dp).padding(top = 6.dp).glideGroup(tabGlide),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (typed.isBlank() && popular.isNotEmpty()) Text(
@@ -718,7 +716,7 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                 if (showTabs) {
                     listOf("all" to t("All"), "movies" to t("Movies"), "series" to t("Series")).forEach { (k, label) ->
                         val count = when (k) { "movies" -> movies.size; "series" -> series.size; else -> items.size }
-                        FilterTab("$label \u2066$count\u2069", tab == k) { tab = k }
+                        FilterTab("$label \u2066$count\u2069", tab == k, tabGlide, k) { tab = k }
                     }
                     if (results.loading) InlineSpinner(Modifier.padding(start = 6.dp))
                 }

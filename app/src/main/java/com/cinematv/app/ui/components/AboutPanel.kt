@@ -76,6 +76,17 @@ internal fun AboutContent(start: Video, ar: Boolean, onClose: () -> Unit) {
             "9" -> add(t("Audio") to if (repo.backdrops.isDubbed(v)) t("Dubbed into Arabic") else t("Arabic"))
             "7" -> add(t("Audio") to t("English"))
         }
+        // where the card's pictures came from (a card that looks wrong can be read off the TV): TMDB's entry, or that
+        // it isn't there or didn't answer, and how many wide pictures the card has
+        repo.backdrops.artNote(v.showId)?.let { n ->
+            val from = when {
+                n.failed != null -> t("TMDB didn't answer") + " (\u2066" + n.failed.take(40) + "\u2069)"
+                n.on == "" -> t("Not found on TMDB")
+                n.on != null -> "\u2066TMDB " + n.on + "\u2069"
+                else -> t("Saved on the TV")
+            }
+            add(t("Pictures") to from + Labels.SEP + "\u2066${n.wide}\u2069 " + t("wide"))
+        }
     }
     val people = remember(v) {
         com.cinematv.app.data.repo.joinSplitNames(v.cast.distinctBy { (it.id ?: "") + it.name + it.role }, repo.backdrops.castNames(v.showId))

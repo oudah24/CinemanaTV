@@ -420,7 +420,9 @@ class CinemanaRepository(
         // By the names people know: TMDB's names (English and Arabic) of the titles the TV has looked up ("Demon
         // Slayer" finds Cinemana's "Kimetsu no Yaiba"); only names that start with what's typed, or have a word that
         // does, or every word typed. They come first, ranked like the rest (the whole name, then one starting with
-        // what's typed, then a word starting with it, then every word), the best known first: the best 16.
+        // what's typed, then a word starting with it, then every word), the best known first (by TMDB's votes, known
+        // for every one of them; Cinemana's views, known only for the titles in memory now, only between equals):
+        // the best 16.
         val knownById = known.associateBy { it.id }
         fun nameScore(n: String): Int = when {
             n == plain -> 0
@@ -434,8 +436,8 @@ class CinemanaRepository(
                 names.minOfOrNull { nameScore(com.cinematv.app.ui.components.plainForSearch(it)) }?.takeIf { it < 9 }?.let { id to it }
             }.sortedWith(
                 compareBy<Pair<String, Int>> { it.second }
-                    .thenByDescending { knownById[it.first]?.let(::popularity) ?: 0L }
                     .thenByDescending { backdrops.votesOf(it.first) ?: 0 }
+                    .thenByDescending { knownById[it.first]?.let(::popularity) ?: 0L }
             ).take(16).map { it.first }
         }.getOrDefault(emptyList())
         // (in that order, whichever arrives first: the list never shuffles as they come)

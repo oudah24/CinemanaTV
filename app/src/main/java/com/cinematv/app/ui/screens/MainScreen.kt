@@ -5,6 +5,7 @@ package com.cinematv.app.ui.screens
 import com.cinematv.app.CinemaApp
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -102,7 +103,21 @@ fun MainScreen(
             Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED)
                 .focusRequester(rail.page).verticalStop()
         ) {
-            Crossfade(section, animationSpec = tween(Motion.IN_MS), label = "section") { s ->
+            // A page chosen in the side menu: the page you leave fades quickly, then the new one fades in rising a
+            // little (one after the other: two busy pages are never mixed), as on Prime Video.
+            val rise = with(androidx.compose.ui.platform.LocalDensity.current) { 18.dp.roundToPx() }
+            androidx.compose.animation.AnimatedContent(
+                section,
+                transitionSpec = {
+                    (androidx.compose.animation.fadeIn(tween(Motion.IN_MS, delayMillis = Motion.OUT_MS / 2)) +
+                        androidx.compose.animation.slideInVertically(
+                            tween(Motion.IN_MS + 60, delayMillis = Motion.OUT_MS / 2, easing = androidx.compose.animation.core.LinearOutSlowInEasing),
+                        ) { rise })
+                        .togetherWith(androidx.compose.animation.fadeOut(tween(Motion.OUT_MS / 2 + 40)))
+                        .using(null)
+                },
+                label = "section",
+            ) { s ->
                 CompositionLocalProvider(LocalSection provides s) {
                 when (s) {
                     "home" -> HomeSection(appState, openDetails, playViaDetails, openGroup, restart = homeRestart)
@@ -118,10 +133,13 @@ fun MainScreen(
             }
         }
         // (your account is in Settings → Account)
-        SideRail(
-            railItems, section, onSelect = { section = it }, controller = rail,
-            onReselect = { key -> if (key == "home") { homeRestart++; true } else false },
-        )
+        // (the strip fades with Home's rows when Home is left for a title's page, and comes back with them)
+        Box(Modifier.fillMaxHeight().graphicsLayer { alpha = PageMove.shown(PageMove.Stage.ROWS) }) {
+            SideRail(
+                railItems, section, onSelect = { section = it }, controller = rail,
+                onReselect = { key -> if (key == "home") { homeRestart++; true } else false },
+            )
+        }
         if (askExit) ExitDialog(onStay = { askExit = false })
     }
 }
@@ -411,8 +429,8 @@ fun HomeSection(
                         state = listState,
                         modifier = Modifier
                             .weight(1f)
-                            // (the rows sink a little as Home dims away for a title's page, and rise as it comes back)
-                            .graphicsLayer { translationY = PageMove.dimmed() * 24.dp.toPx() }
+                            // (the rows fade away sinking a little as Home leaves for a title's page, and rise back in)
+                            .arrive(PageMove.Stage.ROWS, rise = 24.dp)
                             .onFocusChanged { rowsFocused = it.hasFocus }
                             .onPreviewKeyEvent { e ->
                                 val code = e.nativeKeyEvent.keyCode
@@ -495,27 +513,30 @@ private fun HomeHeader(info: HeaderInfo?, ar: Boolean, modifier: Modifier) {
                     text = h.titleText, height = 88.dp, maxWidth = 400.dp, spot = if (current) PageMove.homeLogo else null,
                 )
                 Spacer(Modifier.height(12.dp))
-                if (h.badge != null || h.line != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        h.badge?.let {
-                            Text(
-                                it, color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                                modifier = Modifier.background(Color.White, Ui.ShapeS).padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                            Spacer(Modifier.width(10.dp))
+                // the words under the logo (back from the title's page, they come down from where its words were)
+                Column(Modifier.fillMaxWidth().arrive(PageMove.Stage.HEADER, words = if (current) PageMove.homeText else null)) {
+                    if (h.badge != null || h.line != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            h.badge?.let {
+                                Text(
+                                    it, color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                                    modifier = Modifier.background(Color.White, Ui.ShapeS).padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                                Spacer(Modifier.width(10.dp))
+                            }
+                            h.line?.let {
+                                Text(it, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
-                        h.line?.let {
-                            Text(it, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+                        Spacer(Modifier.height(8.dp))
                     }
+                    h.video?.let { MetaLine(it, year = h.year, kind = true) }
                     Spacer(Modifier.height(8.dp))
+                    Text(
+                        storyOf(h.video, h.isShow, ar, ready = h.resolved), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp),
+                        minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.52f),
+                    )
                 }
-                h.video?.let { MetaLine(it, year = h.year, kind = true) }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    storyOf(h.video, h.isShow, ar, ready = h.resolved), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp),
-                    minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.52f),
-                )
             }
         }
     }
@@ -602,36 +623,86 @@ private fun HeroBackdropOf(state: State<Video?>, modifier: Modifier) = HeroBackd
 
 @Composable
 fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize()) {
-        // an episode stands for its show: the show's pictures (looked up and kept once per show)
-        Crossfade(video?.let { Triple(it.poster, it.showId, it.isSeries || it.isEpisode) }, animationSpec = tween(450), label = "hero",
-            modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.72f).clipToBounds()) { shown ->
-            val url = shown?.first
-            // a very slow zoom while you rest on a title (Prime-style); restarts for each title
-            val zoom = remember(url) { androidx.compose.animation.core.Animatable(1f) }
-            LaunchedEffect(url) { zoom.animateTo(1.06f, tween(9_000, easing = androidx.compose.animation.core.LinearEasing)) }
-            // shows: their sharp pictures, taking turns (Cinemana's small one only until they're known)
-            ShowBackdrop(url, shown?.second, shown?.third == true, Modifier.fillMaxSize().graphicsLayer { scaleX = zoom.value; scaleY = zoom.value })
-        }
-        Box(
-            Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.72f).background(
-                startToEndGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.6f), Color.Transparent))
-            )
-        )
-        Box(Modifier.fillMaxWidth().fillMaxHeight(0.72f).background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to C.Bg)))
+    // an episode stands for its show: the show's pictures (looked up and kept once per show)
+    val target = video?.let { Triple(it.poster, it.showId, it.isSeries || it.isEpisode) }
+    // another title's picture fading in: it can't be carried to a title's page meanwhile ([PageMove])
+    val before = remember { arrayOfNulls<Triple<String?, String, Boolean>>(1) }
+    val latest by rememberUpdatedState(target)
+    SideEffect {
+        if (before[0] != null && before[0] != target) PageMove.homePicture.busy(HERO_FADE_MS)
+        before[0] = target
     }
+    Box(modifier.fillMaxSize()) {
+        Crossfade(
+            target, animationSpec = tween(HERO_FADE_MS), label = "hero",
+            modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.72f)
+                // (where the picture is, for the one carried to a title's page and back; hidden while it's carried back)
+                .onPlaced { PageMove.homePicture.placed(it) }
+                .graphicsLayer { alpha = PageMove.pictureAlpha(PageMove.homePicture) }
+                .clipToBounds(),
+        ) { shown ->
+            val url = shown?.first
+            // a very slow zoom while you rest on a title (Prime-style); a new title starts it again, coming back from
+            // the title's page carries it on from where it was
+            val zoom = remember(url) { androidx.compose.animation.core.Animatable(HeroZoom.resume(url)) }
+            LaunchedEffect(url) {
+                val left = ((HeroZoom.MAX - zoom.value) / (HeroZoom.MAX - 1f) * HeroZoom.MS).toInt()
+                if (left > 0) zoom.animateTo(HeroZoom.MAX, tween(left, easing = androidx.compose.animation.core.LinearEasing))
+            }
+            DisposableEffect(url) { onDispose { if (shown == latest) HeroZoom.keep(url, zoom.value) } }
+            // shows: their sharp pictures, taking turns (Cinemana's small one only until they're known)
+            ShowBackdrop(
+                url, shown?.second, shown?.third == true, Modifier.fillMaxSize().graphicsLayer { scaleX = zoom.value; scaleY = zoom.value },
+                spot = if (shown == target) PageMove.homePicture else null, zoom = { zoom.value },
+            )
+        }
+        // (the title page's picture on its way back here; it brings its own shading until it lands)
+        PageMove.PictureSlot(PageMove.homePicture)
+        Box(
+            Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.72f)
+                .graphicsLayer { alpha = PageMove.shadingAlpha(PageMove.homePicture) }
+                .background(startToEndGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.6f), Color.Transparent)))
+        )
+        Box(
+            Modifier.fillMaxWidth().fillMaxHeight(0.72f).graphicsLayer { alpha = PageMove.shadingAlpha(PageMove.homePicture) }
+                .background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to C.Bg))
+        )
+    }
+}
+
+/** Home's picture: a new title's fades in over the last one's (ms). */
+private const val HERO_FADE_MS = 450
+
+/**
+ * Home's slow zoom on the picture shown (a title's own), kept while one of the titles is open: back on Home,
+ * the zoom carries on from there instead of starting again.
+ */
+private object HeroZoom {
+    const val MAX = 1.06f
+    const val MS = 9_000
+    private var title: String? = null
+    private var value = 1f
+    fun resume(t: String?): Float = if (t != null && t == title) value else 1f
+    fun keep(t: String?, v: Float) { title = t; value = v }
 }
 
 /**
  * A title's background: its sharp full-size pictures (TMDB for movies and shows, TVmaze for shows),
  * several of them taking turns with a slow fade. Cinemana's small picture is only used while a
  * title's sharp pictures aren't known yet (they fade in over it) or when there are none; once they
- * are known it is never shown again for that title.
+ * are known it is never shown again for that title. [spot]: what's shown, for the picture carried
+ * between Home and a title's page ([PageMove]; Cinemana's own picture is never carried); [zoom]: how
+ * much the picture is zoomed now.
  */
 @Composable
-fun ShowBackdrop(fallback: String?, titleId: String?, isShow: Boolean, modifier: Modifier) {
+fun ShowBackdrop(
+    fallback: String?, titleId: String?, isShow: Boolean, modifier: Modifier,
+    spot: PictureSpot? = null, zoom: () -> Float = { 1f },
+) {
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     // Settings → Pictures: sharp backgrounds off = Cinemana's picture only
     if (!PictureSettings.hdBackdrops) {
+        if (spot != null) SideEffect { spot.follow(titleId, "", rtl, zoom) }
         Box(modifier) { if (fallback != null) OwnPicture(fallback) }
         return
     }
@@ -651,7 +722,8 @@ fun ShowBackdrop(fallback: String?, titleId: String?, isShow: Boolean, modifier:
     Box(modifier) {
         val list = pics
         if (checked && (!knownBefore || list.isNullOrEmpty()) && fallback != null) OwnPicture(fallback)
-        if (!list.isNullOrEmpty() && titleId != null) Slideshow(titleId, list, Modifier.fillMaxSize())
+        if (!list.isNullOrEmpty() && titleId != null) Slideshow(titleId, list, Modifier.fillMaxSize(), spot, zoom)
+        else if (spot != null) SideEffect { spot.follow(titleId, "", rtl, zoom) }
     }
 }
 
@@ -704,8 +776,9 @@ private object ShownPicture {
  * loaded before it fades in. Pictures are fetched at screen size (the files can be 4K).
  */
 @Composable
-private fun Slideshow(titleId: String, list: List<String>, modifier: Modifier) {
+private fun Slideshow(titleId: String, list: List<String>, modifier: Modifier, spot: PictureSpot?, zoom: () -> Float) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val loader = CinemaApp.instance.bigPictures
     val plan by produceState<Pair<List<String>, String?>?>(null, titleId, list) {
         // (a page showing the title Home was showing, or back to it: the picture on screen goes on)
@@ -714,10 +787,19 @@ private fun Slideshow(titleId: String, list: List<String>, modifier: Modifier) {
             CinemaApp.instance.repo.backdrops.startOrder(titleId, list, going)
         }
     }
-    val p = plan ?: return
+    val p = plan
+    if (p == null) {
+        if (spot != null) SideEffect { spot.follow(titleId, "", rtl, zoom) }
+        return
+    }
     val pics = p.first
     var index by remember(pics) { mutableIntStateOf(0) }
     LaunchedEffect(pics, index) { pics.getOrNull(index)?.let { ShownPicture.note(titleId, it) } }
+    val current = pics[index.coerceIn(0, pics.lastIndex)]
+    if (spot != null) {
+        SideEffect { spot.follow(titleId, current, rtl, zoom) }
+        DisposableEffect(spot) { onDispose { spot.gone() } }
+    }
     // Settings → Pictures: one picture, or several taking turns every N seconds
     val turns = PictureSettings.backdropTurns
     val seconds = PictureSettings.backdropSeconds
@@ -737,16 +819,26 @@ private fun Slideshow(titleId: String, list: List<String>, modifier: Modifier) {
         while (true) {
             delay(seconds * 1_000L)
             val next = (index + 1) % pics.size
-            if (fetch(pics[next])) index = next
+            if (fetch(pics[next])) {
+                spot?.busy(TURN_FADE_MS)        // (fading from one picture to the next: not carried meanwhile)
+                index = next
+            }
         }
     }
-    Crossfade(pics[index.coerceIn(0, pics.lastIndex)], animationSpec = tween(1_200), label = "backdrop", modifier = modifier) { url ->
+    Crossfade(current, animationSpec = tween(TURN_FADE_MS), label = "backdrop", modifier = modifier) { url ->
         AsyncImage(
-            model = remember(url) { coil.request.ImageRequest.Builder(ctx).data(url).crossfade(700).build() },
+            model = remember(url) { coil.request.ImageRequest.Builder(ctx).data(url).crossfade(PICTURE_FADE_MS).build() },
             contentDescription = null, imageLoader = loader, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+            // drawn: the carried picture can give way to it (one from the TV's storage fades in first)
+            onSuccess = { r -> spot?.drawnNow(url, if (r.result.dataSource == coil.decode.DataSource.MEMORY_CACHE) 0 else PICTURE_FADE_MS) },
         )
     }
 }
+
+/** A title's pictures taking turns: one fades into the next (ms) … */
+private const val TURN_FADE_MS = 1_200
+/** … and one loaded from the TV's storage or the internet fades in (ms). */
+private const val PICTURE_FADE_MS = 700
 
 /**
  * A title's details on one line: ★ rating, year, (Movie / Series), length (a movie), age rating, genres.

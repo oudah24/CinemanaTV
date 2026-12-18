@@ -73,9 +73,14 @@ object Routes {
     }
 }
 
+/** Pages fading through: how long the page you leave takes to fade before the next one comes in (ms). */
+private const val FADE_THROUGH_MS = 90
+
 class MainActivity : ComponentActivity() {
     /** A card picked in the TV's own Continue watching row, waiting to be opened (see [WatchNext]). */
     private var link by mutableStateOf<WatchNext.Link?>(null)
+    /** Back, as the Back key does it (a Back kept during a page's opening: [PageMove.backKey]). */
+    private val goBack: () -> Unit = { onBackPressedDispatcher.onBackPressed() }
 
     @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -86,6 +91,8 @@ class MainActivity : ComponentActivity() {
         // start (no first frame in English layout that is then drawn all over again).
         val initial = kotlinx.coroutines.runBlocking { runCatching { app.stores.currentSettings() }.getOrDefault(AppSettings()) }
         Strings.arabic = initial.arabicUi
+        // a Back pressed while a title's page was opening: back from it as soon as it's open
+        PageMove.backKey = goBack
         setContent {
             val settings by app.stores.settings.collectAsStateWithLifecycle(initial)
             SideEffect { Strings.arabic = settings.arabicUi }
@@ -105,8 +112,12 @@ class MainActivity : ComponentActivity() {
                             // press just clearing the highlight on TV remotes).
                             .onPreviewKeyEvent { e ->
                                 // a page opening or closing (a fraction of a second): keys wait, so a second press
-                                // never opens a page twice or moves the highlight under the move
-                                if (PageMove.running) return@onPreviewKeyEvent true
+                                // never opens a page twice or moves the highlight under the move; Back is kept
+                                // (it stops an opening, or goes back once the page is open)
+                                if (PageMove.running) {
+                                    if (e.type == KeyEventType.KeyUp && e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK) PageMove.backPressed()
+                                    return@onPreviewKeyEvent true
+                                }
                                 if (e.type == KeyEventType.KeyDown) com.cinematv.app.ui.components.KeyLog.record(e.nativeKeyEvent.keyCode, e.nativeKeyEvent.repeatCount)
                                 if (e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
                                     if (e.type == KeyEventType.KeyUp) onBackPressedDispatcher.onBackPressed()
@@ -119,20 +130,29 @@ class MainActivity : ComponentActivity() {
                             }
                     ) {
                         val nav = rememberNavController()
-                        // A title's page opens with the staged move (see PageMove): from Home, the title's logo
-                        // glides from Home's top to the page's.
-                        val openTitle: (String) -> Unit = { id -> PageMove.open(id, { nav.navigate(Routes.details(id)) }, PageMove.homeLogo) }
+                        // A title's page opens with the staged move (see PageMove): from Home, the title's big picture
+                        // and logo glide from Home's top to their places on the page, its words rising in from Home's.
+                        val openTitle: (String) -> Unit = { id ->
+                            PageMove.open(id, { nav.navigate(Routes.details(id)) }, PageMove.homeLogo, PageMove.homePicture, PageMove.homeText)
+                        }
+                        // (from any other page: one fade through, the title's page rising in)
+                        val openTitlePlain: (String) -> Unit = { id -> PageMove.open(id, { nav.navigate(Routes.details(id)) }) }
                         com.cinematv.app.ui.components.AppNav.openDetails = openTitle
                         val openPerson: (String, String) -> Unit = { id, name -> nav.navigate(Routes.person(id, name)) }
                         NavHost(
                             nav, startDestination = if (app.auth.isLoggedIn) Routes.MAIN else Routes.LOGIN,
-                            // Pages open with a gentle zoom + fade and close with a fade (one moving layer at a time:
-                            // light enough for Fire TV sticks), in the app's own timings (Motion). A title's page
-                            // opened or closed with the staged move has none (the move does it, behind its curtain).
-                            enterTransition = { if (PageMove.switching) EnterTransition.None else fadeIn(tween(Motion.IN_MS)) + scaleIn(tween(Motion.IN_MS), initialScale = 0.97f) },
-                            exitTransition = { if (PageMove.switching) ExitTransition.None else fadeOut(tween(Motion.OUT_MS)) },
-                            popEnterTransition = { if (PageMove.switching) EnterTransition.None else fadeIn(tween(Motion.IN_MS)) },
-                            popExitTransition = { if (PageMove.switching) ExitTransition.None else fadeOut(tween(Motion.OUT_MS)) },
+                            // Pages fade through: the page you leave fades quickly, then the next one fades in (opening
+                            // with a gentle zoom), one after the other, never two busy pages mixed; in the app's own
+                            // timings (Motion), light enough for Fire TV sticks. A title's page opened or closed with
+                            // the staged move has none (the move does it, behind its curtain).
+                            enterTransition = {
+                                if (PageMove.switching) EnterTransition.None
+                                else fadeIn(tween(Motion.IN_MS, delayMillis = FADE_THROUGH_MS)) +
+                                    scaleIn(tween(Motion.IN_MS + 60, delayMillis = FADE_THROUGH_MS), initialScale = 0.97f)
+                            },
+                            exitTransition = { if (PageMove.switching) ExitTransition.None else fadeOut(tween(FADE_THROUGH_MS + 30)) },
+                            popEnterTransition = { if (PageMove.switching) EnterTransition.None else fadeIn(tween(Motion.IN_MS, delayMillis = FADE_THROUGH_MS)) },
+                            popExitTransition = { if (PageMove.switching) ExitTransition.None else fadeOut(tween(FADE_THROUGH_MS + 30)) },
                         ) {
                             composable(Routes.LOGIN) {
                                 LoginScreen(onDone = {
@@ -167,7 +187,7 @@ class MainActivity : ComponentActivity() {
                                     lastHint = e.arguments?.getString("last"),
                                     autoPlay = e.arguments?.getString("play") == "1",
                                     play = { id, start -> nav.navigate(Routes.player(id, start)) },
-                                    openDetails = { id -> PageMove.open(id, { nav.navigate(Routes.details(id)) }) },
+                                    openDetails = openTitlePlain,
                                     openPerson = openPerson,
                                     openTrailer = { trailer, title, picture -> nav.navigate(Routes.trailer(trailer, title, picture)) },
                                     back = { nav.popBackStack() },
@@ -203,7 +223,7 @@ class MainActivity : ComponentActivity() {
                                 GroupGridScreen(
                                     groupId = e.arguments?.getString("id").orEmpty(),
                                     title = Uri.decode(e.arguments?.getString("title").orEmpty()).trim(),
-                                    openDetails = { nav.navigate(Routes.details(it)) },
+                                    openDetails = openTitlePlain,
                                 )
                             }
                             composable(
@@ -216,7 +236,7 @@ class MainActivity : ComponentActivity() {
                                 PersonScreen(
                                     personId = e.arguments?.getString("id").orEmpty(),
                                     name = Uri.decode(e.arguments?.getString("name").orEmpty()).trim(),
-                                    openDetails = { nav.navigate(Routes.details(it)) },
+                                    openDetails = openTitlePlain,
                                 )
                             }
                             composable(
@@ -255,6 +275,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        if (PageMove.backKey === goBack) PageMove.backKey = null
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

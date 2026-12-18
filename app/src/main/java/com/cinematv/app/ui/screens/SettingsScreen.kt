@@ -30,6 +30,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -94,11 +95,13 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
         // (the page starts where every page does: its words line up with the other pages' titles)
         Row(Modifier.fillMaxSize().padding(top = Ui.EdgeTop)) {
             // ---------- the pages ----------
-            Column(Modifier.width(300.dp).fillMaxHeight().padding(start = Ui.Edge - 16.dp, end = 8.dp)) {
+            // (one white highlight slides from page to page: GlideHighlight)
+            val glide = rememberGlideHighlight(Ui.RadiusM)
+            Column(Modifier.width(300.dp).fillMaxHeight().padding(start = Ui.Edge - 16.dp, end = 8.dp).glideGroup(glide)) {
                 Text(t("Settings"), style = Txt.pageHeading, modifier = Modifier.padding(start = 16.dp, bottom = 18.dp))
                 categories.forEachIndexed { i, c ->
                     CategoryItem(
-                        c, selected = c.key == cat,
+                        c, selected = c.key == cat, glide = glide,
                         modifier = Modifier.focusRequester(requesters.getValue(c.key)).focusProperties {
                             if (i == 0) up = FocusRequester.Cancel
                             if (i == categories.lastIndex) down = FocusRequester.Cancel
@@ -111,8 +114,14 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
             // ---------- the open page ----------
             val back = requesters.getValue(cat)
             val shown = categories.first { it.key == cat }
+            // moving to another page of the list: its side fades in, rising a little (never swapped in at once)
+            val seen = remember { arrayOf(cat) }
+            val paneIn = remember(cat) { androidx.compose.animation.core.Animatable(if (seen[0] == cat) 1f else 0f) }
+            SideEffect { seen[0] = cat }
+            LaunchedEffect(cat) { paneIn.animateTo(1f, tween(Motion.IN_MS)) }
             Column(
                 Modifier.weight(1f).fillMaxHeight().padding(start = 24.dp, end = Ui.Edge)
+                    .graphicsLayer { alpha = paneIn.value; translationY = (1f - paneIn.value) * 10.dp.toPx() }
                     .onFocusChanged { paneFocused = it.hasFocus }
                     .verticalStop(start = { back }, rtl = rtl),
             ) {
@@ -155,18 +164,19 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
     }
 }
 
-/** A page's name in the list: plain words; the highlighted one on a white pill, the open one in white. */
+/**
+ * A page's name in the list: plain words, the open one in white, the others grey; the list's one highlight
+ * ([glide]) slides onto the highlighted one, its words dark on it.
+ */
 @Composable
-private fun CategoryItem(c: SettingsCategory, selected: Boolean, modifier: Modifier, onFocus: () -> Unit, onClick: () -> Unit) {
+private fun CategoryItem(c: SettingsCategory, selected: Boolean, glide: GlideHighlight, modifier: Modifier, onFocus: () -> Unit, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     LaunchedEffect(focused) { if (focused) onFocus() }
-    val bg by animateColorAsState(if (focused) Color.White else Color.Transparent, tween(Motion.HIGHLIGHT_MS), label = "catBg")
-    val fg = if (focused) Color.Black else if (selected) Color.White else C.TextDim
     Text(
-        t(c.label), color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        style = Txt.listLine.copy(fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium),
-        modifier = modifier.fillMaxWidth().padding(vertical = 1.dp).clip(Ui.ShapeM).drawBehind { drawRect(bg) }
+        t(c.label), color = if (selected) Color.White else C.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        style = Txt.listLine.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
+        modifier = modifier.fillMaxWidth().padding(vertical = 1.dp).glideItem(glide, c.key)
             .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 11.dp),
     )

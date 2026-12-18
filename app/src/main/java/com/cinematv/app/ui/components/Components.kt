@@ -673,12 +673,14 @@ val RAIL_COLLAPSED = Ui.PageStart - Ui.Edge
 
 private val MENU_OPEN = 236.dp       // the open menu's width
 private val MENU_CLOSED = 60.dp      // the closed menu: just its strip of icons
-private val MENU_ITEM = 36.dp        // one entry's height
+private val MENU_ITEM = 36.dp        // one entry's height (and the highlight's)
 private val MENU_PITCH = 6.dp        // between entries
-private val MENU_SQUARE = 32.dp      // the white square behind the highlighted entry's icon
 private val MENU_ICON = 20.dp
 private val MENU_MARGIN = 24.dp      // above the first entry and below Settings
-private val MENU_START = 14.dp       // the icons' square from the screen's edge
+private val MENU_PILL_START = 8.dp   // the highlight from the screen's edge …
+private val MENU_PILL_PAD = 12.dp    // … and the icon inside it (the icons' middle stays 30 dp from the edge)
+private val MENU_PILL_END = 18.dp    // after the name
+private val MENU_CORNER = 10.dp
 
 /** Lets the main screen know whether the side menu is open, and close it (Back). */
 class RailController {
@@ -696,10 +698,12 @@ class RailController {
  * its height, no panel behind them (Search, Home, Movies, Series, and the page you're on).
  * Open (◀, ▶ in Arabic): it doesn't push the page; a solid panel slides in from the edge, like every
  * side panel, with the same even dim over the rest of the page, and every entry shows with its name,
- * Settings at the bottom. The strip glides from the middle to its place in the list as it opens; the
- * page you're on, when it isn't one of the strip's, sits right under them while the menu is closed.
- * The highlighted entry has a white rounded square behind its icon and its name in bold; the page
- * you're on has a white icon, the others grey.
+ * Settings at the bottom. The strip glides from the middle to its place in the list as it opens, and the
+ * names slide out beside their icons one after another; the page you're on, when it isn't one of the
+ * strip's, sits right under them while the menu is closed.
+ * One white highlight around the entry's icon and name slides from entry to entry, stretching to each
+ * name (Netflix: [GlideHighlight]), the words dark on it; the page you're on has a white icon and name,
+ * the others grey.
  */
 @Composable
 fun SideRail(
@@ -771,7 +775,11 @@ fun SideRail(
     // (the same timing as every side panel coming in and going out)
     val ms = if (hasFocus) Motion.IN_MS else Motion.OUT_MS
     val width by animateDpAsState(if (hasFocus) MENU_OPEN else MENU_CLOSED, androidx.compose.animation.core.tween(ms, easing = ease), label = "rail")
-    val open by animateFloatAsState(if (hasFocus) 1f else 0f, androidx.compose.animation.core.tween(ms, easing = ease), label = "railOpen")
+    val openState = animateFloatAsState(if (hasFocus) 1f else 0f, androidx.compose.animation.core.tween(ms, easing = ease), label = "railOpen")
+    val open by openState
+    // the one highlight sliding from entry to entry, showing as much as the menu does
+    val glide = rememberGlideHighlight(MENU_CORNER)
+    SideEffect { glide.groupAlpha = { openState.value } }
     val requesters = remember(items) { items.associate { it.key to FocusRequester() } }
     // Entering the menu always lands on the section you're in (plain focus request, no experimental APIs).
     val currentSelected by rememberUpdatedState(selected)
@@ -856,12 +864,11 @@ fun SideRail(
                         else -> false
                     }
                 }
+                .glideGroup(glide)
                 .padding(vertical = MENU_MARGIN),
         ) {
             @Composable
-            fun Entry(item: RailItem) {
-                val source = remember { MutableInteractionSource() }
-                val focused by source.collectIsFocusedAsState()
+            fun Entry(item: RailItem, order: Int) {
                 val isSel = item.key == selected
                 // closed, only the strip's icons show (and the page you're on); open, every entry
                 val closedAlpha = if (item.strip || isSel) 1f else 0f
@@ -871,46 +878,54 @@ fun SideRail(
                 val anchor = lastStrip?.let { placedAt[it] }
                 val lift = if (!item.strip && isSel && own != null && anchor != null) anchor + pitchPx - own else 0f
                 val shift = if (item.bottom) 0f else lift + centring
-                val square by androidx.compose.animation.animateColorAsState(
-                    if (focused) Color.White else Color.Transparent, androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "menuSquare",
-                )
+                // the page you're on: a white icon and name; the others grey (dark on the highlight)
+                val tint = if (isSel) Color.White else C.TextDim
+                // the names slide out beside their icons one after another as the menu opens
+                val lead = order * 0.04f
+                fun nameIn(open: Float) = ((open - lead) / (1f - lead)).coerceIn(0f, 1f)
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .height(MENU_ITEM)
                         .onGloballyPositioned { val y = it.positionInParent().y; if (placedAt[item.key] != y) placedAt[item.key] = y }
-                        .focusRequester(requesters.getValue(item.key))
                         .graphicsLayer {
                             alpha = closedAlpha + (1f - closedAlpha) * open
                             translationY = shift * (1f - open)
                         }
-                        .clickable(interactionSource = source, indication = null) { choose(item.key) }
-                        .padding(start = MENU_START),
+                        .padding(start = MENU_PILL_START),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(MENU_SQUARE).clip(RoundedCornerShape(9.dp)).background(square), contentAlignment = Alignment.Center) {
-                        // the page you're on: a white icon; the others grey
-                        Icon(
-                            item.icon, t(item.label),
-                            tint = when { focused -> Color.Black; isSel -> Color.White; else -> C.TextDim },
-                            modifier = Modifier.size(MENU_ICON),
+                    // the entry itself: what the highlight wraps (its icon, and its name while the menu is open)
+                    Row(
+                        Modifier
+                            .fillMaxHeight()
+                            .focusRequester(requesters.getValue(item.key))
+                            .glideItem(glide, item.key)
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { choose(item.key) }
+                            .padding(start = MENU_PILL_PAD, end = MENU_PILL_END),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(item.icon, t(item.label), tint = tint, modifier = Modifier.size(MENU_ICON))
+                        if (open > 0.01f) Text(
+                            t(item.label), color = tint,
+                            fontSize = 17.sp, fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1, softWrap = false,
+                            modifier = Modifier.padding(start = 16.dp).graphicsLayer {
+                                val k = nameIn(open)
+                                alpha = k
+                                translationX = (if (rtl) 1f else -1f) * (1f - k) * 14.dp.toPx()
+                            },
                         )
                     }
-                    if (open > 0.01f) Text(
-                        t(item.label), color = if (focused || isSel) Color.White else C.TextDim,
-                        fontSize = 17.sp, fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1, softWrap = false,
-                        modifier = Modifier.padding(start = 16.dp).graphicsLayer { alpha = open },
-                    )
                 }
             }
             Spacer(Modifier.weight(1f))
             items.filter { !it.bottom }.forEachIndexed { i, item ->
                 if (i > 0) Spacer(Modifier.height(MENU_PITCH))
-                Entry(item)
+                Entry(item, i)
             }
             Spacer(Modifier.weight(1f))
-            items.filter { it.bottom }.forEach { Entry(it) }
+            items.filter { it.bottom }.forEach { Entry(it, items.size - 1) }
         }
     }
 }

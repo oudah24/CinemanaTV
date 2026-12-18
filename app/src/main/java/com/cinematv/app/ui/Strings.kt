@@ -206,6 +206,9 @@ object Strings {
         // v1.40
         "Change picture" to "تغيير الصورة", "Picture: automatic" to "الصورة: تلقائية", "Picture" to "الصورة",
         "Episode names" to "أسماء الحلقات", "Automatic" to "تلقائي", "In order" to "بالترتيب", "As numbered" to "حسب الترقيم",
+        // v1.42: About's Pictures line
+        "Not found on TMDB" to "غير موجود على TMDB", "TMDB didn't answer" to "لم يستجب TMDB",
+        "Saved on the TV" to "محفوظة على التلفاز", "wide" to "عريضة",
         // login
         "for Android TV" to "لأجهزة أندرويد TV", "Sign in with your Shabakaty account." to "سجّل الدخول بحساب شبكتي.",
         "Username" to "اسم المستخدم", "Password" to "كلمة المرور", "Skip for now" to "تخطٍ الآن", "Signing in…" to "جارٍ تسجيل الدخول…",

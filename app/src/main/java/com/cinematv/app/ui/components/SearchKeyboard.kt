@@ -2,11 +2,8 @@
 
 package com.cinematv.app.ui.components
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
@@ -17,7 +14,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -31,7 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.draw.drawBehind
 import com.cinematv.app.ui.t
 import com.cinematv.app.ui.theme.Motion
 import com.cinematv.app.ui.theme.Ui
@@ -50,7 +45,7 @@ private val AR_KEYS = (
 private val KEY_W = 44.dp
 private val KEY_H = 40.dp
 private val KEY_GAP = 2.dp
-private val KEY_SHAPE = Ui.ShapeM      // the same corners as every other highlight
+private val KEY_CORNER = Ui.RadiusM    // the same corners as every other highlight
 
 /** How wide the search keyboard is (the typed line above it is as wide). */
 val KEYBOARD_WIDTH = KEY_W * COLS + KEY_GAP * (COLS - 1)
@@ -78,7 +73,9 @@ fun SearchKeyboard(
     val rows = if (arabic) AR_KEYS else EN_KEYS
     // the keys run in their letters' own direction (Arabic right to left), whatever the app's language
     CompositionLocalProvider(LocalLayoutDirection provides if (arabic) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-        Column(modifier.width(KEYBOARD_WIDTH), verticalArrangement = Arrangement.spacedBy(KEY_GAP)) {
+        // one white square slides from key to key (Netflix: GlideHighlight)
+        val glide = rememberGlideHighlight(KEY_CORNER, Motion.KeySlide)
+        Column(modifier.width(KEYBOARD_WIDTH).glideGroup(glide), verticalArrangement = Arrangement.spacedBy(KEY_GAP)) {
             rows.forEachIndexed { r, row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(KEY_GAP)) {
                     row.forEachIndexed { c, ch ->
@@ -87,6 +84,7 @@ fun SearchKeyboard(
                             Modifier.size(KEY_W, KEY_H)
                                 .then(if (r == 0 && c == 0) Modifier.focusRequester(firstKey) else Modifier)
                                 .memorized(memory, "K$r:$c"),
+                            glide, "K$r:$c",
                             big = arabic && ch[0].isLetter(),
                         ) { onType(ch) }
                     }
@@ -96,7 +94,7 @@ fun SearchKeyboard(
             val wide = KEY_W * 2 + KEY_GAP
             // ▼ from this last row stays here (it never jumps across to the results)
             Row(horizontalArrangement = Arrangement.spacedBy(KEY_GAP), modifier = Modifier.focusProperties { down = FocusRequester.Cancel }) {
-                KeyCap(null, Modifier.size(wide, KEY_H).memorized(memory, "B0"), icon = Icons.Default.SpaceBar, description = t("Space")) { onType(" ") }
+                KeyCap(null, Modifier.size(wide, KEY_H).memorized(memory, "B0"), glide, "B0", icon = Icons.Default.SpaceBar, description = t("Space")) { onType(" ") }
                 KeyCap(
                     null,
                     Modifier.size(wide, KEY_H).memorized(memory, "B1")
@@ -107,9 +105,10 @@ fun SearchKeyboard(
                             ) onClear()
                             false
                         },
+                    glide, "B1",
                     icon = Icons.AutoMirrored.Filled.Backspace, description = t("Delete"),
                 ) { onBackspace() }
-                KeyCap(t("Clear"), Modifier.size(wide, KEY_H).memorized(memory, "B2")) { onClear() }
+                KeyCap(t("Clear"), Modifier.size(wide, KEY_H).memorized(memory, "B2"), glide, "B2") { onClear() }
             }
         }
     }
@@ -127,37 +126,40 @@ fun SearchLineKeys(
     systemKey: FocusRequester,
     memory: FocusMemory,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(KEY_GAP), modifier = Modifier.focusProperties { up = FocusRequester.Cancel }) {
-        KeyCap(if (arabic) "EN" else "ع", Modifier.size(KEY_W, KEY_H).memorized(memory, "T0"), big = !arabic) { onToggleLanguage() }
+    val glide = rememberGlideHighlight(KEY_CORNER, Motion.KeySlide)
+    Row(horizontalArrangement = Arrangement.spacedBy(KEY_GAP), modifier = Modifier.focusProperties { up = FocusRequester.Cancel }.glideGroup(glide)) {
+        KeyCap(if (arabic) "EN" else "ع", Modifier.size(KEY_W, KEY_H).memorized(memory, "T0"), glide, "T0", big = !arabic) { onToggleLanguage() }
         KeyCap(
-            null, Modifier.size(KEY_W, KEY_H).focusRequester(systemKey).memorized(memory, "T1"),
+            null, Modifier.size(KEY_W, KEY_H).focusRequester(systemKey).memorized(memory, "T1"), glide, "T1",
             icon = Icons.Default.Keyboard, description = t("System keyboard"),
         ) { onSystemKeyboard() }
     }
 }
 
-/** A key: its character or icon on nothing at all; the highlighted key on a white rounded square. */
+/**
+ * A key: its character or icon on nothing at all; the keyboard's one white square ([glide]) slides onto the
+ * highlighted key, its character dark on it.
+ */
 @Composable
 private fun KeyCap(
     text: String?,
     modifier: Modifier,
+    glide: GlideHighlight,
+    key: String,
     big: Boolean = false,
     icon: ImageVector? = null,
     description: String? = null,
     onClick: () -> Unit,
 ) {
-    val source = remember { MutableInteractionSource() }
-    val focused by source.collectIsFocusedAsState()
-    val bg by animateColorAsState(if (focused) Color.White else Color.Transparent, tween(Motion.KEY_HIGHLIGHT_MS), label = "key")
-    val fg = if (focused) Color.Black else Color.White
     Box(
-        modifier.clip(KEY_SHAPE).drawBehind { drawRect(bg) }.pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick),
+        modifier.glideItem(glide, key).pageSpot()
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (icon != null) Icon(icon, description, tint = fg, modifier = Modifier.size(22.dp))
+        if (icon != null) Icon(icon, description, tint = Color.White, modifier = Modifier.size(22.dp))
         else if (text != null) Text(
-            text, color = fg, fontSize = if (big) 21.sp else if (text.length > 2) 14.sp else 19.sp,
-            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium, maxLines = 1,
+            text, color = Color.White, fontSize = if (big) 21.sp else if (text.length > 2) 14.sp else 19.sp,
+            fontWeight = FontWeight.Medium, maxLines = 1,
         )
     }
 }

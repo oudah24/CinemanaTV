@@ -427,6 +427,8 @@ class Backdrops(
         if (key.isBlank()) return null
         loadSaved()
         arts[id]?.let { return it }
+        // a lookup that failed a moment ago (TMDB busy, the internet down) waits a while before it's asked again
+        artFailures[id]?.let { (at, _) -> if (System.currentTimeMillis() - at < ART_RETRY_MS) return null }
         val job = artInflight.getOrPut(id) {
             scope.async(start = CoroutineStart.LAZY) { lookUpArt(video, if (ahead) aheadGate else gate, show) }
         }
@@ -436,7 +438,13 @@ class Backdrops(
 
     private suspend fun lookUpArt(video: Video, turn: Semaphore, show: (suspend () -> Video?)?): CardArt? {
         suspend fun ask(v: Video, asShow: Boolean): CardArt? = turn.withPermit {
-            withContext(Dispatchers.IO) { runCatching { tmdbArt(v, asShow) }.getOrElse { return@withContext null } }
+            withContext(Dispatchers.IO) {
+                runCatching { tmdbArt(v, asShow) }.getOrElse { e ->
+                    if (artFailures.size > 500) artFailures.clear()
+                    artFailures[video.showId] = System.currentTimeMillis() to (e.message ?: e.javaClass.simpleName)
+                    return@withContext null
+                }
+            }
         }
         // A card that came without its IMDb id (Continue watching's, some rows'): its full details (or its
         // show's) find it on TMDB surely, rather than by name.
@@ -447,8 +455,33 @@ class Backdrops(
             if (root != null) found = ask(root, true) ?: return null
         }
         arts[video.showId] = found
+        artFailures.remove(video.showId)
         changed(ART, video.showId)
         return found
+    }
+
+    /** Card pictures' lookups that failed this session (show id -> when, and why). */
+    private val artFailures = ConcurrentHashMap<String, Pair<Long, String>>()
+    /** Where this session's lookups found the titles' card pictures (show id -> "movie/123"; "" = not found). */
+    private val artFoundOn = ConcurrentHashMap<String, String>()
+
+    private fun noteFoundOn(showId: String, on: String) {
+        if (artFoundOn.size > 3000) artFoundOn.clear()
+        artFoundOn[showId] = on
+    }
+
+    /**
+     * What a title's card pictures came from, for the About panel (so a card that looks wrong can be read off the
+     * TV): where TMDB has it (this session's lookup), or that it wasn't found there or didn't answer, and how many
+     * wide pictures the card has. Null: nothing known yet.
+     */
+    fun artNote(showId: String): ArtNote? {
+        val art = arts[showId]
+        val on = artFoundOn[showId]
+        val failed = artFailures[showId]?.second
+        if (art == null && on == null && failed == null) return null
+        val wide = listOf(art?.titled, art?.titledAr, art?.scene).count { !it.isNullOrEmpty() }
+        return ArtNote(on, failed, wide)
     }
 
     // ------------------------------------------------------------ what's written on the pictures (text reader)
@@ -486,9 +519,10 @@ class Backdrops(
     }
 
     /**
-     * Saved as the reader's version + a letter ([READER] now) + (since 1.41) its corners as one hex digit; anything
-     * else was read by an earlier version of the reader (it's read again before a card uses it: each version reads
-     * titles better, 1.40's "written twice").
+     * Saved as the reader's version + a letter ([READER] now) + (since 1.41) its corners as one character
+     * ([CORNERS_FROM] + the corners' bits, since 1.42: corners as wide as a card's badge; 1.41's narrower ones, one
+     * hex digit, are read again when a card needs them); anything else was read by an earlier version of the reader
+     * (it's read again before a card uses it: each version reads titles better, 1.40's "written twice").
      */
     private fun writingOf(code: String): Writing? = when (if (code.length >= 2 && code[0].isDigit()) code[1] else code.firstOrNull()) {
         'B' -> Writing.BIG; 'S' -> Writing.SMALL; 'N' -> Writing.NONE; 'T' -> Writing.TWICE; 'O' -> Writing.OTHER
@@ -497,7 +531,8 @@ class Backdrops(
 
     private fun isCurrent(code: String) = code.length in 2..3 && code.startsWith(READER)
 
-    private fun cornersIn(code: String): Int? = code.takeIf { it.length == 3 && isCurrent(it) }?.get(2)?.digitToIntOrNull(16)
+    private fun cornersIn(code: String): Int? =
+        code.takeIf { it.length == 3 && isCurrent(it) }?.get(2)?.let { c -> (c - CORNERS_FROM).takeIf { it in 0..15 } }
 
     private fun letterOf(w: Writing) = when (w) { Writing.BIG -> "B"; Writing.SMALL -> "S"; Writing.NONE -> "N"; Writing.TWICE -> "T"; Writing.OTHER -> "O" }
 
@@ -558,7 +593,8 @@ class Backdrops(
     private fun tmdbArt(video: Video, isShow: Boolean): CardArt {
         val (kind, tmdbId) = findOnTmdb(video, isShow)
             ?: video.takeIf { !it.isEpisode && imdbOf(it) == null }?.let { findOnTmdb(it, !isShow) }
-            ?: return CardArt()
+            ?: run { noteFoundOn(video.showId, ""); return CardArt() }
+        noteFoundOn(video.showId, "$kind/$tmdbId")
         val j = if (kind == "collection") {
             // a collection's details come without its pictures: asked for on their own
             val c = JSONObject((collection(tmdbId) ?: return CardArt()).toString())
@@ -727,7 +763,7 @@ class Backdrops(
                 }, a?.at ?: now)
             }
             TEXT -> SavedStore.Change(name, pack(k), writings[k]?.let { w ->
-                letterOf(w).let { if (k in oldWritings) "1$it" else "$READER$it" + (writingCorners[k]?.toString(16) ?: "") }
+                letterOf(w).let { if (k in oldWritings) "1$it" else "$READER$it" + (writingCorners[k]?.let { c -> (CORNERS_FROM + c).toString() } ?: "") }
             }, now)
             LANG -> SavedStore.Change(name, k, languages[k], now)
             VOTES -> SavedStore.Change(name, k, votes[k]?.toString(), now)
@@ -1195,6 +1231,7 @@ class Backdrops(
                             }
                         }
                     }
+                    findSplitNames(video, names, out)
                     out as Map<String, String>
                 }.getOrNull()?.also {
                     if (castPhotoCache.size > 60) { castPhotoCache.clear(); castNameCache.clear() }
@@ -1207,6 +1244,38 @@ class Backdrops(
 
     /** The full names of the title's cast and crew on TMDB, by [personKey] (looked up with [castPhotos]); null: not yet. */
     fun castNames(showId: String): Map<String, String>? = castNameCache[showId]
+
+    /**
+     * Cinemana's people listed in two halves that the title's credits on TMDB don't name (a series keeps its
+     * directors per episode there: Gundam The Origin's "Imanishi" and "Takashi"): two one-word names of the same
+     * role side by side are looked up as one person on TMDB, both ways round (a few at most per title). A person of
+     * that very name, known there for that kind of work, joins them ([names], and their photo in [photos]).
+     */
+    private fun findSplitNames(video: Video, names: MutableMap<String, String>, photos: MutableMap<String, String>) {
+        val department = mapOf("Director" to "Directing", "Actor" to "Acting")
+        fun oneWord(n: String) = n.isNotBlank() && ' ' !in n.trim()
+        val people = video.cast
+        val pairs = people.zipWithNext()
+            .filter { (a, b) -> a.role == b.role && a.role in department && oneWord(a.name) && oneWord(b.name) }
+            .filter { (a, b) -> personKey(a.name + " " + b.name) !in names }
+            .take(3)
+        for ((a, b) in pairs) {
+            val key = personKey(a.name + " " + b.name)
+            val wanted = department.getValue(a.role)
+            for (query in listOf(a.name.trim() + " " + b.name.trim(), b.name.trim() + " " + a.name.trim())) {
+                val found = runCatching {
+                    val res = JSONObject(get("https://api.themoviedb.org/3/search/person?include_adult=false&query=" +
+                        java.net.URLEncoder.encode(query, "UTF-8")) ?: return@runCatching null).optJSONArray("results")
+                    (0 until minOf(res?.length() ?: 0, 5)).mapNotNull { res?.optJSONObject(it) }.firstOrNull { p ->
+                        personKey(p.optString("name")) == key && p.optString("known_for_department") == wanted
+                    }
+                }.getOrNull() ?: continue
+                names[key] = found.optString("name").trim()
+                found.optString("profile_path").takeIf { it.startsWith("/") }?.let { photos.putIfAbsent(key, "https://image.tmdb.org/t/p/w185$it") }
+                break
+            }
+        }
+    }
 
     // ------------------------------------------------------------ trailers (TMDB)
 
@@ -1332,12 +1401,13 @@ class Backdrops(
      * its own (The Message's has none: the English one's are kept).
      */
     private fun found(video: Video, isShow: Boolean, o: JSONObject): Pair<String, Int>? {
+        // (TMDB not answering here fails the whole lookup, asked again later: never taken for "no twin")
         val twin = if (o.optString("original_language") != "en" || !hasArabicCast(video)) null
-            else runCatching { arabicTitle(video)?.let { byArabicName(it, video.year?.take(4)?.toIntOrNull(), isShow, arabicOnly = true) } }.getOrNull()
+            else unlessOffline { arabicTitle(video)?.let { byArabicName(it, video.year?.take(4)?.toIntOrNull(), isShow, arabicOnly = true) } }
         // the other way round: Cinemana's copy is the Arabic version, found directly (The Message's has its own IMDb
         // entry), with no wide picture: the English version's pictures (same year, same director)
         val english = if (twin != null || isShow || o.optString("original_language") != "ar" || hasWide("movie", o.optInt("id"))) null
-            else runCatching { englishTwin(video, o) }.getOrNull()
+            else unlessOffline { englishTwin(video, o) }
         if ((twin != null || english != null) && twins.add(video.showId)) { changed(TWIN, video.showId); languageNews() }
         val pick = english
             ?: twin?.takeIf { it.optString("backdrop_path").startsWith("/") && hasWide(if (isShow) "tv" else "movie", it.optInt("id")) }
@@ -1369,19 +1439,33 @@ class Backdrops(
     }
 
     /** A film's directors on TMDB (their ids). */
-    private fun directorsOf(id: Int): Set<Int> = if (id <= 0) emptySet() else runCatching {
+    private fun directorsOf(id: Int): Set<Int> = if (id <= 0) emptySet() else unlessOffline {
         val crew = JSONObject(get("https://api.themoviedb.org/3/movie/$id/credits") ?: return emptySet()).optJSONArray("crew")
             ?: return emptySet()
         (0 until crew.length()).mapNotNull { crew.optJSONObject(it) }.filter { it.optString("job") == "Director" }
             .map { it.optInt("id") }.filter { it > 0 }.toSet()
-    }.getOrDefault(emptySet())
+    } ?: emptySet()
 
     /** Whether the title has a wide picture sharp enough for a card (as [tmdbArt] takes them). */
-    private fun hasWide(kind: String, id: Int): Boolean = id > 0 && runCatching {
+    private fun hasWide(kind: String, id: Int): Boolean = id > 0 && unlessOffline {
         val a = JSONObject(get("https://api.themoviedb.org/3/$kind/$id/images?include_image_language=en,ar,null,xx") ?: return false)
             .optJSONArray("backdrops") ?: return false
         (0 until a.length()).any { (a.optJSONObject(it)?.optInt("width") ?: 0) >= 780 }
-    }.getOrDefault(false)
+    } == true
+
+    /**
+     * [block]'s answer, or null when it went wrong in a way that says nothing about the title (an answer it
+     * couldn't read); TMDB or the internet not answering is passed on, so the lookup fails as a whole and is asked
+     * again later, instead of being kept as "not there" (1.41: The Message's card kept without its English version's
+     * wide pictures).
+     */
+    private inline fun <T> unlessOffline(block: () -> T): T? = try {
+        block()
+    } catch (e: java.io.IOException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
 
     /**
      * Body of a successful answer; null for "not found". Throws when TMDB can't be reached. Answers are kept
@@ -1410,12 +1494,17 @@ class Backdrops(
          * 3 = also by Arabic names, by shorter film names, and by name when TMDB doesn't know the IMDb id;
          * 4 = also by shorter show names, and a title filmed twice keeps the version with wide pictures;
          * 5 = an Arabic film found directly with no wide picture takes its English version's (The Message);
-         * 6 = pictures TMDB marks "no language" with "xx" (not only with none) count as plain ones (The Message's).
+         * 6 = pictures TMDB marks "no language" with "xx" (not only with none) count as plain ones (The Message's);
+         * 7 = TMDB not answering half way through a lookup fails it (asked again later), never "no wide picture".
          * Titles an older version found nothing for (or no wide picture) are looked for again.
          */
-        const val ART_VERSION = 6
+        const val ART_VERSION = 7
+        /** A card's pictures whose lookup failed are asked for again after this long (ms). */
+        const val ART_RETRY_MS = 60_000L
         /** The text reader's version, saved with each answer (3 = 1.40: "written twice" with the same words). */
         const val READER = "3"
+        /** The corners with writing in them are saved as this letter + their bits (1.42; see [cornersIn]). */
+        const val CORNERS_FROM = 'g'
         /** The database's stores (see [row]). */
         const val ART = "art"; const val TEXT = "text"; const val LANG = "lang"; const val VOTES = "votes"; const val FIRST = "first"
         const val CHECKED = "checked"; const val ACAST = "acast"; const val KCAST = "kcast"; const val TWIN = "twin"
@@ -1600,14 +1689,25 @@ class TmdbVideo(
 )
 
 /**
+ * Where a title's card pictures came from (About's Pictures line): [on] TMDB's entry ("movie/123"; "": not found
+ * there; null: not looked up this session), [failed] why the last lookup failed (null: it didn't), [wide] how many
+ * wide pictures the card has.
+ */
+class ArtNote(val on: String?, val failed: String?, val wide: Int)
+
+/**
  * Cinemana sometimes lists one person as two, their name in two halves ("Imanishi" and "Takashi", the same photo
  * on both at times): two one-word names of the same role that together make a name TMDB lists for the title
  * ([tmdbNames]: [Backdrops.castNames]) are one person, with that name, where the first half was (the half with a
- * photo is kept).
+ * photo is kept); so are two side by side that share a photo nobody else has (as Cinemana lists them, TMDB not
+ * knowing them: "Yasuhiko Yoshikazu").
  */
 fun joinSplitNames(people: List<com.cinematv.app.data.model.Person>, tmdbNames: Map<String, String>?): List<com.cinematv.app.data.model.Person> {
-    if (tmdbNames.isNullOrEmpty()) return people
     fun oneWord(n: String) = n.isNotBlank() && ' ' !in n.trim()
+    // a photo that two one-word names side by side share, and nobody else has: one person in two halves
+    val photoCount = people.mapNotNull { it.image?.takeIf { u -> u.isNotBlank() } }.groupingBy { it }.eachCount()
+    fun samePhoto(a: com.cinematv.app.data.model.Person, b: com.cinematv.app.data.model.Person) =
+        !a.image.isNullOrBlank() && a.image == b.image && photoCount[a.image] == 2
     val used = BooleanArray(people.size)
     val out = ArrayList<com.cinematv.app.data.model.Person>(people.size)
     for (i in people.indices) {
@@ -1617,7 +1717,9 @@ fun joinSplitNames(people: List<com.cinematv.app.data.model.Person>, tmdbNames: 
         if (oneWord(a.name)) for (j in i + 1 until people.size) {
             val b = people[j]
             if (used[j] || b.role != a.role || !oneWord(b.name)) continue
-            val full = tmdbNames[personKey(a.name + " " + b.name)] ?: continue
+            val full = tmdbNames?.get(personKey(a.name + " " + b.name))
+                ?: (a.name.trim() + " " + b.name.trim()).takeIf { j == i + 1 && samePhoto(a, b) }
+                ?: continue
             used[j] = true
             joined = (if (a.image.isNullOrBlank() && !b.image.isNullOrBlank()) b else a).copy(name = full)
             break

@@ -103,14 +103,23 @@ fun DetailsScreen(
     // Back: the staged move the other way, when the page was opened with it (see PageMove)
     androidx.activity.compose.BackHandler(enabled = PageMove.on) { PageMove.back(id, back) }
 
+    // the page showed its placeholders first: the real page fades in over them (never swapped in at once)
+    val sawPlaceholders = remember { BooleanArray(1) }
     // (placed: the staged move knows the page is there)
     Box(Modifier.fillMaxSize().onPlaced { PageMove.placed() }) {
     when (val st = state) {
-        is Load.Loading -> Box(Modifier.fillMaxSize().arrive(PageMove.Stage.HEADER, rise = 0.dp)) { DetailsSkeleton() }
+        is Load.Loading -> {
+            SideEffect { sawPlaceholders[0] = true }
+            Box(Modifier.fillMaxSize().arrive(PageMove.Stage.HEADER, rise = 0.dp)) { DetailsSkeleton() }
+        }
         is Load.Err -> ErrorState(st.message) { vm.load() }
         is Load.Ok -> {
             val d = st.data
             val v = d.video
+            // the page has what it shows first: a move opening it can show it now
+            SideEffect { PageMove.ready(id) }
+            val fadeIn = remember { androidx.compose.animation.core.Animatable(if (sawPlaceholders[0]) 0f else 1f) }
+            LaunchedEffect(Unit) { fadeIn.animateTo(1f, tween(Motion.IN_MS)) }
             // (an episode whose copy Cinemana replaced keeps its mark: WatchedRule.withSlots)
             val progress = remember(ownProgress, v.id, d.episodes) { com.cinematv.app.data.repo.WatchedRule.withSlots(ownProgress, v.id, d.episodes) }
             val playFocus = remember { FocusRequester() }
@@ -118,6 +127,10 @@ fun DetailsScreen(
             val art = rememberCardArt(v)
             // a Trailer button known as the page shows is simply there; one found later slides in
             val shownAt = remember { System.currentTimeMillis() }
+            // (whether the page's top and its buttons are still out of sight, coming in with a move: what arrives
+            // meanwhile is simply there; read as a yes or no, so the move's frames don't rebuild the page)
+            val headerHidden by remember { derivedStateOf { PageMove.progress(PageMove.Stage.HEADER) < 0.05f } }
+            val buttonsHidden by remember { derivedStateOf { PageMove.progress(PageMove.Stage.BUTTONS) < 0.05f } }
 
             val hintId = d.lastHint
             val target: Video = remember(d, progress) {
@@ -148,17 +161,23 @@ fun DetailsScreen(
             // Back from the player / another title puts the highlight where it was; otherwise on Play.
             LaunchedEffect(Unit) { if (!FocusRestore.pendingFor(screen)) { delay(80); runCatching { playFocus.requestFocus() } } }
 
-            Box(Modifier.fillMaxSize().background(C.Bg)) {
+            Box(Modifier.fillMaxSize().background(C.Bg).graphicsLayer { alpha = fadeIn.value }) {
                 // sharp pictures taking turns (Cinemana's small one only until they're known)
-                // (after the staged move, the picture comes back last)
+                // (opened from Home, Home's picture glides here and gives way to this one; else it comes in last)
                 ShowBackdrop(
                     v.poster, v.id, v.isSeries || d.episodes.isNotEmpty(),
                     Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f)
-                        .arrive(PageMove.Stage.PICTURE, rise = 0.dp, blend = false),
+                        .onPlaced { PageMove.pagePicture.placed(it) }
+                        .graphicsLayer { alpha = PageMove.pictureAlpha(PageMove.pagePicture) },
+                    spot = PageMove.pagePicture,
                 )
+                // (Home's picture on its way here, under the page's words; it brings its own shading until it lands)
+                PageMove.PictureSlot(PageMove.pagePicture)
                 Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f)
+                    .graphicsLayer { alpha = PageMove.shadingAlpha(PageMove.pagePicture) }
                     .background(startToEndGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.5f), Color.Transparent))))
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.40f to Color.Transparent, 0.80f to C.Bg)))
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = PageMove.shadingAlpha(PageMove.pagePicture) }
+                    .background(Brush.verticalGradient(0.40f to Color.Transparent, 0.80f to C.Bg)))
 
                 // (the page's content starts where every page's does, past where the side menu's strip would be;
                 // its spacing is kept tight so the episodes, their names and the season buttons all show whole
@@ -199,8 +218,9 @@ fun DetailsScreen(
                                 spot = PageMove.pageLogo,
                             )
                         }
-                        // the rest of the top comes in just after the logo (staged move)
-                        Column(Modifier.arrive(PageMove.Stage.HEADER)) {
+                        // the rest of the top comes in just after the logo (opened from Home: rising from where Home's
+                        // words were)
+                        Column(Modifier.arrive(PageMove.Stage.HEADER, words = PageMove.pageText)) {
                         // Cinemana's own name, when the page shows TMDB's and it says more than it
                         // ("House M.D." under the HOUSE logo adds nothing: hidden)
                         val own = v.title(ar)
@@ -215,9 +235,16 @@ fun DetailsScreen(
                         MetaLine(v, more = seasonsLine)
                         AnimatedVisibility(!lower, enter = unfolding, exit = folding) {
                             Column {
-                                if (watchedCount > 0 && episodeCount > 0) WatchedLine(watchedCount, episodeCount)
+                                // (known only after the page shows: they unfold, pushing what's below down smoothly)
+                                val lateIn = if (headerHidden) EnterTransition.None else unfolding
+                                AnimatedVisibility(watchedCount > 0 && episodeCount > 0, enter = lateIn, exit = folding) {
+                                    WatchedLine(watchedCount, episodeCount)
+                                }
                                 // a show still on air: its next episode's date on TV (Cinemana adds it when it can)
-                                d.extras.airing?.let { a -> AiringLine(a) }
+                                val airing = d.extras.airing
+                                AnimatedVisibility(airing != null, enter = lateIn, exit = folding) {
+                                    airing?.let { a -> AiringLine(a) }
+                                }
                                 Spacer(Modifier.height(6.dp))
                                 // two lines of its story; a longer one can be highlighted (▲ from the buttons),
                                 // and OK shows all of it with the title's details (the About panel)
@@ -279,7 +306,9 @@ fun DetailsScreen(
                         // the title's trailer, played here (Cinemana's own copy, else YouTube's); Back returns to it
                         AnimatedVisibility(
                             trailer != null,
-                            enter = if (System.currentTimeMillis() - shownAt < 600) EnterTransition.None
+                            // (known before the buttons show: simply there; later: it slides in, the next buttons
+                            // moving along smoothly)
+                            enter = if (buttonsHidden || System.currentTimeMillis() - shownAt < 150) EnterTransition.None
                                 else fadeIn(tween(Motion.IN_MS)) + expandHorizontally(tween(Motion.IN_MS), expandFrom = Alignment.Start),
                             exit = fadeOut(tween(Motion.OUT_MS)) + shrinkHorizontally(tween(Motion.OUT_MS), shrinkTowards = Alignment.Start),
                         ) {
@@ -325,6 +354,14 @@ fun DetailsScreen(
                             if (f.hasFocus) scope.launch { runCatching { lowerState.followFocus(index) } }
                         }
                     }
+                    // a section that arrives after the page shows (the episodes after their placeholders, the cast)
+                    // fades in, and the ones below it slide down to make room (nothing jumps)
+                    val settle: androidx.compose.foundation.lazy.LazyItemScope.() -> Modifier = {
+                        Modifier.animateItem(
+                            fadeInSpec = tween(Motion.IN_MS), fadeOutSpec = tween(Motion.OUT_MS),
+                            placementSpec = androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow),
+                        )
+                    }
                     LazyColumn(
                         state = lowerState,
                         modifier = Modifier.fillMaxSize().clipToBounds().onFocusChanged { if (it.hasFocus) lower = true }.steadyHold(),
@@ -333,13 +370,13 @@ fun DetailsScreen(
                     ) {
                         var section = if (d.complete) 0 else 1
                         if (!d.complete) item(key = "skeleton") {
-                            Row(Modifier.padding(start = Ui.Edge, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(Ui.Gap)) {
+                            Row(settle().padding(start = Ui.Edge, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(Ui.Gap)) {
                                 repeat(5) { Skeleton(Modifier.width(Ui.Wide).aspectRatio(16f / 9f)) }
                             }
                         }
                         if (d.episodes.isNotEmpty()) { val idx = section++; item(key = "episodes") {
                             CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec) {
-                            Column(sectionModifier(idx)) {
+                            Column(settle().then(sectionModifier(idx))) {
                                 // which season the highlighted episode is in (the season tabs are under the episodes)
                                 SectionLabel(if (seasons.size > 1) com.cinematv.app.ui.Labels.season(season) else t("Episodes"))
                                 // Every season in one row: ▶ past a season's last episode simply continues with the
@@ -469,7 +506,7 @@ fun DetailsScreen(
                         } }
                         if (cast.isNotEmpty()) { val idx = section++; item(key = "cast") {
                             CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec) {
-                            Column(sectionModifier(idx)) {
+                            Column(settle().then(sectionModifier(idx))) {
                                 SectionLabel(t("Cast & crew"))
                                 val castMem = rememberFocusMemory("$screen|cast")
                                 TvRow(cast, key = { castKey(it) }, frame = CardFrames.Person, memory = castMem) { person, _, slot ->
@@ -483,7 +520,7 @@ fun DetailsScreen(
                         } }
                         if (similar.isNotEmpty()) { val idx = section++; item(key = "similar") {
                             CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec) {
-                            Box(sectionModifier(idx)) {
+                            Box(settle().then(sectionModifier(idx))) {
                                 // no first or last title here: it goes round both ways (◀ on the title it starts
                                 // with goes on to the last one), and Back is the page's own
                                 MediaRow(
