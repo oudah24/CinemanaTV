@@ -15,6 +15,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -43,10 +44,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -56,6 +59,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -84,6 +88,9 @@ class LogoSpot {
     }
 
     internal fun placed(c: LayoutCoordinates) { if (c !== coords) { coords = c; placings++ } }
+
+    /** Its page is on screen (the logo itself may not be drawn yet). */
+    internal fun onScreen(): Boolean = coords?.isAttached == true
 
     internal fun drawn(width: Float, height: Float) { if (width > 0f && height > 0f) aspect = width / height }
 
@@ -187,6 +194,9 @@ class PictureSpot(internal val look: PictureLook) {
     /** Where the picture is on the screen (or [orKept]: where it was, while its page is away). */
     internal fun rect(orKept: Boolean = false): Rect? = rectNow() ?: (if (orKept) kept else null)
 
+    /** How long the picture is still changing (fading in): 0 when it's fully there (ms). */
+    internal fun busyFor(): Long = (busyUntil - android.os.SystemClock.uptimeMillis()).coerceAtLeast(0L)
+
     /** On screen, fully drawn and not changing: it can be carried as it is. */
     internal fun settled(): Boolean =
         url.isNotEmpty() && drawn == url && rectNow() != null && android.os.SystemClock.uptimeMillis() >= busyUntil
@@ -231,7 +241,10 @@ object PageMove {
     private const val READY_WAIT_MS = 350L  // … for a title's page to have its details (from memory: a moment)
     private const val SPOT_WAIT_MS = 160L   // … for its logo to be drawn there
     private const val LIFT_WAIT_MS = 120L   // the longest wait (after the fade) for the carried picture to be ready
-    private const val HANDOVER_WAIT_MS = 320L // once landed, the longest wait for the page's own picture and logo
+    private const val LINGER_MS = 1_500L    // after the move, the longest the carried parts wait for the page's own
+    /** A title page's big picture: its share of the screen's width and height (at its top, on the far side). */
+    const val PAGE_PICTURE_WIDTH = 0.68f
+    const val PAGE_PICTURE_HEIGHT = 0.88f
     private const val LEAVE_MS = 240        // a carried part with nowhere to land fades away
 
     /** The logo at the top of Home, and at the top of the title's page on screen. */
@@ -282,6 +295,15 @@ object PageMove {
     private var readyPage by mutableStateOf<String?>(null)
     private var scope: CoroutineScope? = null
     private var fading: Job? = null
+    /** After a move: the carried logo and picture giving way to the page's own ([handOver]; keys free meanwhile). */
+    private var handing: Job? = null
+    /** Where the carried parts land (the page's logo and picture), for [handOver] once the move is over. */
+    private var landing: Pair<LogoSpot, PictureSpot>? = null
+    /** Goes up with each move (an older move's hand-over, stopped by a new one, leaves the new one's parts alone). */
+    private var moveNo = 0
+    /** The screen's size, and whether the app is laid out right to left ([Layer]). */
+    private var screen = IntSize.Zero
+    private var appRtl = false
     private var opening = false
     private var switched = false
     private var cancelled = false
@@ -357,6 +379,15 @@ object PageMove {
     /** The carried picture is on its way to [spot] (its page draws it, in [PictureSlot]). */
     private fun carriedTo(spot: PictureSpot): Boolean = picture?.let { it.toward === spot && !it.leaving } == true
 
+    /** A picture is carried to [spot] (its page shouldn't fade in from its placeholders over it). */
+    internal fun carrying(spot: PictureSpot): Boolean = carriedTo(spot)
+
+    /**
+     * The carried picture lands on [spot]'s picture [url]: the page shows its own at once, with no fade of its own
+     * (it's hidden until the carried one gives way to it, exactly over it: the hand-over is never seen).
+     */
+    internal fun landsOn(spot: PictureSpot, url: String): Boolean = picture?.let { it.toward === spot && !it.leaving && it.url == url } == true
+
     /**
      * A page's own big picture ([spot]): hidden while the carried one glides onto it; a title's page with none
      * carried to it shows its own last, as the move ends.
@@ -410,6 +441,7 @@ object PageMove {
         val s = scope
         if (!on || s == null) { go(); return }
         if (running) return
+        stopHandOver()
         val page = id.substringBefore('?')
         val logoFrom = logo?.rect()
         val logoUrl = logo?.url.orEmpty()
@@ -447,13 +479,14 @@ object PageMove {
                 curtain.floatValue = 0f                 // (the new page shows nothing yet but what's carried)
                 // what the page already knows of the title, before anything of it shows
                 withTimeoutOrNull(READY_WAIT_MS) { snapshotFlow { readyPage }.first { it == page } }
-                aim(pageLogo, pagePicture, PictureLook.PAGE)
+                // (the page still showing its placeholders: its picture's place is known all the same)
+                aim(pageLogo, pagePicture, PictureLook.PAGE, expected = if (readyPage != page) pagePictureRect() else null)
                 coroutineScope {
                     launch { to(arrival, 1f, MOVE_MS, LinearEasing) }
                     launch { to(glide, 1f, MOVE_MS, FastOutSlowInEasing) }
                     leaveIfLost(this)
                 }
-                handOver(pageLogo, pagePicture)
+                landing = pageLogo to pagePicture
             } finally {
                 finish()
             }
@@ -465,6 +498,7 @@ object PageMove {
         val s = scope
         if (!on || s == null || id !in staged) { pop(); return }
         if (running) return
+        stopHandOver()
         staged -= id
         val logoFrom = if (withLogo.remove(id)) pageLogo.rect() else null
         val logoUrl = pageLogo.url
@@ -491,7 +525,7 @@ object PageMove {
                     launch { to(glide, 1f, BACK_MOVE_MS, FastOutSlowInEasing) }
                     leaveIfLost(this)
                 }
-                handOver(homeLogo, homePicture)
+                landing = homeLogo to homePicture
             } finally {
                 finish()
             }
@@ -541,7 +575,7 @@ object PageMove {
      * Where the carried logo and picture go on the next page ([logoSpot], [pictureSpot]): the same logo there, the
      * same title's picture; what has no place there fades away where it is.
      */
-    private suspend fun aim(logoSpot: LogoSpot, pictureSpot: PictureSpot, look: PictureLook) {
+    private suspend fun aim(logoSpot: LogoSpot, pictureSpot: PictureSpot, look: PictureLook, expected: Rect? = null) {
         logo?.let { l ->
             val to = withTimeoutOrNull(SPOT_WAIT_MS) {
                 snapshotFlow { logoSpot.version() }.first { logoSpot.rect() != null }
@@ -552,7 +586,7 @@ object PageMove {
         }
         picture?.let { p ->
             // (Home's picture keeps its place while Home is away: it's there at once)
-            val to = pictureSpot.rect(orKept = true)?.takeIf { pictureSpot.titleId == p.titleId }
+            val to = pictureSpot.rect(orKept = true)?.takeIf { pictureSpot.titleId == p.titleId } ?: expected
             picture = p.landing(to, pictureSpot.zoom, look)
         }
     }
@@ -564,19 +598,24 @@ object PageMove {
     }
 
     /**
-     * Once landed, the carried logo and picture give way to the page's own as soon as they're drawn (the same
-     * logo, the same picture: nothing changes on screen). A picture that isn't the same fades into the page's own.
+     * Once the move is over (keys free), the carried logo and picture stay where they landed until the page's own
+     * are fully there (drawn, not fading in), then give way to them at once: the same logo, the same picture in the
+     * same place, nothing changes on screen. A different picture (or none in time) is faded into instead.
      */
     private suspend fun handOver(logoSpot: LogoSpot, pictureSpot: PictureSpot) = coroutineScope {
         launch {
-            if (logo?.leaving == false) withTimeoutOrNull(HANDOVER_WAIT_MS) { snapshotFlow { logoSpot.ready }.first { it } }
+            if (logo?.leaving == false) withTimeoutOrNull(LINGER_MS) { snapshotFlow { logoSpot.ready }.first { it } }
             logo = null
         }
         launch {
             val p = picture ?: return@launch
             if (!p.leaving) {
-                val same = withTimeoutOrNull(HANDOVER_WAIT_MS) { snapshotFlow { pictureSpot.drawn }.first { it == p.url } } != null
-                if (!same) {
+                val shown = withTimeoutOrNull(LINGER_MS) {
+                    val url = snapshotFlow { pictureSpot.drawn }.first { it.isNotEmpty() }
+                    delay(pictureSpot.busyFor())
+                    url
+                }
+                if (shown != p.url) {
                     picture = p.gone()
                     to(pictureAlpha, 0f, LEAVE_MS, LinearEasing)
                 }
@@ -585,20 +624,50 @@ object PageMove {
         }
     }
 
-    private fun finish() {
+    /** An older move's hand-over still under way: what it carried goes (a new move starts). */
+    private fun stopHandOver() {
+        handing?.cancel()
+        handing = null
+        moveNo++
+        release()
+    }
+
+    /** What a move carried is gone (the pages' own show). */
+    private fun release() {
         logo = null
         picture = null
+        glide.floatValue = 0f
+        logoAlpha.floatValue = 1f
+        pictureAlpha.floatValue = 1f
+    }
+
+    /** Where a title page's big picture is ([PAGE_PICTURE_WIDTH] × [PAGE_PICTURE_HEIGHT], top, far side); null: not known. */
+    private fun pagePictureRect(): Rect? {
+        val w = screen.width.toFloat()
+        val h = screen.height.toFloat()
+        if (w <= 0f || h <= 0f) return null
+        val pw = w * PAGE_PICTURE_WIDTH
+        return if (appRtl) Rect(0f, 0f, pw, h * PAGE_PICTURE_HEIGHT) else Rect(w - pw, 0f, w, h * PAGE_PICTURE_HEIGHT)
+    }
+
+    private fun finish() {
         wordsFrom = null
         switching = false
         fading = null
         curtain.floatValue = 0f
         leave.floatValue = 0f
         arrival.floatValue = 1f
-        glide.floatValue = 0f
-        logoAlpha.floatValue = 1f
-        pictureAlpha.floatValue = 1f
         running = false
         opening = false
+        // what was carried gives way to the page's own once they're there (keys free meanwhile)
+        val spots = landing
+        landing = null
+        val no = moveNo
+        val s = scope
+        handing = if (spots != null && s != null && (logo != null || picture != null)) {
+            s.launch { try { handOver(spots.first, spots.second) } finally { if (moveNo == no) release() } }
+        } else null
+        if (handing == null) release()
         // a Back pressed while the page was opening: back now that it's open
         if (backAfter && switched && !cancelled) {
             val goBack = backKey
@@ -612,8 +681,9 @@ object PageMove {
     }
 
     /**
-     * Drawn above the pages (MainActivity) while a move runs: the curtain and the carried logo; and the carried
-     * picture's image kept ready for the pages to draw ([PictureSlot]).
+     * Drawn above the pages (MainActivity) while a move runs, and after it while the carried parts wait to give way
+     * to the page's own ([handOver]): the curtain and the carried logo; and the carried picture's image kept ready
+     * for the pages to draw ([PictureSlot]).
      */
     @Composable
     fun Layer() {
@@ -622,7 +692,10 @@ object PageMove {
             scope = s
             onDispose { if (scope === s) scope = null }
         }
-        if (!running) return
+        // (the screen's own direction: the layer itself is laid out left to right)
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        SideEffect { appRtl = rtl }
+        if (!running && logo == null && picture == null) return
         // (what's carried is drawn again on each frame: where it lands is read as it goes)
         LaunchedEffect(Unit) { while (true) withFrameNanos { frame.longValue = it } }
         picture?.let { p ->
@@ -641,7 +714,7 @@ object PageMove {
         }
         // (placed by its own numbers, measured on the screen: never mirrored)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().onSizeChanged { screen = it }) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = curtain.floatValue }.background(C.Bg))
                 logo?.let { CarriedLogoView(it) }
             }
@@ -659,8 +732,11 @@ object PageMove {
                     layout(w, h) { p.place(c.from.left.roundToInt(), c.from.top.roundToInt()) }
                 }
                 .graphicsLayer {
-                    alpha = logoAlpha.floatValue
                     frame.longValue
+                    // (after the move, waiting for the page's own logo: gone with the page, should it be left first,
+                    // never over the next one; drawn above every page, unlike the carried picture)
+                    val left = !running && c.toSpot != null && !c.toSpot.onScreen()
+                    alpha = if (left) 0f else logoAlpha.floatValue
                     val to = c.target() ?: return@graphicsLayer
                     val g = glide.floatValue
                     transformOrigin = TransformOrigin(0f, 0f)
@@ -691,32 +767,41 @@ object PageMove {
                 val origin = place[0]?.takeIf { it.isAttached }?.localToRoot(Offset.Zero) ?: return@drawBehind
                 frame.longValue
                 val g = glide.floatValue
-                val r = c.at(g).translate(-origin.x, -origin.y)
+                // (on whole pixels: the picture and its shading share the very same edges, so no thin line of the
+                // picture ever shows past the shading at an edge on the way)
+                val at = c.at(g).translate(-origin.x, -origin.y)
+                val r = Rect(
+                    at.left.roundToInt().toFloat(), at.top.roundToInt().toFloat(),
+                    at.right.roundToInt().toFloat(), at.bottom.roundToInt().toFloat(),
+                )
                 val a = pictureAlpha.floatValue
                 if (r.width < 1f || r.height < 1f || a <= 0f) return@drawBehind
                 val inner = image.intrinsicSize
-                if (inner.isSpecified && inner.width > 0f && inner.height > 0f) {
-                    // as the pages fill their picture's place (cropped, centred), zoomed as they zoom it
-                    val zoom = c.fromZoom + (c.toZoom() - c.fromZoom) * g
-                    val k = maxOf(r.width / inner.width, r.height / inner.height) * zoom
-                    val w = inner.width * k
-                    val h = inner.height * k
-                    clipRect(r.left, r.top, r.right, r.bottom) {
+                val look = c.fromLook.towards(c.toLook, g)
+                val mid = C.Bg.copy(alpha = look.mid)
+                val side = if (c.rtl) listOf(Color.Transparent, mid, C.Bg) else listOf(C.Bg, mid, Color.Transparent)
+                // (the shading is drawn a little past the picture's place, inside the same clip: its own soft edges
+                // never fall inside)
+                val over = r.inflate(2f)
+                clipRect(r.left, r.top, r.right, r.bottom) {
+                    if (inner.isSpecified && inner.width > 0f && inner.height > 0f) {
+                        // as the pages fill their picture's place (cropped, centred), zoomed as they zoom it
+                        val zoom = c.fromZoom + (c.toZoom() - c.fromZoom) * g
+                        val k = maxOf(r.width / inner.width, r.height / inner.height) * zoom
+                        val w = inner.width * k
+                        val h = inner.height * k
                         translate(r.left + (r.width - w) / 2f, r.top + (r.height - h) / 2f) {
                             with(image) { draw(Size(w, h), alpha = a) }
                         }
                     }
+                    drawRect(Brush.horizontalGradient(side, startX = r.left, endX = r.right), over.topLeft, over.size, alpha = a)
+                    drawRect(
+                        Brush.verticalGradient(
+                            look.fadeFrom to Color.Transparent, look.fadeTo to C.Bg, startY = r.top, endY = r.bottom,
+                        ),
+                        over.topLeft, over.size, alpha = a,
+                    )
                 }
-                val look = c.fromLook.towards(c.toLook, g)
-                val mid = C.Bg.copy(alpha = look.mid)
-                val side = if (c.rtl) listOf(Color.Transparent, mid, C.Bg) else listOf(C.Bg, mid, Color.Transparent)
-                drawRect(Brush.horizontalGradient(side, startX = r.left, endX = r.right), r.topLeft, r.size, alpha = a)
-                drawRect(
-                    Brush.verticalGradient(
-                        look.fadeFrom to Color.Transparent, look.fadeTo to C.Bg, startY = r.top, endY = r.bottom,
-                    ),
-                    r.topLeft, r.size, alpha = a,
-                )
             }
         )
     }

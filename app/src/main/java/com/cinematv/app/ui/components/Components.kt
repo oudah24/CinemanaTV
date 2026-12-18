@@ -570,27 +570,36 @@ fun TvButton(
 
 /**
  * A button among others in a line (a title's seasons). The chosen one stands out quietly (a lighter
- * pill, bold words), the highlighted one is white, as every button.
+ * pill, bold words), the highlighted one is white, as every button: the line's one white pill sliding from
+ * button to button when the line shares one ([LocalGlide]: the words turn dark where it lies), else its own.
  */
 @Composable
 fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
+    val glide = LocalGlide.current
+    val glideKey = remember { Any() }
+    val lit = focused && glide == null           // (highlighted, with its own pill)
     val bg by androidx.compose.animation.animateColorAsState(
-        when { focused -> Color.White; selected -> Color.White.copy(alpha = 0.22f); else -> Color.White.copy(alpha = 0.08f) },
+        when { lit -> Color.White; selected -> Color.White.copy(alpha = 0.22f); else -> Color.White.copy(alpha = 0.08f) },
         androidx.compose.animation.core.tween(Motion.HIGHLIGHT_MS), label = "chip",
     )
-    val fg = when { focused -> Color.Black; selected -> Color.White; else -> C.TextDim }
-    Text(
-        text, color = fg, maxLines = 1, softWrap = false,
-        style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium),
-        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        modifier = modifier
+    val fg = when { lit -> Color.Black; selected -> Color.White; else -> C.TextDim }
+    Box(
+        modifier
             .clip(Ui.Pill)
             .drawBehind { drawRect(bg) }
-            .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 7.dp)
-    )
+            .then(if (glide != null) Modifier.glideSpot(glide, glideKey) else Modifier)
+            .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick),
+    ) {
+        Text(
+            text, color = fg, maxLines = 1, softWrap = false,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            // (only the words turn dark under the sliding pill: the button's own lighter pill stays as it is)
+            modifier = (if (glide != null) Modifier.glideInk(glide) else Modifier).padding(horizontal = 16.dp, vertical = 7.dp),
+        )
+    }
 }
 
 /**

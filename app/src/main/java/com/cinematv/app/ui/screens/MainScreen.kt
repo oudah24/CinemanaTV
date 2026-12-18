@@ -826,11 +826,17 @@ private fun Slideshow(titleId: String, list: List<String>, modifier: Modifier, s
         }
     }
     Crossfade(current, animationSpec = tween(TURN_FADE_MS), label = "backdrop", modifier = modifier) { url ->
+        // (a picture carried here by a page move lands on this one: it shows at once, no fade of its own, hidden until
+        // the carried one gives way to it exactly over it; a fade here would show the background through it)
+        val landing = remember(url) { spot != null && PageMove.landsOn(spot, url) }
         AsyncImage(
-            model = remember(url) { coil.request.ImageRequest.Builder(ctx).data(url).crossfade(PICTURE_FADE_MS).build() },
+            model = remember(url) { coil.request.ImageRequest.Builder(ctx).data(url).crossfade(if (landing) 0 else PICTURE_FADE_MS).build() },
             contentDescription = null, imageLoader = loader, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
             // drawn: the carried picture can give way to it (one from the TV's storage fades in first)
-            onSuccess = { r -> spot?.drawnNow(url, if (r.result.dataSource == coil.decode.DataSource.MEMORY_CACHE) 0 else PICTURE_FADE_MS) },
+            onSuccess = { r ->
+                val fades = !landing && r.result.dataSource != coil.decode.DataSource.MEMORY_CACHE
+                spot?.drawnNow(url, if (fades) PICTURE_FADE_MS else 0)
+            },
         )
     }
 }

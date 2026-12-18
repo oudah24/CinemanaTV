@@ -144,7 +144,11 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
                 val open: (Picker) -> Unit = { picker = it }
                 // (each page lines up its own ‹ value › lines)
                 key(cat) { PickerColumn {
-                    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(bottom = Ui.Edge)) {
+                    // (one white highlight slides from line to line, moving with the lines as they scroll; the Home
+                    // rows' lines keep their own: picked up, they show it in their own way)
+                    val glide = rememberGlideHighlight(Ui.RadiusM)
+                    CompositionLocalProvider(LocalGlide provides glide.takeIf { cat != "home" }) {
+                    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).glideGroup(glide).padding(bottom = Ui.Edge)) {
                         when (cat) {
                             "account" -> AccountPane(session?.displayName, session != null, panelFirst, rowMod, signIn) { appState.logout(signedOut) }
                             "subscriptions" -> SubscriptionsPane(session != null, s.preferArabicTitles, panelFirst, rowMod, appState, signIn)
@@ -155,6 +159,7 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
                             "language" -> LanguagePane(s, panelFirst, rowMod, appState, open)
                             "about" -> AboutPane(panelFirst, rowMod)
                         }
+                    }
                     }
                 } }
             }

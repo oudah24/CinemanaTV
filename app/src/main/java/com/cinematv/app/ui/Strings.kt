@@ -209,6 +209,7 @@ object Strings {
         // v1.42: About's Pictures line
         "Not found on TMDB" to "غير موجود على TMDB", "TMDB didn't answer" to "لم يستجب TMDB",
         "Saved on the TV" to "محفوظة على التلفاز", "wide" to "عريضة",
+        "The title page's pictures" to "صور صفحة العنوان",
         // login
         "for Android TV" to "لأجهزة أندرويد TV", "Sign in with your Shabakaty account." to "سجّل الدخول بحساب شبكتي.",
         "Username" to "اسم المستخدم", "Password" to "كلمة المرور", "Skip for now" to "تخطٍ الآن", "Signing in…" to "جارٍ تسجيل الدخول…",

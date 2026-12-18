@@ -5,6 +5,7 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -12,6 +13,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
@@ -67,6 +69,11 @@ class GlideHighlight internal constructor(
 
     /** How much the group itself shows (the side menu while it opens); the highlight shows that much at most. */
     var groupAlpha: () -> Float = { 1f }
+    /**
+     * Read whenever the highlight is drawn: what moves the items under a group that stays put (a list scrolling
+     * inside it: its scroll position), so the highlight is drawn again as they move.
+     */
+    var follow: () -> Unit = {}
 
     internal fun placeGroup(c: LayoutCoordinates) { group = c }
     internal fun place(key: Any, c: LayoutCoordinates) { places[key] = c }
@@ -78,8 +85,16 @@ class GlideHighlight internal constructor(
         return runCatching { g.localBoundingBoxOf(c, clipBounds = false) }.getOrNull()
     }
 
+    /** Where a part of an item is ([c]: its own place), in the group's own coordinates (null: not on screen). */
+    internal fun rectOfPart(c: LayoutCoordinates?): Rect? {
+        val g = group?.takeIf { it.isAttached } ?: return null
+        val part = c?.takeIf { it.isAttached } ?: return null
+        return runCatching { g.localBoundingBoxOf(part, clipBounds = false) }.getOrNull()
+    }
+
     /** Where the highlight is now, in the group's coordinates (read while drawing: it follows the slide). */
     internal fun now(): Rect? {
+        follow()
         val to = rectOf(target) ?: return last
         val start = from
         val t = if (restarting) 0f else travel.value
@@ -131,6 +146,12 @@ class GlideHighlight internal constructor(
     }
 }
 
+/**
+ * The highlight a list shares among its lines ([OptionRow]: the side panels, the pop-ups, Settings' pages): null,
+ * each line has its own.
+ */
+val LocalGlide = staticCompositionLocalOf<GlideHighlight?> { null }
+
 /** A [GlideHighlight] with corners of [corner], sliding with [spec]. */
 @Composable
 fun rememberGlideHighlight(corner: Dp, spec: AnimationSpec<Float> = Motion.Slide): GlideHighlight {
@@ -148,6 +169,40 @@ fun Modifier.glideGroup(h: GlideHighlight, color: Color = Color.White): Modifier
         val c = h.cornerPx(density)
         drawRoundRect(color.copy(alpha = color.alpha * a), r.topLeft, r.size, CornerRadius(c, c))
     }
+
+/**
+ * One item of the group sharing [h], under [key] (put it just before the item's own clickable): the highlight
+ * takes its size and place when it's highlighted. What it draws stays as it is: its parts that should turn dark
+ * under the highlight say so ([glideInk]); [glideItem] darkens all of it.
+ */
+fun Modifier.glideSpot(h: GlideHighlight, key: Any): Modifier = this
+    .onPlaced { h.place(key, it) }
+    .onFocusChanged { if (it.isFocused) h.focus(key) else h.blur(key) }
+
+/**
+ * A part of an item of the group sharing [h] (its words, its icons): what it draws turns [dark] where the
+ * highlight lies under it; the item's other parts keep their own colours (a switch: on stays the accent colour).
+ * Drawn on a layer of its own only while the highlight is over it.
+ */
+fun Modifier.glideInk(h: GlideHighlight, dark: Color = Color.Black): Modifier = composed {
+    val place = androidx.compose.runtime.remember { arrayOfNulls<LayoutCoordinates>(1) }
+    fun under(size: androidx.compose.ui.geometry.Size): Rect? {
+        if (h.alpha() < 0.01f) return null
+        val r = h.now() ?: return null
+        val mine = h.rectOfPart(place[0]) ?: return null
+        val local = r.translate(-mine.left, -mine.top)
+        return local.takeIf { it.overlaps(Rect(Offset.Zero, size)) }
+    }
+    this.onPlaced { place[0] = it }
+        .graphicsLayer { compositingStrategy = if (under(size) != null) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
+        .drawWithContent {
+            drawContent()
+            val local = under(size) ?: return@drawWithContent
+            clipPath(h.shape(local, h.cornerPx(density))) {
+                drawRect(dark.copy(alpha = h.alpha()), blendMode = BlendMode.SrcAtop)
+            }
+        }
+}
 
 /**
  * One item of the group sharing [h], under [key] (put it just before the item's own clickable): the highlight

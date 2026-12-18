@@ -110,7 +110,11 @@ fun DetailsScreen(
     when (val st = state) {
         is Load.Loading -> {
             SideEffect { sawPlaceholders[0] = true }
-            Box(Modifier.fillMaxSize().arrive(PageMove.Stage.HEADER, rise = 0.dp)) { DetailsSkeleton() }
+            // (a picture carried here from Home goes on gliding while the placeholders show: never gone for a moment)
+            Box(Modifier.fillMaxSize().background(C.Bg)) {
+                PageMove.PictureSlot(PageMove.pagePicture)
+                Box(Modifier.fillMaxSize().arrive(PageMove.Stage.HEADER, rise = 0.dp)) { DetailsSkeleton() }
+            }
         }
         is Load.Err -> ErrorState(st.message) { vm.load() }
         is Load.Ok -> {
@@ -161,19 +165,22 @@ fun DetailsScreen(
             // Back from the player / another title puts the highlight where it was; otherwise on Play.
             LaunchedEffect(Unit) { if (!FocusRestore.pendingFor(screen)) { delay(80); runCatching { playFocus.requestFocus() } } }
 
-            Box(Modifier.fillMaxSize().background(C.Bg).graphicsLayer { alpha = fadeIn.value }) {
+            // (the background and the pictures aren't part of the fade from the placeholders: a picture carried here
+            // goes on as it is, and the page's own fades in by itself as it loads)
+            Box(Modifier.fillMaxSize().background(C.Bg)) {
                 // sharp pictures taking turns (Cinemana's small one only until they're known)
                 // (opened from Home, Home's picture glides here and gives way to this one; else it comes in last)
                 ShowBackdrop(
                     v.poster, v.id, v.isSeries || d.episodes.isNotEmpty(),
-                    Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f)
+                    Modifier.align(Alignment.TopEnd).fillMaxWidth(PageMove.PAGE_PICTURE_WIDTH).fillMaxHeight(PageMove.PAGE_PICTURE_HEIGHT)
                         .onPlaced { PageMove.pagePicture.placed(it) }
                         .graphicsLayer { alpha = PageMove.pictureAlpha(PageMove.pagePicture) },
                     spot = PageMove.pagePicture,
                 )
                 // (Home's picture on its way here, under the page's words; it brings its own shading until it lands)
                 PageMove.PictureSlot(PageMove.pagePicture)
-                Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f)
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = fadeIn.value }) {
+                Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(PageMove.PAGE_PICTURE_WIDTH).fillMaxHeight(PageMove.PAGE_PICTURE_HEIGHT)
                     .graphicsLayer { alpha = PageMove.shadingAlpha(PageMove.pagePicture) }
                     .background(startToEndGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.5f), Color.Transparent))))
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = PageMove.shadingAlpha(PageMove.pagePicture) }
@@ -465,7 +472,10 @@ fun DetailsScreen(
                                     // room after the last button, so every button (the last one too) can come to the
                                     // start: the row never stops short with a button cut in half at its start
                                     val endRoom = (maxWidth - Ui.Edge - CHIP_MIN).coerceAtLeast(Ui.Edge)
-                                    CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides pin) {
+                                    // (one white pill slides from season to season, drawn again as the buttons move under it)
+                                    val chipGlide = rememberGlideHighlight(18.dp)
+                                    SideEffect { chipGlide.follow = { chipState.firstVisibleItemIndex; chipState.firstVisibleItemScrollOffset } }
+                                    CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides pin, LocalGlide provides chipGlide) {
                                     LazyRow(
                                         state = chipState,
                                         modifier = Modifier
@@ -477,6 +487,7 @@ fun DetailsScreen(
                                                 if (rtl) clipRect(-far, -far, size.width - hideAt, size.height + far) { this@drawWithContent.drawContent() }
                                                 else clipRect(hideAt, -far, size.width + far, size.height + far) { this@drawWithContent.drawContent() }
                                             }
+                                            .glideGroup(chipGlide)
                                             .onFocusChanged { chipsFocused = it.hasFocus }
                                             .steadyHold(HORIZONTAL_ARROWS)
                                             .enterRemembered(seasonMem) { season },
@@ -535,6 +546,7 @@ fun DetailsScreen(
                     }
                     }
                 }
+                }  // (the fade from the placeholders)
             }
         }
     }
@@ -686,7 +698,8 @@ private class KeepClear(private val margin: Float) : androidx.compose.foundation
 /** Placeholder while a show page loads for the first time. */
 @Composable
 private fun DetailsSkeleton() {
-    Column(Modifier.fillMaxSize().background(C.Bg).padding(start = Ui.PageStart, top = Ui.EdgeTop)) {
+    // (no background of its own: the page's is under it, and a picture carried here glides between the two)
+    Column(Modifier.fillMaxSize().padding(start = Ui.PageStart, top = Ui.EdgeTop)) {
         Skeleton(Modifier.width(360.dp).height(64.dp), 8.dp)
         Spacer(Modifier.height(16.dp))
         Skeleton(Modifier.width(300.dp).height(18.dp), 6.dp)

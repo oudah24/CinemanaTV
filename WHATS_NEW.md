@@ -1,3 +1,3 @@
-- The Message's card gets its wide picture: films with a common name are now found on TMDB
-- A card whose pictures TMDB didn't send (busy) tries again while it's on screen
-- Opening a title from Home: the logo and the picture glide all the way, with no jump at the end
+- Opening a title from Home: no dark flash at the end and no thin white lines; the picture and logo hand over seamlessly
+- The ☰ menu, side panels, pop-ups, Settings and season buttons: one white highlight slides from line to line
+- The Message's card gets its wide pictures (from its title page, or found through its director); Change picture offers them all

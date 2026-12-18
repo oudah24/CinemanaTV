@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.focusGroup
@@ -118,7 +119,9 @@ fun PickerColumn(content: @Composable () -> Unit) {
  * One line of a list: a small icon, the name (and a grey line under it when it needs explaining), and
  * at the far end the value, a switch, a ✓ or a ›. With [onAdjust], ◀ / ▶ on the highlighted line change
  * the value (‹ value ›); [values]: every value it can show, so the arrows stay put whatever is chosen.
- * Lines are plain, with a thin line between them ([divider]); the highlighted one is a white pill.
+ * Lines are plain, with a thin line between them ([divider]); the highlighted one is a white pill: the list's one
+ * pill sliding from line to line when the list shares one ([LocalGlide]: its words and icons turn dark where it
+ * lies, the switch keeps its colours), else the line's own.
  */
 @Composable
 fun OptionRow(
@@ -139,9 +142,14 @@ fun OptionRow(
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val self = remember { FocusRequester() }
-    val bg by animateColorAsState(if (focused) Color.White else Color.Transparent, tween(Motion.HIGHLIGHT_MS), label = "rowBg")
-    val fg = if (focused) Color.Black else C.Text
-    val dim = if (focused) Color.Black.copy(alpha = 0.65f) else C.TextDim
+    // the list's sliding highlight (null: this line draws its own)
+    val glide = LocalGlide.current
+    val glideKey = remember { Any() }
+    val lit = focused && glide == null           // (highlighted, with its own pill)
+    val bg by animateColorAsState(if (lit) Color.White else Color.Transparent, tween(Motion.HIGHLIGHT_MS), label = "rowBg")
+    val fg = if (lit) Color.Black else C.Text
+    val dim = if (lit) Color.Black.copy(alpha = 0.65f) else C.TextDim
+    val ink = if (glide == null) Modifier else Modifier.glideInk(glide)
     val interactive = onClick != null || onAdjust != null
     Row(
         modifier.fillMaxWidth()
@@ -154,6 +162,7 @@ fun OptionRow(
                 }
             })
             .clip(Ui.ShapeM).drawBehind { drawRect(bg) }
+            .then(if (glide != null && interactive) Modifier.glideSpot(glide, glideKey) else Modifier)
             .then(
                 if (!interactive) Modifier
                 else Modifier
@@ -176,8 +185,10 @@ fun OptionRow(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+      // (the words and icons, dark under the list's highlight; the switch after them keeps its colours)
+      Row(Modifier.weight(1f).then(ink), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) {
-            Icon(icon, null, tint = if (focused) Color.Black else C.TextDim, modifier = Modifier.size(20.dp))
+            Icon(icon, null, tint = if (lit) Color.Black else C.TextDim, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(14.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -197,18 +208,21 @@ fun OptionRow(
             val width = with(androidx.compose.ui.platform.LocalDensity.current) { widthPx.toDp() + 4.dp }
             CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.ChevronLeft, null, tint = if (focused) Color.Black else C.TextFaint, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.ChevronLeft, null, tint = if (lit) Color.Black else C.TextFaint, modifier = Modifier.size(20.dp))
                     Text(value.orEmpty(), color = fg, style = style, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(width))
-                    Icon(Icons.Default.ChevronRight, null, tint = if (focused) Color.Black else C.TextFaint, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.ChevronRight, null, tint = if (lit) Color.Black else C.TextFaint, modifier = Modifier.size(20.dp))
                 }
             }
         } else if (value != null) {
             Spacer(Modifier.width(12.dp))
             Text(value, color = dim, style = Txt.listValue, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
         }
+      }
         if (switch != null) { Spacer(Modifier.width(12.dp)); ToggleSwitch(switch, focused) }
-        if (checked) Icon(Icons.Default.Check, null, tint = if (focused) Color.Black else Color.White, modifier = Modifier.padding(start = 10.dp).size(22.dp))
-        if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = dim, modifier = Modifier.padding(start = 6.dp).size(22.dp))
+        if (checked || chevron) Row(ink, verticalAlignment = Alignment.CenterVertically) {
+            if (checked) Icon(Icons.Default.Check, null, tint = if (lit) Color.Black else Color.White, modifier = Modifier.padding(start = 10.dp).size(22.dp))
+            if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = dim, modifier = Modifier.padding(start = 6.dp).size(22.dp))
+        }
     }
 }
 
@@ -274,7 +288,11 @@ fun SidePanel(
             Text(it, style = Txt.listNote, color = C.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp))
         }
         Spacer(Modifier.height(16.dp))
-        PickerColumn { Column(content = content) }
+        // (one white highlight slides from line to line: GlideHighlight; a list inside with its own takes over)
+        val glide = rememberGlideHighlight(Ui.RadiusM)
+        PickerColumn {
+            CompositionLocalProvider(LocalGlide provides glide) { Column(Modifier.glideGroup(glide), content = content) }
+        }
     }
 }
 
@@ -346,10 +364,13 @@ fun ChoiceList(
         if (i == 0) up = FocusRequester.Cancel
         if (i == total - 1) down = FocusRequester.Cancel
     }
-    CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides CenterPivot) {
+    // (one white highlight slides from line to line, drawn again as the list scrolls under it)
+    val glide = rememberGlideHighlight(Ui.RadiusM)
+    SideEffect { glide.follow = { state.firstVisibleItemIndex; state.firstVisibleItemScrollOffset } }
+    CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides CenterPivot, LocalGlide provides glide) {
         androidx.compose.foundation.lazy.LazyColumn(
             state = state,
-            modifier = Modifier.fadeEdges(),
+            modifier = Modifier.fadeEdges().clipToBounds().glideGroup(glide),
             contentPadding = PaddingValues(vertical = 18.dp),
         ) {
             items(options.size, key = { "o" + options[it].first }) { i ->
@@ -524,7 +545,9 @@ fun AppDialog(
                     )
                 }
                 Spacer(Modifier.height(18.dp))
-                Column {
+                // (one white highlight slides from button to button: GlideHighlight)
+                val glide = rememberGlideHighlight(Ui.RadiusM)
+                CompositionLocalProvider(LocalGlide provides glide) { Column(Modifier.glideGroup(glide)) {
                     actions.forEachIndexed { i, a ->
                         OptionRow(
                             a.text,
@@ -537,7 +560,7 @@ fun AppDialog(
                             onClick = { holder.closing = true; a.onClick() },
                         )
                     }
-                }
+                } }
             }
         }
     }

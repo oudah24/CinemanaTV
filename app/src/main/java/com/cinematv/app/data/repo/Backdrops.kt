@@ -88,6 +88,21 @@ class Backdrops(
             .distinctBy { it.url }
             .take(10)
             .map { it.url }
+        // A check that finds nothing now (TMDB's search no longer brings the title up: The Message) keeps the
+        // pictures found before: they're still the title's (looked at again in two weeks, as any).
+        if (list.isEmpty()) {
+            val before = runCatching { read(f)?.first }.getOrNull()
+            if (!before.isNullOrEmpty()) {
+                memory[video.id] = before
+                runCatching {
+                    f?.writeText(
+                        JSONObject().put("at", System.currentTimeMillis()).put("urls", JSONArray(before)).put("partial", false)
+                            .put("tmdb", before.size).toString()
+                    )
+                }
+                return before
+            }
+        }
         memory[video.id] = list
         // one of the two couldn't be asked: kept, but asked again the next time it's shown
         val partial = fromTmdb == null || fromTvmaze == null
@@ -396,8 +411,10 @@ class Backdrops(
                     .map { "https://image.tmdb.org/t/p/w780" + it.optString("file_path") }
             }.getOrNull()
         } ?: return emptyList()
-        cardPictureCache[video.showId] = found
-        return found
+        // (TMDB doesn't find the title now: the title page's pictures saved on the TV, when there are some)
+        val pics = found.ifEmpty { pagePicturesForCard(runCatching { saved(video.showId) }.getOrNull().orEmpty()) }
+        cardPictureCache[video.showId] = pics
+        return pics
     }
 
     /** Show id -> the look chosen for its cards ([ArtPick.key]); none = the automatic one. */
@@ -454,6 +471,8 @@ class Backdrops(
             val root = runCatching { show() }.getOrNull()
             if (root != null) found = ask(root, true) ?: return null
         }
+        // no wide picture of its own (not found on TMDB now, or none there): the title page's, saved on the TV
+        if (!found.hasWide) borrowed(video.showId, found)?.let { found = it }
         arts[video.showId] = found
         artFailures.remove(video.showId)
         changed(ART, video.showId)
@@ -466,6 +485,19 @@ class Backdrops(
      */
     fun artRetryIn(showId: String): Long? =
         artFailures[showId]?.let { (at, _) -> (ART_RETRY_MS - (System.currentTimeMillis() - at)).coerceAtLeast(0L) }
+
+    /**
+     * The title page's pictures saved on the TV ([saved]: TMDB's, from an earlier lookup that found the title: The
+     * Message, which TMDB's search no longer brings up), for a card whose own lookup has no wide picture: the first
+     * is its picture, all of them are Change picture's ([borrowedArt]). Null: none saved.
+     */
+    private suspend fun borrowed(showId: String, art: CardArt): CardArt? {
+        val pics = pagePicturesForCard(runCatching { saved(showId) }.getOrNull().orEmpty())
+        val card = borrowedArt(pics, art) ?: return null
+        cardPictureCache[showId] = pics
+        noteFoundOn(showId, FROM_PAGE)
+        return card
+    }
 
     /** Card pictures' lookups that failed this session (show id -> when, and why). */
     private val artFailures = ConcurrentHashMap<String, Pair<Long, String>>()
@@ -487,7 +519,8 @@ class Backdrops(
         val on = artFoundOn[showId]
         val failed = artFailures[showId]?.second
         if (art == null && on == null && failed == null) return null
-        val wide = listOf(art?.titled, art?.titledAr, art?.scene).count { !it.isNullOrEmpty() }
+        val wide = if (on == FROM_PAGE) cardPictureCache[showId]?.size ?: 1
+            else listOf(art?.titled, art?.titledAr, art?.scene).count { !it.isNullOrEmpty() }
         return ArtNote(on, failed, wide)
     }
 
@@ -961,6 +994,52 @@ class Backdrops(
         return null
     }
 
+    /**
+     * A film its name doesn't find ("الرسالة" is many films' name; TMDB's search doesn't bring The Message up), found
+     * through the people Cinemana lists for it: its director, then its first two actors, looked up on TMDB as
+     * Cinemana writes them (TMDB knows people by their other names too: Moustapha Akkad is also مصطفى العقاد), and
+     * their films in the right years ([yearFits]): for an Arabic cast, the Arabic-language one (named as Cinemana
+     * names it, else the only one: a title filmed twice in English and Arabic is its Arabic version); then one named
+     * so; else a director's only film those years. Each person: the first two people TMDB finds by that name.
+     */
+    private fun byPeople(video: Video, year: Int?): JSONObject? {
+        year ?: return null
+        val cast = runCatching { video.cast }.getOrNull().orEmpty()
+        val directors = cast.filter { it.role == "Director" }.map { tidyName(it.name) }
+        val actors = cast.filter { it.role == "Actor" }.map { tidyName(it.name) }.take(2)
+        val people = (directors.map { it to true } + actors.map { it to false })
+            .filter { (n, _) -> n.length >= 4 }.distinctBy { it.first }.take(3)
+        if (people.isEmpty()) return null
+        val wantAr = arabicTitle(video)?.let(::arabicPlain)?.takeIf { it.length >= 2 }
+        val wantEn = video.enTitle?.let(::tidyName)?.takeIf { it.isNotBlank() && latinName(it) }?.let(::plainName)
+        fun named(o: JSONObject) = NAME_KEYS.any { k ->
+            val n = o.optString(k)
+            n.isNotBlank() && ((wantAr != null && arabicPlain(n) == wantAr) || (wantEn != null && plainName(n) == wantEn))
+        }
+        val arabic = hasArabicCast(video)
+        fun ar(o: JSONObject) = o.optString("original_language") == "ar"
+        for ((name, directed) in people) {
+            for (person in search("person", name, null).orEmpty().take(2)) {
+                val id = person.optInt("id").takeIf { it > 0 } ?: continue
+                val credits = JSONObject(get("https://api.themoviedb.org/3/person/$id/movie_credits?language=ar") ?: continue)
+                val list = credits.optJSONArray(if (directed) "crew" else "cast") ?: continue
+                val films = (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+                    .filter { (!directed || it.optString("job") == "Director") && it.optInt("id") > 0 && yearFits(it, year, false) }
+                    .distinctBy { it.optInt("id") }
+                if (films.isEmpty()) continue
+                // an Arabic cast: the Arabic-language film (named so, else the only one: The Message's Arabic version,
+                // its English one aside), then any named so; a director's only film those years (an actor's only one
+                // could be another person's of the same name)
+                val arFilms = if (arabic) films.filter(::ar) else emptyList()
+                arFilms.firstOrNull(::named)?.let { return it }
+                arFilms.singleOrNull()?.let { return it }
+                films.firstOrNull(::named)?.let { return it }
+                if (directed) films.singleOrNull()?.let { return it }
+            }
+        }
+        return null
+    }
+
     /** Cinemana's Arabic name, without words like "dubbed" (null when it has no Arabic letters). */
     private fun arabicTitle(video: Video): String? =
         video.arTitle?.let(::tidyName)?.split(Regex("""[\s()\[\]]+"""))?.filter { it.isNotBlank() && it !in NOT_NAME }?.joinToString(" ")
@@ -1416,6 +1495,7 @@ class Backdrops(
         }
         en?.let { byShorterName(it, year, isShow) }?.let { return found(video, isShow, it) }
         arabicTitle(video)?.let { byArabicName(it, year, isShow) }?.let { return found(video, isShow, it) }
+        if (!isShow) byPeople(video, year)?.let { return found(video, false, it) }
         return english?.close?.let { found(video, true, it) }
     }
 
@@ -1537,10 +1617,12 @@ class Backdrops(
          * 5 = an Arabic film found directly with no wide picture takes its English version's (The Message);
          * 6 = pictures TMDB marks "no language" with "xx" (not only with none) count as plain ones (The Message's);
          * 7 = TMDB not answering half way through a lookup fails it (asked again later), never "no wide picture";
-         * 8 = a film with a common name is searched again among its year's titles (The Message: "الرسالة").
+         * 8 = a film with a common name is searched again among its year's titles (The Message: "الرسالة");
+         * 9 = a film found through its director (or actors), and a card with no wide picture of its own takes the
+         * title page's saved pictures.
          * Titles an older version found nothing for (or no wide picture) are looked for again.
          */
-        const val ART_VERSION = 8
+        const val ART_VERSION = 9
         /** A card's pictures whose lookup failed are asked for again after this long (ms). */
         const val ART_RETRY_MS = 60_000L
         /** The text reader's version, saved with each answer (3 = 1.40: "written twice" with the same words). */
@@ -1735,6 +1817,25 @@ class TmdbVideo(
  * carry some at times) or stretching (ـ), its spaces single.
  */
 internal fun tidyName(t: String): String = t.replace(Regex("[\\p{Cf}\u0640]"), "").replace(Regex("[\\s\\p{Z}]+"), " ").trim()
+
+/** Where a card's pictures came from when they're the title page's ([Backdrops.artNote]: About's Pictures line). */
+const val FROM_PAGE = "page"
+
+/** The title page's saved pictures (TMDB's, at the screen's size) at a card's size: TMDB's only, each once. */
+internal fun pagePicturesForCard(urls: List<String>): List<String> =
+    urls.filter { it.startsWith("https://image.tmdb.org/t/p/") }
+        .map { it.replace(Regex("/t/p/[^/]+/"), "/t/p/w780/") }
+        .distinct()
+
+/**
+ * A card's pictures with the title page's ([pics]) when its own ([art]) have no wide one: the first as its plain
+ * picture (its name written on it as on any plain picture, or the logo when it has one), its poster, logo and
+ * names kept. Null: no pictures to take.
+ */
+internal fun borrowedArt(pics: List<String>, art: CardArt): CardArt? {
+    val first = pics.firstOrNull() ?: return null
+    return CardArt(scene = first, logo = art.logo, logoAr = art.logoAr, poster = art.poster, name = art.name, nameAr = art.nameAr)
+}
 
 /** The years a film is searched in when its name is common: Cinemana's, then the one before, then the one after. */
 internal fun yearsAround(year: Int): List<Int> = listOf(year, year - 1, year + 1)
