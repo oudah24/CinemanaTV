@@ -1,9 +1,9 @@
-- Change a card's picture: ☰ on any card → "Change picture", each press shows the next look, round to "Automatic"
-- Search by the names people know: "Demon Slayer" finds Kimetsu no Yaiba (titles the app has already looked up)
-- New episodes in Continue watching: shows you follow or watched lately show NEW EPISODE when one arrives
-- Episode names: ☰ on an episode → "Episode names" to try another way of matching (In order, As numbered, Off)
-- Opening a title from Home glides its picture and logo into place (and back)
-- The Message has its wide picture
-- Dubbed cards keep their Arabic logo again (Toy Story and others)
-- Pictures with the title written twice are checked again (Taylor Swift's 1989 tour)
-- Arabic episode names when TMDB has no English ones; "nostaff" no longer shows as a cast member
+- Opening a title, Prime Video style: Home dims, the logo glides into place, the page comes in step by step (and back)
+- Fixed the crash on Home that came with 1.40's page move
+- The Message and other cards stuck on a poster get their wide picture
+- Arabic titles no longer get the English name written over their Arabic title
+- The DUBBED label moves to a corner where nothing is written on the picture
+- Change picture: the title's other pictures too, one stop each; the menu opens away from the card
+- Search: Demon Slayer's series found by "dem", no more unrelated titles from the people search
+- One director split in two by Cinemana is shown as one person
+- Pictures that failed on a weak connection load again; posters aren't stretched on a title's page

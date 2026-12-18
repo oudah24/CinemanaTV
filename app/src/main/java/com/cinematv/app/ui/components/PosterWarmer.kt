@@ -86,6 +86,8 @@ object PosterWarmer {
         }
     }
 
+    // (the disk cache is looked at directly: what's already on the TV isn't fetched again)
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
     private suspend fun prepare(item: Ahead) {
         val app = CinemaApp.instance
         val urls = when (item) {
@@ -117,14 +119,15 @@ object PosterWarmer {
             ?: runCatching { repo.backdrops.cardArt(v, ahead = true) { repo.cachedInfo(v.showId) ?: repo.info(v.showId) } }.getOrNull()
             ?: return cinemana
         val arabic = PictureSettings.arabicTitles || repo.backdrops.isArabicVersion(v)
+        val ownArabic = repo.backdrops.isArabicOriginal(v)
         // the text reader reads the pictures the card may show first, so the card has its final look at once
         val answers = TitleReader.answers()
         // (cards with the logo small in the top corner never use a picture with the title written on it)
-        var decision = art.decide(arabic, answers, plainOnly = cardLogo)
+        var decision = art.decide(arabic, answers, plainOnly = cardLogo, ownArabic = ownArabic)
         for (step in 0 until 4) {
             val next = decision.next ?: break
             kotlinx.coroutines.withTimeoutOrNull(12_000) { TitleReader.read(next, TitleReader.namesOf(v, art)) } ?: break
-            decision = art.decide(arabic, answers, plainOnly = cardLogo)
+            decision = art.decide(arabic, answers, plainOnly = cardLogo, ownArabic = ownArabic)
         }
         val pick = decision.pick
         val card = when (pick.kind) {

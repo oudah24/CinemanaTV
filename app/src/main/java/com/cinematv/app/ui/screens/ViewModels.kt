@@ -100,6 +100,12 @@ class HomeViewModel : ViewModel() {
     val more: StateFlow<Map<String, RowMore>> = _more
     private var moreGeneration = 0             // results of a load started before Home was reloaded are dropped
     private var lastKey: String? = null
+    /**
+     * What the top of Home shows (the highlighted card's details) and its big picture: kept here while a title's
+     * page is open, so Back finds Home's top as it was, at once (the staged move's logo lands on it).
+     */
+    val header = androidx.compose.runtime.mutableStateOf<HeaderInfo?>(null)
+    val backdrop = androidx.compose.runtime.mutableStateOf<Video?>(null)
 
     init {
         load()
@@ -514,8 +520,7 @@ class BrowseViewModel(val kind: String) : ViewModel() {
     val lang = MutableStateFlow("")
     /** With a language chosen, Cinemana's pages are read one after another here (some don't filter themselves). */
     private var serverPage = 0
-    var paged = PagedViewModel({ p -> load(p) }, firstPage = 0)
-        private set
+    val paged = PagedViewModel({ p -> load(p) }, firstPage = 0)
 
     private suspend fun load(p: Int): List<Video> {
         val l = lang.value
@@ -625,6 +630,8 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
      * at once, before the rest of this model would be made — 1.38's crash.)
      */
     val castPhotos = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** Their full names on TMDB (one person Cinemana lists as two is joined: joinSplitNames). */
+    val castNames = MutableStateFlow<Map<String, String>>(emptyMap())
     private var castPhotosOf: String? = null
 
     init {
@@ -760,8 +767,9 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
         if (castPhotosOf == show.id || runCatching { show.cast.isEmpty() }.getOrDefault(true)) return
         castPhotosOf = show.id
         viewModelScope.launch {
-            runCatching { app.repo.backdrops.castPhotos(show, series) }.getOrNull()
-                ?.takeIf { it.isNotEmpty() }?.let { castPhotos.value = it }
+            val photos = runCatching { app.repo.backdrops.castPhotos(show, series) }.getOrNull() ?: return@launch
+            if (photos.isNotEmpty()) castPhotos.value = photos
+            app.repo.backdrops.castNames(show.showId)?.takeIf { it.isNotEmpty() }?.let { castNames.value = it }
         }
     }
 

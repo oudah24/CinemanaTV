@@ -127,7 +127,8 @@ fun TrailerScreen(file: String?, youtube: List<String>, title: String, picture: 
     var failed by remember { mutableStateOf(file == null && youtube.isEmpty()) }
     var attempt by remember { mutableIntStateOf(0) }
     val state = remember(fromFile, attempt) { TrailerState() }
-    val own = fromFile && file != null
+    val ownFile = if (fromFile) file else null
+    val own = ownFile != null
 
     var controls by remember { mutableStateOf(true) }
     var keyAt by remember { mutableLongStateOf(0L) }
@@ -273,8 +274,8 @@ fun TrailerScreen(file: String?, youtube: List<String>, title: String, picture: 
                 .background(Color.Black),
         ) {
             if (!failed) key(fromFile, attempt) {
-                if (own && file != null) {
-                    FileTrailer(file, state, onEnd = { leave() }, onFail = { if (youtube.isNotEmpty()) fromFile = false else failed = true })
+                if (ownFile != null) {
+                    FileTrailer(ownFile, state, onEnd = { leave() }, onFail = { if (youtube.isNotEmpty()) fromFile = false else failed = true })
                 } else {
                     YouTubeTrailer(youtube, state, onEnd = { leave() }, onFail = {
                         // none of the videos can be played here: the YouTube app plays it (Back returns to the title)

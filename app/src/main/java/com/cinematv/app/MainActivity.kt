@@ -1,5 +1,3 @@
-@file:OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
-
 package com.cinematv.app
 
 import android.content.Intent
@@ -7,6 +5,8 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -48,6 +48,7 @@ import com.cinematv.app.ui.screens.PersonScreen
 import com.cinematv.app.ui.screens.UpdatePrompt
 import com.cinematv.app.ui.screens.CrashNotice
 import com.cinematv.app.ui.components.OverlayHost
+import com.cinematv.app.ui.components.PageMove
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.CinemaTheme
 import com.cinematv.app.ui.theme.Motion
@@ -103,6 +104,9 @@ class MainActivity : ComponentActivity() {
                             // One press of Back always means "back" (the toolkit otherwise spends the first
                             // press just clearing the highlight on TV remotes).
                             .onPreviewKeyEvent { e ->
+                                // a page opening or closing (a fraction of a second): keys wait, so a second press
+                                // never opens a page twice or moves the highlight under the move
+                                if (PageMove.running) return@onPreviewKeyEvent true
                                 if (e.type == KeyEventType.KeyDown) com.cinematv.app.ui.components.KeyLog.record(e.nativeKeyEvent.keyCode, e.nativeKeyEvent.repeatCount)
                                 if (e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
                                     if (e.type == KeyEventType.KeyUp) onBackPressedDispatcher.onBackPressed()
@@ -115,19 +119,20 @@ class MainActivity : ComponentActivity() {
                             }
                     ) {
                         val nav = rememberNavController()
-                        com.cinematv.app.ui.components.AppNav.openDetails = { nav.navigate(Routes.details(it)) }
+                        // A title's page opens with the staged move (see PageMove): from Home, the title's logo
+                        // glides from Home's top to the page's.
+                        val openTitle: (String) -> Unit = { id -> PageMove.open(id, { nav.navigate(Routes.details(id)) }, PageMove.homeLogo) }
+                        com.cinematv.app.ui.components.AppNav.openDetails = openTitle
                         val openPerson: (String, String) -> Unit = { id, name -> nav.navigate(Routes.person(id, name)) }
-                        androidx.compose.animation.SharedTransitionLayout(Modifier.fillMaxSize()) {
-                        CompositionLocalProvider(com.cinematv.app.ui.components.LocalSharedScope provides this) {
                         NavHost(
                             nav, startDestination = if (app.auth.isLoggedIn) Routes.MAIN else Routes.LOGIN,
                             // Pages open with a gentle zoom + fade and close with a fade (one moving layer at a time:
-                            // light enough for Fire TV sticks).
-                            // the app's own timings (Motion): a page opens with a slight zoom, Back simply fades
-                            enterTransition = { fadeIn(tween(Motion.IN_MS)) + scaleIn(tween(Motion.IN_MS), initialScale = 0.97f) },
-                            exitTransition = { fadeOut(tween(Motion.OUT_MS)) },
-                            popEnterTransition = { fadeIn(tween(Motion.IN_MS)) },
-                            popExitTransition = { fadeOut(tween(Motion.OUT_MS)) },
+                            // light enough for Fire TV sticks), in the app's own timings (Motion). A title's page
+                            // opened or closed with the staged move has none (the move does it, behind its curtain).
+                            enterTransition = { if (PageMove.switching) EnterTransition.None else fadeIn(tween(Motion.IN_MS)) + scaleIn(tween(Motion.IN_MS), initialScale = 0.97f) },
+                            exitTransition = { if (PageMove.switching) ExitTransition.None else fadeOut(tween(Motion.OUT_MS)) },
+                            popEnterTransition = { if (PageMove.switching) EnterTransition.None else fadeIn(tween(Motion.IN_MS)) },
+                            popExitTransition = { if (PageMove.switching) ExitTransition.None else fadeOut(tween(Motion.OUT_MS)) },
                         ) {
                             composable(Routes.LOGIN) {
                                 LoginScreen(onDone = {
@@ -135,9 +140,8 @@ class MainActivity : ComponentActivity() {
                                 })
                             }
                             composable(Routes.MAIN) {
-                                CompositionLocalProvider(com.cinematv.app.ui.components.LocalPageScope provides this) {
                                 MainScreen(
-                                    openDetails = { nav.navigate(Routes.details(it)) },
+                                    openDetails = openTitle,
                                     // Continue watching: show page underneath, so Back returns to it. Resumes silently.
                                     playViaDetails = { detailsId, videoId ->
                                         nav.navigate(Routes.details(detailsId))
@@ -149,7 +153,6 @@ class MainActivity : ComponentActivity() {
                                         nav.navigate(Routes.LOGIN) { popUpTo(Routes.MAIN) { inclusive = true } }
                                     },
                                 )
-                                }
                             }
                             composable(
                                 "details/{id}?last={last}&play={play}",
@@ -159,18 +162,16 @@ class MainActivity : ComponentActivity() {
                                     navArgument("play") { type = NavType.StringType; nullable = true; defaultValue = null },
                                 ),
                             ) { e ->
-                                CompositionLocalProvider(com.cinematv.app.ui.components.LocalPageScope provides this) {
                                 DetailsScreen(
                                     id = e.arguments?.getString("id").orEmpty(),
                                     lastHint = e.arguments?.getString("last"),
                                     autoPlay = e.arguments?.getString("play") == "1",
                                     play = { id, start -> nav.navigate(Routes.player(id, start)) },
-                                    openDetails = { nav.navigate(Routes.details(it)) },
+                                    openDetails = { id -> PageMove.open(id, { nav.navigate(Routes.details(id)) }) },
                                     openPerson = openPerson,
                                     openTrailer = { trailer, title, picture -> nav.navigate(Routes.trailer(trailer, title, picture)) },
                                     back = { nav.popBackStack() },
                                 )
-                                }
                             }
                             composable(
                                 "trailer?file={file}&yt={yt}&title={title}&pic={pic}",
@@ -235,8 +236,6 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        }
-                        }
                         // A card picked in the TV's own Continue watching row: the title's page, then playing on
                         // from where it was left (Back returns to the page, then Home).
                         LaunchedEffect(link) {
@@ -246,6 +245,8 @@ class MainActivity : ComponentActivity() {
                             nav.navigate(Routes.details(l.detailsId))
                             nav.navigate(Routes.player(l.videoId, Start.RESUME))
                         }
+                        // the staged move's curtain and the logo it carries, above the pages
+                        PageMove.Layer()
                         UpdatePrompt()
                         CrashNotice()
                         // quick options (☰ / hold OK) and confirmations, above every screen

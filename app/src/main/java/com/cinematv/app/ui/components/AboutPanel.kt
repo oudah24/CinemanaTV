@@ -77,7 +77,9 @@ internal fun AboutContent(start: Video, ar: Boolean, onClose: () -> Unit) {
             "7" -> add(t("Audio") to t("English"))
         }
     }
-    val people = remember(v) { v.cast.distinctBy { (it.id ?: "") + it.name + it.role } }
+    val people = remember(v) {
+        com.cinematv.app.data.repo.joinSplitNames(v.cast.distinctBy { (it.id ?: "") + it.name + it.role }, repo.backdrops.castNames(v.showId))
+    }
     SidePanel(cardName(v, ar), subtitle = if (isShow) t("Series") else t("Movie"), onDismiss = onClose) {
         Column(
             Modifier.weight(1f).fillMaxWidth()

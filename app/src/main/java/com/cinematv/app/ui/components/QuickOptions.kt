@@ -11,6 +11,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -89,13 +90,13 @@ object QuickOptions {
         actions += DialogAction(if (isShowPart) t("Go to show") else t("More info"), Icons.Default.Info) { request = null; AppNav.openDetails(showId) }
         // the whole story, the details and the cast, in the panel itself
         actions += DialogAction(t("About"), Icons.Default.Description) { request = null; AboutPanel.show(v, ar) }
-        changePicture(showId, plainOnly = false)?.let { actions += it }
+        changePicture(v, ar || app.repo.backdrops.isArabicVersion(v), plainOnly = false)?.let { actions += it }
         if (loggedIn()) {
             actions += listToggle(UserListKind.WATCH_LATER, v, t("Add to My List"), t("Remove from My List"), t("Added to My List"), t("Removed from My List"), Icons.Default.BookmarkAdd, Icons.Default.BookmarkRemove)
             actions += listToggle(UserListKind.FAVORITES, v, t("Add to Favourites"), t("Remove from Favourites"), t("Added to Favourites"), t("Removed from Favourites"), Icons.Default.FavoriteBorder, Icons.Default.HeartBroken)
         }
         // a series: all of it, watched elsewhere
-        if (v.isSeries && !v.isEpisode) actions += DialogAction(t("Mark") + " " + t("the whole series") + " " + t("as watched"), Icons.Default.PlaylistAddCheck) {
+        if (v.isSeries && !v.isEpisode) actions += DialogAction(t("Mark") + " " + t("the whole series") + " " + t("as watched"), Icons.AutoMirrored.Filled.PlaylistAddCheck) {
             markSeriesWatched(v, ar)
         }
         // a film: watched elsewhere, marked by mistake, or to watch it again (the same rule as episodes)
@@ -111,13 +112,19 @@ object QuickOptions {
     }
 
     /**
-     * Change picture: each press shows the card's next look (the menu stays open, the card changes behind it),
-     * round to the automatic one; kept on the TV for the title, wherever its card shows. Null: one look only.
+     * Change picture: each press shows the card's next look (the menu stays open, the card changes behind it), one
+     * per picture: its own, then the title's other pictures (its backgrounds, looked up as the menu opens) with its
+     * logo, then the poster, round to the automatic one; kept on the TV for the title, wherever its card shows.
+     * [arabic]: the card's logo is the Arabic one. Null: the card has one look only.
      */
-    private fun changePicture(showId: String, plainOnly: Boolean): DialogAction? {
+    private fun changePicture(v: Video, arabic: Boolean, plainOnly: Boolean): DialogAction? {
         val backdrops = app.repo.backdrops
-        val looks = backdrops.cachedArtOf(showId)?.looks(plainOnly)?.takeIf { it.size >= 2 } ?: return null
+        val showId = v.showId
+        val art = backdrops.cachedArtOf(showId) ?: return null
+        if (art.looks(arabic, plainOnly).size < 2) return null
+        if (art.hasWide && backdrops.cachedCardPictures(showId) == null) app.appScope.launch { runCatching { backdrops.cardPictures(v) } }
         return DialogAction(t("Change picture"), Icons.Default.Image, keepsOpen = true) {
+            val looks = art.looks(arabic, plainOnly, if (art.hasWide) backdrops.cachedCardPictures(showId).orEmpty() else emptyList())
             val stops = listOf<String?>(null) + looks.map { it.key }
             val next = (stops.indexOf(backdrops.chosenLook(showId)).coerceAtLeast(0) + 1) % stops.size
             backdrops.chooseLook(showId, stops[next])
@@ -158,7 +165,9 @@ object QuickOptions {
             nb = showId, enTitle = e.title, imgObjUrl = e.image, kind = if (e.seriesId != null) "2" else "1",
         )
         actions.add(1, DialogAction(t("About"), Icons.Default.Description) { request = null; AboutPanel.show(show, PictureSettings.arabicTitles) })
-        changePicture(showId, plainOnly = true)?.let { actions.add(2, it) }
+        // (an episode's card showing the episode's own picture doesn't show the show's: nothing to change there)
+        val ownPicture = e.seriesId != null && app.repo.cachedEpisodeLook(e.videoId, PictureSettings.arabicTitles).still != null
+        if (!ownPicture) changePicture(show, PictureSettings.arabicTitles || app.repo.backdrops.isArabicVersion(show), plainOnly = true)?.let { actions.add(2, it) }
         if (loggedIn()) {
             actions += listToggle(UserListKind.WATCH_LATER, show, t("Add to My List"), t("Remove from My List"), t("Added to My List"), t("Removed from My List"), Icons.Default.BookmarkAdd, Icons.Default.BookmarkRemove)
         }
@@ -223,7 +232,7 @@ object QuickOptions {
         }
         if (eps.size > 1) {
             val label = if (seasons.size > 1) t("the whole series") else t("all episodes")
-            if (eps.any { !isWatched(it) }) actions += DialogAction(t("Mark") + " " + label + " " + t("as watched"), Icons.Default.PlaylistAddCheck) {
+            if (eps.any { !isWatched(it) }) actions += DialogAction(t("Mark") + " " + label + " " + t("as watched"), Icons.AutoMirrored.Filled.PlaylistAddCheck) {
                 markAll(show, eps, watched = true, next = null, ar = ar)
             }
             if (eps.any { isWatched(it) }) actions += DialogAction(t("Mark") + " " + label + " " + t("as not watched"), Icons.Default.RemoveDone) {
@@ -307,7 +316,13 @@ fun BoxScope.OverlayHost() {
         if (req != null || about != null) wasOpen = true
         else if (wasOpen) { wasOpen = false; QuickOptions.holdingOk = false; PanelFocus.restore() }
     }
-    PanelLayer(req != null || about != null) {
+    // A card's quick options open on the half of the screen the card isn't on, so the card stays in view (Change
+    // picture changes it behind the panel); About, opened from them, takes their place. (In screen terms: the
+    // panels' own side is the right, the left in Arabic.)
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    var atStart by remember { mutableStateOf(false) }
+    if (!wasOpen && (req != null || about != null)) atStart = req != null && PanelFocus.openerOnRight != rtl
+    PanelLayer(req != null || about != null, atStart) {
         var last by remember { mutableStateOf<QuickRequest?>(null) }
         var lastAbout by remember { mutableStateOf<Video?>(null) }
         // the panel shown stays while it closes (the quick options give way to About in place)

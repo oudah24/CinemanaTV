@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
@@ -97,10 +98,15 @@ fun DetailsScreen(
     val similar by vm.similar.collectAsStateWithLifecycle()
     val trailer by vm.trailer.collectAsStateWithLifecycle()
     val castPhotos by vm.castPhotos.collectAsStateWithLifecycle()
+    val castNames by vm.castNames.collectAsStateWithLifecycle()
     val ar = settings.preferArabicTitles
+    // Back: the staged move the other way, when the page was opened with it (see PageMove)
+    androidx.activity.compose.BackHandler(enabled = PageMove.on) { PageMove.back(id, back) }
 
+    // (placed: the staged move knows the page is there)
+    Box(Modifier.fillMaxSize().onPlaced { PageMove.placed() }) {
     when (val st = state) {
-        is Load.Loading -> DetailsSkeleton()
+        is Load.Loading -> Box(Modifier.fillMaxSize().arrive(PageMove.Stage.HEADER, rise = 0.dp)) { DetailsSkeleton() }
         is Load.Err -> ErrorState(st.message) { vm.load() }
         is Load.Ok -> {
             val d = st.data
@@ -144,9 +150,11 @@ fun DetailsScreen(
 
             Box(Modifier.fillMaxSize().background(C.Bg)) {
                 // sharp pictures taking turns (Cinemana's small one only until they're known)
+                // (after the staged move, the picture comes back last)
                 ShowBackdrop(
                     v.poster, v.id, v.isSeries || d.episodes.isNotEmpty(),
-                    Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f).sharedPiece("bg:${v.showId}", bounds = true),
+                    Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f)
+                        .arrive(PageMove.Stage.PICTURE, rise = 0.dp, blend = false),
                 )
                 Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.68f).fillMaxHeight(0.88f)
                     .background(startToEndGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.5f), Color.Transparent))))
@@ -179,15 +187,20 @@ fun DetailsScreen(
                     Column(Modifier.padding(horizontal = Ui.Edge).fillMaxWidth(0.6f)) {
                         val k = { 1f - (1f - LOGO_SMALL / LOGO_FULL) * shrink.value }
                         Box(Modifier.fillMaxWidth().fixedHeight { LOGO_FULL * k() }) {
+                            // (after the staged move from Home, Home's logo glides onto this one: it shows once there)
                             TitleLogo(
                                 v, ar,
-                                Modifier.sharedPiece("logo:${v.showId}").wrapContentHeight(Alignment.Top, unbounded = true).graphicsLayer {
+                                Modifier.wrapContentHeight(Alignment.Top, unbounded = true).graphicsLayer {
                                     scaleX = k(); scaleY = k()
                                     transformOrigin = TransformOrigin(if (rtl) 1f else 0f, 0f)
+                                    alpha = PageMove.pageLogoAlpha()
                                 },
                                 height = LOGO_FULL, maxWidth = 380.dp, style = com.cinematv.app.ui.theme.Txt.pageTitle,
+                                spot = PageMove.pageLogo,
                             )
                         }
+                        // the rest of the top comes in just after the logo (staged move)
+                        Column(Modifier.arrive(PageMove.Stage.HEADER)) {
                         // Cinemana's own name, when the page shows TMDB's and it says more than it
                         // ("House M.D." under the HOUSE logo adds nothing: hidden)
                         val own = v.title(ar)
@@ -209,12 +222,18 @@ fun DetailsScreen(
                                 // two lines of its story; a longer one can be highlighted (▲ from the buttons),
                                 // and OK shows all of it with the title's details (the About panel)
                                 StoryLines(storyOf(v, v.isSeries || d.episodes.isNotEmpty(), ar)) { AboutPanel.show(v, ar) }
-                                if (v.actors.isNotEmpty()) {
+                                // (one person Cinemana lists as two is one here: joinSplitNames)
+                                val starring = remember(v, castNames) {
+                                    com.cinematv.app.data.repo.joinSplitNames(v.cast, castNames)
+                                        .let { all -> all.filter { it.role == "Actor" }.ifEmpty { all } }.map { it.name }
+                                }
+                                if (starring.isNotEmpty()) {
                                     Spacer(Modifier.height(4.dp))
-                                    Text(t("Starring") + ": " + v.actors.take(5).joinToString(", "), style = MaterialTheme.typography.bodyMedium,
+                                    Text(t("Starring") + ": " + starring.take(5).joinToString(", "), style = MaterialTheme.typography.bodyMedium,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
+                        }
                         }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -240,7 +259,7 @@ fun DetailsScreen(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         // ▶ on the last button stays (never drops into a row below)
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                        modifier = Modifier.arrive(PageMove.Stage.BUTTONS).fillMaxWidth().horizontalScroll(rememberScrollState())
                             .padding(horizontal = Ui.Edge).endStop().onFocusChanged {
                                 // (the rows below glide back to the first one while the description opens)
                                 if (it.hasFocus) { lower = false; scope.launch { lowerState.glideToTop() } }
@@ -290,11 +309,13 @@ fun DetailsScreen(
                     }
 
                     // ---------- lower area: episodes, cast, more like this ----------
-                    val cast = remember(v) { v.cast.filter { !it.id.isNullOrBlank() }.distinctBy { castKey(it) }.take(15) }
+                    val cast = remember(v, castNames) {
+                        com.cinematv.app.data.repo.joinSplitNames(v.cast.filter { !it.id.isNullOrBlank() }.distinctBy { castKey(it) }, castNames).take(15)
+                    }
                     val defaultSpec = androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current
                     Spacer(Modifier.height(8.dp))
                     CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides NoNudge) {
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                    Box(Modifier.weight(1f).fillMaxWidth().arrive(PageMove.Stage.ROWS)) {
                     // Each section is as tall as its content, with the same gap as rows on Home. The highlighted
                     // one slides to the top of this area while there's more below it; the list stops with its
                     // last section at the screen's bottom (no empty room after it), and when everything fits,
@@ -479,6 +500,7 @@ fun DetailsScreen(
                 }
             }
         }
+    }
     }
 }
 

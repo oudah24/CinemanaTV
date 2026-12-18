@@ -34,12 +34,13 @@ import kotlinx.coroutines.delay
 
 /**
  * When background work (the text reader, pictures fetched ahead) holds back: while the highlight moves (a key
- * pressed a moment ago: rows and pages glide, and every frame counts), and while the app isn't on screen.
+ * pressed a moment ago: rows and pages glide, and every frame counts), while a page opens or closes
+ * ([PageMove]), and while the app isn't on screen.
  */
 object Quiet {
     /** The app is in the background (MainActivity: between onStop and onStart). */
     @Volatile var hidden = false
-    val busy: Boolean get() = hidden || System.currentTimeMillis() - KeyLog.at < MOVING_MS
+    val busy: Boolean get() = hidden || PageMove.running || System.currentTimeMillis() - KeyLog.at < MOVING_MS
     private const val MOVING_MS = 450L
 }
 

@@ -31,6 +31,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,7 +93,8 @@ fun MainScreen(
     }
     val appState: AppStateViewModel = viewModel()
 
-    Box(Modifier.fillMaxSize().background(C.Bg)) {
+    // (placed: the staged move back from a title's page knows Home is there)
+    Box(Modifier.fillMaxSize().background(C.Bg).onPlaced { PageMove.placed() }) {
         // [rail.page] highlights the page's top when a page has nothing of its own to highlight.
         // (Leaving the menu with ▶ or Back returns to the last item through FocusMemories.page.)
         // ▲ / ▼ never leave the page (the side menu opens only with ◀, ▶ in Arabic).
@@ -190,11 +192,12 @@ fun HomeSection(
             LaunchedEffect(Unit) { vm.refreshHistory() }
             val repo = CinemaApp.instance.repo
             // What the top says: it follows the highlighted card at once (only the big picture waits).
-            var header by remember { mutableStateOf<HeaderInfo?>(null) }
+            // (Both are kept while a title's page is open: Back finds Home's top as it was, at once.)
+            var header by vm.header
             // The big picture follows the highlighted card only once you rest on it for a moment: moving
             // fast along a row doesn't load and cross-fade a big picture for every card you pass.
             // (Read only by the picture itself, so the rows below never redraw when it changes.)
-            val backdrop = remember { mutableStateOf<Video?>(null) }
+            val backdrop = vm.backdrop
             LaunchedEffect(Unit) {
                 snapshotFlow { header?.video }.collectLatest { v ->
                     // (the same title's fuller details arriving don't change its picture)
@@ -397,7 +400,7 @@ fun HomeSection(
             }
 
             Box(Modifier.fillMaxSize()) {
-                HeroBackdropOf(backdrop, Modifier, shared = true)
+                HeroBackdropOf(backdrop, Modifier)
                 Column(Modifier.fillMaxSize()) {
                     HomeHeader(header, ar, Modifier.fillMaxWidth().height(headerH))
                     // The rows' vertical position is managed explicitly (the highlighted row comes to the top
@@ -408,6 +411,8 @@ fun HomeSection(
                         state = listState,
                         modifier = Modifier
                             .weight(1f)
+                            // (the rows sink a little as Home dims away for a title's page, and rise as it comes back)
+                            .graphicsLayer { translationY = PageMove.dimmed() * 24.dp.toPx() }
                             .onFocusChanged { rowsFocused = it.hasFocus }
                             .onPreviewKeyEvent { e ->
                                 val code = e.nativeKeyEvent.keyCode
@@ -481,9 +486,14 @@ private fun HomeHeader(info: HeaderInfo?, ar: Boolean, modifier: Modifier) {
             val h = byKey[k] ?: info
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
                 // (the name stays clear of the picture on the right: the logo's width at most)
-                // (the current card's logo glides to the title page's top when it opens)
-                val piece = if (k == info.key && h.showId.isNotBlank()) Modifier.sharedPiece("logo:${h.showId}") else Modifier
-                TitleLogo(h.video, ar, piece.widthIn(max = 400.dp), text = h.titleText, height = 88.dp, maxWidth = 400.dp)
+                // (the current card's logo is the one that glides to the title page's top when it opens, and
+                // back: hidden while it lands here again)
+                val current = k == info.key
+                TitleLogo(
+                    h.video, ar,
+                    Modifier.widthIn(max = 400.dp).graphicsLayer { alpha = if (current) PageMove.homeLogoAlpha() else 1f },
+                    text = h.titleText, height = 88.dp, maxWidth = 400.dp, spot = if (current) PageMove.homeLogo else null,
+                )
                 Spacer(Modifier.height(12.dp))
                 if (h.badge != null || h.line != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -588,10 +598,10 @@ private fun videoFromProgress(e: ProgressEntry) =
 
 /** Reads the banner's title itself, so changing it redraws only the backdrop. */
 @Composable
-private fun HeroBackdropOf(state: State<Video?>, modifier: Modifier, shared: Boolean = false) = HeroBackdrop(state.value, modifier, shared)
+private fun HeroBackdropOf(state: State<Video?>, modifier: Modifier) = HeroBackdrop(state.value, modifier)
 
 @Composable
-fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier, shared: Boolean = false) {
+fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize()) {
         // an episode stands for its show: the show's pictures (looked up and kept once per show)
         Crossfade(video?.let { Triple(it.poster, it.showId, it.isSeries || it.isEpisode) }, animationSpec = tween(450), label = "hero",
@@ -601,9 +611,7 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier, shared: Boolean =
             val zoom = remember(url) { androidx.compose.animation.core.Animatable(1f) }
             LaunchedEffect(url) { zoom.animateTo(1.06f, tween(9_000, easing = androidx.compose.animation.core.LinearEasing)) }
             // shows: their sharp pictures, taking turns (Cinemana's small one only until they're known)
-            // (Home's: the same picture as the title page's, which it glides to when the title opens)
-            val piece = if (shared && shown?.second != null && shown.second == video?.showId) Modifier.sharedPiece("bg:${shown.second}", bounds = true) else Modifier
-            ShowBackdrop(url, shown?.second, shown?.third == true, piece.fillMaxSize().graphicsLayer { scaleX = zoom.value; scaleY = zoom.value })
+            ShowBackdrop(url, shown?.second, shown?.third == true, Modifier.fillMaxSize().graphicsLayer { scaleX = zoom.value; scaleY = zoom.value })
         }
         Box(
             Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.72f).background(
@@ -622,11 +630,9 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier, shared: Boolean =
  */
 @Composable
 fun ShowBackdrop(fallback: String?, titleId: String?, isShow: Boolean, modifier: Modifier) {
-    // big pictures have their own downloads and space on the TV (the cards' posters never wait for them)
-    val big = CinemaApp.instance.bigPictures
     // Settings → Pictures: sharp backgrounds off = Cinemana's picture only
     if (!PictureSettings.hdBackdrops) {
-        Box(modifier) { if (fallback != null) AsyncImage(model = fallback, contentDescription = null, imageLoader = big, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        Box(modifier) { if (fallback != null) OwnPicture(fallback) }
         return
     }
     val repo = CinemaApp.instance.repo
@@ -644,10 +650,51 @@ fun ShowBackdrop(fallback: String?, titleId: String?, isShow: Boolean, modifier:
     }
     Box(modifier) {
         val list = pics
-        if (checked && (!knownBefore || list.isNullOrEmpty()) && fallback != null)
-            AsyncImage(model = fallback, contentDescription = null, imageLoader = big, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        if (checked && (!knownBefore || list.isNullOrEmpty()) && fallback != null) OwnPicture(fallback)
         if (!list.isNullOrEmpty() && titleId != null) Slideshow(titleId, list, Modifier.fillMaxSize())
     }
+}
+
+/**
+ * Cinemana's own picture of a title, as a background: a wide one fills the place; a poster (taller than wide)
+ * isn't stretched to fill it (blurred, its middle blown up), it stands whole at the far side, over its own
+ * colours softly blurred (the poster decoded tiny and stretched: a real blur needs Android 12) and darkened.
+ * Nothing shows until it's known which it is.
+ */
+@Composable
+private fun OwnPicture(url: String) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // big pictures have their own downloads and space on the TV (the cards' posters never wait for them)
+    val big = CinemaApp.instance.bigPictures
+    var aspect by remember(url) { mutableFloatStateOf(0f) }
+    val poster = aspect in 0.01f..1.2f
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+        if (poster) {
+            AsyncImage(
+                model = remember(url) { coil.request.ImageRequest.Builder(ctx).data(url).size(12, 18).precision(coil.size.Precision.EXACT).build() },
+                contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+            )
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+        }
+        val posterH = maxHeight * 0.78f
+        AsyncImage(
+            model = url, contentDescription = null, imageLoader = big,
+            contentScale = if (poster) ContentScale.Fit else ContentScale.Crop,
+            onSuccess = { r -> r.painter.intrinsicSize.takeIf { it.height > 0f }?.let { aspect = it.width / it.height } },
+            modifier = (if (poster) Modifier.align(Alignment.CenterEnd).padding(end = 56.dp).size(posterH * 0.667f, posterH)
+                .graphicsLayer { shadowElevation = 24f; shape = Ui.ShapeM; clip = true }
+                else Modifier.fillMaxSize())
+                .graphicsLayer { alpha = if (aspect > 0f) 1f else 0f },
+        )
+    }
+}
+
+/** The picture the latest title's background shows: a page showing that title next starts with it. */
+private object ShownPicture {
+    private var titleId: String? = null
+    private var url: String? = null
+    fun note(id: String, picture: String) { titleId = id; url = picture }
+    fun of(id: String): String? = url?.takeIf { titleId == id }
 }
 
 /**
@@ -661,13 +708,16 @@ private fun Slideshow(titleId: String, list: List<String>, modifier: Modifier) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val loader = CinemaApp.instance.bigPictures
     val plan by produceState<Pair<List<String>, String?>?>(null, titleId, list) {
+        // (a page showing the title Home was showing, or back to it: the picture on screen goes on)
+        val going = ShownPicture.of(titleId)
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            CinemaApp.instance.repo.backdrops.startOrder(titleId, list)
+            CinemaApp.instance.repo.backdrops.startOrder(titleId, list, going)
         }
     }
     val p = plan ?: return
     val pics = p.first
     var index by remember(pics) { mutableIntStateOf(0) }
+    LaunchedEffect(pics, index) { pics.getOrNull(index)?.let { ShownPicture.note(titleId, it) } }
     // Settings → Pictures: one picture, or several taking turns every N seconds
     val turns = PictureSettings.backdropTurns
     val seconds = PictureSettings.backdropSeconds

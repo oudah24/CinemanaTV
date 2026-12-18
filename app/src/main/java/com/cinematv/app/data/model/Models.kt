@@ -98,6 +98,7 @@ data class Video(
         }
 
     /** Genre names in the app's language (Arabic names when the app is in Arabic). */
+    /** The genres as the app shows them (in Arabic in the Arabic app), without Cinemana's "uncategorized". */
     val displayGenres: List<String>
         get() = runCatching {
             val ar = com.cinematv.app.ui.Strings.arabic
@@ -105,6 +106,7 @@ data class Video(
                 val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
                 val en = o.get("en_title")?.takeIf { !it.isJsonNull }?.asString
                 val arT = o.get("ar_title")?.takeIf { !it.isJsonNull }?.asString
+                if (isNoGenre(en) || isNoGenre(arT)) return@mapNotNull null
                 if (ar) arT?.takeIf { it.isNotBlank() } ?: en else en ?: arT
             }
         }.getOrNull().orEmpty()
@@ -114,15 +116,18 @@ data class Video(
             categories?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { el ->
                 val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
                 (o.get("en_title")?.takeIf { !it.isJsonNull }?.asString
-                    ?: o.get("ar_title")?.takeIf { !it.isJsonNull }?.asString)
+                    ?: o.get("ar_title")?.takeIf { !it.isJsonNull }?.asString)?.takeIf { !isNoGenre(it) }
             }
         }.getOrNull().orEmpty()
 
-    /** Genre ids (category "nb"), used to find similar titles. */
+    /** Genre ids (category "nb"), used to find similar titles ("uncategorized" says nothing: left out). */
     val genreIds: List<String>
         get() = runCatching {
             categories?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { el ->
-                el.takeIf { it.isJsonObject }?.asJsonObject?.get("nb")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
+                val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                fun s(k: String) = o.get(k)?.takeIf { !it.isJsonNull }?.asString
+                if (isNoGenre(s("en_title")) || isNoGenre(s("ar_title"))) return@mapNotNull null
+                s("nb")?.takeIf { it.isNotBlank() }
             }
         }.getOrNull().orEmpty()
 
@@ -273,6 +278,11 @@ enum class UserListKind(val code: String) {
 }
 
 data class Person(val id: String?, val name: String, val role: String, val image: String?)
+
+/** Cinemana's stand-in for a missing genre ("uncategorized", "غير مصنف"): not a genre. */
+private val NO_GENRE = Regex("""(?i)\s*(?:un-?categori[sz]ed|no\s+category|غير\s+مصنفة?|بدون\s+تصنيف)\s*""")
+
+private fun isNoGenre(name: String?) = name != null && NO_GENRE.matches(name)
 
 /** Cinemana's stand-ins for a missing name ("Several Directors", "Unknown"…): not people. */
 private val NOT_A_PERSON = Regex(

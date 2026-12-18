@@ -128,8 +128,10 @@ class Backdrops(
      * the others come shuffled; the next visit's first is picked at random among the pictures that
      * haven't started a visit lately.
      */
-    fun startOrder(id: String, list: List<String>): Pair<List<String>, String?> {
+    fun startOrder(id: String, list: List<String>, going: String? = null): Pair<List<String>, String?> {
         if (list.size < 2) return list to null
+        // the picture already on screen goes on (Home → the title's page, and back): not a new visit
+        if (going != null && going in list) return (listOf(going) + (list - going).shuffled()) to null
         val saved = firstShown[id].orEmpty()
         val recent = saved.drop(1).filter { it in list }
         val first = saved.firstOrNull()?.takeIf { it in list && it != recent.firstOrNull() }
@@ -175,6 +177,12 @@ class Backdrops(
      * Arabic first).
      */
     fun isArabicVersion(v: Video) = v.isArabicAudio || (v.enTitle.isNullOrBlank() && !v.arTitle.isNullOrBlank())
+
+    /** How many votes the title has on TMDB (how well known it is), when it was found there. */
+    fun votesOf(showId: String): Int? = votes[showId]
+
+    /** A title made in Arabic (its own language on TMDB, once it's found there), not an Arabic copy of a foreign one. */
+    fun isArabicOriginal(v: Video) = languages[v.showId] == "ar"
 
     /**
      * An Arabic-dubbed copy of a foreign title: its name says so, or it's in Arabic on Cinemana while the
@@ -361,6 +369,37 @@ class Backdrops(
 
     // ------------------------------------------------------------ a card's look chosen by hand (Change picture)
 
+    private val cardPictureCache = ConcurrentHashMap<String, List<String>>()
+
+    /** The title's plain wide pictures, when they were looked up ([cardPictures]). */
+    fun cachedCardPictures(showId: String): List<String>? = cardPictureCache[showId]
+
+    /**
+     * The title's wide pictures without writing on TMDB (marked with no language), at a card's size, the best
+     * liked first: Change picture offers them all, each with the title's logo. Empty: none, or TMDB not reachable.
+     */
+    suspend fun cardPictures(video: Video): List<String> {
+        cardPictureCache[video.showId]?.let { return it }
+        if (key.isBlank()) return emptyList()
+        val found = withContext(Dispatchers.IO) {
+            runCatching {
+                val (kind, id) = findOnTmdb(video, video.isSeries || video.isEpisode) ?: return@runCatching emptyList()
+                val body = get("https://api.themoviedb.org/3/$kind/$id/images?include_image_language=null,xx") ?: return@runCatching emptyList()
+                val a = JSONObject(body).optJSONArray("backdrops") ?: return@runCatching emptyList()
+                (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+                    .filter { it.optInt("width") >= 780 && it.optString("file_path").startsWith("/") }
+                    .sortedWith(
+                        compareByDescending<JSONObject> { if (it.optInt("vote_count") > 0) it.optDouble("vote_average") else 0.0 }
+                            .thenByDescending { it.optInt("vote_count") }.thenByDescending { it.optInt("width") }
+                    )
+                    .take(12)
+                    .map { "https://image.tmdb.org/t/p/w780" + it.optString("file_path") }
+            }.getOrNull()
+        } ?: return emptyList()
+        cardPictureCache[video.showId] = found
+        return found
+    }
+
     /** Show id -> the look chosen for its cards ([ArtPick.key]); none = the automatic one. */
     private val looks = ConcurrentHashMap<String, String>()
     /** Goes up when a look is chosen (the title's cards change at once). */
@@ -424,28 +463,41 @@ class Backdrops(
     /** Where earlier versions kept them: moved into the database once. */
     private val writingFile = cacheDir?.resolve("titletext.json")
 
+    /**
+     * Picture -> which of its corners have writing in them ([Corners]: where a card's label mustn't go). Known for
+     * pictures read since 1.41.
+     */
+    private val writingCorners = ConcurrentHashMap<String, Int>()
+
     /** What's written on the picture at [url], when it was read already (null = not read yet). */
     fun writing(url: String): Writing? = writings[url]
+
+    /** Which corners of the picture at [url] have writing in them ([Corners]); null = not known. */
+    fun cornersOf(url: String): Int? = writingCorners[url]
 
     /** Read by an earlier version (see [oldWritings]). */
     fun writingIsOld(url: String): Boolean = url in oldWritings
 
-    /** Notes what the text reader found on the picture at [url]. */
-    fun noteWriting(url: String, w: Writing) {
+    /** Notes what the text reader found on the picture at [url] (and in which of its [corners]). */
+    fun noteWriting(url: String, w: Writing, corners: Int? = null) {
         val wasOld = oldWritings.remove(url)
-        if (writings.put(url, w) != w || wasOld) changed(TEXT, url)
+        val newCorners = corners != null && writingCorners.put(url, corners) != corners
+        if (writings.put(url, w) != w || wasOld || newCorners) changed(TEXT, url)
     }
 
     /**
-     * Saved as the reader's version + a letter ([READER] now); anything else was read by an earlier version of the
-     * reader (it's read again before a card uses it: each version reads titles better, 1.40's "written twice").
+     * Saved as the reader's version + a letter ([READER] now) + (since 1.41) its corners as one hex digit; anything
+     * else was read by an earlier version of the reader (it's read again before a card uses it: each version reads
+     * titles better, 1.40's "written twice").
      */
-    private fun writingOf(code: String): Writing? = when (code.lastOrNull()) {
+    private fun writingOf(code: String): Writing? = when (if (code.length >= 2 && code[0].isDigit()) code[1] else code.firstOrNull()) {
         'B' -> Writing.BIG; 'S' -> Writing.SMALL; 'N' -> Writing.NONE; 'T' -> Writing.TWICE; 'O' -> Writing.OTHER
         else -> null
     }
 
-    private fun isCurrent(code: String) = code.length == 2 && code.startsWith(READER)
+    private fun isCurrent(code: String) = code.length in 2..3 && code.startsWith(READER)
+
+    private fun cornersIn(code: String): Int? = code.takeIf { it.length == 3 && isCurrent(it) }?.get(2)?.digitToIntOrNull(16)
 
     private fun letterOf(w: Writing) = when (w) { Writing.BIG -> "B"; Writing.SMALL -> "S"; Writing.NONE -> "N"; Writing.TWICE -> "T"; Writing.OTHER -> "O" }
 
@@ -510,10 +562,10 @@ class Backdrops(
         val j = if (kind == "collection") {
             // a collection's details come without its pictures: asked for on their own
             val c = JSONObject((collection(tmdbId) ?: return CardArt()).toString())
-            val images = get("https://api.themoviedb.org/3/collection/$tmdbId/images?include_image_language=en,ar,null")
+            val images = get("https://api.themoviedb.org/3/collection/$tmdbId/images?include_image_language=en,ar,null,xx")
             c.put("images", images?.let { JSONObject(it) } ?: JSONObject())
         } else JSONObject(
-            get("https://api.themoviedb.org/3/$kind/$tmdbId?append_to_response=images,translations&include_image_language=en,ar,null")
+            get("https://api.themoviedb.org/3/$kind/$tmdbId?append_to_response=images,translations&include_image_language=en,ar,null,xx")
                 ?: return CardArt()
         )
         if (kind != "collection") noteLanguage(video, j, full = true)
@@ -674,7 +726,9 @@ class Backdrops(
                     JSONArray(listOf(pack(it.titled), pack(it.titledAr), pack(it.scene), pack(it.logo), pack(it.logoAr), pack(it.poster), it.name, it.nameAr, ART_VERSION)).toString()
                 }, a?.at ?: now)
             }
-            TEXT -> SavedStore.Change(name, pack(k), writings[k]?.let { w -> letterOf(w).let { if (k in oldWritings) "1$it" else "$READER$it" } }, now)
+            TEXT -> SavedStore.Change(name, pack(k), writings[k]?.let { w ->
+                letterOf(w).let { if (k in oldWritings) "1$it" else "$READER$it" + (writingCorners[k]?.toString(16) ?: "") }
+            }, now)
             LANG -> SavedStore.Change(name, k, languages[k], now)
             VOTES -> SavedStore.Change(name, k, votes[k]?.toString(), now)
             FIRST -> SavedStore.Change(name, k, firstShown[k]?.let { JSONArray(it).toString() }, now)
@@ -724,7 +778,10 @@ class Backdrops(
         store.read(TEXT, 8000).forEach { r ->
             val w = writingOf(r.value) ?: return@forEach
             val url = unpack(r.key)
-            if (writings.putIfAbsent(url, w) == null && !isCurrent(r.value)) oldWritings.add(url)
+            if (writings.putIfAbsent(url, w) == null) {
+                if (!isCurrent(r.value)) oldWritings.add(url)
+                cornersIn(r.value)?.let { writingCorners[url] = it }
+            }
         }
     }
 
@@ -1103,16 +1160,19 @@ class Backdrops(
     // ------------------------------------------------------------ cast photos (TMDB)
 
     private val castPhotoCache = ConcurrentHashMap<String, Map<String, String>>()
+    private val castNameCache = ConcurrentHashMap<String, Map<String, String>>()
 
     /**
      * Photos of the title's cast and crew on TMDB, by [personKey] of their names, for the people Cinemana
-     * has no photo of. Empty = none found; null = no key in this build, or TMDB not reachable.
+     * has no photo of. Empty = none found; null = no key in this build, or TMDB not reachable. Their full
+     * names come with them ([castNames]).
      */
     suspend fun castPhotos(video: Video, isShow: Boolean): Map<String, String>? {
         if (key.isBlank()) return null
         castPhotoCache[video.showId]?.let { return it }
         return gate.withPermit {
             withContext(Dispatchers.IO) {
+                val names = HashMap<String, String>()
                 runCatching {
                     val (kind, id) = findOnTmdb(video, isShow) ?: return@runCatching emptyMap<String, String>()
                     val url = when (kind) {
@@ -1126,20 +1186,27 @@ class Backdrops(
                         val a = j.optJSONArray(part) ?: continue
                         for (i in 0 until a.length()) {
                             val p = a.optJSONObject(i) ?: continue
+                            val own = listOf(p.optString("name"), p.optString("original_name")).filter { it.isNotBlank() && it != "null" }
+                            // names of two words or more (a name Cinemana splits in two is joined into it: joinSplitNames)
+                            own.forEach { n -> if (' ' in n.trim()) personKey(n).takeIf { it.isNotEmpty() }?.let { names.putIfAbsent(it, n.trim()) } }
                             val photo = p.optString("profile_path").takeIf { it.startsWith("/") } ?: continue
-                            for (n in listOf(p.optString("name"), p.optString("original_name"))) {
+                            for (n in own) {
                                 personKey(n).takeIf { it.isNotEmpty() }?.let { out.putIfAbsent(it, "https://image.tmdb.org/t/p/w185$photo") }
                             }
                         }
                     }
                     out as Map<String, String>
                 }.getOrNull()?.also {
-                    if (castPhotoCache.size > 60) castPhotoCache.clear()
+                    if (castPhotoCache.size > 60) { castPhotoCache.clear(); castNameCache.clear() }
                     castPhotoCache[video.showId] = it
+                    castNameCache[video.showId] = names
                 }
             }
         }
     }
+
+    /** The full names of the title's cast and crew on TMDB, by [personKey] (looked up with [castPhotos]); null: not yet. */
+    fun castNames(showId: String): Map<String, String>? = castNameCache[showId]
 
     // ------------------------------------------------------------ trailers (TMDB)
 
@@ -1311,7 +1378,7 @@ class Backdrops(
 
     /** Whether the title has a wide picture sharp enough for a card (as [tmdbArt] takes them). */
     private fun hasWide(kind: String, id: Int): Boolean = id > 0 && runCatching {
-        val a = JSONObject(get("https://api.themoviedb.org/3/$kind/$id/images?include_image_language=en,ar,null") ?: return false)
+        val a = JSONObject(get("https://api.themoviedb.org/3/$kind/$id/images?include_image_language=en,ar,null,xx") ?: return false)
             .optJSONArray("backdrops") ?: return false
         (0 until a.length()).any { (a.optJSONObject(it)?.optInt("width") ?: 0) >= 780 }
     }.getOrDefault(false)
@@ -1342,10 +1409,11 @@ class Backdrops(
          * cardart2.json's format: 2 = saved by a version whose search also finds collections and close names;
          * 3 = also by Arabic names, by shorter film names, and by name when TMDB doesn't know the IMDb id;
          * 4 = also by shorter show names, and a title filmed twice keeps the version with wide pictures;
-         * 5 = an Arabic film found directly with no wide picture takes its English version's (The Message).
+         * 5 = an Arabic film found directly with no wide picture takes its English version's (The Message);
+         * 6 = pictures TMDB marks "no language" with "xx" (not only with none) count as plain ones (The Message's).
          * Titles an older version found nothing for (or no wide picture) are looked for again.
          */
-        const val ART_VERSION = 5
+        const val ART_VERSION = 6
         /** The text reader's version, saved with each answer (3 = 1.40: "written twice" with the same words). */
         const val READER = "3"
         /** The database's stores (see [row]). */
@@ -1399,12 +1467,14 @@ class CardArt(
      *    plain one, and one where nothing was read keeps its mark (a drawn logo the reader can't read);
      *  - a picture with the title written in two places or more is never used;
      *  - a plain picture that turns out to have the title written big on it shows as it is (no logo or
-     *    name added over the title). Arabic titles: big writing the reader can't read (Arabic letters)
-     *    counts as the title on TMDB's Arabic picture with the title only; on a plain picture it's other writing
-     *    (a sign, Buzz Lightyear's box on Toy Story's), and the Arabic logo is added as usual.
+     *    name added over the title). Big writing the reader can't read (Arabic letters) counts as the title
+     *    on TMDB's Arabic picture with the title; on a plain picture, as the title only for a title made in
+     *    Arabic ([ownArabic]: Wanees's Diaries, its Arabic title on its picture); for an Arabic copy of a
+     *    foreign title it's other writing (a sign, Buzz Lightyear's box on Toy Story's), and the Arabic logo
+     *    is added as usual.
      * [Decision.next]: the picture whose answer is still needed (the pick is final when it's null).
      */
-    fun decide(arabic: Boolean, read: ((String) -> Writing?)?, plainOnly: Boolean = false): Decision {
+    fun decide(arabic: Boolean, read: ((String) -> Writing?)?, plainOnly: Boolean = false, ownArabic: Boolean = false): Decision {
         val logoFor = if (arabic) logoAr.ifEmpty { logo } else logo
         val options = buildList {
             if (arabic) {
@@ -1430,7 +1500,8 @@ class CardArt(
                 }
                 is Option.Plain -> when {
                     answer == Writing.TWICE -> {}
-                    answer == Writing.BIG -> if (!plainOnly) return Decision(ArtPick(ArtKind.TITLED, o.picture), null)
+                    answer == Writing.BIG || (ownArabic && answer == Writing.OTHER) ->
+                        if (!plainOnly) return Decision(ArtPick(ArtKind.TITLED, o.picture), null)
                     else -> return Decision(o.pick(), null)
                 }
             }
@@ -1451,26 +1522,38 @@ class CardArt(
     }
 
     /**
-     * Every look the card can have, for choosing one by hand: the pictures with the title written on them (not on
-     * cards whose bottom says where you are: [plainOnly]), each plain picture with each logo, with the name, and
-     * the poster card.
+     * Every look the card can have, for choosing one by hand (Change picture), one per picture: the pictures with
+     * the title written on them (not on cards whose bottom says where you are: [plainOnly]), the plain picture and
+     * the title's [more] plain pictures (its backgrounds), each with the logo as the card puts it ([arabic]: the
+     * Arabic one first; no logo: the name), then the poster card.
      */
-    fun looks(plainOnly: Boolean = false): List<ArtPick> = buildList {
+    fun looks(arabic: Boolean, plainOnly: Boolean = false, more: List<String> = emptyList()): List<ArtPick> = buildList {
+        val logoFor = if (arabic) logoAr.ifEmpty { logo } else logo
+        fun plain(picture: String) = if (logoFor.isNotEmpty()) ArtPick(ArtKind.LOGO, picture, logoFor) else ArtPick(ArtKind.SCENE, picture)
         if (!plainOnly) {
-            if (titledAr.isNotEmpty()) add(ArtPick(ArtKind.TITLED, titledAr))
+            if (arabic && titledAr.isNotEmpty()) add(ArtPick(ArtKind.TITLED, titledAr))
             if (titled.isNotEmpty()) add(ArtPick(ArtKind.TITLED, titled))
+            if (!arabic && titledAr.isNotEmpty()) add(ArtPick(ArtKind.TITLED, titledAr))
         }
-        if (scene.isNotEmpty()) {
-            if (logoAr.isNotEmpty()) add(ArtPick(ArtKind.LOGO, scene, logoAr))
-            if (logo.isNotEmpty()) add(ArtPick(ArtKind.LOGO, scene, logo))
-            add(ArtPick(ArtKind.SCENE, scene))
-        }
+        if (scene.isNotEmpty()) add(plain(scene))
+        more.forEach { add(plain(it)) }
         add(ArtPick(ArtKind.POSTER, poster))
-    }.distinctBy { it.key }
+    }.distinctBy { it.picture }
 
     /** The logo for the top of a page, at its size ([arabic]: the Arabic one first); "" = none. */
     fun bigLogo(arabic: Boolean): String =
         (if (arabic) logoAr.ifEmpty { logo } else logo).replace("/t/p/w300/", "/t/p/w500/")
+}
+
+/**
+ * The corners of a picture (as bits): where the text reader found writing ([Backdrops.cornersOf]), so a card's
+ * label (DUBBED…) goes to a corner where nothing is written. Measured on the picture, never mirrored.
+ */
+object Corners {
+    const val TOP_LEFT = 1
+    const val TOP_RIGHT = 2
+    const val BOTTOM_LEFT = 4
+    const val BOTTOM_RIGHT = 8
 }
 
 /**
@@ -1496,6 +1579,16 @@ enum class EpisodeNames { AUTOMATIC, IN_ORDER, AS_NUMBERED, OFF }
 data class ArtPick(val kind: ArtKind, val picture: String, val logo: String = "") {
     /** As a chosen look is kept on the TV. */
     val key: String get() = "${kind.name}|$picture|$logo"
+
+    companion object {
+        /** A look kept on the TV ([key]); null when it can't be read. */
+        fun fromKey(key: String): ArtPick? {
+            val parts = key.split('|', limit = 3)
+            if (parts.size != 3) return null
+            val kind = ArtKind.entries.firstOrNull { it.name == parts[0] } ?: return null
+            return ArtPick(kind, parts[1], parts[2])
+        }
+    }
 }
 
 /** A show's episodes on TMDB, by "season:episode": lengths (minutes), English names, pictures. */
@@ -1505,6 +1598,34 @@ class TmdbEpisodes(val minutes: Map<String, Int>, val names: Map<String, String>
 class TmdbVideo(
     val key: String, val language: String, val trailer: Boolean, val official: Boolean, val size: Int, val published: String,
 )
+
+/**
+ * Cinemana sometimes lists one person as two, their name in two halves ("Imanishi" and "Takashi", the same photo
+ * on both at times): two one-word names of the same role that together make a name TMDB lists for the title
+ * ([tmdbNames]: [Backdrops.castNames]) are one person, with that name, where the first half was (the half with a
+ * photo is kept).
+ */
+fun joinSplitNames(people: List<com.cinematv.app.data.model.Person>, tmdbNames: Map<String, String>?): List<com.cinematv.app.data.model.Person> {
+    if (tmdbNames.isNullOrEmpty()) return people
+    fun oneWord(n: String) = n.isNotBlank() && ' ' !in n.trim()
+    val used = BooleanArray(people.size)
+    val out = ArrayList<com.cinematv.app.data.model.Person>(people.size)
+    for (i in people.indices) {
+        if (used[i]) continue
+        val a = people[i]
+        var joined: com.cinematv.app.data.model.Person? = null
+        if (oneWord(a.name)) for (j in i + 1 until people.size) {
+            val b = people[j]
+            if (used[j] || b.role != a.role || !oneWord(b.name)) continue
+            val full = tmdbNames[personKey(a.name + " " + b.name)] ?: continue
+            used[j] = true
+            joined = (if (a.image.isNullOrBlank() && !b.image.isNullOrBlank()) b else a).copy(name = full)
+            break
+        }
+        out += joined ?: a
+    }
+    return out
+}
 
 /**
  * A person's name for matching across sites: without accents, in any order, a long vowel written once

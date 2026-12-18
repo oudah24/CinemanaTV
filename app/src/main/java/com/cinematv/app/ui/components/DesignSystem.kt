@@ -76,7 +76,12 @@ object PanelFocus {
     var opener: FocusRequester? = null
         private set
     private var openerFocused: (() -> Boolean)? = null
-    fun set(requester: FocusRequester, isFocused: () -> Boolean) { opener = requester; openerFocused = isFocused }
+    /** What opened it is a card on the right half of the screen (its quick options then open on the left). */
+    var openerOnRight = false
+        private set
+    fun set(requester: FocusRequester, onRight: Boolean = false, isFocused: () -> Boolean) {
+        opener = requester; openerFocused = isFocused; openerOnRight = onRight
+    }
     /** At once (before the panel closes), so the highlight is never left without a place. */
     fun giveBack() { runCatching { opener?.requestFocus() } }
     suspend fun restore() {
@@ -387,21 +392,23 @@ fun BoxScope.PickerOverlay(picker: Picker?, onClose: () -> Unit) {
 /**
  * Every side panel's way in and out (pickers, quick options): the page dims and the panel slides in
  * from the screen's edge, from the right (from the left in Arabic, where panels sit on the left).
+ * [atStart]: from the other side (a card's quick options when the card is on that side: it stays in view).
  * Place it last inside a full-screen Box.
  */
 @Composable
-fun BoxScope.PanelLayer(visible: Boolean, content: @Composable () -> Unit) {
+fun BoxScope.PanelLayer(visible: Boolean, atStart: Boolean = false, content: @Composable () -> Unit) {
     AnimatedVisibility(visible, enter = fadeIn(tween(Motion.IN_MS)), exit = fadeOut(tween(Motion.OUT_MS))) {
         Box(Modifier.fillMaxSize().background(Ui.PanelDim))
     }
-    // a slide is measured on the screen (never mirrored), so in Arabic it comes from the other side
-    val side = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) -1 else 1
+    // a slide is measured on the screen (never mirrored): a panel at the right comes from the right
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val side = if (rtl != atStart) -1 else 1
     AnimatedVisibility(
         visible = visible,
         enter = slideInHorizontally(tween(Motion.IN_MS)) { side * it / 2 } + fadeIn(tween(Motion.IN_MS)),
         exit = slideOutHorizontally(tween(Motion.OUT_MS)) { side * it / 2 } + fadeOut(tween(Motion.OUT_MS)),
-        modifier = Modifier.align(Alignment.CenterEnd),
-    ) { content() }
+        modifier = Modifier.align(if (atStart) Alignment.CenterStart else Alignment.CenterEnd),
+    ) { CompositionLocalProvider(LocalPanelAtStart provides atStart, content = content) }
 }
 
 /**

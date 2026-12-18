@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import com.cinematv.app.CinemaApp
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.data.repo.CardArt
+import com.cinematv.app.data.repo.Corners
 import com.cinematv.app.data.repo.Writing
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
@@ -69,11 +70,12 @@ object TitleReader {
     private var running = false
 
     /**
-     * Reads the picture at [url] (once): [soon] when a card on screen waits for it (it goes first).
+     * Reads the picture at [url] (once): [soon] when a card on screen waits for it (it goes first); [again]: even
+     * when it was read before (an answer kept without where the writing is: see [corners]).
      * The answer is null when it couldn't be read (no picture, reader off): the card then follows TMDB.
      */
-    fun request(url: String, names: List<String>, soon: Boolean): Deferred<Writing?> {
-        known(url)?.let { return CompletableDeferred(it) }
+    fun request(url: String, names: List<String>, soon: Boolean, again: Boolean = false): Deferred<Writing?> {
+        if (!again) known(url)?.let { return CompletableDeferred(it) }
         if (!on || url.isBlank()) return CompletableDeferred(null as Writing?)
         synchronized(lock) {
             waiting[url]?.let { j ->
@@ -95,6 +97,17 @@ object TitleReader {
     /** [request], waiting for the answer. */
     suspend fun read(url: String, names: List<String>, soon: Boolean = false): Writing? = request(url, names, soon).await()
 
+    /**
+     * Which corners of the picture at [url] have writing in them ([Corners]), for a card's label (DUBBED…): read now
+     * if it was read before that was kept (behind the cards waiting for their looks). Null: not known.
+     */
+    suspend fun corners(url: String, names: List<String>): Int? {
+        backdrops.cornersOf(url)?.let { return it }
+        if (!on || url.isBlank()) return null
+        request(url, names, soon = false, again = true).await()
+        return backdrops.cornersOf(url)
+    }
+
     private suspend fun work() {
         while (true) {
             // a video playing gets the TV's whole attention; scrolling and the app in the background wait too
@@ -104,15 +117,40 @@ object TitleReader {
             } ?: return
             val answer = if (!on) null else runCatching { readNow(job.url, job.names, job.soon) }.getOrNull()
             synchronized(lock) { waiting.remove(job.url) }
-            if (answer != null) backdrops.noteWriting(job.url, answer)
-            job.done.complete(answer)
+            if (answer != null) backdrops.noteWriting(job.url, answer.first, answer.second)
+            job.done.complete(answer?.first)
         }
     }
 
-    private suspend fun readNow(url: String, names: List<String>, soon: Boolean): Writing? {
+    /** What's written on the picture, and in which of its corners. */
+    private suspend fun readNow(url: String, names: List<String>, soon: Boolean): Pair<Writing, Int>? {
         val picture = picture(url, soon) ?: return null
         val lines = recognize(picture) ?: return null
-        return judge(lines, picture.height, names)
+        return judge(lines, picture.height, names) to corners(lines, picture.width, picture.height)
+    }
+
+    /** The share of a picture's width and height a card's label covers in its corner (with room around it). */
+    private const val CORNER_W = 0.36f
+    private const val CORNER_H = 0.27f
+
+    /** The corners ([Corners]) with writing in them: any line of two letters or more reaching into one. */
+    internal fun corners(lines: List<Line>, width: Int, height: Int): Int {
+        if (width <= 0 || height <= 0) return 0
+        val w = width * CORNER_W
+        val h = height * CORNER_H
+        var bits = 0
+        for (l in lines) {
+            if (l.right <= l.left || l.bottom <= l.top || l.text.count { it.isLetterOrDigit() } < 2) continue
+            val left = l.left < w
+            val right = l.right > width - w
+            val top = l.top < h
+            val bottom = l.bottom > height - h
+            if (top && left) bits = bits or Corners.TOP_LEFT
+            if (top && right) bits = bits or Corners.TOP_RIGHT
+            if (bottom && left) bits = bits or Corners.BOTTOM_LEFT
+            if (bottom && right) bits = bits or Corners.BOTTOM_RIGHT
+        }
+        return bits
     }
 
     /**

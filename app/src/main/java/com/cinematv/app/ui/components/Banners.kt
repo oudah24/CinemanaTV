@@ -13,8 +13,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -27,6 +29,7 @@ import com.cinematv.app.data.model.Video
 import com.cinematv.app.data.repo.ArtKind
 import com.cinematv.app.data.repo.ArtPick
 import com.cinematv.app.data.repo.CardArt
+import com.cinematv.app.data.repo.Corners
 import com.cinematv.app.data.repo.Decision
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.Txt
@@ -72,11 +75,12 @@ fun cardName(video: Video, ar: Boolean): String = CinemaApp.instance.repo.backdr
  */
 @Composable
 private fun rememberDecision(video: Video, art: CardArt?, arabic: Boolean, plainOnly: Boolean): Decision? {
-    // a look chosen by hand (Change picture) comes first, when the card can show it
+    // a look chosen by hand (Change picture) comes first, when the card can show it (never a picture with the
+    // title written on it on a card whose bottom says where you are)
     val backdrops = CinemaApp.instance.repo.backdrops
     val looksChanged by backdrops.looksChanged.collectAsState()
-    val chosen = remember(art, plainOnly, looksChanged) {
-        backdrops.chosenLook(video.showId)?.let { key -> art?.looks(plainOnly)?.firstOrNull { it.key == key } }
+    val chosen = remember(video.showId, plainOnly, looksChanged) {
+        backdrops.chosenLook(video.showId)?.let { ArtPick.fromKey(it) }?.takeIf { !(plainOnly && it.kind == ArtKind.TITLED) }
     }
     val automatic = rememberAutomaticDecision(video, art, arabic, plainOnly)
     return chosen?.let { Decision(it, null) } ?: automatic
@@ -86,13 +90,15 @@ private fun rememberDecision(video: Video, art: CardArt?, arabic: Boolean, plain
 private fun rememberAutomaticDecision(video: Video, art: CardArt?, arabic: Boolean, plainOnly: Boolean): Decision? {
     val answers = TitleReader.answers()
     val reading = answers != null
-    var decision by remember(art, arabic, reading, plainOnly) { mutableStateOf(art?.decide(arabic, answers, plainOnly)) }
-    LaunchedEffect(art, arabic, reading, plainOnly) {
+    // a title made in Arabic: unreadable writing on its plain picture is its Arabic title (see CardArt.decide)
+    val ownArabic = CinemaApp.instance.repo.backdrops.isArabicOriginal(video)
+    var decision by remember(art, arabic, reading, plainOnly, ownArabic) { mutableStateOf(art?.decide(arabic, answers, plainOnly, ownArabic)) }
+    LaunchedEffect(art, arabic, reading, plainOnly, ownArabic) {
         if (art == null || answers == null) return@LaunchedEffect
         try {
             val names = TitleReader.namesOf(video, art)
             for (step in 0 until 4) {
-                val d = art.decide(arabic, answers, plainOnly)
+                val d = art.decide(arabic, answers, plainOnly, ownArabic)
                 decision = d
                 val next = d.next ?: break
                 // couldn't be read (no picture, reader off): the look TMDB's marks give
@@ -102,7 +108,7 @@ private fun rememberAutomaticDecision(video: Video, art: CardArt?, arabic: Boole
             throw e
         } catch (e: Exception) {
             // something unexpected: the look TMDB's marks give (never a closed app)
-            decision = art.decide(arabic, null, plainOnly)
+            decision = art.decide(arabic, null, plainOnly, ownArabic)
         }
     }
     return decision
@@ -133,6 +139,8 @@ fun BannerArt(video: Video, ar: Boolean, name: String? = null, titleTop: Boolean
     val pick = decision?.takeIf { it.next == null || !patient }?.pick
     val posters = remember(video.id) { listOf(video.imgMediumThumbObjUrl, video.imgObjUrl, video.imgThumbObjUrl) }
     val moreFor = video.showId.takeIf { it.isNotBlank() }
+    // the card's badge (DUBBED…) keeps clear of writing on the picture
+    LocalBadgePlace.current?.let { place -> PlaceBadge(place, pick, titleTop) { TitleReader.namesOf(video, art) } }
     // a look already known shows at once; one found while the card shows fades in (meanwhile: its name)
     Crossfade(pick, animationSpec = tween(260), label = "banner") { p ->
         when (p?.kind) {
@@ -140,6 +148,41 @@ fun BannerArt(video: Video, ar: Boolean, name: String? = null, titleTop: Boolean
             ArtKind.TITLED, ArtKind.LOGO, ArtKind.SCENE -> WideArt(p, shown, titleTop) { PosterBanner(posters, shown, moreFor, titleTop) }
             ArtKind.POSTER -> PosterBanner(listOf(p.picture) + posters, shown, moreFor, titleTop)
         }
+    }
+}
+
+/**
+ * Sets where the card's badge goes ([BadgePlace]) for the look shown ([pick]): the picture's corners with writing
+ * in them are known from the text reader (read again, behind the cards waiting for their looks, when the answer
+ * kept doesn't say). The card's own logo or name has its corner too.
+ */
+@Composable
+private fun PlaceBadge(place: BadgePlace, pick: ArtPick?, titleTop: Boolean, names: () -> List<String>) {
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val picture = pick?.takeIf { it.kind != ArtKind.POSTER }?.picture.orEmpty()
+    val wanted = place.wanted && picture.isNotEmpty()
+    val known = remember(picture) { if (picture.isEmpty()) null else CinemaApp.instance.repo.backdrops.cornersOf(picture) }
+    val read by produceState<Int?>(null, picture, wanted) {
+        value = null
+        if (known == null && wanted && TitleReader.on) value = TitleReader.corners(picture, names())
+    }
+    // (set while the card is being drawn up, before its badge is: the badge shows in its place at once)
+    val at = badgeCorner(pick?.kind, known ?: read, rtl, titleTop, place.bottomFree)
+    if (place.at != at) place.at = at
+}
+
+private fun badgeCorner(kind: ArtKind?, corners: Int?, rtl: Boolean, titleTop: Boolean, bottomFree: Boolean): BadgeAt {
+    if (kind == null || kind == ArtKind.POSTER || corners == null) return BadgeAt.TOP_END
+    val topEnd = if (rtl) Corners.TOP_LEFT else Corners.TOP_RIGHT
+    val topStart = if (rtl) Corners.TOP_RIGHT else Corners.TOP_LEFT
+    val bottomEnd = if (rtl) Corners.BOTTOM_LEFT else Corners.BOTTOM_RIGHT
+    // the card's own logo or name, small in the top corner
+    val busy = if (titleTop && kind != ArtKind.TITLED) corners or topStart else corners
+    return when {
+        (busy and topEnd) == 0 -> BadgeAt.TOP_END
+        (busy and topStart) == 0 -> BadgeAt.TOP_START
+        bottomFree && (busy and bottomEnd) == 0 -> BadgeAt.BOTTOM_END
+        else -> BadgeAt.TOP_END
     }
 }
 
@@ -276,7 +319,7 @@ fun EpisodeArt(still: String?, show: Video, ar: Boolean, known: Boolean = true) 
  */
 @Composable
 private fun WideArt(p: ArtPick, name: String, titleTop: Boolean = false, fallback: @Composable () -> Unit) {
-    var failed by remember(p.picture) { mutableStateOf(p.picture in BrokenImages.urls) }
+    var failed by remember(p.picture) { mutableStateOf(p.picture in BrokenImages) }
     if (failed) { fallback(); return }
     // a picture that takes a while (not one already on the TV): the name on the plain background meanwhile
     var loaded by remember(p.picture) { mutableStateOf(false) }
@@ -287,7 +330,7 @@ private fun WideArt(p: ArtPick, name: String, titleTop: Boolean = false, fallbac
         AsyncImage(
             model = p.picture, contentDescription = name, contentScale = ContentScale.Crop,
             onSuccess = { loaded = true },
-            onError = { BrokenImages.urls += p.picture; failed = true },
+            onError = { r -> BrokenImages.note(p.picture, r.result.throwable); failed = true },
             modifier = Modifier.fillMaxSize(),
         )
         if (!loaded) return@Box
@@ -301,7 +344,7 @@ private fun WideArt(p: ArtPick, name: String, titleTop: Boolean = false, fallbac
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.7f))))
             Box(Modifier.fillMaxSize().background(startToEndGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent, Color.Transparent))))
         }
-        var logoFailed by remember(p.logo) { mutableStateOf(p.logo.isEmpty() || p.logo in BrokenImages.urls) }
+        var logoFailed by remember(p.logo) { mutableStateOf(p.logo.isEmpty() || p.logo in BrokenImages) }
         var logoShown by remember(p.logo) { mutableStateOf(false) }
         // a logo on its way shows without the name flashing first; a slow one has the name meanwhile
         var waited by remember(p.logo) { mutableStateOf(false) }
@@ -318,7 +361,7 @@ private fun WideArt(p: ArtPick, name: String, titleTop: Boolean = false, fallbac
                     model = p.logo, contentDescription = name, contentScale = ContentScale.Fit,
                     alignment = if (titleTop) Alignment.TopStart else Alignment.BottomStart,
                     onSuccess = { logoShown = true },
-                    onError = { BrokenImages.urls += p.logo; logoFailed = true },
+                    onError = { r -> BrokenImages.note(p.logo, r.result.throwable); logoFailed = true },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -339,7 +382,7 @@ private fun WideArt(p: ArtPick, name: String, titleTop: Boolean = false, fallbac
 fun PosterBanner(pictures: List<String?>, name: String, moreFor: String? = null, titleTop: Boolean = false) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val list = remember(pictures) { pictures.mapNotNull { it?.takeIf { u -> u.isNotBlank() } }.distinct() }
-    val first = list.firstOrNull { it !in BrokenImages.urls }
+    val first = list.firstOrNull { it !in BrokenImages }
     BoxWithConstraints(
         Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.background(C.Surface)
     ) {
@@ -377,7 +420,7 @@ fun PosterBanner(pictures: List<String?>, name: String, moreFor: String? = null,
  * first with Arabic titles), always in the same box ([maxWidth] wide at most), at its bottom corner. Its
  * name in plain words in the same place while the logo loads or when there's none ([text] instead of a
  * logo: a collection's name), fitted by [FitName], and free to use the whole width it's given. The box
- * never changes size, so nothing below it moves.
+ * never changes size, so nothing below it moves. [spot]: where the logo is, for the staged move ([PageMove]).
  */
 @Composable
 fun TitleLogo(
@@ -388,12 +431,15 @@ fun TitleLogo(
     height: Dp = 96.dp,
     maxWidth: Dp = 400.dp,
     style: TextStyle = Txt.pageTitle,
+    spot: LogoSpot? = null,
 ) {
     val art = rememberCardArt(video.takeIf { text == null })
     val arabic = ar || (video != null && CinemaApp.instance.repo.backdrops.isArabicVersion(video))
     val url = if (text == null) art?.bigLogo(arabic).orEmpty() else ""
     val name = text ?: video?.let { cardName(it, ar) }.orEmpty()
     val titleKey = text ?: video?.showId
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    if (spot != null) SideEffect { spot.follow(if (url in BrokenImages) "" else url, rtl) }
     var shown by remember(url) { mutableStateOf(false) }
     // A logo on its way shows without the name flashing first; a slow one has the name meanwhile. A
     // logo found while the name already shows takes its place once it's there.
@@ -403,17 +449,24 @@ fun TitleLogo(
     if (!shown && waited) nameWasOn[0] = true
     // (the fades are read while drawing: a fade redraws, nothing else)
     val logoAlpha = animateFloatAsState(if (shown) 1f else 0f, tween(220), label = "logo")
+    // (the staged move's carried logo gives way to this one once it's fully faded in)
+    if (spot != null) LaunchedEffect(spot, url) { snapshotFlow { shown && logoAlpha.value >= 0.99f }.collect { spot.ready = it } }
     val nameAlpha = animateFloatAsState(if (!shown && waited) 1f else 0f, tween(180), label = "name")
     val nameOn by remember { derivedStateOf { nameAlpha.value > 0f } }
     Box(modifier.height(height).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
         if (nameOn) FitName(
             name, style, bottom = true, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = nameAlpha.value },
         )
-        if (url.isNotEmpty() && url !in BrokenImages.urls) AsyncImage(
+        if (url.isNotEmpty() && url !in BrokenImages) AsyncImage(
             model = url, contentDescription = name, contentScale = ContentScale.Fit, alignment = Alignment.BottomStart,
-            onSuccess = { shown = true },
-            onError = { BrokenImages.urls += url; shown = false; waited = true },
-            modifier = Modifier.widthIn(max = maxWidth).fillMaxSize().graphicsLayer { alpha = logoAlpha.value },
+            onSuccess = { r ->
+                shown = true
+                r.painter.intrinsicSize.takeIf { it.isSpecified }?.let { spot?.drawn(it.width, it.height) }
+            },
+            onError = { r -> BrokenImages.note(url, r.result.throwable); shown = false; waited = true },
+            modifier = Modifier.widthIn(max = maxWidth).fillMaxSize()
+                .then(if (spot != null) Modifier.onPlaced { spot.placed(it) } else Modifier)
+                .graphicsLayer { alpha = logoAlpha.value },
         )
     }
 }

@@ -418,17 +418,29 @@ class CinemanaRepository(
         val local = known.filter { typeOk(it) && matchScore(it) <= 3 }
 
         // By the names people know: TMDB's names (English and Arabic) of the titles the TV has looked up ("Demon
-        // Slayer" finds Cinemana's "Kimetsu no Yaiba"); only names that start with what's typed, or have every
-        // word typed. They come first.
-        val byKnownName = if (plain.length < 3) emptyList() else runCatching {
-            backdrops.knownNames().filter { (_, names) ->
-                names.map { com.cinematv.app.ui.components.plainForSearch(it) }.any { n ->
-                    n.startsWith(plain) || " $n".contains(" $plain") || (typedWords.size >= 2 && allWordsIn(typedWords, n))
-                }
-            }.keys.take(8)
-        }.getOrDefault(emptyList())
-        val knownFound = java.util.Collections.synchronizedList(ArrayList<Video>())
+        // Slayer" finds Cinemana's "Kimetsu no Yaiba"); only names that start with what's typed, or have a word that
+        // does, or every word typed. They come first, ranked like the rest (the whole name, then one starting with
+        // what's typed, then a word starting with it, then every word), the best known first: the best 16.
         val knownById = known.associateBy { it.id }
+        fun nameScore(n: String): Int = when {
+            n == plain -> 0
+            n.startsWith(plain) -> 1
+            " $n".contains(" $plain") -> 2
+            typedWords.size >= 2 && allWordsIn(typedWords, n) -> 3
+            else -> 9
+        }
+        val byKnownName = if (plain.length < 3) emptyList() else runCatching {
+            backdrops.knownNames().mapNotNull { (id, names) ->
+                names.minOfOrNull { nameScore(com.cinematv.app.ui.components.plainForSearch(it)) }?.takeIf { it < 9 }?.let { id to it }
+            }.sortedWith(
+                compareBy<Pair<String, Int>> { it.second }
+                    .thenByDescending { knownById[it.first]?.let(::popularity) ?: 0L }
+                    .thenByDescending { backdrops.votesOf(it.first) ?: 0 }
+            ).take(16).map { it.first }
+        }.getOrDefault(emptyList())
+        // (in that order, whichever arrives first: the list never shuffles as they come)
+        val knownRank = byKnownName.withIndex().associate { it.value to it.index }
+        val knownFound = java.util.Collections.synchronizedList(ArrayList<Video>())
         val knownCalls = byKnownName.map { id ->
             async { knownById[id] ?: attempt { listOf(info(id)) }.getOrNull()?.firstOrNull() }
         }
@@ -436,16 +448,27 @@ class CinemanaRepository(
         fun realMatches(): List<Video> {
             val titles = synchronized(titleFound) { ArrayList(titleFound) }
             val byName = synchronized(knownFound) { ArrayList(knownFound) }.filter { !it.nb.isNullOrBlank() && typeOk(it) }
+                .sortedBy { knownRank[it.id] ?: Int.MAX_VALUE }
             val own = (local + titles).filter { !it.nb.isNullOrBlank() && typeOk(it) }.distinctBy { it.id }
                 .map { it to matchScore(it) }.filter { it.second < 9 }
                 .sortedWith(compareBy<Pair<Video, Int>> { it.second }.thenByDescending { popularity(it.first) })
                 .map { it.first }
             return (byName + own).distinctBy { it.id }
         }
+        // Cinemana's search by actor / director answers loosely too ("ازمة" brought stand-up shows): a title it
+        // finds is kept only when one of its people really is who was typed (their name starts with it, has a word
+        // that does, or every word typed). One whose people aren't known only when nothing is found by name.
+        fun peopleOf(v: Video): List<String>? = runCatching {
+            (v.takeIf { it.actorsInfo != null || it.directorsInfo != null } ?: infoCache[v.id])?.cast?.map { it.name }
+        }.getOrNull()
+        fun isTyped(person: String) = plain.isNotEmpty() &&
+            com.cinematv.app.ui.components.plainForSearch(person).let { n -> n.isNotEmpty() && nameScore(n) < 9 }
         fun merged(): List<Video> {
             val people = synchronized(personFound) { ArrayList(personFound) }
             val real = realMatches()
-            val byPerson = people.filter { !it.nb.isNullOrBlank() && typeOk(it) && real.none { r -> r.id == it.id } }.distinctBy { it.id }
+            val shown = real.map { it.id }.toHashSet()
+            val byPerson = people.filter { !it.nb.isNullOrBlank() && typeOk(it) && it.id !in shown }.distinctBy { it.id }
+                .filter { v -> peopleOf(v)?.any(::isTyped) ?: real.isEmpty() }
             return when {
                 real.isNotEmpty() -> real + (if (q.length >= 4) byPerson else emptyList())
                 byPerson.isNotEmpty() -> byPerson
@@ -457,7 +480,17 @@ class CinemanaRepository(
         if (local.isNotEmpty()) onPartial(merged())
         knownCalls.map { d -> launch { d.await()?.takeIf { !it.isEpisode }?.let { knownFound.add(it); onPartial(merged()) } } }.forEach { it.join() }
         val jobs = titleCalls.map { d -> launch { titleFound.addAll(d.await()); onPartial(merged()) } } +
-            listOfNotNull(personCall?.let { d -> launch { personFound.addAll(d.await()); onPartial(merged()) } })
+            listOfNotNull(personCall?.let { d ->
+                launch {
+                    val found = d.await()
+                    // a name of two words or more (an actor's): the people of a few titles found are looked up, when
+                    // the search didn't give them
+                    if (typedWords.size >= 2) found.filter { peopleOf(it) == null }.take(8)
+                        .map { v -> async { runCatching { info(v.id) } } }.forEach { it.await() }
+                    personFound.addAll(found)
+                    onPartial(merged())
+                }
+            })
         jobs.forEach { it.join() }
         if (failed.get() == jobs.size && merged().isEmpty()) throw firstError ?: java.io.IOException("No connection")
         // The server found nothing for the whole phrase: its words are searched on their own as well (the

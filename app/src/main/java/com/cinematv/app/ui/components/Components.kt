@@ -22,6 +22,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onSizeChanged
@@ -71,6 +74,13 @@ fun Modifier.tvFocusable(
     val focused by source.collectIsFocusedAsState()
     val self = remember { FocusRequester() }
     var longFired by remember { mutableStateOf(false) }
+    // where the card is (its quick options open on the other half of the screen, so it stays in view)
+    val place = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    fun onRight(): Boolean {
+        val c = place[0]?.takeIf { it.isAttached } ?: return false
+        val root = c.findRootCoordinates().size.width
+        return root > 0 && c.boundsInRoot().center.x > root / 2f
+    }
     // in a row with a fixed highlight the row draws the ring (it stays put while the cards slide)
     val rowRing = LocalRowRing.current
     val scale by animateFloatAsState(if (focused) focusedScale else 1f, Motion.Grow, label = "scale")
@@ -78,13 +88,13 @@ fun Modifier.tvFocusable(
     return this
         .then(
             // ☰ (Menu) or holding OK opens the quick options for this card
-            if (onMenu == null) Modifier else Modifier.focusRequester(self).onPreviewKeyEvent { e ->
+            if (onMenu == null) Modifier else Modifier.onPlaced { place[0] = it }.focusRequester(self).onPreviewKeyEvent { e ->
                 val code = e.nativeKeyEvent.keyCode
                 val ok = code == android.view.KeyEvent.KEYCODE_DPAD_CENTER || code == android.view.KeyEvent.KEYCODE_ENTER
                 when {
-                    e.type == KeyEventType.KeyDown && code == android.view.KeyEvent.KEYCODE_MENU -> { PanelFocus.set(self) { focused }; onMenu(); true }
+                    e.type == KeyEventType.KeyDown && code == android.view.KeyEvent.KEYCODE_MENU -> { PanelFocus.set(self, onRight()) { focused }; onMenu(); true }
                     e.type == KeyEventType.KeyDown && ok && e.nativeKeyEvent.repeatCount == 0 -> { longFired = false; false }
-                    e.type == KeyEventType.KeyDown && ok && e.nativeKeyEvent.repeatCount == 3 -> { longFired = true; QuickOptions.holdingOk = true; PanelFocus.set(self) { focused }; onMenu(); true }
+                    e.type == KeyEventType.KeyDown && ok && e.nativeKeyEvent.repeatCount == 3 -> { longFired = true; QuickOptions.holdingOk = true; PanelFocus.set(self, onRight()) { focused }; onMenu(); true }
                     e.type == KeyEventType.KeyDown && ok && longFired -> true
                     e.type == KeyEventType.KeyUp && ok && longFired -> { longFired = false; true }
                     else -> false
@@ -186,6 +196,11 @@ fun WideCard(
     onClick: () -> Unit,
 ) {
     var cardFocused by remember { mutableStateOf(false) }
+    val bottomLine = progress > 0f || time != null || label != null
+    // where the badge goes: the top corner opposite the title, unless the picture has writing there (see BannerArt)
+    val badgePlace = remember { BadgePlace() }
+    badgePlace.wanted = badge != null || note != null
+    badgePlace.bottomFree = !bottomLine
     Column(modifier.then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())) {
         Box(
             Modifier
@@ -196,7 +211,6 @@ fun WideCard(
                 .tvFocusable(ringOutside = true, onFocus = onFocus, onMenu = onMenu, onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() })
                 .background(C.Surface)
         ) {
-            val bottomLine = progress > 0f || time != null || label != null
             // the picture and its shade as one layer, so the card's rounded corners cut them cleanly (only
             // when there is a shade: a layer per card costs a little on the TV)
             Box(
@@ -205,13 +219,20 @@ fun WideCard(
                     else Modifier
                 )
             ) {
-                if (art != null) art() else FallbackImage(listOf(image) + fallbackImages, title, Modifier.fillMaxSize(), moreFor = moreFor) { if (tile != null) tile() else TitleArt(title) }
+                if (art != null) CompositionLocalProvider(LocalBadgePlace provides badgePlace) { art() }
+                else FallbackImage(listOf(image) + fallbackImages, title, Modifier.fillMaxSize(), moreFor = moreFor) { if (tile != null) tile() else TitleArt(title) }
                 // where the bar and the time go, the bottom darkens well (they read over any picture)
                 if (bottomLine) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 0.75f to Color.Black.copy(alpha = 0.45f), 1f to Color.Black.copy(alpha = 0.85f))))
                 else if (shade) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))))
             }
             if (badge != null || note != null) Row(
-                Modifier.align(Alignment.TopEnd).padding(8.dp),
+                Modifier.align(
+                    when (badgePlace.at) {
+                        BadgeAt.TOP_END -> Alignment.TopEnd
+                        BadgeAt.TOP_START -> Alignment.TopStart
+                        BadgeAt.BOTTOM_END -> Alignment.BottomEnd
+                    }
+                ).padding(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
                 note?.let { CardNote(it) }
@@ -228,6 +249,22 @@ fun WideCard(
         }
     }
 }
+
+/** Where a card's badge goes (see [WideCard]). */
+enum class BadgeAt { TOP_END, TOP_START, BOTTOM_END }
+
+/**
+ * A card's badge place, set by its picture ([BannerArt]): the top corner opposite the title, unless the text
+ * reader found writing there (a title written at the top of the picture); then the other top corner, else the
+ * bottom one when the card's bottom is free. [wanted]: the card has a badge (only then is the picture read for it).
+ */
+class BadgePlace {
+    var at by mutableStateOf(BadgeAt.TOP_END)
+    internal var wanted = false
+    internal var bottomFree = true
+}
+
+val LocalBadgePlace = staticCompositionLocalOf<BadgePlace?> { null }
 
 /**
  * The bottom of a card: a bar across the card of how much was watched ([progress], 0 = none), with the
@@ -360,8 +397,28 @@ fun readsRightToLeft(s: String): Boolean? {
 }
 
 /** Image addresses that failed this session (never retried while scrolling). */
+/**
+ * Pictures that failed to load, so a card doesn't keep asking for them. One that isn't there (the server says so)
+ * is left alone for the session; one that failed on the way (a weak connection) is tried again a little later,
+ * when its card shows again.
+ */
 object BrokenImages {
-    val urls: MutableSet<String> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
+    private val failed = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private const val GONE = Long.MAX_VALUE
+    private const val RETRY_MS = 60_000L
+
+    operator fun contains(url: String): Boolean {
+        val at = failed[url] ?: return false
+        if (at == GONE || System.currentTimeMillis() - at < RETRY_MS) return true
+        failed.remove(url, at)
+        return false
+    }
+
+    fun note(url: String, error: Throwable?) {
+        val code = (error as? coil.network.HttpException)?.response?.code ?: 0
+        failed[url] = if (code in 400..499) GONE else System.currentTimeMillis()
+        if (failed.size > 2_000) failed.clear()
+    }
 }
 
 /**
@@ -379,7 +436,7 @@ fun FallbackImage(
 ) {
     var extra by remember(urls, moreFor) { mutableStateOf(moreFor?.let { MorePictures.known(it) }.orEmpty()) }
     val list = remember(urls, extra) { (urls.mapNotNull { it?.takeIf { u -> u.isNotBlank() } } + extra).distinct() }
-    fun firstFrom(i: Int): Int { var k = i; while (k < list.size && list[k] in BrokenImages.urls) k++; return k }
+    fun firstFrom(i: Int): Int { var k = i; while (k < list.size && list[k] in BrokenImages) k++; return k }
     var index by remember(list) { mutableIntStateOf(firstFrom(0)) }
     if (index >= list.size) {
         if (moreFor != null) LaunchedEffect(moreFor) {
@@ -392,7 +449,7 @@ fun FallbackImage(
     AsyncImage(
         model = url, contentDescription = contentDescription, contentScale = ContentScale.Crop,
         onSuccess = { onLoaded?.invoke() },
-        onError = { BrokenImages.urls += url; index = firstFrom(index + 1) },
+        onError = { r -> BrokenImages.note(url, r.result.throwable); index = firstFrom(index + 1) },
         modifier = modifier,
     )
 }
