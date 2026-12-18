@@ -95,7 +95,7 @@ fun MainScreen(
     val appState: AppStateViewModel = viewModel()
 
     // (placed: the staged move back from a title's page knows Home is there)
-    Box(Modifier.fillMaxSize().background(C.Bg).onPlaced { PageMove.placed() }) {
+    Box(Modifier.fillMaxSize().background(C.Bg).onPlaced { PageMove.placed(PageMove.HOME) }) {
         // [rail.page] highlights the page's top when a page has nothing of its own to highlight.
         // (Leaving the menu with ▶ or Back returns to the last item through FocusMemories.page.)
         // ▲ / ▼ never leave the page (the side menu opens only with ◀, ▶ in Arabic).

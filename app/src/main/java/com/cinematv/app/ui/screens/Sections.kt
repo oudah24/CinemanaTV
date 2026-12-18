@@ -59,6 +59,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.onPlaced
 
 // ------------------------------------------------------------------ shared grid
 
@@ -824,7 +825,8 @@ fun GroupGridScreen(groupId: String, title: String, openDetails: (String) -> Uni
     val vm: PagedViewModel = viewModel(key = "group_$groupId") {
         PagedViewModel({ p -> CinemaApp.instance.repo.groupPage(groupId, p) }, firstPage = 0)
     }
-    Box(Modifier.fillMaxSize().background(C.Bg)) {
+    // (placed: the staged move back from a title's page opened here knows the page is there)
+    Box(Modifier.fillMaxSize().background(C.Bg).onPlaced { com.cinematv.app.ui.components.PageMove.placed("group/$groupId") }) {
         // a page of its own (no side menu): its content still starts where every page's does
         PagedGrid(vm, appState, openDetails, focusKeyPrefix = "group/$groupId|grid", header = { GridHeader(title) }, edgeStart = Ui.PageStart)
     }

@@ -13,10 +13,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -245,7 +247,10 @@ object PageMove {
     /** A move is running: keys wait (MainActivity), background work pauses ([Quiet]). */
     var running by mutableStateOf(false)
         private set
-    /** The pages' own fades are left out while a move switches them (MainActivity's NavHost). */
+    /**
+     * The pages' own fades are left out while a move switches them (MainActivity's NavHost): from the page change
+     * until the move ends (NavHost picks its fades a frame or more after the change, so never before then).
+     */
     var switching = false
         private set
     /** Goes back a page, as the Back key does (MainActivity): a Back pressed during an opening, once it's open. */
@@ -267,8 +272,12 @@ object PageMove {
     private var painter by mutableStateOf<coil.compose.AsyncImagePainter?>(null)
     /** Where the words of the page being left started (the next page's words rise in from there); null: they don't. */
     private var wordsFrom: Float? = null
-    /** Goes up each time a page (Home's, a title's) is placed on the screen: the next page is there. */
+    /** Goes up each time a page (Home's, a title's) is placed on the screen: the next page may be there. */
     private val placings = mutableIntStateOf(0)
+    /** The pages placed since the page change ([HOME], a title page's id). */
+    private val placedPages = HashSet<String>()
+    /** Each frame while a move runs: what's carried is drawn again where its place is now ([Layer]). */
+    private val frame = mutableLongStateOf(0L)
     /** The title page that has its details to show (its id). */
     private var readyPage by mutableStateOf<String?>(null)
     private var scope: CoroutineScope? = null
@@ -282,19 +291,29 @@ object PageMove {
     private val withLogo = HashSet<String>()
     private val withPicture = HashSet<String>()
 
-    /** The logo on its way: from where it was ([from]) to its place on the next page ([to], once known). */
-    private class CarriedLogo(val url: String, val from: Rect, val toHome: Boolean, val to: Rect? = null, val leaving: Boolean = false)
+    /**
+     * The logo on its way: from where it was ([from]) to its place on the next page ([to], once known): where the
+     * logo it lands on ([toSpot]) is now, as it goes (so it lands exactly on it, whatever moved meanwhile).
+     */
+    private class CarriedLogo(
+        val url: String, val from: Rect, val toHome: Boolean, val to: Rect? = null, val leaving: Boolean = false,
+        val toSpot: LogoSpot? = null,
+    ) {
+        fun target(): Rect? = to?.let { t -> toSpot?.takeIf { it.url == url }?.rect() ?: t }
+    }
 
     /**
-     * The picture on its way to [toward], as [CarriedLogo], from one page's zoom and shading to the other's ([toZoom]:
-     * the zoom of the picture it lands on, read as it goes: Home's slow zoom carries on meanwhile).
+     * The picture on its way to [toward], as [CarriedLogo] (landing where that picture is now, as it goes), from one
+     * page's zoom and shading to the other's ([toZoom]: the zoom of the picture it lands on, read as it goes: Home's
+     * slow zoom carries on meanwhile). Fading away instead ([leaving]): where it was headed when it stopped.
      */
     private class CarriedPicture(
         val url: String, val titleId: String?, val from: Rect, val fromZoom: Float, val fromLook: PictureLook,
         val rtl: Boolean, val toward: PictureSpot,
         val to: Rect? = null, val toZoom: () -> Float = { fromZoom }, val toLook: PictureLook = fromLook, val leaving: Boolean = false,
     ) {
-        fun at(k: Float): Rect = to?.let { lerp(from, it, k) } ?: from
+        private fun target(): Rect? = to?.let { t -> if (leaving) t else toward.rect()?.takeIf { toward.titleId == titleId } ?: t }
+        fun at(k: Float): Rect = target()?.let { lerp(from, it, k) } ?: from
         fun landing(to: Rect?, toZoom: () -> Float, toLook: PictureLook) = CarriedPicture(
             url, titleId, from, fromZoom, fromLook, rtl, toward, to, if (to != null) toZoom else ({ fromZoom }),
             if (to != null) toLook else fromLook, leaving = to == null,
@@ -358,8 +377,17 @@ object PageMove {
         return from - mine
     }
 
-    /** A page was placed on the screen (MainScreen's and DetailsScreen's own roots). */
-    fun placed() { placings.intValue++ }
+    /** Home's name for [placed]. */
+    const val HOME = "home"
+
+    /**
+     * A page was placed on the screen ([page]: MainScreen's root, [HOME]; DetailsScreen's, its title's id; a group's
+     * page or a person's, "group/…" / "person/…": the pages a title's page opens from).
+     */
+    fun placed(page: String) {
+        placedPages += page
+        placings.intValue++
+    }
 
     /** The title page [id] shows its details (a move waiting to show it can go on). */
     fun ready(id: String) { if (readyPage != id) readyPage = id }
@@ -414,7 +442,7 @@ object PageMove {
                 arrival.floatValue = 0f                 // the new page's parts start hidden
                 readyPage = null
                 switched = true                         // (from here, Back waits for the page to be open)
-                switchPages(go)
+                switchPages(go, to = page)
                 leave.floatValue = 0f                   // (the page left is gone)
                 curtain.floatValue = 0f                 // (the new page shows nothing yet but what's carried)
                 // what the page already knows of the title, before anything of it shows
@@ -453,7 +481,7 @@ object PageMove {
                 picture = pic
                 val carrying = fadeAway(pic != null, BACK_OUT_MS)
                 arrival.floatValue = 0f
-                switchPages(pop)
+                switchPages(pop, from = id)
                 leave.floatValue = 0f
                 aim(homeLogo, homePicture, PictureLook.HOME)
                 coroutineScope {
@@ -495,15 +523,17 @@ object PageMove {
         ready
     }
 
-    /** Changes the page behind the curtain, without the pages' own fades, and waits until the next one is placed. */
-    private suspend fun switchPages(change: () -> Unit) {
-        val before = placings.intValue
+    /**
+     * Changes the page behind the curtain, without the pages' own fades (until the move ends: [finish]), and waits
+     * until the next one is placed: the title page [to] (opening it), or any page but the one left, [from] (going
+     * back). The page being left is placed again too as the pages change: that's not the next one.
+     */
+    private suspend fun switchPages(change: () -> Unit, to: String? = null, from: String? = null) {
+        placedPages.clear()
         switching = true
-        try {
-            change()
-            withTimeoutOrNull(PAGE_WAIT_MS) { snapshotFlow { placings.intValue }.first { it != before } }
-        } finally {
-            switching = false
+        change()
+        withTimeoutOrNull(PAGE_WAIT_MS) {
+            snapshotFlow { placings.intValue }.first { placedPages.any { p -> p != from && (to == null || p == to) } }
         }
     }
 
@@ -517,7 +547,8 @@ object PageMove {
                 snapshotFlow { logoSpot.version() }.first { logoSpot.rect() != null }
                 logoSpot.rect()
             }?.takeIf { logoSpot.url == l.url }
-            logo = if (to != null) CarriedLogo(l.url, l.from, l.toHome, to) else CarriedLogo(l.url, l.from, l.toHome, leaving = true)
+            logo = if (to != null) CarriedLogo(l.url, l.from, l.toHome, to, toSpot = logoSpot)
+                else CarriedLogo(l.url, l.from, l.toHome, leaving = true)
         }
         picture?.let { p ->
             // (Home's picture keeps its place while Home is away: it's there at once)
@@ -592,6 +623,8 @@ object PageMove {
             onDispose { if (scope === s) scope = null }
         }
         if (!running) return
+        // (what's carried is drawn again on each frame: where it lands is read as it goes)
+        LaunchedEffect(Unit) { while (true) withFrameNanos { frame.longValue = it } }
         picture?.let { p ->
             val ctx = LocalContext.current
             // (at the size it's shown now, as the page showing it has it in memory: found there at once)
@@ -627,7 +660,8 @@ object PageMove {
                 }
                 .graphicsLayer {
                     alpha = logoAlpha.floatValue
-                    val to = c.to ?: return@graphicsLayer
+                    frame.longValue
+                    val to = c.target() ?: return@graphicsLayer
                     val g = glide.floatValue
                     transformOrigin = TransformOrigin(0f, 0f)
                     translationX = (to.left - c.from.left) * g
@@ -655,6 +689,7 @@ object PageMove {
         Box(
             Modifier.fillMaxSize().onPlaced { place[0] = it }.drawBehind {
                 val origin = place[0]?.takeIf { it.isAttached }?.localToRoot(Offset.Zero) ?: return@drawBehind
+                frame.longValue
                 val g = glide.floatValue
                 val r = c.at(g).translate(-origin.x, -origin.y)
                 val a = pictureAlpha.floatValue

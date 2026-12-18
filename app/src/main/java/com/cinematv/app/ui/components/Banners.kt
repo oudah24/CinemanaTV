@@ -41,10 +41,15 @@ private val NO_ART = CardArt()
 /** How long a card waits for the text reader's answer before showing the look TMDB's marks give (ms). */
 private const val READER_PATIENCE_MS = 1_500L
 
+/** How many times a card on screen asks for its pictures while TMDB doesn't answer (a minute or so apart). */
+private const val ART_TRIES = 4
+
 /**
  * A title's card pictures (TMDB): known now, else looked up a moment after the card appears (usually
  * [PosterWarmer] has done it already). Null while they're being looked up; empty when there are none
- * to be had (Settings → Pictures' sharp card pictures off, or TMDB not reachable).
+ * to be had (Settings → Pictures' sharp card pictures off, or TMDB not reachable). A lookup TMDB didn't
+ * answer (busy, as when many cards ask at once just after an update) is asked again while the card is
+ * still on screen: its poster gives way to its pictures once they come.
  */
 @Composable
 fun rememberCardArt(video: Video?): CardArt? {
@@ -56,7 +61,14 @@ fun rememberCardArt(video: Video?): CardArt? {
         if (value != null || video == null) return@produceState
         repo.backdrops.cachedArt(video)?.let { value = it; return@produceState }
         delay(200)
-        value = runCatching { repo.backdrops.cardArt(video) { repo.cachedInfo(id) ?: repo.info(id) } }.getOrNull() ?: NO_ART
+        repeat(ART_TRIES) { n ->
+            val found = runCatching { repo.backdrops.cardArt(video) { repo.cachedInfo(id) ?: repo.info(id) } }.getOrNull()
+            if (found != null) { value = found; return@produceState }
+            if (value == null) value = NO_ART
+            // (not a failed lookup: none to be had, nothing to wait for)
+            val wait = repo.backdrops.artRetryIn(id) ?: return@produceState
+            if (n < ART_TRIES - 1) delay(wait + 500)
+        }
     }
     return art
 }

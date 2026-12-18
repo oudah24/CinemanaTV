@@ -460,6 +460,13 @@ class Backdrops(
         return found
     }
 
+    /**
+     * A card's lookup failed lately (TMDB busy, as when many cards ask at once just after an update; the internet
+     * down): how long until it may be asked again (ms). Null: it didn't fail.
+     */
+    fun artRetryIn(showId: String): Long? =
+        artFailures[showId]?.let { (at, _) -> (ART_RETRY_MS - (System.currentTimeMillis() - at)).coerceAtLeast(0L) }
+
     /** Card pictures' lookups that failed this session (show id -> when, and why). */
     private val artFailures = ConcurrentHashMap<String, Pair<Long, String>>()
     /** Where this session's lookups found the titles' card pictures (show id -> "movie/123"; "" = not found). */
@@ -864,13 +871,22 @@ class Backdrops(
      */
     private fun byEnglishName(name: String, year: Int?, isShow: Boolean): ByName? {
         val type = if (isShow) "tv" else "movie"
-        val results = search(type, name, null) ?: return null
+        val page = searchPage(type, name, null) ?: return null
+        val results = page.results
         val want = plainName(name)
-        val same = results.filter { o -> NAME_KEYS.any { k -> plainName(o.optString(k)) == want } }
+        fun named(o: JSONObject) = NAME_KEYS.any { k -> plainName(o.optString(k)) == want }
+        fun closest(list: List<JSONObject>) = list.minByOrNull { o -> kotlin.math.abs((yearOf(o, isShow) ?: 0) - (year ?: 0)) }
+        val same = results.filter(::named)
         if (year == null) return ByName(same.singleOrNull(), null)             // without a year only when there's no doubt
-        same.filter { yearFits(it, year, isShow) }.minByOrNull { o -> kotlin.math.abs((yearOf(o, isShow) ?: 0) - year) }?.let { return ByName(it, null) }
+        closest(same.filter { yearFits(it, year, isShow) })?.let { return ByName(it, null) }
         for (o in results.filter { yearFits(it, year, isShow) }.take(3)) {
             if (otherNames(o, isShow).any { plainName(it) == want }) return ByName(o, null)
+        }
+        // a common name: the first page may be all other titles of that name (the best known first); a film is
+        // searched again among that year's titles ([yearsAround])
+        if (!isShow && page.more) for (y in yearsAround(year)) {
+            val inYear = searchPage(type, name, null, y)?.results ?: continue
+            closest(inYear.filter { yearFits(it, year, false) && named(it) })?.let { return ByName(it, null) }
         }
         val close = if (!isShow || want.length < 4) null
             else results.filter { o -> yearFits(o, year, isShow) && NAME_KEYS.any { k -> plainName(o.optString(k)).startsWith("$want ") } }.singleOrNull()
@@ -920,20 +936,34 @@ class Backdrops(
         year ?: return null
         val want = arabicPlain(name)
         if (want.length < 2) return null
+        val type = if (isShow) "tv" else "movie"
+        fun fits(o: JSONObject) = yearFits(o, year, isShow) && (!arabicOnly || o.optString("original_language") == "ar")
+        fun named(o: JSONObject) = NAME_KEYS.any { k -> arabicPlain(o.optString(k)) == want }
+        fun closest(list: List<JSONObject>) = list.minByOrNull { o -> kotlin.math.abs((yearOf(o, isShow) ?: 0) - year) }
+        fun knownAs(o: JSONObject) = otherNames(o, isShow).any { arabicPlain(it) == want }
+        var more = false
         // as written, then as evened out (TMDB's search may not even out "أ" and "ا" itself)
         for (query in listOf(name, want).distinct()) {
-            val results = search(if (isShow) "tv" else "movie", query, "ar")
-                ?.filter { yearFits(it, year, isShow) && (!arabicOnly || it.optString("original_language") == "ar") } ?: continue
-            results.filter { o -> NAME_KEYS.any { k -> arabicPlain(o.optString(k)) == want } }
-                .minByOrNull { o -> kotlin.math.abs((yearOf(o, isShow) ?: 0) - year) }?.let { return it }
-            results.take(3).firstOrNull { o -> otherNames(o, isShow).any { arabicPlain(it) == want } }?.let { return it }
+            val page = searchPage(type, query, "ar") ?: continue
+            more = more || page.more
+            val results = page.results.filter(::fits)
+            closest(results.filter(::named))?.let { return it }
+            results.take(3).firstOrNull(::knownAs)?.let { return it }
+        }
+        // a common name ("الرسالة" is The Letter, The Message…): the first page may be all other titles of that name,
+        // the best known first; a film is searched again among that year's titles ([yearsAround])
+        if (isShow || !more) return null
+        for (y in yearsAround(year)) {
+            val results = searchPage(type, name, "ar", y)?.results?.filter(::fits) ?: continue
+            closest(results.filter(::named))?.let { return it }
+            results.take(2).firstOrNull(::knownAs)?.let { return it }
         }
         return null
     }
 
     /** Cinemana's Arabic name, without words like "dubbed" (null when it has no Arabic letters). */
     private fun arabicTitle(video: Video): String? =
-        video.arTitle?.split(Regex("""[\s()\[\]]+"""))?.filter { it.isNotBlank() && it !in NOT_NAME }?.joinToString(" ")
+        video.arTitle?.let(::tidyName)?.split(Regex("""[\s()\[\]]+"""))?.filter { it.isNotBlank() && it !in NOT_NAME }?.joinToString(" ")
             ?.takeIf { arabicName(it) }
 
     private val NOT_NAME = setOf("مدبلج", "مدبلجة", "مترجم", "مترجمة", "دبلجة")
@@ -941,11 +971,22 @@ class Backdrops(
     private val NAME_KEYS = listOf("name", "original_name", "title", "original_title")
 
     /** TMDB's search results (the first page), in [language] when given. */
-    private fun search(type: String, query: String, language: String?): List<JSONObject>? {
+    private fun search(type: String, query: String, language: String?): List<JSONObject>? = searchPage(type, query, language)?.results
+
+    /** A search's first page, and whether TMDB found more titles than it holds ([more]). */
+    private class Page(val results: List<JSONObject>, val more: Boolean)
+
+    /**
+     * [search]'s first page (20 titles, the best known first). [year]: films with a release that year only
+     * (TMDB's `year`: any of a film's release dates, in any country).
+     */
+    private fun searchPage(type: String, query: String, language: String?, year: Int? = null): Page? {
         val url = "https://api.themoviedb.org/3/search/$type?query=" + java.net.URLEncoder.encode(query, "UTF-8") +
-            (language?.let { "&language=$it" } ?: "")
-        val arr = JSONObject(get(url) ?: return null).optJSONArray("results") ?: return null
-        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+            (language?.let { "&language=$it" } ?: "") + (year?.let { "&year=$it" } ?: "")
+        val j = JSONObject(get(url) ?: return null)
+        val arr = j.optJSONArray("results") ?: return null
+        val results = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+        return Page(results, j.optInt("total_results") > results.size)
     }
 
     private fun yearOf(o: JSONObject, isShow: Boolean) = o.optString(if (isShow) "first_air_date" else "release_date").take(4).toIntOrNull()
@@ -1366,7 +1407,7 @@ class Backdrops(
         // by name (no IMDb id, or one TMDB doesn't know): English, then a show through TVmaze or as a collection
         // of films, then by a shorter name; then the Arabic name; then a show by the one close name
         val year = video.year?.take(4)?.toIntOrNull()
-        val en = video.enTitle?.trim()?.takeIf { it.isNotBlank() && latinName(it) }
+        val en = video.enTitle?.let(::tidyName)?.takeIf { it.isNotBlank() && latinName(it) }
         val english = en?.let { byEnglishName(it, year, isShow) }
         english?.exact?.let { return found(video, isShow, it) }
         if (isShow) {
@@ -1495,10 +1536,11 @@ class Backdrops(
          * 4 = also by shorter show names, and a title filmed twice keeps the version with wide pictures;
          * 5 = an Arabic film found directly with no wide picture takes its English version's (The Message);
          * 6 = pictures TMDB marks "no language" with "xx" (not only with none) count as plain ones (The Message's);
-         * 7 = TMDB not answering half way through a lookup fails it (asked again later), never "no wide picture".
+         * 7 = TMDB not answering half way through a lookup fails it (asked again later), never "no wide picture";
+         * 8 = a film with a common name is searched again among its year's titles (The Message: "الرسالة").
          * Titles an older version found nothing for (or no wide picture) are looked for again.
          */
-        const val ART_VERSION = 7
+        const val ART_VERSION = 8
         /** A card's pictures whose lookup failed are asked for again after this long (ms). */
         const val ART_RETRY_MS = 60_000L
         /** The text reader's version, saved with each answer (3 = 1.40: "written twice" with the same words). */
@@ -1687,6 +1729,15 @@ class TmdbEpisodes(val minutes: Map<String, Int>, val names: Map<String, String>
 class TmdbVideo(
     val key: String, val language: String, val trailer: Boolean, val official: Boolean, val size: Int, val published: String,
 )
+
+/**
+ * A name as TMDB's search should get it: without invisible marks (direction marks, joiners: Cinemana's names
+ * carry some at times) or stretching (ـ), its spaces single.
+ */
+internal fun tidyName(t: String): String = t.replace(Regex("[\\p{Cf}\u0640]"), "").replace(Regex("[\\s\\p{Z}]+"), " ").trim()
+
+/** The years a film is searched in when its name is common: Cinemana's, then the one before, then the one after. */
+internal fun yearsAround(year: Int): List<Int> = listOf(year, year - 1, year + 1)
 
 /**
  * Where a title's card pictures came from (About's Pictures line): [on] TMDB's entry ("movie/123"; "": not found

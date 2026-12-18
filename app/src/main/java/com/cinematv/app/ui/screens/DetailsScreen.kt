@@ -106,7 +106,7 @@ fun DetailsScreen(
     // the page showed its placeholders first: the real page fades in over them (never swapped in at once)
     val sawPlaceholders = remember { BooleanArray(1) }
     // (placed: the staged move knows the page is there)
-    Box(Modifier.fillMaxSize().onPlaced { PageMove.placed() }) {
+    Box(Modifier.fillMaxSize().onPlaced { PageMove.placed(id) }) {
     when (val st = state) {
         is Load.Loading -> {
             SideEffect { sawPlaceholders[0] = true }

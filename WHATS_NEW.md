@@ -1,10 +1,3 @@
-- The side menu's highlight glides from page to page, the names sliding out beside the icons (also in Settings, Search's tabs and the keyboard)
-- Pages chosen from the menu fade through and rise in smoothly
-- Opening a title from Home: its big picture and logo glide and resize into the title's page, the words rising from where they were
-- Back to Home: the picture glides back to its size and Home's slow zoom carries on
-- Opening from Movies, Search or More like this: one smooth fade, no double flash
-- Back pressed while a title opens is no longer lost
-- A title's page no longer jumps when late parts arrive (Trailer button, watched line, episodes)
-- The Message's card gets its wide picture; About shows where a card's pictures come from
-- Search puts the best-known match first (Demon Slayer for "dem")
-- Directors split in two by Cinemana are shown as one person; DUBBED keeps clear of titles
+- The Message's card gets its wide picture: films with a common name are now found on TMDB
+- A card whose pictures TMDB didn't send (busy) tries again while it's on screen
+- Opening a title from Home: the logo and the picture glide all the way, with no jump at the end

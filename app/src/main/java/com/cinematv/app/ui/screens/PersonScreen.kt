@@ -9,6 +9,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
@@ -55,7 +56,8 @@ fun PersonScreen(personId: String, name: String, openDetails: (String) -> Unit) 
     val st by vm.state.collectAsStateWithLifecycle()
     val settings by appState.settings.collectAsStateWithLifecycle()
 
-    Box(Modifier.fillMaxSize().background(C.Bg)) {
+    // (placed: the staged move back from a title's page opened here knows the page is there)
+    Box(Modifier.fillMaxSize().background(C.Bg).onPlaced { com.cinematv.app.ui.components.PageMove.placed("person/$personId") }) {
         when (val s = st) {
             is Load.Err -> ErrorState(s.message) { vm.load() }
             // The page is laid out as on the grid pages: while it loads, the name (already known) heads
