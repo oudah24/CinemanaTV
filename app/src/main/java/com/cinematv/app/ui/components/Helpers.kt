@@ -109,17 +109,32 @@ object Prefetch {
     fun onFocus(v: Video) = onFocus(v.showId, v.isSeries || v.isEpisode)
 }
 
+/** The placeholders' pulse, shared by every block of one placeholder screen ([SkeletonGroup]). */
+private val LocalSkeletonPulse = staticCompositionLocalOf<State<Float>?> { null }
+
+@Composable
+private fun rememberSkeletonPulse(): State<Float> =
+    rememberInfiniteTransition(label = "skeleton")
+        .animateFloat(0.45f, 0.9f, infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "skA")
+
+/** The blocks inside pulse together, on one animation (not one each). */
+@Composable
+fun SkeletonGroup(content: @Composable () -> Unit) {
+    if (LocalSkeletonPulse.current != null) content()
+    else CompositionLocalProvider(LocalSkeletonPulse provides rememberSkeletonPulse(), content = content)
+}
+
 /** Grey placeholder block that gently pulses while content loads (with the cards' corners). */
 @Composable
 fun Skeleton(modifier: Modifier, radius: Dp = com.cinematv.app.ui.theme.Ui.RadiusM) {
-    val pulse = rememberInfiniteTransition(label = "skeleton")
-    val a by pulse.animateFloat(0.45f, 0.9f, infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "skA")
-    Box(modifier.graphicsLayer { alpha = a }.background(C.SurfaceHi, RoundedCornerShape(radius)))
+    val a = LocalSkeletonPulse.current ?: rememberSkeletonPulse()
+    // (read while drawing: the pulse only redraws)
+    Box(modifier.graphicsLayer { alpha = a.value }.background(C.SurfaceHi, RoundedCornerShape(radius)))
 }
 
 /** Placeholder rows of wide cards (Home, show pages). */
 @Composable
-fun SkeletonRows(rows: Int = 3, modifier: Modifier = Modifier) {
+fun SkeletonRows(rows: Int = 3, modifier: Modifier = Modifier) = SkeletonGroup {
     Column(modifier.fillMaxWidth().clipToBounds().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
         repeat(rows) {
             Column(Modifier.padding(start = com.cinematv.app.ui.theme.Ui.Edge)) {
@@ -152,7 +167,7 @@ object WideCells : androidx.compose.foundation.lazy.grid.GridCells {
 
 /** Placeholder grid of wide cards (Movies, Series, History, lists, search). */
 @Composable
-fun SkeletonGrid(rows: Int = 3) {
+fun SkeletonGrid(rows: Int = 3) = SkeletonGroup {
     // Exactly the grid's columns and gaps, so the cards appear where the placeholders were.
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val gap = com.cinematv.app.ui.theme.Ui.Gap

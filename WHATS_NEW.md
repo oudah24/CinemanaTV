@@ -1,3 +1,3 @@
-- Opening a title from Home: no dark flash at the end and no thin white lines; the picture and logo hand over seamlessly
-- The ☰ menu, side panels, pop-ups, Settings and season buttons: one white highlight slides from line to line
-- The Message's card gets its wide pictures (from its title page, or found through its director); Change picture offers them all
+- Side panels: the highlighted line shows its words again (no more black block)
+- Back to Home: the highlighted row stays at the top, never cut off at the bottom
+- Smoother, lighter side menu and loading placeholders

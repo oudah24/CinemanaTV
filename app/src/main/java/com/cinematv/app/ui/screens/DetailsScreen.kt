@@ -697,7 +697,7 @@ private class KeepClear(private val margin: Float) : androidx.compose.foundation
 
 /** Placeholder while a show page loads for the first time. */
 @Composable
-private fun DetailsSkeleton() {
+private fun DetailsSkeleton() = SkeletonGroup {
     // (no background of its own: the page's is under it, and a picture carried here glides between the two)
     Column(Modifier.fillMaxSize().padding(start = Ui.PageStart, top = Ui.EdgeTop)) {
         Skeleton(Modifier.width(360.dp).height(64.dp), 8.dp)

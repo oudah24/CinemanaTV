@@ -783,9 +783,11 @@ fun SideRail(
     val ease = androidx.compose.animation.core.FastOutSlowInEasing
     // (the same timing as every side panel coming in and going out)
     val ms = if (hasFocus) Motion.IN_MS else Motion.OUT_MS
-    val width by animateDpAsState(if (hasFocus) MENU_OPEN else MENU_CLOSED, androidx.compose.animation.core.tween(ms, easing = ease), label = "rail")
+    val widthState = animateDpAsState(if (hasFocus) MENU_OPEN else MENU_CLOSED, androidx.compose.animation.core.tween(ms, easing = ease), label = "rail")
     val openState = animateFloatAsState(if (hasFocus) 1f else 0f, androidx.compose.animation.core.tween(ms, easing = ease), label = "railOpen")
+    // (read only while drawing and laying out: the menu isn't built again on every frame as it opens)
     val open by openState
+    val showing by remember { derivedStateOf { openState.value > 0.01f } }
     // the one highlight sliding from entry to entry, showing as much as the menu does
     val glide = rememberGlideHighlight(MENU_CORNER)
     SideEffect { glide.groupAlpha = { openState.value } }
@@ -834,7 +836,7 @@ fun SideRail(
             }
     ) {
         // the solid panel behind the open menu: it slides in from the edge and fades in, as the side panels do
-        if (open > 0.01f) Box(
+        if (showing) Box(
             Modifier.fillMaxHeight().width(MENU_OPEN)
                 .graphicsLayer {
                     alpha = open
@@ -845,7 +847,11 @@ fun SideRail(
         Column(
             Modifier
                 .fillMaxHeight()
-                .width(width)
+                .layout { m, c ->
+                    val w = widthState.value.roundToPx().coerceIn(c.minWidth, c.maxWidth)
+                    val p = m.measure(c.copy(minWidth = w, maxWidth = w))
+                    layout(w, p.height) { p.place(0, 0) }
+                }
                 .onFocusChanged { railFocus = it.hasFocus }
                 // Entering the menu with the arrows lands straight on the section you're in (no other item
                 // lights up first); a request made by the app itself goes exactly where it was asked to.
@@ -915,7 +921,7 @@ fun SideRail(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(item.icon, t(item.label), tint = tint, modifier = Modifier.size(MENU_ICON))
-                        if (open > 0.01f) Text(
+                        if (showing) Text(
                             t(item.label), color = tint,
                             fontSize = 17.sp, fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1, softWrap = false,

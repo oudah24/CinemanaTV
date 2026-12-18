@@ -194,7 +194,9 @@ fun Modifier.glideInk(h: GlideHighlight, dark: Color = Color.Black): Modifier = 
         return local.takeIf { it.overlaps(Rect(Offset.Zero, size)) }
     }
     this.onPlaced { place[0] = it }
-        .graphicsLayer { compositingStrategy = if (under(size) != null) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
+        // Always its own layer: the dark colour must land only on the words and icons. (Switching the layer on only
+        // while the highlight was over it could miss the switch, and then the dark colour filled the whole row.)
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
             drawContent()
             val local = under(size) ?: return@drawWithContent

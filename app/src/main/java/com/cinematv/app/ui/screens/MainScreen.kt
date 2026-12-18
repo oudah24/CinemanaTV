@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -387,8 +388,10 @@ fun HomeSection(
             // becomes the top row, and the highlight goes there.
             var moved by remember { mutableStateOf(false) }
             var rowsFocused by remember { mutableStateOf(false) }
+            // (Home shown again by Back, its highlight going back to the card that was opened: never moved to the top)
+            val returning = remember { FocusRestore.pendingFor("home") }
             LaunchedEffect(topKey) {
-                if (FocusRestore.pendingFor("home")) return@LaunchedEffect
+                if (returning || FocusRestore.pendingFor("home")) return@LaunchedEffect
                 if (focusedRow < 0) { delay(80); focusTop() }
                 else if (!moved && rowsFocused) { runCatching { listState.scrollToItem(0) }; focusTop() }
             }
@@ -401,6 +404,17 @@ fun HomeSection(
                 scope.launch {
                     try { listState.glideToTop(); focusTop() } finally { gliding = false }
                 }
+            }
+            // The highlighted row stays at the top of the rows: once nothing moves (a page move over, a glide done),
+            // a row left elsewhere (its glide cut short while Home came back from a title) goes back there.
+            val pageMoving = PageMove.running
+            LaunchedEffect(focusedRow, pageMoving) {
+                if (pageMoving || focusedRow < 0) return@LaunchedEffect
+                delay(150)
+                snapshotFlow { listState.isScrollInProgress }.first { !it }
+                if (!rowsFocused || gliding) return@LaunchedEffect
+                if (listState.firstVisibleItemIndex != focusedRow || listState.firstVisibleItemScrollOffset != 0)
+                    runCatching { listState.followFocus(focusedRow) }
             }
 
             // Home chosen again in the side menu: Home starts over. Everything loads fresh, every row goes
