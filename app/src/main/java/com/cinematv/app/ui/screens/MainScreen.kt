@@ -12,13 +12,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.takeWhile
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -245,9 +246,6 @@ fun HomeSection(
                 if (header?.key == h.key) header = h.copy(video = show ?: h.video, year = year, resolved = true)
             }
 
-            // the row with the highlight, by its key (rows arriving above it never confuse it)
-            var focusedKey by remember { mutableStateOf<String?>(null) }
-            val listState = rememberLazyListState()
             val scope = rememberCoroutineScope()
             val lastRowStep = remember { LongArray(1) }   // when a held ▲/▼ last moved to another row
             // each row's handle: Home's top row gets the highlight from here
@@ -369,6 +367,29 @@ fun HomeSection(
                     (if (n == 1) k else "$k#$n") to c
                 }
             }
+            // Back from a page opened from Home: the highlight goes back to the card that was opened ([FocusRestore]),
+            // and its row is at the top of the rows from the very first frame, as when you left (#259). (The rows
+            // used to come back from their top, the card's row at the bottom of the screen, and then glide up to it.)
+            // Home keeps that row itself ([HomeViewModel.homeRow]) instead of relying on the page's saved place.
+            // (Home shown again by Back, its highlight going back to the card that was opened: never moved to the top)
+            val returning = remember { FocusRestore.pendingFor("home") }
+            var moved by remember { mutableStateOf(false) }          // a key pressed in the rows since Home showed
+            val backRow = remember { if (returning) vm.homeRow?.takeIf { k -> rowEntries.any { it.first == k } } else null }
+            // the row with the highlight, by its key (rows arriving above it never confuse it)
+            var focusedKey by remember { mutableStateOf(backRow) }
+            val listState = remember { LazyListState(rowEntries.indexOfFirst { it.first == backRow }.coerceAtLeast(0), 0) }
+            SideEffect { focusedKey?.let { vm.homeRow = it } }
+            // … and stays there until the highlight is back on its card (or you move): whatever the rows do meanwhile
+            // (a row coming in above it…), it's put back at once, never glided, while they're still fading in.
+            val entriesNow = rememberUpdatedState(rowEntries)
+            if (backRow != null) LaunchedEffect(Unit) {
+                snapshotFlow { Triple(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, entriesNow.value) }
+                    .takeWhile { FocusRestore.pendingFor("home") && !moved }
+                    .collect { (i, o, entries) ->
+                        val at = entries.indexOfFirst { it.first == backRow }
+                        if (at >= 0 && (i != at || o != 0)) listState.requestScrollToItem(at)
+                    }
+            }
             val topKey = rowEntries.firstOrNull()?.first
             val topNow by rememberUpdatedState(topKey)
             val focusedRow = rowEntries.indexOfFirst { it.first == focusedKey }
@@ -386,10 +407,7 @@ fun HomeSection(
             // Home opening: the highlight starts on the top row (unless Back is returning to a card). A row
             // that comes in above it before you've moved (Continue watching known a moment after the rows)
             // becomes the top row, and the highlight goes there.
-            var moved by remember { mutableStateOf(false) }
             var rowsFocused by remember { mutableStateOf(false) }
-            // (Home shown again by Back, its highlight going back to the card that was opened: never moved to the top)
-            val returning = remember { FocusRestore.pendingFor("home") }
             LaunchedEffect(topKey) {
                 if (returning || FocusRestore.pendingFor("home")) return@LaunchedEffect
                 if (focusedRow < 0) { delay(80); focusTop() }

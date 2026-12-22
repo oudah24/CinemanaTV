@@ -68,6 +68,8 @@ data class AppSettings(
     val backdropSeconds: Int = 9,               // how long each background picture stays
     val hdPosters: Boolean = true,              // sharp card pictures (TMDB): wide pictures with the title, logos
     val readTitles: Boolean = true,             // the text reader checks the titles written on the card pictures
+    // Settings → Playback: the TV's refresh rate matched to the video's frame rate (#257)
+    val matchFrameRate: String = "tv",          // "tv": the TV's own Match content frame rate decides; "always"; "off"
 )
 
 /** Per-series choices remembered by the player. */
@@ -186,6 +188,7 @@ class Stores(private val context: Context) {
         val backdropSeconds = intPreferencesKey("backdrop_seconds")
         val hdPosters = booleanPreferencesKey("hd_posters")
         val readTitles = booleanPreferencesKey("read_titles")
+        val matchFrameRate = stringPreferencesKey("match_frame_rate")
         val showPrefs = stringPreferencesKey("show_prefs")
         val seriesWatch = stringPreferencesKey("series_watch")
         val historyLog = stringPreferencesKey("history_log")
@@ -255,6 +258,7 @@ class Stores(private val context: Context) {
             backdropSeconds = p[K.backdropSeconds] ?: 9,
             hdPosters = p[K.hdPosters] ?: true,
             readTitles = p[K.readTitles] ?: true,
+            matchFrameRate = p[K.matchFrameRate] ?: "tv",
         )
     }.shared()
 
@@ -275,6 +279,7 @@ class Stores(private val context: Context) {
             p[K.keyboardLang] = n.keyboardLang
             p[K.hdBackdrops] = n.hdBackdrops; p[K.backdropTurns] = n.backdropTurns
             p[K.backdropSeconds] = n.backdropSeconds; p[K.hdPosters] = n.hdPosters; p[K.readTitles] = n.readTitles
+            p[K.matchFrameRate] = n.matchFrameRate
         }
     }
 

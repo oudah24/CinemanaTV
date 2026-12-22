@@ -1,3 +1,4 @@
-- Smoother and lighter: the app now runs on the newest screen toolkit (Jetpack Compose 1.10) and video player (Media3 1.10)
-- Rows and grids prepare their next cards in small steps between frames, for less stutter while scrolling
-- Two years of video player fixes and improvements
+- New in Settings → Playback: match the video's frame rate, so films play without judder on TVs that can switch
+- Back to Home: the row you came from is already in its place, with no slide from the bottom of the screen
+- The player's time bubble above the timeline shows the time again
+- Side menu: a page's extra icon now fades out smoothly and the icons glide back to the centre

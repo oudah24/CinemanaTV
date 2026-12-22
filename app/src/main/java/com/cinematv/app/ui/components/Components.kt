@@ -818,6 +818,17 @@ fun SideRail(
     val marginPx = with(density) { MENU_MARGIN.toPx() }
     val centring = if (stripTop == null || stripBottom == null || menuHeight == 0) 0f
         else menuHeight / 2f - marginPx - (stripTop + stripBottom) / 2f
+    // The page you're on joining the strip (History…) or leaving it (Back to Home): the strip glides to its new
+    // centre instead of jumping (#261). Any other change (the menu first measured…) is taken at once.
+    val centred = remember { androidx.compose.animation.core.Animatable(0f) }
+    val centredYet = remember { BooleanArray(1) }
+    val centredFor = remember { arrayOf<String?>(selected) }
+    LaunchedEffect(centring) {
+        val bySelection = centredFor[0] != selected
+        centredFor[0] = selected
+        if (!centredYet[0] || !bySelection) { centred.snapTo(centring); centredYet[0] = centring != 0f }
+        else centred.animateTo(centring, Motion.Glide)
+    }
 
     Box(
         Modifier.fillMaxHeight()
@@ -885,14 +896,20 @@ fun SideRail(
             @Composable
             fun Entry(item: RailItem, order: Int) {
                 val isSel = item.key == selected
-                // closed, only the strip's icons show (and the page you're on); open, every entry
-                val closedAlpha = if (item.strip || isSel) 1f else 0f
+                // closed, only the strip's icons show (and the page you're on); open, every entry. The page you're
+                // on fades in as it joins the strip and out as it leaves (#261), rather than popping.
+                val closedAlpha by androidx.compose.animation.core.animateFloatAsState(
+                    if (item.strip || isSel) 1f else 0f,
+                    androidx.compose.animation.core.tween(if (item.strip || isSel) Motion.IN_MS else Motion.OUT_MS), label = "railShown",
+                )
                 // Closed, the page you're on (when it isn't one of the strip's) sits right under the strip's last
                 // icon, with no gap; it moves to its own place as the menu opens.
                 val own = placedAt[item.key]
                 val anchor = lastStrip?.let { placedAt[it] }
-                val lift = if (!item.strip && isSel && own != null && anchor != null) anchor + pitchPx - own else 0f
-                val shift = if (item.bottom) 0f else lift + centring
+                val liftNow = if (!item.strip && isSel && own != null && anchor != null) anchor + pitchPx - own else 0f
+                // (a page that was just left stays where it was under the strip while it fades out)
+                val heldLift = remember { FloatArray(1) }
+                if (isSel) heldLift[0] = liftNow
                 // the page you're on: a white icon and name; the others grey (dark on the highlight)
                 val tint = if (isSel) Color.White else C.TextDim
                 // the names slide out beside their icons one after another as the menu opens
@@ -904,7 +921,10 @@ fun SideRail(
                         .height(MENU_ITEM)
                         .onGloballyPositioned { val y = it.positionInParent().y; if (placedAt[item.key] != y) placedAt[item.key] = y }
                         .graphicsLayer {
-                            alpha = closedAlpha + (1f - closedAlpha) * open
+                            val shown = closedAlpha
+                            alpha = shown + (1f - shown) * open
+                            val lift = if (isSel) liftNow else if (!item.strip && shown > 0f) heldLift[0] else 0f
+                            val shift = if (item.bottom) 0f else lift + centred.value
                             translationY = shift * (1f - open)
                         }
                         .padding(start = MENU_PILL_START),

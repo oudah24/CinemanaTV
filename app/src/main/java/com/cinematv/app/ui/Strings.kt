@@ -135,6 +135,14 @@ object Strings {
         "Cinemana isn't answering right now. Try again in a moment." to "سينمانا لا تستجيب الآن. حاول بعد قليل.",
         "Something went wrong" to "حدث خطأ ما",
         "Scene skipped" to "تم تخطي مشهد", "Skip inappropriate scenes" to "تخطي المشاهد غير اللائقة",
+        // Settings → Playback: matching the TV's refresh rate (#257)
+        "Match the video's frame rate" to "مطابقة معدّل إطارات الفيديو",
+        "As the TV is set" to "حسب إعداد التلفاز", "Always" to "دائماً",
+        "Smoother films: your TV's Match content frame rate setting decides" to
+            "أفلام أكثر سلاسة: يقرّر ذلك إعداد «مطابقة معدّل إطارات المحتوى» في تلفازك",
+        "The screen switches to each video's rate (it may go black for a moment)" to
+            "تتحوّل الشاشة إلى معدّل كل فيديو (قد تُظلم لحظة)",
+        "The screen stays as it is" to "تبقى الشاشة كما هي",
         "Scenes Cinemana marks as unsuitable for families" to "مشاهد تحددها سينمانا كغير مناسبة للعائلة",
         "Scenes Cinemana marks as unsuitable for families are skipped, on titles that have them" to
             "تُتخطّى المشاهد التي تحددها سينمانا كغير مناسبة للعائلة، في العناوين التي تحتويها",

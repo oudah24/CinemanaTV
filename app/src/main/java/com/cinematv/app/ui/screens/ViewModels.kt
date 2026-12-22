@@ -106,6 +106,11 @@ class HomeViewModel : ViewModel() {
      */
     val header = androidx.compose.runtime.mutableStateOf<HeaderInfo?>(null)
     val backdrop = androidx.compose.runtime.mutableStateOf<Video?>(null)
+    /**
+     * The row with the highlight (its key), kept here while a page opened from Home is open: Back brings that row
+     * back at the top of the rows from the very first frame (Home doesn't rely on the page's saved place for it).
+     */
+    var homeRow: String? = null
 
     init {
         load()

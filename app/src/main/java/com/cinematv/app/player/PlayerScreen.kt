@@ -102,6 +102,9 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val cues by vm.cues.collectAsStateWithLifecycle()
     val settings by CinemaApp.instance.stores.settings.collectAsStateWithLifecycle(AppSettings())
+    // The TV's refresh rate matched to the video while the player is open (#257; Settings → Playback).
+    val videoView = remember { arrayOfNulls<PlayerView>(1) }
+    MatchFrameRate(vm.player, settings.matchFrameRate) { videoView[0]?.videoSurfaceView as? android.view.SurfaceView }
 
     var controls by remember { mutableStateOf(false) }
     var lastPoke by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -316,6 +319,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                     // changing quality / reloading keeps the last picture on screen instead of going black
                     setKeepContentOnPlayerReset(true)
                     player = vm.player
+                    videoView[0] = this
                 }
             },
             update = { view ->
@@ -723,14 +727,22 @@ internal fun SeekBar(
                         Modifier.offset(x = (maxWidth * frac) - 8.dp).size(16.dp)
                             .background(Color.White, CircleShape).border(2.dp, Palette.Accent, CircleShape)
                     )
-                    // time bubble above the thumb while seeking
-                    Text(
-                        fmt(positionMs), color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
+                    // time bubble above the thumb while seeking. Its own size (never squeezed by the timeline's
+                    // 26 dp strip) and its own line height (not the theme's 24 sp, taller than the bubble): the time
+                    // inside was clipped away, leaving an empty white box (#260).
+                    Box(
+                        Modifier
                             .offset(x = ((maxWidth * frac) - 30.dp).coerceIn(0.dp, (maxWidth - 60.dp).coerceAtLeast(0.dp)), y = (-28).dp)
-                            .width(60.dp).background(Color.White, RoundedCornerShape(6.dp)).padding(vertical = 2.dp),
-                        textAlign = TextAlign.Center,
-                    )
+                            .requiredSize(width = 60.dp, height = 22.dp)
+                            .background(Color.White, RoundedCornerShape(6.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            fmt(positionMs), color = Color.Black, fontSize = 13.sp, lineHeight = 16.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
+                            modifier = Modifier.wrapContentSize(unbounded = true),
+                        )
+                    }
                 }
             }
             Spacer(Modifier.width(12.dp))

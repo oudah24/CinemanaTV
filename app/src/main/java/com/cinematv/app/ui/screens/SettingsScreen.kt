@@ -274,6 +274,25 @@ private fun PlaybackPane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
         t("Skip inappropriate scenes"), rowMod, icon = Icons.Default.FamilyRestroom, switch = s.skipMarkedScenes,
         sub = t("Scenes Cinemana marks as unsuitable for families are skipped, on titles that have them"),
     ) { app.update { it.copy(skipMarkedScenes = !it.skipMarkedScenes) } }
+    // The TV's refresh rate matched to the video (#257): films (24 frames a second) and series made at 25 play
+    // without the slight judder of a 60 Hz screen. "As the TV is set" asks Android, and the TV's own Match content
+    // frame rate setting decides; "Always" switches the TV's screen mode itself (a moment of black as it switches).
+    val frameModes = listOf("tv", "always", "off")
+    fun frameLabel(m: String) = when (m) { "always" -> t("Always"); "off" -> t("Off"); else -> t("As the TV is set") }
+    fun stepFrame(d: Int) = app.update { st ->
+        val i = frameModes.indexOf(st.matchFrameRate).coerceAtLeast(0)
+        st.copy(matchFrameRate = frameModes[(i + d).mod(frameModes.size)])
+    }
+    OptionRow(
+        t("Match the video's frame rate"), rowMod, icon = Icons.Default.DisplaySettings,
+        value = frameLabel(s.matchFrameRate), values = frameModes.map { frameLabel(it) },
+        sub = when (s.matchFrameRate) {
+            "always" -> t("The screen switches to each video's rate (it may go black for a moment)")
+            "off" -> t("The screen stays as it is")
+            else -> t("Smoother films: your TV's Match content frame rate setting decides")
+        },
+        onAdjust = { d -> stepFrame(d) },
+    ) { stepFrame(1) }
     // Intros are skipped automatically only for shows you chose (in the player: More → "Skip this
     // show's intros"), so it never quietly applies to everything.
     val stores = com.cinematv.app.CinemaApp.instance.stores
