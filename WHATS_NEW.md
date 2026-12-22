@@ -1,3 +1,3 @@
-- Side panels: the highlighted line shows its words again (no more black block)
-- Back to Home: the highlighted row stays at the top, never cut off at the bottom
-- Smoother, lighter side menu and loading placeholders
+- Smoother and lighter: the app now runs on the newest screen toolkit (Jetpack Compose 1.10) and video player (Media3 1.10)
+- Rows and grids prepare their next cards in small steps between frames, for less stutter while scrolling
+- Two years of video player fixes and improvements

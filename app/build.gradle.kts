@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -6,7 +8,8 @@ plugins {
 
 android {
     namespace = "com.cinematv.app"
-    compileSdk = 34
+    // Built against Android 16 (API 36): Media3 1.10 needs it. The app still behaves as before (targetSdk below).
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.cinematv.app"
@@ -15,7 +18,7 @@ android {
         // GitHub builds pass -PbuildNumber=<run number>; every build gets a higher version (needed for updates).
         val build = (project.findProperty("buildNumber") as String?)?.toIntOrNull()
         versionCode = build?.plus(100) ?: 3
-        versionName = "1.45" + (build?.let { ".$it" } ?: "")
+        versionName = "1.46" + (build?.let { ".$it" } ?: "")
         // The text reader's parts (Settings → Pictures → Check titles on pictures) for the chips TVs use:
         // without this, its parts for PC chips would ship too, for nothing.
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
@@ -46,7 +49,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -58,8 +60,16 @@ android {
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
 }
 
+// (Kotlin 2.2+ no longer takes the old kotlinOptions { } block: the same setting, written the new way)
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2024.09.00")
+    // Compose 1.10.6 (the last 1.10), Material3 1.4.0: smoother lists and lighter modifiers
+    val composeBom = platform("androidx.compose:compose-bom:2026.04.00")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
@@ -71,18 +81,21 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     implementation("androidx.core:core-ktx:1.13.1")
+    // (kept as it is: the Back key works the same)
     implementation("androidx.activity:activity-compose:1.9.2")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.5")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.5")
-    implementation("androidx.navigation:navigation-compose:2.8.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
+    // 2.9 (2.10 would need AGP 9): pages change the same way, so the move from Home works as it did
+    implementation("androidx.navigation:navigation-compose:2.9.7")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 
-    implementation("androidx.media3:media3-exoplayer:1.4.1")
-    implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
-    implementation("androidx.media3:media3-ui:1.4.1")
-    implementation("androidx.media3:media3-datasource-okhttp:1.4.1")
+    val media3 = "1.10.1"
+    implementation("androidx.media3:media3-exoplayer:$media3")
+    implementation("androidx.media3:media3-exoplayer-hls:$media3")
+    implementation("androidx.media3:media3-ui:$media3")
+    implementation("androidx.media3:media3-datasource-okhttp:$media3")
     // the videos kept on the TV (the cache's index)
-    implementation("androidx.media3:media3-database:1.4.1")
+    implementation("androidx.media3:media3-database:$media3")
 
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
     implementation("com.squareup.retrofit2:converter-gson:2.11.0")
@@ -91,5 +104,5 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     // the text reader: reads the titles written on the cards' pictures, on the TV itself (bundled, no Play services needed)
     implementation("com.google.mlkit:text-recognition:16.0.1")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }
