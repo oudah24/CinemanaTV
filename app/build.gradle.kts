@@ -18,7 +18,7 @@ android {
         // GitHub builds pass -PbuildNumber=<run number>; every build gets a higher version (needed for updates).
         val build = (project.findProperty("buildNumber") as String?)?.toIntOrNull()
         versionCode = build?.plus(100) ?: 3
-        versionName = "1.47" + (build?.let { ".$it" } ?: "")
+        versionName = "1.48" + (build?.let { ".$it" } ?: "")
         // The text reader's parts (Settings → Pictures → Check titles on pictures) for the chips TVs use:
         // without this, its parts for PC chips would ship too, for nothing.
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
@@ -58,12 +58,23 @@ android {
         checkReleaseBuilds = false
     }
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
+    // The tests (app/src/test) run on the computer that builds the app, where Android's own parts are stand-ins:
+    // they answer 0 / false / nothing instead of stopping the test.
+    testOptions { unitTests.isReturnDefaultValues = true }
 }
 
 // (Kotlin 2.2+ no longer takes the old kotlinOptions { } block: the same setting, written the new way)
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
+// A test that fails shows in the build's log what it expected and what it got, not only its name.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    testLogging {
+        events(org.gradle.api.tasks.testing.logging.TestLogEvent.FAILED)
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
 }
 
@@ -106,4 +117,9 @@ dependencies {
     // the text reader: reads the titles written on the cards' pictures, on the TV itself (bundled, no Play services needed)
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    // The tests every GitHub build runs before making the app (app/src/test): a broken update stops there.
+    testImplementation("junit:junit:4.13.2")
+    // Android's own org.json, for the tests: the pictures' lookups read TMDB's answers with it (the stand-in reads nothing)
+    testImplementation("com.vaadin.external.google:android-json:0.0.20131108.vaadin1")
 }

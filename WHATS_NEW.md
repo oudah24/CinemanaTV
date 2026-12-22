@@ -1,4 +1,2 @@
-- New in Settings → Playback: match the video's frame rate, so films play without judder on TVs that can switch
-- Back to Home: the row you came from is already in its place, with no slide from the bottom of the screen
-- The player's time bubble above the timeline shows the time again
-- Side menu: a page's extra icon now fades out smoothly and the icons glide back to the centre
+- Safer updates: every new version now has to pass 66 automatic checks before it's published (finding pictures, episodes and subtitles, what counts as watched, the Arabic of every line…)
+- Nothing else changes in the app

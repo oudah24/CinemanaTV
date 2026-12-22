@@ -1459,9 +1459,11 @@ class Backdrops(
 
     /**
      * Background pictures at the screen's size: on a TV 1280 wide or less, TMDB's 1280-wide copy (a much smaller
-     * file, the same on that screen); else the original.
+     * file, the same on that screen); else the original. (No screen to ask, as in the tests the build runs on a
+     * computer: the original.)
      */
-    private val backgroundSize = if (android.content.res.Resources.getSystem().displayMetrics.widthPixels in 1..1280) "w1280" else "original"
+    private val backgroundSize =
+        if (runCatching { android.content.res.Resources.getSystem().displayMetrics.widthPixels }.getOrDefault(0) in 1..1280) "w1280" else "original"
     private fun sized(url: String) = if (backgroundSize == "original") url else url.replace("/t/p/original/", "/t/p/$backgroundSize/")
 
     /** Titles found on TMDB this session ("show id:kind" → where), and the ones not found (when). */
