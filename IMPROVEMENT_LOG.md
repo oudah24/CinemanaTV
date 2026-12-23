@@ -8,7 +8,7 @@ Kept so any session can pick up where the last one stopped. Facts here were chec
   (1.61.157, main 0b7da45), built and tested on GitHub (106 tests; 39 render tests on dev), checked here: version
   1.61.157; the original key for Android 8.1 and older, the new key with its record for Android 9+; 5 fonts, the
   licence and the text reader inside. 24,123,173 bytes (a different file from 1.60: classes.dex 7,272,516 →
-  7,273,140). Checked on stand-ins for the owner's cards, not on the cards themselves; not yet seen on a TV.
+  7,273,140). Checked on stand-ins for the owner's cards; on the owner's TV: "Amazing" (24 Dec 00:36).
 - **Before that: 1.60, the room's colour from the highlighted card** (owner's go-ahead 23 Dec 23:18; README "New in
   1.60"): release v152 (1.60.152, main 30ae6a2), built and tested on GitHub (102 tests; 39 render tests on dev, the
   new `roomFollowsTheCards` among them), checked here: version 1.60.152; the original key for Android 8.1 and older,
