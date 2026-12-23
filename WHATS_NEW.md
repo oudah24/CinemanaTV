@@ -1,4 +1,4 @@
-- A new look: a typeface of its own for English and Arabic, and Home's top and each title's page lit with the title's own colour
-- The highlighted card is lit, the others sit a little in the dark
-- Smoother as you move: Home's top keeps up when you run along a row and fades cleanly when you stop
-- Arabic subtitles: full stops, commas and "!" now at the end of the line (they appeared at its start), and the same for English titles and stories in the Arabic layout
+- The player's controls redesigned: clear over bright scenes, a dot that shows where you are, the quality in use on its button, and the time the film ends
+- Up next shows the next episode's picture, with the countdown in its button
+- Arabic: in the player −10 s is now on the left and +10 s on the right, as the timeline runs; countdowns fill from the right
+- Side panels (subtitles, quality, episodes, filters) always open with a line highlighted

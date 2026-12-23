@@ -28,6 +28,14 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
 - **Continue watching on the TV's home screen** (Android TV / Google TV "Play Next").
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.55
+- The player's controls, drawn and checked off the TV for the first time (`PlayerControls`, drawn from the player's state alone): the first and last buttons on the page's margins, their names inside them; the quality in use as its button ("1080p"); a dot on the timeline always (larger, ringed, with its time while highlighted); "Ends at 22:41" in the top corner (the TV's 12/24-hour clock, Arabic ص/م, at the speed chosen); an eased, deeper shade and a soft shadow under the times (over a snowy picture the time left measured 2.43:1, now 5.70:1).
+- Arabic in the player: the playback buttons keep −10 s on the left and +10 s on the right, as the timeline runs (they were mirrored); skipping with the controls hidden shows its ripple on the side of the arrow pressed (`rippleSide`); Skip intro and Up next slide in from the edge they sit at; a button's line (Up next's countdown, a film's Resume) fills from the right; seconds in Arabic ("14 ث", `Labels.seconds`).
+- Up next: the next episode's still (else its number on a tile), its name, and the countdown as a line filling in its button. With the controls open, it, Skip intro and the subtitles sit above them (`CONTROLS_CLEAR`).
+- Side panels give their first line the highlight reliably (`giveHighlight`: asked again until it's there, never moved once inside): every picker and choice list, Playback, Subtitle style, a card's quick options, Episodes. One early try could come before the panel's list was laid out and leave nothing highlighted.
+- Renders (test-only): the player (controls in both languages, a bright picture, Up next, the Resume question, the Subtitles and Episodes panels) and discovery (Search and a Movies page beside the side menu, their data seeded in memory).
+- Tests: 82 (the end time, the ripple's side, Arabic seconds).
+
 ## New in 1.54
 - A design language of its own. IBM Plex Sans Arabic for everything (its Latin and Arabic drawn together: one voice for mixed screens, the same on every TV; OFL, `assets/licenses`; loaded in the background at start), each style with its own line height; the icon's red as the accent; a neutral black base and warm white words.
 - The room's light (`RoomLight`, `ArtTone`): Home's top and a title's page take a deep shade of the title's own colour (from its poster, decoded at 24×36 off the main thread), changing in 700 ms; everything that fades into the page reads the same colour, and a title's page keeps it from Home. Tiles without a picture are made of the same light.
