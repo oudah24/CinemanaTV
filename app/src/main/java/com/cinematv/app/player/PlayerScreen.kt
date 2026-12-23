@@ -1054,6 +1054,7 @@ private fun PlaybackDetails(vm: PlayerViewModel, modifier: Modifier) {
         t("Video") to s.video, t("Screen") to screen, t("Dropped frames") to s.dropped,
         t("Loaded ahead") to s.loaded, t("On the TV") to s.onTv, t("Download speed") to s.speed,
         t("Picture in") to s.pictureIn, t("Stops to load") to s.stops,
+        t("This TV") to "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}) · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
     )
     Column(
         modifier.background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 10.dp),

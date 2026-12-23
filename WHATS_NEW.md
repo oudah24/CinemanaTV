@@ -1,2 +1,1 @@
-- Smoother Home: the rows further down are made ahead, between presses, so moving down quickly doesn't stall
-- With no internet at all, the player no longer lowers the quality; it carries on at the same quality when the connection comes back
+- New in the player: Playback → Playback details shows how a title really plays on your TV: its picture (size, frame rate, format), dropped frames, how far ahead it's loaded and how much is on the TV, download speed, how long the picture took, stops to load, and your TV's Android version

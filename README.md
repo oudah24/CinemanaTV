@@ -28,6 +28,11 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
 - **Continue watching on the TV's home screen** (Android TV / Google TV "Play Next").
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.52
+- Playback details (Playback → Playback details, a switch kept in the settings): a small panel in the player's top corner, updated every second, with the player's own numbers for the title playing (`PlayerViewModel.stats`, `PlaybackStats.kt`): the video (size, frame rate, codec, bitrate: the file's own, else its size over its length), the screen's current mode (whether the TV switched to the video's frame rate), dropped frames (Media3's decoder counters), how far ahead it's loaded, how much of the rest is on the TV, the download speed (Media3's bandwidth meter), how long the picture took to appear after the file was started (a title or a new quality), how many times the title stopped to load, and the TV's Android version and model. For checking how titles play instead of guessing. Arabic for every line.
+- Tests: 72 (the panel's numbers written out).
+- Built and tested on a branch first (`dev`): only `main` publishes.
+
 ## New in 1.51
 - Home's rows a screen further down are made ahead, in the quiet moments between presses, pictures included (#263: `aheadWindow`, Compose's `LazyLayoutCacheWindow`; half a screen on a TV short of memory). Rows already passed are let go as before, so Home's own way of keeping each row's place is unchanged. The grids use the same rule (they also keep half a screen passed).
 - The slow-internet step-down (1.50) waits when the TV has no internet at all (`online()`): a lower quality wouldn't load either, and the title would have stayed lower after the connection came back.

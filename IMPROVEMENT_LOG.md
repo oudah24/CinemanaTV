@@ -7,6 +7,9 @@ Kept so any session can pick up where the last one stopped. Facts here were chec
 - **Published:** 1.51 (build 80, release v80, approved by the owner 23 Dec 09:33; tests passed on GitHub, version
   checked in the APK). Installed on the owner's TV: not yet confirmed.
 - **Releases:** only `main` publishes now (since 1.51); other branches are built and tested without a release.
+  Checked: the `dev` branch build (run 81) compiled with the real Android toolkit, ran the tests, and skipped the
+  release step (latest release stayed v80).
+- **In progress on `dev`, not published:** 1.52, the playback details panel.
 - **Toolkit:** Kotlin 2.3.21, Compose BOM 2026.03.01 (Compose 1.10.6), Media3 1.10.1, AGP 8.13.2, compileSdk 36,
   targetSdk 34, minSdk 23.
 - **Tests:** 71 JVM unit tests (`app/src/test`), run by every GitHub build before the app is made (since 1.48).
@@ -33,6 +36,7 @@ No speed, memory or frame measurements have been taken: there is no device here.
 | 1.49 | Next 3 episodes downloaded ahead while watching | Built (v78), 69 tests; not yet tried on the TV |
 | 1.50 | Highest quality the screen shows (4K only on a 4K TV); one step down by itself on slow internet, that title only; Movies/Series grids move one line a press and make the next screen ahead | Built (v79), 71 tests; not yet tried on the TV |
 | 1.51 | Releases only from `main`; Home's rows made a screen ahead; no quality step-down when the TV has no internet at all | Built (v80): 71 tests passed on GitHub; not yet tried on the TV |
+| 1.52 (dev) | Playback details panel: video, screen mode, dropped frames, loaded ahead, on the TV, download speed, time to picture, stops, the TV's Android version | Built on `dev` (run 81 + the next): real compile, 72 tests; not on the TV |
 
 ## 1.51 decisions and why
 
@@ -103,10 +107,29 @@ repository gets other writers. Then: a new key in GitHub's secrets, with a one-t
 - **Moving the startup settings reads off the main thread:** the first screen would draw before it knows the
   language (a flash of the wrong direction in Arabic).
 
+## Baselines to take on the TV (with Playback details, 1.52)
+
+Nothing measured yet. With the panel on, a film and an episode on the owner's TV give the first real numbers:
+dropped frames over 10 minutes, time to picture (first start, and the next episode when it was downloaded ahead),
+stops to load, and whether the screen mode followed the frame rate. Later changes are judged against these.
+
+## Signing key: plan for a switch without a reinstall (needs the owner)
+
+Android 9+ accepts an update signed with a new key when the APK carries a rotation record signed by the old key
+(APK Signature Scheme v3). With the old key's "rollback" capability turned off in that record, an APK signed with
+the old key alone can no longer update the app. Older Android keeps checking the old key (no change there).
+- The owner adds one GitHub secret, `SIGNING_PASSWORD` (a long password they make up; never shared here: this
+  session can't read or write GitHub's secrets, checked: HTTP 403).
+- A manual workflow on `dev` makes the new key protected by that password, commits the encrypted key file (safe to
+  keep in a public repository only because the password is long and secret), and makes the rotation record from
+  the old and new keys (`apksigner rotate --set-rollback false`).
+- Builds then sign with `apksigner --lineage`, checked in the workflow with `apksigner verify --print-certs -v`.
+- On the TV: the next update installs as usual (Android 9+), and from then on only the new key can update it.
+Not started: it changes how every future update is signed, so it waits for the owner's go-ahead. The TV's Android
+version (Playback details → This TV) says whether the TV gets the benefit.
+
 ## Next highest-value improvements
 
-1. After the TV checks: anything they show (they outrank everything below).
-2. The signing key, once the owner chooses.
-3. A way to see speed on the TV without tools: an optional "Stats for nerds" panel in the player (resolution, frame
-   rate, dropped frames, buffer, download speed), so playback quality can be checked instead of guessed.
-4. Startup: measure first (the panel above, or `adb shell am start -W`), then decide.
+1. The TV checks and the first baselines (above); anything they show outranks the rest.
+2. The key switch (above), once the owner agrees.
+3. Startup: judged once there's a baseline (Playback details doesn't time startup; `adb shell am start -W` would).

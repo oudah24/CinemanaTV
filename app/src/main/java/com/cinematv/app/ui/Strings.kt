@@ -141,7 +141,7 @@ object Strings {
         "Picture, frame rate, dropped frames and loading, on screen" to "الصورة ومعدل الإطارات والإطارات المفقودة والتحميل، على الشاشة",
         "Video" to "الفيديو", "Screen" to "الشاشة", "Dropped frames" to "إطارات مفقودة", "Loaded ahead" to "محمّل مسبقاً",
         "On the TV" to "على التلفاز", "Download speed" to "سرعة التنزيل", "Picture in" to "ظهور الصورة خلال",
-        "Stops to load" to "توقفات للتحميل", "all of the rest" to "كل ما تبقى",
+        "Stops to load" to "توقفات للتحميل", "all of the rest" to "كل ما تبقى", "This TV" to "هذا التلفاز",
         "As the TV is set" to "حسب إعداد التلفاز", "Always" to "دائماً",
         "Smoother films: your TV's Match content frame rate setting decides" to
             "أفلام أكثر سلاسة: يقرّر ذلك إعداد «مطابقة معدّل إطارات المحتوى» في تلفازك",
