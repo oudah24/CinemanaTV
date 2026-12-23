@@ -416,36 +416,38 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
             showSkip,
             enter = slideInHorizontally(tween(Motion.IN_MS)) { endSign * it } + fadeIn(tween(Motion.IN_MS)),
             exit = slideOutHorizontally(tween(Motion.OUT_MS)) { endSign * it } + fadeOut(tween(Motion.OUT_MS)),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = Ui.Edge, bottom = if (controls) 150.dp else 48.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = Ui.Edge, bottom = if (controls) CONTROLS_CLEAR else 48.dp),
         ) {
             TvButton(t("Skip intro"), Icons.Default.FastForward, Modifier.focusRequester(skipFocus), primary = true) { vm.skipIntro() }
         }
 
         // ---------- next episode ----------
+        // The next episode's picture and name with its button; while it will start by itself, the button's line fills
+        // as the time to it runs out (from when the card came). Kept while it leaves (the next one may be gone by then).
+        var shownNext by remember { mutableStateOf<com.cinematv.app.data.model.Video?>(null) }
+        if (ui.next != null) shownNext = ui.next
+        val upNextFrom = remember(showNext) { if (showNext) remainingMs.coerceAtLeast(1_000) else 1_000L }
+        val sharedPictures = remember(ui.episodes) {
+            com.cinematv.app.data.repo.sharedPictures(CinemaApp.instance.repo.cachedInfo(ui.video?.showId.orEmpty()), ui.episodes)
+        }
         AnimatedVisibility(
             showNext,
             enter = slideInHorizontally(tween(Motion.IN_MS)) { endSign * it } + fadeIn(tween(Motion.IN_MS)),
             exit = slideOutHorizontally(tween(Motion.OUT_MS)) { endSign * it } + fadeOut(tween(Motion.OUT_MS)),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = Ui.Edge, bottom = if (controls) 150.dp else 48.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = Ui.Edge, bottom = if (controls) CONTROLS_CLEAR else 48.dp),
         ) {
+            val next = shownNext ?: return@AnimatedVisibility
             val secs = (remainingMs / 1000).coerceAtLeast(0)
-            Column(
-                Modifier.background(Ui.PanelBg, Ui.ShapeL).padding(18.dp)
-            ) {
-                Text(t("Up next"), style = MaterialTheme.typography.labelMedium)
-                Text(
-                    ui.next?.let { com.cinematv.app.ui.Labels.episode(it.seasonNo, it.episodeNo) }.orEmpty(),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                ui.next?.let { ui.extras.names[it.id] }?.let { name ->
-                    Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 320.dp))
-                }
-                Spacer(Modifier.height(10.dp))
-                TvButton(
-                    if (settings.autoplayNext && !ui.ended && !ui.sleepAtEnd) t("Next episode in") + " ${secs}s" else t("Play next episode"),
-                    Icons.Default.SkipNext, Modifier.focusRequester(nextFocus), primary = true,
-                ) { vm.playNext() }
-            }
+            val counts = settings.autoplayNext && !ui.ended && !ui.sleepAtEnd
+            UpNextCard(
+                episode = com.cinematv.app.ui.Labels.episode(next.seasonNo, next.episodeNo),
+                name = ui.extras.names[next.id],
+                picture = com.cinematv.app.data.repo.episodePicture(next, ui.extras.images[next.id], sharedPictures),
+                number = next.episodeNo,
+                button = if (counts) t("Next episode in") + " ${secs}s" else t("Play next episode"),
+                counting = if (counts) (1f - remainingMs.toFloat() / upNextFrom).coerceIn(0f, 1f) else null,
+                focus = nextFocus, onPlay = { vm.playNext() },
+            )
         }
 
         // ---------- side panels (the same style as Settings; controls are hidden while one is open) ----------
@@ -612,15 +614,24 @@ internal class ControlsActions(
     val open: (Menu, String) -> Unit, val next: () -> Unit,
 )
 
-/** A shade that eases in and out (smoothstep), so no line shows where it starts or ends. */
-private fun easedShade(from: Float, to: Float, steps: Int = 8): Array<Pair<Float, Color>> = Array(steps + 1) { i ->
-    val x = i / steps.toFloat()
-    x to Color.Black.copy(alpha = from + (to - from) * x * x * (3 - 2 * x))
+/**
+ * A shade that eases in and out (smoothstep), so no line shows where it starts; it is full from [reach] of the way on.
+ */
+private fun easedShade(from: Float, to: Float, reach: Float = 1f, steps: Int = 10): Array<Pair<Float, Color>> = Array(steps + 1) { i ->
+    val y = i / steps.toFloat()
+    val x = (y / reach).coerceAtMost(1f)
+    y to Color.Black.copy(alpha = from + (to - from) * x * x * (3 - 2 * x))
 }
 private val TOP_SHADE = easedShade(0.72f, 0f)
-private val BOTTOM_SHADE = easedShade(0f, 0.88f)
+/** Already deep at the timeline (about ¾): the times read over snow too. */
+private val BOTTOM_SHADE = easedShade(0f, 0.9f, reach = 0.8f)
 /** Between the circles of a group of buttons. */
 private val BUTTON_GAP = 20.dp
+/**
+ * The height the controls take at the bottom, the time above a highlighted timeline included: what shows while they
+ * do (subtitles, Skip intro, Up next) sits above it.
+ */
+internal val CONTROLS_CLEAR = 180.dp
 
 /**
  * The player's controls, drawn from [ui] alone: the title and its line at the top (when the title will end at its other
@@ -633,7 +644,7 @@ internal fun AnimatedVisibilityScope.PlayerControls(ui: PlayerUi, focus: Control
         // Eased shades: a light one for the title, a deeper one under the timeline and the buttons (the picture's
         // lights don't show through them).
         Box(Modifier.fillMaxWidth().height(150.dp).background(Brush.verticalGradient(*TOP_SHADE)))
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(260.dp).background(Brush.verticalGradient(*BOTTOM_SHADE)))
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(320.dp).background(Brush.verticalGradient(*BOTTOM_SHADE)))
         Column(
             Modifier
                 .animateEnterExit(enter = slideInVertically(tween(260)) { -it / 2 }, exit = slideOutVertically(tween(200)) { -it / 2 })
@@ -766,7 +777,9 @@ internal fun SeekBar(
     // elapsed ━━━━━━ -remaining, on one line (times stay left-to-right in Arabic too)
     CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(clockText(positionMs), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.widthIn(min = 52.dp))
+            // a soft shadow under the times: they stay clear over a bright picture
+            val timeStyle = androidx.compose.material3.LocalTextStyle.current.copy(shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), 6f))
+            Text(clockText(positionMs), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, style = timeStyle, modifier = Modifier.widthIn(min = 52.dp))
             Spacer(Modifier.width(12.dp))
             var m = Modifier.weight(1f).height(26.dp)
             if (focusable) m = m
@@ -811,7 +824,7 @@ internal fun SeekBar(
             }
             Spacer(Modifier.width(12.dp))
             Text(
-                "\u2212" + clockText((durationMs - positionMs).coerceAtLeast(0)), color = Palette.TextDim, fontSize = 14.sp,
+                "\u2212" + clockText((durationMs - positionMs).coerceAtLeast(0)), color = Palette.TextDim, fontSize = 14.sp, style = timeStyle,
                 textAlign = TextAlign.End, modifier = Modifier.widthIn(min = 58.dp),
             )
         }
@@ -930,7 +943,7 @@ internal fun SeekRipple(dir: Int, at: Long, modifier: Modifier) {
 private fun SubtitleOverlay(text: String, s: AppSettings, controls: Boolean, startPad: androidx.compose.ui.unit.Dp, endPad: androidx.compose.ui.unit.Dp, modifier: Modifier) {
     if (text.isBlank()) return
     val screenH = LocalConfiguration.current.screenHeightDp.dp
-    val bottom = ((if (controls) 150.dp else 40.dp) + screenH * s.subLift).coerceAtLeast(6.dp)
+    val bottom = ((if (controls) CONTROLS_CLEAR else 40.dp) + screenH * s.subLift).coerceAtLeast(6.dp)
     val size = (24f * s.subtitleScale).sp
     Box(
         modifier.fillMaxWidth().padding(start = startPad, end = endPad, bottom = bottom),

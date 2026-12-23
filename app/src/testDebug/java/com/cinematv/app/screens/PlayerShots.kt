@@ -5,8 +5,10 @@ import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.InputMode
@@ -16,15 +18,21 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.cinematv.app.data.model.Subtitle
 import com.cinematv.app.data.model.TranscodedFile
+import com.cinematv.app.player.CONTROLS_CLEAR
 import com.cinematv.app.player.ControlsActions
 import com.cinematv.app.player.ControlsFocus
 import com.cinematv.app.player.PlayerControls
 import com.cinematv.app.player.PlayerUi
+import com.cinematv.app.player.UpNextCard
+import com.cinematv.app.ui.Labels
 import com.cinematv.app.ui.Strings
+import com.cinematv.app.ui.t
 import com.cinematv.app.ui.theme.CinemaTheme
+import com.cinematv.app.ui.theme.Ui
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.After
 import org.junit.Rule
@@ -34,8 +42,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The player's controls (PlayerControls, drawn from the player's state alone) over a film's still: paused on a series
- * episode, the highlight on Play, in English and Arabic.
+ * The player over a film's still: its controls (PlayerControls, drawn from the player's state alone) paused on a series
+ * episode or a film, with the highlight on different buttons, and the Up next card at an episode's end; in English and
+ * Arabic.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -56,7 +65,7 @@ class PlayerShots {
         )
     }
 
-    private fun ui(arabic: Boolean): PlayerUi {
+    private fun episode(arabic: Boolean): PlayerUi {
         val show = Fake.video(1)
         val episodes = (1..8).map { e -> show.copy(nb = "77$e", rootSeries = show.id, season = "1", episodeNummer = "$e") }
         return PlayerUi(
@@ -70,9 +79,17 @@ class PlayerShots {
         )
     }
 
-    private fun controls(arabic: Boolean, name: String, keys: List<Key> = emptyList(), still: Int = 1, state: PlayerUi = ui(arabic)) {
+    /**
+     * The scene: [still] full screen, the controls for [state] when [controls], the Up next card when [upNext] (its
+     * picture [nextPicture]); the highlight on Play (else on the card's button), then [keys] pressed.
+     */
+    private fun shot(
+        arabic: Boolean, name: String, state: PlayerUi = episode(arabic), still: Int = 1, controls: Boolean = true,
+        upNext: Boolean = false, nextPicture: String? = Fake.backdrop(5), keys: List<Key> = emptyList(),
+    ) {
         Strings.arabic = arabic
         val play = FocusRequester()
+        val nextButton = FocusRequester()
         val focus = ControlsFocus(play, FocusRequester(), FocusRequester(), FocusRequester(), FocusRequester()) { Modifier }
         val act = ControlsActions(seekBy = {}, toggle = {}, hide = {}, open = { _, _ -> }, next = {})
         compose.mainClock.autoAdvance = false
@@ -85,35 +102,54 @@ class PlayerShots {
                         coil.compose.AsyncImage(
                             model = Fake.backdrop(still), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
                         )
-                        AnimatedVisibility(visible = true) { PlayerControls(state, focus, act, onPoke = {}) }
+                        if (controls) AnimatedVisibility(visible = true) { PlayerControls(state, focus, act, onPoke = {}) }
+                        // placed as the player places it
+                        if (upNext) Box(Modifier.align(Alignment.BottomEnd).padding(end = Ui.Edge, bottom = if (controls) CONTROLS_CLEAR else 48.dp)) {
+                            UpNextCard(
+                                episode = Labels.episode(1, 4), name = if (arabic) "غرفة الفانوس" else "The Lantern Room",
+                                picture = nextPicture, number = 4, button = t("Next episode in") + " 14s", counting = 0.45f,
+                                focus = nextButton, onPlay = {},
+                            )
+                        }
                     }
                 }
             }
         }
         compose.settle(1_500)
-        compose.runOnUiThread { play.requestFocus() }
+        compose.runOnUiThread { (if (controls) play else nextButton).requestFocus() }
         compose.settle(1_200)
         for (k in keys) compose.press(k)
         compose.settle(900)
         compose.activity.window.decorView.captureRoboImage("build/screens/$name.png")
     }
 
-    @Test fun controlsEnglish() = controls(false, "20-player")
+    @Test fun controlsEnglish() = shot(false, "20-player")
 
-    @Test fun controlsArabic() = controls(true, "21-player-ar")
+    @Test fun controlsArabic() = shot(true, "21-player-ar")
 
     /** Up from Play: the timeline has the highlight (its dot grows, the time above it). */
-    @Test fun timeline() = controls(false, "22-player-timeline", listOf(Key.DirectionUp))
+    @Test fun timeline() = shot(false, "22-player-timeline", keys = listOf(Key.DirectionUp))
 
     /** The last button at the end, in Arabic (the left): its name ends on the margin. */
-    @Test fun lastButtonArabic() = controls(true, "23-player-ar-next", List(3) { Key.DirectionLeft })
+    @Test fun lastButtonArabic() = shot(true, "23-player-ar-next", keys = List(3) { Key.DirectionLeft })
 
     /** The first button at the start: its name starts on the margin, with the subtitles in use. */
-    @Test fun firstButton() = controls(false, "24-player-subtitles", List(4) { Key.DirectionLeft })
+    @Test fun firstButton() = shot(false, "24-player-subtitles", keys = List(4) { Key.DirectionLeft })
 
     /** A film over snow, the first button in Arabic (the right): its name starts on the margin there. */
-    @Test fun brightArabic() = controls(true, "25-player-bright-ar", List(4) { Key.DirectionRight }, still = 2, state = film(true))
+    @Test fun brightArabic() = shot(true, "25-player-bright-ar", film(true), still = 2, keys = List(4) { Key.DirectionRight })
 
     /** The same film in English, the highlight on Play. */
-    @Test fun bright() = controls(false, "26-player-bright", still = 2, state = film(false))
+    @Test fun bright() = shot(false, "26-player-bright", film(false), still = 2)
+
+    /** An episode ends: Up next, its button highlighted and counting down (the controls hidden). */
+    @Test fun upNext() = shot(false, "27-up-next", episode(false).copy(positionMs = 2_626_000), controls = false, upNext = true)
+
+    /** The same in Arabic, the next episode without a picture of its own (its number on a tile). */
+    @Test fun upNextArabic() = shot(true, "28-up-next-ar", episode(true).copy(positionMs = 2_626_000), controls = false, upNext = true, nextPicture = null)
+
+    /** Up next with the controls open and the timeline highlighted near the end: the time above it clears the card. */
+    @Test fun upNextOverControls() = shot(
+        false, "29-up-next-controls", episode(false).copy(positionMs = 2_626_000, bufferedMs = 2_640_000), upNext = true, keys = listOf(Key.DirectionUp),
+    )
 }
