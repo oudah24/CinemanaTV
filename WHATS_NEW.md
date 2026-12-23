@@ -1,5 +1,3 @@
-- The player's controls redesigned: clear over bright scenes, a dot that shows where you are, the quality in use on its button, and the time the film ends
-- Up next shows the next episode's picture, with the countdown in its button
-- Arabic: in the player −10 s is now on the left and +10 s on the right, as the timeline runs; countdowns fill from the right
-- Side panels (subtitles, quality, episodes, filters) always open with a line highlighted
-- Arabic search keyboard: the digits now read 1 to 0 from the left, as on phones
+- Search finds titles typed with a Kurdish or Persian keyboard (ی, ک, ە and their digits)
+- Clearer wording on My List and Favourites when you're signed out or they're empty
+- Behind the scenes: tidier code and more automatic checks for Continue watching, marking episodes and Skip intro (nothing changes in how they work)

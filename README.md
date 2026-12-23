@@ -28,6 +28,17 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
 - **Continue watching on the TV's home screen** (Android TV / Google TV "Play Next").
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.56
+- An engineering review of the whole app (see IMPROVEMENT_LOG.md, "Engineering phase"): no unused code or resources found; caches, retries and the signed-in token's use checked; the APK measured (80 % of it is the text reader's native library and models, kept: the smaller ML Kit needs Google Play Services, which Fire TV lacks).
+- Search: what's typed on a Kurdish or Persian keyboard (ی ێ ک ە ھ, ۰–۹) is matched as the Arabic letters titles are written with (`normalizeForSearch`), so those searches also ask Cinemana for the Arabic spelling.
+- Regular expressions compiled once instead of on every call (24 places: search suggestions for every title at every key, names compared for every card). Measured on the JVM here: suggestions' words 2–4× less time per key.
+- The player's file split into the screen (`PlayerScreen.kt`), its controls (`PlayerControls.kt`) and its panels (`PlayerPanels.kt`), moved as they were (renders unchanged).
+- The rules for saved positions (Continue watching, finished episodes, "up next") and for marking episodes watched or not, as pure functions (`ProgressRules.kt`: `mergeProgress`, `markProgress`), and the Skip intro conditions (`skipButtonRange`, `autoSkipRange`): behaviour unchanged, now tested, each rule shown to be needed by a failing test without it.
+- My List / Favourites: "Sign in to see My List", "My List is empty", "No favourites yet" (the text chosen by the list's kind).
+- Compiler warnings 23 → 17 (the rest: deprecated focus and bring-into-view APIs, kept: their replacements behave differently and can't be tried on a TV here). `ui-tooling-preview` removed (no previews).
+- CI: Google's copy of Maven Central is asked first, and a refused download is tried again (Maven Central refused builds 120 and 126 with 429).
+- Tests: 97. Renders: Settings, My List, History, Search, a Movies page added.
+
 ## New in 1.55
 - The player's controls, drawn and checked off the TV for the first time (`PlayerControls`, drawn from the player's state alone): the first and last buttons on the page's margins, their names inside them; the quality in use as its button ("1080p"); a dot on the timeline always (larger, ringed, with its time while highlighted); "Ends at 22:41" in the top corner (the TV's 12/24-hour clock, Arabic ص/م, at the speed chosen); an eased, deeper shade and a soft shadow under the times (over a snowy picture the time left measured 2.43:1, now 5.70:1).
 - Arabic in the player: the playback buttons keep −10 s on the left and +10 s on the right, as the timeline runs (they were mirrored); skipping with the controls hidden shows its ripple on the side of the arrow pressed (`rippleSide`); Skip intro and Up next slide in from the edge they sit at; a button's line (Up next's countdown, a film's Resume) fills from the right; seconds in Arabic ("14 ث", `Labels.seconds`).
