@@ -426,6 +426,7 @@ private fun SubtitlePreview(s: AppSettings) {
                     color = when (s.subColor) { "yellow" -> Color(0xFFFFE14D); "cyan" -> Color(0xFF7FE7FF); else -> Color.White },
                     fontSize = size, lineHeight = size * s.subLineSpacing, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
                     style = androidx.compose.ui.text.TextStyle(
+                        fontFamily = com.cinematv.app.ui.theme.Plex, textDirection = androidx.compose.ui.text.style.TextDirection.Content,
                         shadow = androidx.compose.ui.graphics.Shadow(Color.Black, androidx.compose.ui.geometry.Offset(0f, 1f), if (s.subBgOpacity < 0.3f) 6f else 1f),
                     ),
                     modifier = Modifier

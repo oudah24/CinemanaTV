@@ -55,6 +55,9 @@ object Fake {
     }
 
     fun videos(from: Int = 0, n: Int = 10) = (from until from + n).map { video(it) }
+
+    /** A title whose name ends with a question mark (in an Arabic page, the "?" must stay at its end). */
+    fun question() = video(9).copy(nb = "99999", enTitle = "Who Was There?", arTitle = "من كان هناك؟")
 }
 
 /**

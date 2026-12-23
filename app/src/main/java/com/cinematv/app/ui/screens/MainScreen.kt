@@ -6,6 +6,7 @@ import com.cinematv.app.CinemaApp
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -539,7 +540,7 @@ internal fun HomeHeader(info: HeaderInfo?, ar: Boolean, modifier: Modifier) {
     val byKey = remember { HashMap<String, HeaderInfo>() }
     if (info != null) byKey[info.key] = info
     if (byKey.size > 60) byKey.keys.toList().take(30).forEach { if (it != info?.key) byKey.remove(it) }
-    Box(modifier.padding(start = Ui.Edge, end = Ui.Edge, top = 24.dp, bottom = 14.dp)) {
+    Box(modifier.padding(start = Ui.Edge, end = Ui.Edge, top = 24.dp, bottom = 22.dp)) {
         if (info == null) return@Box
         Crossfade(info.key, animationSpec = tween(160), label = "homeHeader") { k ->
             val h = byKey[k] ?: info
@@ -594,7 +595,7 @@ fun storyOf(video: Video?, isShow: Boolean, ar: Boolean, ready: Boolean = true):
     val story by produceState(own.ifBlank { video?.let { backdrops.cachedStory(it, ar) }.orEmpty() }, video?.id, own, ready, ar) {
         if (value.isBlank() && ready && video != null) value = backdrops.story(video, isShow, ar).orEmpty()
     }
-    return own.ifBlank { story }
+    return com.cinematv.app.ui.Labels.own(own.ifBlank { story })
 }
 
 /**
@@ -675,6 +676,11 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
         before[0] = target
     }
     val posterRoom = homeHeaderHeight() - POSTER_TOP - 22.dp
+    // A title shown as its poster alone (no wide picture) stands in the lit room by itself: the shading made to
+    // melt a wide picture into the page fades away (only the title on show's own report counts, not one fading out)
+    var look by remember { mutableStateOf<Pair<String?, Boolean>>(null to false) }
+    val bare = target != null && look.first == target.second && look.second
+    val shading by animateFloatAsState(if (bare) 0f else 1f, tween(HERO_FADE_MS), label = "shading")
     Box(modifier.fillMaxSize()) {
         Crossfade(
             target, animationSpec = tween(HERO_FADE_MS), label = "hero",
@@ -698,18 +704,18 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
                 url, shown?.second, shown?.third == true, Modifier.fillMaxSize().graphicsLayer { scaleX = zoom.value; scaleY = zoom.value },
                 spot = if (shown == target) PageMove.homePicture else null, zoom = { zoom.value },
                 // a poster (no wide picture) stands in the top's own space, clear of the first row
-                posterRoom = posterRoom,
+                posterRoom = posterRoom, onLook = { b -> look = shown?.second to b },
             )
         }
         // (the title page's picture on its way back here; it brings its own shading until it lands)
         PageMove.PictureSlot(PageMove.homePicture)
         Box(
             Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.72f)
-                .graphicsLayer { alpha = PageMove.shadingAlpha(PageMove.homePicture) }
+                .graphicsLayer { alpha = PageMove.shadingAlpha(PageMove.homePicture) * shading }
                 .roomFadeStartToEnd(rtl, 0.6f)
         )
         Box(
-            Modifier.fillMaxWidth().fillMaxHeight(0.72f).graphicsLayer { alpha = PageMove.shadingAlpha(PageMove.homePicture) }
+            Modifier.fillMaxWidth().fillMaxHeight(0.72f).graphicsLayer { alpha = PageMove.shadingAlpha(PageMove.homePicture) * shading }
                 .roomFadeDown(0.45f, 1f)
         )
     }
@@ -748,12 +754,13 @@ fun ShowBackdrop(
     fallback: String?, titleId: String?, isShow: Boolean, modifier: Modifier,
     spot: PictureSpot? = null, zoom: () -> Float = { 1f },
     posterRoom: Dp? = null,     // a poster's height at most (it then stands at the top), else it's centred
+    onLook: ((bare: Boolean) -> Unit)? = null,   // true: a poster alone in the room (see OwnPicture), false: a wide picture
 ) {
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     // Settings → Pictures: sharp backgrounds off = Cinemana's picture only
     if (!PictureSettings.hdBackdrops) {
         if (spot != null) SideEffect { spot.follow(titleId, "", rtl, zoom) }
-        Box(modifier) { if (fallback != null) OwnPicture(fallback, posterRoom) }
+        Box(modifier) { if (fallback != null) OwnPicture(fallback, posterRoom, onLook) }
         return
     }
     val repo = CinemaApp.instance.repo
@@ -771,8 +778,11 @@ fun ShowBackdrop(
     }
     Box(modifier) {
         val list = pics
-        if (checked && (!knownBefore || list.isNullOrEmpty()) && fallback != null) OwnPicture(fallback, posterRoom)
-        if (!list.isNullOrEmpty() && titleId != null) Slideshow(titleId, list, Modifier.fillMaxSize(), spot, zoom)
+        if (checked && (!knownBefore || list.isNullOrEmpty()) && fallback != null) OwnPicture(fallback, posterRoom, onLook)
+        if (!list.isNullOrEmpty() && titleId != null) {
+            if (onLook != null) SideEffect { onLook(false) }
+            Slideshow(titleId, list, Modifier.fillMaxSize(), spot, zoom)
+        }
         else if (spot != null) SideEffect { spot.follow(titleId, "", rtl, zoom) }
     }
 }
@@ -784,14 +794,18 @@ fun ShowBackdrop(
  * Nothing shows until it's known which it is.
  */
 @Composable
-private fun OwnPicture(url: String, posterRoom: Dp? = null) {
+private fun OwnPicture(url: String, posterRoom: Dp? = null, onPoster: ((Boolean) -> Unit)? = null) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     // big pictures have their own downloads and space on the TV (the cards' posters never wait for them)
     val big = CinemaApp.instance.bigPictures
     var aspect by remember(url) { mutableFloatStateOf(0f) }
     val poster = aspect in 0.01f..1.2f
+    // with its own space (Home's top), a poster stands alone in the room: the room is already lit with its colour,
+    // so no blurred copy of it behind (and no shading over it, see HeroBackdrop)
+    val bare = poster && posterRoom != null
+    if (aspect > 0f && onPoster != null) SideEffect { onPoster(bare) }
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
-        if (poster) {
+        if (poster && !bare) {
             AsyncImage(
                 model = remember(url) { coil.request.ImageRequest.Builder(ctx).data(url).size(12, 18).precision(coil.size.Precision.EXACT).build() },
                 contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
@@ -812,8 +826,8 @@ private fun OwnPicture(url: String, posterRoom: Dp? = null) {
     }
 }
 
-/** Where a poster standing in the top's own space starts (see [OwnPicture]). */
-private val POSTER_TOP = 24.dp
+/** Where a poster standing in the top's own space starts (see [OwnPicture]): the TV's safe area. */
+private val POSTER_TOP = Ui.EdgeTop
 
 /** The picture the latest title's background shows: a page showing that title next starts with it. */
 private object ShownPicture {

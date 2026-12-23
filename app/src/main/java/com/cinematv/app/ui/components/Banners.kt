@@ -249,8 +249,9 @@ fun FitName(
         val h = if (constraints.hasBoundedHeight) constraints.maxHeight else Int.MAX_VALUE
         val plan = remember(name, style, w, h, maxLines, minScale) { planName(measurer, name, style, w, h, maxLines, minScale) }
         Column {
-            Text(plan.main, style = plan.mainStyle, color = color, maxLines = plan.mainLines, overflow = TextOverflow.Ellipsis)
-            if (plan.sub != null) Text(plan.sub, style = plan.subStyle, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // (each in its own direction: "What If?" in an Arabic page keeps its "?" at its end)
+            Text(com.cinematv.app.ui.Labels.own(plan.main), style = plan.mainStyle, color = color, maxLines = plan.mainLines, overflow = TextOverflow.Ellipsis)
+            if (plan.sub != null) Text(com.cinematv.app.ui.Labels.own(plan.sub), style = plan.subStyle, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

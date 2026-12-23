@@ -48,6 +48,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.fillMaxHeight
 import com.cinematv.app.ui.t
@@ -95,9 +96,8 @@ class HomeShots {
     }
 
     /** Home's top for title [i] (as HomeSection lays it out), the highlight on its card in the first row. */
-    private fun home(i: Int, arabic: Boolean, name: String) {
+    private fun home(i: Int, arabic: Boolean, name: String, arabicTitles: Boolean = arabic, hero: com.cinematv.app.data.model.Video = Fake.video(i)) {
         Strings.arabic = arabic
-        val hero = Fake.video(i)
         compose.setContent {
             Page(arabic, room = true) {
                 RoomLit(hero.poster)
@@ -105,14 +105,14 @@ class HomeShots {
                 Column {
                     HomeHeader(
                         HeaderInfo(key = "h", video = hero, showId = hero.id, isShow = hero.isSeries, resolved = true),
-                        arabic, Modifier.fillMaxWidth().height(homeHeaderHeight()),
+                        arabicTitles, Modifier.fillMaxWidth().height(homeHeaderHeight()),
                     )
-                    MediaRow(t("Featured"), Fake.videos(i), arabic, onFocus = {}, onClick = {})
-                    MediaRow(t("Recently added"), Fake.videos(i + 4), arabic, onFocus = {}, onClick = {})
+                    MediaRow(t("Featured"), listOf(hero) + Fake.videos(i + 1, 9), arabicTitles, onFocus = {}, onClick = {})
+                    MediaRow(t("Recently added"), Fake.videos(i + 4), arabicTitles, onFocus = {}, onClick = {})
                 }
             }
         }
-        focus(if (arabic) hero.arTitle!! else hero.enTitle!!)
+        focus(if (arabicTitles) hero.arTitle!! else hero.enTitle!!)
         compose.shoot(name, 3_200)
     }
 
@@ -121,6 +121,12 @@ class HomeShots {
     @Test fun homeAnotherTitle() = home(1, false, "02-home-en-another")
 
     @Test fun homeArabic() = home(4, true, "03-home-ar")
+
+    /** An English page with Arabic titles (Settings → Arabic titles): their stories' full stops at their ends. */
+    @Test fun englishPageArabicTitles() = home(6, false, "06-english-page-arabic-titles", arabicTitles = true)
+
+    /** An Arabic page with English titles: "Who Was There?" keeps its "?" at its end. */
+    @Test fun arabicPageEnglishTitles() = home(9, true, "07-arabic-page-english-titles", arabicTitles = false, hero = Fake.question())
 
     @Test fun rowFocus() {
         compose.setContent {
@@ -171,18 +177,23 @@ class HomeShots {
                     model = Fake.backdrop(7), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
                 )
                 Row(Modifier.fillMaxSize()) {
-                    listOf(FontFamily.Default to "System font (now)", Plex to "IBM Plex Sans Arabic").forEach { (family, label) ->
+                    listOf(
+                        Triple(FontFamily.Default, TextDirection.Unspecified, "Before: system font, page direction"),
+                        Triple(Plex, TextDirection.Unspecified, "Plex, page direction"),
+                        Triple(Plex, TextDirection.Content, "Now: Plex, each line its own direction"),
+                    ).forEach { (family, direction, label) ->
                         Box(Modifier.weight(1f).fillMaxHeight()) {
                             Text(label, Modifier.align(Alignment.TopCenter).padding(top = 24.dp), color = Color.White, fontSize = 14.sp)
                             Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
                                 listOf(
                                     "Where were you last night?\nأين كنت الليلة الماضية؟",
                                     "لا أعرف ما الذي تتحدث عنه،\nكنت في المنزل طوال الليل.",
+                                    "Wait! Don't go.\nانتظر! لا تذهب.",
                                 ).forEach { line ->
                                     Text(
                                         line, color = Color.White, fontSize = 24.sp, lineHeight = 30.sp, fontFamily = family,
                                         fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-                                        style = TextStyle(shadow = Shadow(Color.Black, Offset(0f, 2f), 10f)),
+                                        style = TextStyle(textDirection = direction, shadow = Shadow(Color.Black, Offset(0f, 2f), 10f)),
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                 }

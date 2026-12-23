@@ -7,6 +7,13 @@ import com.cinematv.app.data.repo.ProgressEntry
  * everywhere. Numbers stay left-to-right inside Arabic text.
  */
 object Labels {
+    /**
+     * A title's own words (a story, a name) in their own direction, taken from their first letter, inside a page of
+     * either direction: an Arabic story's full stop stays at its end in an English page, an English title's "?" in
+     * an Arabic one (with the page's direction they came out at the start). The page keeps its own alignment.
+     */
+    fun own(s: String): String = if (s.isBlank()) s else "\u2068$s\u2069"
+
     /** Between the facts on one line ("2024  ·  Movie  ·  1h 52m", "S1 · E3  ·  18m left"). */
     const val SEP = "  ·  "
 

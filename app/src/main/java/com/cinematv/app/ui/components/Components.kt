@@ -355,7 +355,7 @@ fun CardTitleText(
     modifier: Modifier = Modifier,
     style: androidx.compose.ui.text.TextStyle = Txt.cardTitle,
 ) {
-    val shown = text.ifBlank { " " }
+    val shown = com.cinematv.app.ui.Labels.own(text.ifBlank { " " })   // in its own direction (see Labels.own)
     if (!focused) {
         Text(shown, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
         return

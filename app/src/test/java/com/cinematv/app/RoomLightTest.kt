@@ -53,3 +53,14 @@ class RoomLightTest {
         assertNull(ArtTone.tone(IntArray(0)))
     }
 }
+
+/** Words in their own direction (Labels.own): a story or a title inside a page of the other direction. */
+class OwnDirectionTest {
+    @Test
+    fun `a title's words are isolated in their own direction - nothing added to no words`() {
+        assertEquals("\u2068كنت في المنزل.\u2069", com.cinematv.app.ui.Labels.own("كنت في المنزل."))
+        assertEquals("\u2068What If?\u2069", com.cinematv.app.ui.Labels.own("What If?"))
+        assertEquals("", com.cinematv.app.ui.Labels.own(""))
+        assertEquals("  ", com.cinematv.app.ui.Labels.own("  "))
+    }
+}

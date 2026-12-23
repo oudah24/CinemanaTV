@@ -74,6 +74,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import com.cinematv.app.ui.theme.Plex
 import androidx.compose.ui.draw.drawBehind
 
 private enum class Menu { SUBTITLES, SUB_STYLE, QUALITY, MORE, SPEED, AUDIO, SLEEP, EPISODES }
@@ -840,7 +842,13 @@ private fun SubtitleOverlay(text: String, s: AppSettings, controls: Boolean, sta
             lineHeight = size * s.subLineSpacing,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
-            style = TextStyle(shadow = Shadow(Color.Black, Offset(0f, 2f), if (s.subBgOpacity < 0.3f) 10f else 2f)),
+            // Plex, as everywhere; each line takes its own direction from its first letter: an Arabic line's full
+            // stop or comma at its end (on the left), in an English page too, and an English line's "?" at its end
+            // in an Arabic one (with the page's direction, they came out at the line's start)
+            style = TextStyle(
+                fontFamily = Plex, textDirection = TextDirection.Content,
+                shadow = Shadow(Color.Black, Offset(0f, 2f), if (s.subBgOpacity < 0.3f) 10f else 2f),
+            ),
             modifier = Modifier
                 .background(Color.Black.copy(alpha = s.subBgOpacity), RoundedCornerShape(6.dp))
                 .padding(horizontal = 14.dp, vertical = 6.dp),
