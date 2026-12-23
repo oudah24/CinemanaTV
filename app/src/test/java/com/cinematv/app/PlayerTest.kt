@@ -4,7 +4,13 @@ import com.cinematv.app.data.model.TranscodedFile
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.player.MediaCache
 import com.cinematv.app.player.SubtitleFiles
+import com.cinematv.app.player.bitrateText
 import com.cinematv.app.player.cleanUrl
+import com.cinematv.app.player.codecName
+import com.cinematv.app.player.droppedText
+import com.cinematv.app.player.durationText
+import com.cinematv.app.player.fpsText
+import com.cinematv.app.player.videoText
 import com.cinematv.app.player.episodesAfter
 import com.cinematv.app.player.pickStream
 import com.cinematv.app.player.resumeStepBackMs
@@ -104,6 +110,30 @@ class PlayerTest {
         assertEquals(59.94f, usualRate(59.94f), 0f)
         assertEquals(27.3f, usualRate(27.3f), 0f)
         assertEquals(12.5f, usualRate(12.5f), 0f)
+    }
+
+    @Test fun `the details panel writes what the player measured plainly - and a dash for what it doesn't know`() {
+        assertEquals("4.8 Mbps", bitrateText(4_800_000))
+        assertEquals("850 kbps", bitrateText(850_000))
+        assertEquals("—", bitrateText(0))
+        assertEquals("23.976", fpsText(23.976f))
+        assertEquals("25", fpsText(25f))
+        assertEquals("59.94", fpsText(59.94f))
+        assertEquals("—", fpsText(-1f))
+        assertEquals("0", droppedText(0, 1200))
+        assertEquals("12 / 35212 (0.03 %)", droppedText(12, 35_200))
+        assertEquals("50 / 1000 (5.0 %)", droppedText(50, 950))
+        assertEquals("1.8 s", durationText(1_800))
+        assertEquals("42 s", durationText(42_000))
+        assertEquals("31 min", durationText(31 * 60_000L))
+        assertEquals("—", durationText(-1))
+        assertEquals("H.264", codecName("avc1.640028", "video/avc"))
+        assertEquals("HEVC", codecName("hvc1.1.6.L120.90", null))
+        assertEquals("AV1", codecName(null, "video/av01"))
+        assertEquals("—", codecName(null, null))
+        assertEquals("1920×1080 · 23.976 fps · H.264 · 4.8 Mbps", videoText(1920, 1080, 23.976f, "H.264", 4_800_000))
+        assertEquals("1280×720", videoText(1280, 720, -1f, "—", 0))
+        assertEquals("—", videoText(-1, -1, -1f, "—", 0))
     }
 
     @Test fun `subtitle addresses - spaces and a missing https fixed`() {

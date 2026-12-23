@@ -4,9 +4,9 @@ Kept so any session can pick up where the last one stopped. Facts here were chec
 
 ## Current state (23 Dec 2026)
 
-- **Published:** 1.50 (build 79, GitHub release v79). Installed on the owner's TV: not yet confirmed.
-- **Ready locally, not published:** 1.51 (this cycle's changes, below). Nothing is pushed without the owner's go-ahead:
-  any push to GitHub, on any branch, currently publishes a public release that every TV is offered.
+- **Published:** 1.51 (build 80, release v80, approved by the owner 23 Dec 09:33; tests passed on GitHub, version
+  checked in the APK). Installed on the owner's TV: not yet confirmed.
+- **Releases:** only `main` publishes now (since 1.51); other branches are built and tested without a release.
 - **Toolkit:** Kotlin 2.3.21, Compose BOM 2026.03.01 (Compose 1.10.6), Media3 1.10.1, AGP 8.13.2, compileSdk 36,
   targetSdk 34, minSdk 23.
 - **Tests:** 71 JVM unit tests (`app/src/test`), run by every GitHub build before the app is made (since 1.48).
@@ -32,7 +32,7 @@ No speed, memory or frame measurements have been taken: there is no device here.
 | 1.48 | 66 automatic tests run by every build | Built (v76): tests ran and passed on GitHub |
 | 1.49 | Next 3 episodes downloaded ahead while watching | Built (v78), 69 tests; not yet tried on the TV |
 | 1.50 | Highest quality the screen shows (4K only on a 4K TV); one step down by itself on slow internet, that title only; Movies/Series grids move one line a press and make the next screen ahead | Built (v79), 71 tests; not yet tried on the TV |
-| 1.51 (local) | Releases only from `main`; Home's rows made a screen ahead; no quality step-down when the TV has no internet at all | Compiles (0 errors, 23 warnings as before), 71 tests pass |
+| 1.51 | Releases only from `main`; Home's rows made a screen ahead; no quality step-down when the TV has no internet at all | Built (v80): 71 tests passed on GitHub; not yet tried on the TV |
 
 ## 1.51 decisions and why
 
@@ -77,14 +77,19 @@ No speed, memory or frame measurements have been taken: there is no device here.
   Series move one line a press, smoothly, also holding ▼.
 - 1.51: Home moving down quickly (holding ▼) stays smooth; nothing else on Home changed.
 
+## Decision: the signing key stays as it is (owner: "do what you think is better", 23 Dec 09:33)
+
+The key can't be made secret again: it has been public in the repository's history. What it allows is signing an
+APK that Android accepts as an update; to do harm, that APK would still have to reach this TV. The TV gets updates
+only from the in-app updater, which reads releases from this repository only, and only the owner can publish those.
+- A new key would cost a reinstall and every setting kept on the TV, to close a path no one can use today.
+- A private repository would make the updater need a GitHub token inside the app: a new secret in the APK.
+**Revisit if** the app is ever given to other people, installed from anywhere but the in-app updater, or the
+repository gets other writers. Then: a new key in GitHub's secrets, with a one-time reinstall.
+
 ## Needs the owner
 
-- **Authorization to publish 1.51** (push to `main`, which builds and releases it).
-- **The signing key** — one of:
-  - make the repository private (the key stays secret from now on; the in-app updater then needs a token, so this
-    needs a small change first), or
-  - move to a new key kept in GitHub's secrets (the TV app must be uninstalled once and installed again; Cinemana's
-    history comes back on sign-in, settings on the TV don't).
+- The checks on the TV (above).
 
 ## Approaches considered and rejected
 

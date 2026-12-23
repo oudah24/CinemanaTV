@@ -1,0 +1,70 @@
+package com.cinematv.app.player
+
+import java.util.Locale
+import kotlin.math.roundToLong
+
+/**
+ * What the player's details panel shows (Playback → Playback details): numbers the player itself measured on this
+ * TV, for checking how a title really plays (its picture, dropped frames, how far ahead it's loaded, how long the
+ * picture took) instead of guessing. Each line is ready to show; "—" when the player doesn't know it (yet).
+ */
+data class PlaybackStats(
+    val video: String,
+    val dropped: String,
+    val loaded: String,
+    val onTv: String,
+    val speed: String,
+    val pictureIn: String,
+    val stops: String,
+)
+
+/** A bitrate in bits a second, as "4.8 Mbps" / "850 kbps"; "—" when not known. */
+internal fun bitrateText(bps: Long): String = when {
+    bps <= 0 -> "—"
+    bps >= 1_000_000 -> String.format(Locale.US, "%.1f Mbps", bps / 1_000_000.0)
+    else -> "${(bps / 1000.0).roundToLong()} kbps"
+}
+
+/** A frame rate as written on a box: "23.976", "25", "59.94"; "—" when not known. */
+internal fun fpsText(fps: Float): String {
+    if (fps <= 0f) return "—"
+    return String.format(Locale.US, "%.3f", fps).trimEnd('0').trimEnd('.')
+}
+
+/** Frames dropped of those shown: "0", "12 / 35210 (0.03 %)". */
+internal fun droppedText(dropped: Int, rendered: Int): String {
+    if (dropped <= 0) return "0"
+    val total = dropped + rendered
+    val pct = if (total > 0) dropped * 100.0 / total else 0.0
+    return "$dropped / $total (" + String.format(Locale.US, if (pct < 0.1) "%.2f" else "%.1f", pct) + " %)"
+}
+
+/** A time as "1.8 s" under 10 seconds, "42 s" under a minute, "31 min" from a minute on; "—" when not known. */
+internal fun durationText(ms: Long): String = when {
+    ms < 0 -> "—"
+    ms < 10_000 -> String.format(Locale.US, "%.1f s", ms / 1000.0)
+    ms < 60_000 -> "${ms / 1000} s"
+    else -> "${ms / 60_000} min"
+}
+
+/** The video's codec by its common name: H.264, HEVC, AV1, VP9…; else what the file says. */
+internal fun codecName(codecs: String?, mimeType: String?): String {
+    val c = codecs?.substringBefore('.')?.lowercase(Locale.ROOT).orEmpty()
+    return when {
+        c == "avc1" || c == "avc3" || mimeType == "video/avc" -> "H.264"
+        c == "hvc1" || c == "hev1" || mimeType == "video/hevc" -> "HEVC"
+        c == "av01" || mimeType == "video/av01" -> "AV1"
+        c == "vp09" || mimeType == "video/x-vnd.on2.vp9" -> "VP9"
+        c.isNotEmpty() -> c
+        else -> mimeType?.substringAfter('/').orEmpty().ifEmpty { "—" }
+    }
+}
+
+/** "1920×1080 · 23.976 fps · H.264 · 4.8 Mbps"; parts not known are left out. */
+internal fun videoText(width: Int, height: Int, fps: Float, codec: String, bps: Long): String =
+    listOfNotNull(
+        if (width > 0 && height > 0) "$width×$height" else null,
+        fpsText(fps).takeIf { it != "—" }?.let { "$it fps" },
+        codec.takeIf { it != "—" },
+        bitrateText(bps).takeIf { it != "—" },
+    ).joinToString(" · ").ifEmpty { "—" }

@@ -470,6 +470,9 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
             }
         }
 
+        // ---------- playback details (Playback → Playback details) ----------
+        if (settings.playbackDetails) PlaybackDetails(vm, Modifier.align(Alignment.TopStart).padding(start = Ui.Edge, top = 28.dp))
+
         // ---------- skip intro ----------
         AnimatedVisibility(
             showSkip,
@@ -549,25 +552,33 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                             value = speedLabel(ui.speed), chevron = true, icon = Icons.Default.Speed,
                         ) { menu = Menu.SPEED }
                         OptionRow(
-                            t("Sleep timer"), keep(!hasAudio && !skipRow && !scenesRow),
+                            t("Sleep timer"), keep(false),
                             value = sleepLabel(ui) ?: t("Off"), chevron = true, icon = Icons.Default.Bedtime,
                         ) { menu = Menu.SLEEP }
                         if (hasAudio) OptionRow(
-                            t("Audio"), keep(!skipRow && !scenesRow),
+                            t("Audio"), keep(false),
                             value = ui.audioTracks.getOrNull(ui.audioIndex).orEmpty(), chevron = true, icon = Icons.Default.Audiotrack,
                         ) { menu = Menu.AUDIO }
                         // Chosen per show: it never quietly applies to everything you watch.
                         if (skipRow) OptionRow(
-                            t("Skip this show's intros"), keep(!scenesRow),
-                            sub = ui.title, switch = ui.autoSkip, icon = Icons.Default.FastForward, divider = scenesRow,
+                            t("Skip this show's intros"), keep(false),
+                            sub = ui.title, switch = ui.autoSkip, icon = Icons.Default.FastForward,
                         ) { vm.setAutoSkip(!ui.autoSkip) }   // stays open so you see it flip
                         // Only offered on titles where Cinemana marks such scenes (as in the official app).
                         if (scenesRow) OptionRow(
-                            t("Skip inappropriate scenes"), keep(true),
+                            t("Skip inappropriate scenes"), keep(false),
                             sub = t("Scenes Cinemana marks as unsuitable for families"), switch = settings.skipMarkedScenes,
-                            icon = Icons.Default.FamilyRestroom, divider = false,
+                            icon = Icons.Default.FamilyRestroom,
                         ) {
                             CinemaApp.instance.appScope.launch { CinemaApp.instance.stores.updateSettings { it.copy(skipMarkedScenes = !it.skipMarkedScenes) } }
+                        }
+                        // the player's own numbers on screen, to see how a title really plays on this TV
+                        OptionRow(
+                            t("Playback details"), keep(true),
+                            sub = t("Picture, frame rate, dropped frames and loading, on screen"), switch = settings.playbackDetails,
+                            icon = Icons.Default.Insights, divider = false,
+                        ) {
+                            CinemaApp.instance.appScope.launch { CinemaApp.instance.stores.updateSettings { it.copy(playbackDetails = !it.playbackDetails) } }
                         }
                     }
                 }
@@ -1022,6 +1033,35 @@ private fun EpisodesPanel(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * The details panel (Playback → Playback details): the player's own numbers for the title playing, once a second,
+ * and the mode the screen is in (it shows whether the TV switched to the video's frame rate).
+ */
+@Composable
+private fun PlaybackDetails(vm: PlayerViewModel, modifier: Modifier) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val stats by produceState<PlaybackStats?>(null) {
+        while (true) { value = vm.stats(); delay(1_000) }
+    }
+    val s = stats ?: return
+    val mode = view.display?.mode
+    val screen = mode?.let { "${it.physicalWidth}×${it.physicalHeight} · ${fpsText(it.refreshRate)} Hz" } ?: "—"
+    val lines = listOf(
+        t("Video") to s.video, t("Screen") to screen, t("Dropped frames") to s.dropped,
+        t("Loaded ahead") to s.loaded, t("On the TV") to s.onTv, t("Download speed") to s.speed,
+        t("Picture in") to s.pictureIn, t("Stops to load") to s.stops,
+    )
+    Column(
+        modifier.background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        for ((label, value) in lines) Row {
+            Text(label, color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.width(140.dp))
+            Text(value, color = Color.White, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1)
         }
     }
 }

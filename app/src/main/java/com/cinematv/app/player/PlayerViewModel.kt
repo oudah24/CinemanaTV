@@ -253,6 +253,11 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     private var sleepJob: Job? = null
     // a slow connection: when playback had to stop to load (not after a seek or a start)
     private val stalls = ArrayList<Long>()
+    // measured for the details panel (Playback → Playback details): when the file was last started (a title, or a
+    // new quality), how long its picture took, and how often this title stopped to load
+    private var preparedAt = 0L
+    private var pictureInMs = -1L
+    private var stopsThisTitle = 0
     private var stallSince = 0L
     private var lastSeekAt = 0L
 
@@ -295,6 +300,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 if (state == Player.STATE_BUFFERING && started && player.playWhenReady && now - lastSeekAt > 3_000) {
                     stallSince = now
                     stalls += now
+                    stopsThisTitle++
                     stalls.removeAll { now - it > 120_000 }
                     if (stalls.size >= 3) stepDownForSlowInternet()      // three stops within two minutes
                 } else if (state != Player.STATE_BUFFERING) stallSince = 0L
@@ -309,6 +315,10 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                     durationMs = player.duration.takeIf { it > 0 } ?: _ui.value.durationMs,
                 )
                 if (state == Player.STATE_ENDED) onEnded()
+            }
+
+            override fun onRenderedFirstFrame() {
+                if (pictureInMs < 0 && preparedAt > 0) pictureInMs = android.os.SystemClock.elapsedRealtime() - preparedAt
             }
 
             override fun onTracksChanged(tracks: Tracks) {
@@ -401,7 +411,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             PlayerUi(loading = true, speed = o.speed, episodes = o.episodes, currentId = id, sleepAt = o.sleepAt, sleepMinutes = if (o.sleepAt > 0) o.sleepMinutes else 0)
         }
         timingJob?.cancel(); ownLines = null; ownLinesFor = ""
-        stalls.clear(); stallSince = 0L
+        stalls.clear(); stallSince = 0L; stopsThisTitle = 0
         // Picking episodes quickly one after another: only the last one loads (an older, slower answer
         // can never replace it).
         loadJob?.cancel()
@@ -522,6 +532,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
      * parallel, cached), so switching subtitles later is instant: no reload, no buffering.
      */
     private suspend fun prepare(positionMs: Long, playWhenReady: Boolean) {
+        preparedAt = android.os.SystemClock.elapsedRealtime(); pictureInMs = -1L
         val gen = ++prepareGen
         val forId = currentId
         val s = _ui.value
@@ -848,6 +859,31 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         player.volume = volume
         _ui.value = _ui.value.copy(sleepAt = 0L, sleepAtEnd = false, sleepMinutes = 0)
         saveProgress(force = true)
+    }
+
+    /** What the details panel shows now (asked once a second while it's on). */
+    fun stats(): PlaybackStats {
+        val f = player.videoFormat
+        val dur = player.duration.takeIf { it > 0 } ?: _ui.value.durationMs
+        // the file's own average when the video doesn't say: its size over its length
+        val fileBps = MediaCache.knownLength(currentKey)?.takeIf { dur > 0 }?.let { it * 8_000 / dur } ?: 0L
+        val bps = f?.averageBitrate?.takeIf { it > 0 }?.toLong() ?: f?.bitrate?.takeIf { it > 0 }?.toLong() ?: fileBps
+        val counters = player.videoDecoderCounters?.also { it.ensureUpdated() }
+        val pos = player.currentPosition
+        val kept = if (currentKey.isEmpty() || dur <= 0) -1L else MediaCache.keptAhead(currentKey, pos, dur)
+        return PlaybackStats(
+            video = if (f == null) "—" else videoText(f.width, f.height, f.frameRate, codecName(f.codecs, f.sampleMimeType), bps),
+            dropped = counters?.let { droppedText(it.droppedBufferCount, it.renderedOutputBufferCount) } ?: "—",
+            loaded = durationText(player.totalBufferedDuration),
+            onTv = when {
+                kept < 0 -> "—"
+                pos + kept >= dur - 1_000 -> t("all of the rest")
+                else -> durationText(kept)
+            },
+            speed = bitrateText(runCatching { androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(app).bitrateEstimate }.getOrDefault(0L)),
+            pictureIn = durationText(pictureInMs),
+            stops = stopsThisTitle.toString(),
+        )
     }
 
     /** The TV has a connection to the internet (Android says so); true when it can't tell. */
