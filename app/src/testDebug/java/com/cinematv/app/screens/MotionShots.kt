@@ -59,21 +59,23 @@ class MotionShots {
     @After fun english() { Strings.arabic = false }
 
     private fun stage() {
+        var focused by mutableStateOf(Fake.video(2))
         var hero by mutableStateOf(Fake.video(2))
         compose.mainClock.autoAdvance = false
         compose.activity.setContent {
             val input = LocalInputModeManager.current
             SideEffect { input.requestInputMode(InputMode.Keyboard) }
+            androidx.compose.runtime.LaunchedEffect(focused) { kotlinx.coroutines.delay(260); hero = focused }
             CinemaTheme {
                 Box(Modifier.fillMaxSize().roomBackground()) {
                     RoomLit(hero.poster)
                     HeroBackdrop(hero)
                     Column {
                         HomeHeader(
-                            HeaderInfo(key = hero.id, video = hero, showId = hero.id, isShow = hero.isSeries, resolved = true),
+                            HeaderInfo(key = focused.id, video = focused, showId = focused.id, isShow = focused.isSeries, resolved = true),
                             false, Modifier.fillMaxWidth().height(homeHeaderHeight()),
                         )
-                        MediaRow(t("Featured"), Fake.videos(2), false, onFocus = { hero = it }, onClick = {})
+                        MediaRow(t("Featured"), Fake.videos(2), false, onFocus = { focused = it }, onClick = {})
                         MediaRow(t("Recently added"), Fake.videos(6), false, onFocus = {}, onClick = {})
                     }
                 }

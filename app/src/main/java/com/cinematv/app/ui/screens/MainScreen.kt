@@ -4,7 +4,17 @@ package com.cinematv.app.ui.screens
 
 import com.cinematv.app.CinemaApp
 import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -540,9 +550,27 @@ internal fun HomeHeader(info: HeaderInfo?, ar: Boolean, modifier: Modifier) {
     val byKey = remember { HashMap<String, HeaderInfo>() }
     if (info != null) byKey[info.key] = info
     if (byKey.size > 60) byKey.keys.toList().take(30).forEach { if (it != info?.key) byKey.remove(it) }
+    // Motion that follows the pace: a card reached after a pause gets a clean fade-through (the old words leave
+    // first, the new ones settle in from a few dp below: never two titles over each other); while the highlight
+    // runs along a row (a new card within HEADER_QUICK_MS of the last), the words swap at once, crisp under it.
+    // (a plain flag, read only when the card changes: nothing is redrawn when it flips)
+    val quick = remember { BooleanArray(1) }
+    LaunchedEffect(info?.key) { delay(HEADER_QUICK_MS); quick[0] = false }
     Box(modifier.padding(start = Ui.Edge, end = Ui.Edge, top = 24.dp, bottom = 22.dp)) {
         if (info == null) return@Box
-        Crossfade(info.key, animationSpec = tween(160), label = "homeHeader") { k ->
+        AnimatedContent(
+            info.key,
+            transitionSpec = {
+                val fast = quick[0]
+                quick[0] = true
+                if (fast) EnterTransition.None togetherWith ExitTransition.None
+                else (fadeIn(tween(220, delayMillis = 70, easing = LinearOutSlowInEasing)) +
+                    slideInVertically(tween(320, delayMillis = 70, easing = FastOutSlowInEasing)) { it / 30 })
+                    .togetherWith(fadeOut(tween(90, easing = FastOutLinearInEasing)))
+                    .using(SizeTransform(clip = false))
+            },
+            label = "homeHeader",
+        ) { k ->
             val h = byKey[k] ?: info
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
                 // (the name stays clear of the picture on the right: the logo's width at most)
@@ -727,6 +755,9 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
 /** The top of Home's height: about half the screen. */
 @Composable
 internal fun homeHeaderHeight(): Dp = (LocalConfiguration.current.screenHeightDp.dp * 0.51f).coerceIn(220.dp, 340.dp)
+
+/** A card reached within this long of the last one (ms) is part of a run along the row: Home's top swaps at once. */
+private const val HEADER_QUICK_MS = 220L
 
 /** Home's picture: a new title's fades in over the last one's (ms). */
 private const val HERO_FADE_MS = 450
