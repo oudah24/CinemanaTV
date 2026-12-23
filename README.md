@@ -36,6 +36,7 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
 - The Arabic search keyboard's digits read 1 to 0 from the left, as on Arabic phone keyboards (they ran right to left after the letters: "4 3 2 1 أ ى"); the letters still run right to left from the top right.
 - Renders (test-only): the player (controls in both languages, a bright picture, Up next, the Resume question, the Subtitles and Episodes panels) and discovery (Search and a Movies page beside the side menu, their data seeded in memory).
 - Tests: 84 (the end time, the ripple's side, Arabic seconds, the keyboards' digits).
+- The build tries a download refused by Maven Central (429) again, up to three times, as the Screens workflow does; a failing test or code still stops it at once.
 
 ## New in 1.54
 - A design language of its own. IBM Plex Sans Arabic for everything (its Latin and Arabic drawn together: one voice for mixed screens, the same on every TV; OFL, `assets/licenses`; loaded in the background at start), each style with its own line height; the icon's red as the accent; a neutral black base and warm white words.
