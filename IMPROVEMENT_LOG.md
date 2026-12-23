@@ -124,6 +124,9 @@ Done:
 | The player's 1,199-line file split: the screen (569), its controls (`PlayerControls.kt`, 395), its panels (`PlayerPanels.kt`, 306); moved as they were | Compiles; 84 tests; all 34 renders: 24 pixel-identical, the others differ only where expected (the end time's minutes, the wording below) or by a few pixels of picture sampling in one |
 | My List / Favourites: "Sign in to see your My List", "Your My List is empty" → "Sign in to see My List", "My List is empty", "No favourites yet"; the empty text chosen by the list's kind, not by comparing translated titles | Render 46; translations test |
 | A side panel showing new lines in the same place hands them the highlight (`giveHighlight` kept per first line) | Compiles; panel renders |
+| Searches typed on a Kurdish or Persian keyboard (ی ێ ک ە ھ, ۰–۹: common in Iraq) find the titles written with Arabic letters: `normalizeForSearch` maps them, so the search also asks Cinemana for the Arabic spelling | 4 unit tests (Arabic forms, Kurdish/Persian); the Kurdish mapping removed: caught |
+| Regular expressions compiled once (24 were built on every call: search suggestions for every title at every key, every card's name comparison) | Measured on the JVM here, 80 titles per key: suggestions' words 178–207 → 52–87 µs, spaces 70–99 → 40–53 µs (small in absolute terms; less garbage on a TV); 86 tests (names, card art) unchanged |
+| CI: Google's copy of Maven Central asked first (`settings.gradle.kts`): Maven Central refused builds 120 and 126 (429) even with three tries | Build 127 first time, no refused download |
 
 ### Rejected (and why)
 - A full-screen hero picture: the picture carried between Home and a title's page (PageMove) depends on today's
