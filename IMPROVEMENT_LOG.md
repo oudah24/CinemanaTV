@@ -13,6 +13,52 @@ Kept so any session can pick up where the last one stopped. Facts here were chec
   targetSdk 34, minSdk 23.
 - **Tests:** 73 JVM unit tests on `dev` (71 in 1.51), run by every GitHub build before the app is made (since 1.48).
 
+## Next-generation design (from 23 Dec 2026, 14:11; owner's brief: art direction, motion, performance)
+
+Work on the `dev` branch only; nothing published. Verified = seen in a render or a test; expected = not seen on a TV.
+
+### The tool: pictures of the real screens (Screens workflow)
+- `app/src/testDebug/.../screens`: Robolectric's native graphics (Android's own Skia and text engine) draw the app's real
+  composables at a TV's 1920×1080 (960×540 dp, xhdpi), with made-up titles and made-up artwork (generated scenes,
+  invented names: `testDebug/resources/art`). Roborazzi saves the pictures; the Screens workflow publishes them, with
+  the test results, on the `screens` branch. Test-only: nothing of it is in the app (ui-test-manifest: debug only).
+- Not the TV: no TMDB pictures (titles fall back to their own poster, a real case), no text reader, no motion seen
+  (single frames), desktop-class GPU behaviour unknown. The title page is the real one, its data seeded in memory
+  (`seedForTests`).
+
+### What the renders showed (before)
+- The hero's poster fallback stood in the middle of the picture area and the first row cut through it.
+- A flat, colourless page: every title looked the same; the art was shown as an object, it didn't light anything.
+- The system font (Roboto here; Fire TV has another), a flat hierarchy.
+- The highlight relied only on a thick white ring and a 5% grow: the other cards were just as bright.
+- Arabic subtitles in an English page put a line's final full stop / comma / "!" at its start (and an English
+  subtitle's "?" in an Arabic page) — a real bug in the shipped app, found by the side-by-side render.
+
+### Done (dev)
+| Change | Why | Verified |
+|---|---|---|
+| IBM Plex Sans Arabic for everything, both scripts (4 weights, OFL in assets/licenses), every style with its own line height; loaded in the background at start | Latin and Arabic drawn together (mixed-language screens read as one voice); the same on every TV; distinctive without noise. Compared on a specimen sheet against Readex Pro, Alexandria, Noto Kufi, Almarai, Cairo | Renders; compiles; +0.96 MB app size (expected) |
+| The icon's red (#DC2026) as the accent, a neutral black base, warm white words | Our own red (not Netflix's #E50914); the colour of the room comes from the titles | Renders |
+| The room's light (`RoomLight`, `ArtTone`): Home's top and a title's page take a deep shade of the title's own colour (from its poster, decoded at 24×36 off the main thread, kept per picture), changing in 700 ms; everything that fades into the page reads the same colour (no seams); the title's page keeps it from Home | Each title creates its own atmosphere inside one identity | Renders: White Silence slate, Neon Tide plum, Red Season wine; 4 unit tests (a mutation of the weighting caught) |
+| Cards without the highlight sit in the dark (20%, eased); the ring 2 dp | The highlight reads at once from the sofa without a heavy frame | Renders |
+| A poster-only hero stands alone in the lit room: inside the top's space, no shading, no blurred copy, no slow zoom | No collision with the rows; no uneven shading; stays in the safe area | Renders |
+| Subtitles in Plex, each line its own direction (TextDirection.Content: centred, so nothing moves) | The punctuation bug above | Render: three columns, before / Plex / now |
+| Stories and names in their own direction (`Labels.own`: first-strong isolate), the page keeping its alignment | Arabic stories in an English page, English titles ending in "?" in an Arabic page | Renders (06, 07); Java's Unicode bidi; a unit test |
+
+### Rejected (and why)
+- A full-screen hero picture: the picture carried between Home and a title's page (PageMove) depends on today's
+  geometry; a change can't be seen in motion here. Revisit with frame renders.
+- Melting the picture into the room with alpha masks: an offscreen layer per frame during the 9 s zoom, and the same
+  transition risk; the shared room colour gives the same seamless result for nothing.
+- An ambient field made of the blurred poster: a 12×18 image stretched full screen shows bilinear creases.
+- A glow of each card's colour under the highlight: a picture decode per card for a subtle effect.
+- Content direction for all text: start-aligned text would swap sides with its script.
+
+### Not verified (needs the TV)
+- How the room light, the dim and Plex look on a real panel from the sofa; the 20% dim strength.
+- Plex's load time at start on a slow Fire TV stick (loaded in the background; expected unnoticeable).
+- Arabic subtitles in Plex at the user's sizes.
+
 ## How work is checked here (and what can't be)
 
 | Check | How | Limit |

@@ -26,7 +26,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import com.github.takahirom.roborazzi.captureRoboImage
 
 /**
  * A title's page, the real one (DetailsScreen with its own model): the title and its episodes are put in the
@@ -36,7 +39,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
 class DetailsShots {
-    @get:Rule val compose = createComposeRule()
+    // (the page's pictures take turns forever, and its data arrives after the first frame: no "idle" moment for the
+    // usual setContent to wait for; the content is set on the activity, its clock moved by the scene, the window drawn)
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Before fun darkRoom() = runBlocking { RoomLight.reset() }
 
@@ -72,9 +77,8 @@ class DetailsShots {
     private fun page(title: Video, episodes: List<Video>, arabic: Boolean, name: String) {
         Strings.arabic = arabic
         CinemaApp.instance.repo.seedForTests(title, episodes)
-        // (the page's pictures take turns forever: its clock only moves when the scene moves it, see settle)
         compose.mainClock.autoAdvance = false
-        compose.setContent {
+        compose.activity.setContent {
             Page(arabic) {
                 DetailsScreen(
                     id = title.id, play = { _, _ -> }, openDetails = {}, openPerson = { _, _ -> },
@@ -82,7 +86,8 @@ class DetailsShots {
                 )
             }
         }
-        compose.shoot(name, 4_000)
+        compose.settle(4_000)
+        compose.activity.window.decorView.captureRoboImage("build/screens/$name.png")
     }
 
     @Test fun seriesPage() = show(1).let { (s, eps) -> page(s, eps, false, "10-series-page") }
