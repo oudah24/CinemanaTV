@@ -8,6 +8,7 @@ import android.view.KeyEvent as AndroidKeyEvent
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -78,7 +79,7 @@ import androidx.compose.ui.text.style.TextDirection
 import com.cinematv.app.ui.theme.Plex
 import androidx.compose.ui.draw.drawBehind
 
-private enum class Menu { SUBTITLES, SUB_STYLE, QUALITY, MORE, SPEED, AUDIO, SLEEP, EPISODES }
+internal enum class Menu { SUBTITLES, SUB_STYLE, QUALITY, MORE, SPEED, AUDIO, SLEEP, EPISODES }
 
 /** The panels opened from the buttons at the bottom's start sit at the screen's start; Episodes at its end. */
 private fun panelAtStart(m: Menu) = m != Menu.EPISODES
@@ -138,6 +139,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
     fun Modifier.trackFocus(key: String) = onFocusChanged {
         if (it.isFocused) focusedControl = key else if (focusedControl == key) focusedControl = null
     }
+    val controlsFocus = remember { ControlsFocus(playFocus, subsFocus, qualityFocus, moreFocus, episodesFocus) { key -> Modifier.trackFocus(key) } }
     val skipFocus = remember { FocusRequester() }
     val nextFocus = remember { FocusRequester() }
 
@@ -346,6 +348,12 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
         // One loading indicator: the ring around Play/Pause while the controls show, this matching
         // small ring in the middle only while they're hidden.
         val controlsShown = controls && ui.error == null && menu == null && !dialog
+        val controlsActions = remember {
+            ControlsActions(
+                seekBy = { vm.seekBy(it) }, toggle = { toggle() }, hide = { controls = false },
+                open = { m, back -> returnTo = back; menu = m }, next = { vm.playNext() },
+            )
+        }
         if (((ui.loading && ui.askResumeAt == null) || (ui.buffering && !ui.ended)) && !controlsShown) {
             CircularProgressIndicator(color = Palette.Accent, strokeWidth = 3.dp, modifier = Modifier.align(Alignment.Center).size(44.dp))
         }
@@ -368,99 +376,9 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
             )
         }
 
-        // ---------- full controls ----------
-        // The top and bottom parts move on their own (title drops in from the top edge, timeline rises
-        // from the bottom edge); the shadows only fade, so no hard edge ever slides across the picture.
+        // ---------- full controls (PlayerControls: drawn from the state alone, so the renders can show them) ----------
         AnimatedVisibility(controlsShown, enter = fadeIn(tween(200)), exit = fadeOut(tween(180))) {
-            Box(Modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) lastPoke = System.currentTimeMillis() }) {
-                Box(Modifier.fillMaxWidth().height(130.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent))))
-                Box(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(210.dp)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))))
-                )
-                Column(
-                    Modifier
-                        .animateEnterExit(enter = slideInVertically(tween(260)) { -it / 2 }, exit = slideOutVertically(tween(200)) { -it / 2 })
-                        .padding(start = Ui.Edge, end = Ui.Edge, top = Ui.EdgeTop)
-                ) {
-                    // one line: a long name slides along until its end shows, as card names do
-                    com.cinematv.app.ui.components.CardTitleText(
-                        ui.title, focused = true, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                    )
-                    if (ui.subtitleLine.isNotBlank()) Text(
-                        ui.subtitleLine, style = MaterialTheme.typography.bodyMedium, color = Palette.TextDim,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                // a sleep timer that is on, in the top corner
-                sleepLabel(ui)?.let { label ->
-                    Row(
-                        Modifier.align(Alignment.TopEnd)
-                            .animateEnterExit(enter = slideInVertically(tween(260)) { -it / 2 }, exit = slideOutVertically(tween(200)) { -it / 2 })
-                            .padding(end = Ui.Edge, top = Ui.EdgeTop + 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Default.Bedtime, null, tint = Palette.TextDim, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(label, style = MaterialTheme.typography.bodyMedium, color = Palette.TextDim)
-                    }
-                }
-                // bottom: timeline with the times beside it, then three groups of buttons
-                Column(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                        .animateEnterExit(enter = slideInVertically(tween(260)) { it / 3 }, exit = slideOutVertically(tween(200)) { it / 3 })
-                        .padding(start = Ui.Edge, end = Ui.Edge, bottom = Ui.EdgeBottom)
-                ) {
-                    SeekBar(
-                        positionMs = ui.positionMs, durationMs = ui.durationMs, bufferedMs = ui.bufferedMs,
-                        onSeek = { delta -> vm.seekBy(delta); lastPoke = System.currentTimeMillis() },
-                        onClick = { toggle(); lastPoke = System.currentTimeMillis() },
-                        onUp = { controls = false },
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Box(Modifier.fillMaxWidth()) {
-                        // settings on the left (lined up with the start of the timeline)
-                        Row(Modifier.align(Alignment.TopStart), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (ui.subtitles.isNotEmpty())
-                                ControlButton(
-                                    if (ui.subtitleIndex >= 0) Icons.Default.ClosedCaption else Icons.Default.ClosedCaptionDisabled, t("Subtitles"),
-                                    Modifier.focusRequester(subsFocus).trackFocus("subs"),
-                                ) { returnTo = "subs"; menu = Menu.SUBTITLES }
-                            if (ui.streams.size > 1)
-                                ControlButton(
-                                    Icons.Default.HighQuality, t("Quality") + com.cinematv.app.ui.Labels.SEP + ui.streams.getOrNull(ui.streamIndex)?.label.orEmpty(),
-                                    Modifier.focusRequester(qualityFocus).trackFocus("quality"),
-                                ) { returnTo = "quality"; menu = Menu.QUALITY }
-                            ControlButton(
-                                Icons.Default.Tune, t("More"),
-                                Modifier.focusRequester(moreFocus).trackFocus("more"),
-                            ) { returnTo = "more"; menu = Menu.MORE }
-                        }
-                        // playback in the middle
-                        Row(Modifier.align(Alignment.TopCenter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ControlButton(Icons.Default.Replay10, t("Back 10s")) { vm.seekBy(-10_000); lastPoke = System.currentTimeMillis() }
-                            // The icon shows what you asked for; a ring around it while it loads after Play.
-                            ControlButton(
-                                if (ui.wantPlay) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                if (ui.wantPlay) t("Pause") else t("Play"),
-                                Modifier.focusRequester(playFocus).trackFocus("play"),
-                                busy = (ui.wantPlay && !ui.isPlaying && !ui.ended) || ui.buffering, big = true,
-                            ) { toggle(); lastPoke = System.currentTimeMillis() }
-                            ControlButton(Icons.Default.Forward10, t("Forward 10s")) { vm.seekBy(10_000); lastPoke = System.currentTimeMillis() }
-                        }
-                        // what to watch next on the right (lined up with the end of the timeline)
-                        Row(Modifier.align(Alignment.TopEnd), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (ui.episodes.size > 1)
-                                ControlButton(
-                                    Icons.Default.VideoLibrary, t("Episodes"),
-                                    Modifier.focusRequester(episodesFocus).trackFocus("episodes"),
-                                ) { returnTo = "episodes"; menu = Menu.EPISODES }
-                            if (ui.next != null)
-                                ControlButton(Icons.Default.SkipNext, t("Next episode")) { vm.playNext() }
-                        }
-                    }
-                }
-            }
+            PlayerControls(ui, controlsFocus, controlsActions, onPoke = { lastPoke = System.currentTimeMillis() })
         }
 
         // ---------- seek "peek" when controls are hidden ----------
@@ -675,6 +593,116 @@ private val NAV_KEYS = setOf(
 )
 
 /** Holding left/right accelerates seeking: 10s → 20s → 30s → 60s. */
+/** The controls' buttons that can be given the highlight, and how each notes that it has it ([PlayerScreen] keeps them). */
+internal class ControlsFocus(
+    val play: FocusRequester, val subs: FocusRequester, val quality: FocusRequester,
+    val more: FocusRequester, val episodes: FocusRequester,
+    val track: (String) -> Modifier,
+)
+
+/** What the controls ask of the player: move, play or pause, hide, open a panel (and the button to come back to), the next episode. */
+internal class ControlsActions(
+    val seekBy: (Long) -> Unit, val toggle: () -> Unit, val hide: () -> Unit,
+    val open: (Menu, String) -> Unit, val next: () -> Unit,
+)
+
+/**
+ * The player's controls, drawn from [ui] alone: the title and its line at the top, the timeline and three groups of
+ * buttons at the bottom (settings, playback, what's next). [onPoke]: something was done (the controls stay a while).
+ */
+@Composable
+internal fun AnimatedVisibilityScope.PlayerControls(ui: PlayerUi, focus: ControlsFocus, act: ControlsActions, onPoke: () -> Unit) {
+    Box(Modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) onPoke() }) {
+        Box(Modifier.fillMaxWidth().height(130.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent))))
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(210.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))))
+        )
+        Column(
+            Modifier
+                .animateEnterExit(enter = slideInVertically(tween(260)) { -it / 2 }, exit = slideOutVertically(tween(200)) { -it / 2 })
+                .padding(start = Ui.Edge, end = Ui.Edge, top = Ui.EdgeTop)
+        ) {
+            // one line: a long name slides along until its end shows, as card names do
+            com.cinematv.app.ui.components.CardTitleText(
+                ui.title, focused = true, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+            )
+            if (ui.subtitleLine.isNotBlank()) Text(
+                ui.subtitleLine, style = MaterialTheme.typography.bodyMedium, color = Palette.TextDim,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        // a sleep timer that is on, in the top corner
+        sleepLabel(ui)?.let { label ->
+            Row(
+                Modifier.align(Alignment.TopEnd)
+                    .animateEnterExit(enter = slideInVertically(tween(260)) { -it / 2 }, exit = slideOutVertically(tween(200)) { -it / 2 })
+                    .padding(end = Ui.Edge, top = Ui.EdgeTop + 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Default.Bedtime, null, tint = Palette.TextDim, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(label, style = MaterialTheme.typography.bodyMedium, color = Palette.TextDim)
+            }
+        }
+        // bottom: timeline with the times beside it, then three groups of buttons
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .animateEnterExit(enter = slideInVertically(tween(260)) { it / 3 }, exit = slideOutVertically(tween(200)) { it / 3 })
+                .padding(start = Ui.Edge, end = Ui.Edge, bottom = Ui.EdgeBottom)
+        ) {
+            SeekBar(
+                positionMs = ui.positionMs, durationMs = ui.durationMs, bufferedMs = ui.bufferedMs,
+                onSeek = { delta -> act.seekBy(delta); onPoke() },
+                onClick = { act.toggle(); onPoke() },
+                onUp = { act.hide() },
+            )
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth()) {
+                // settings on the left (lined up with the start of the timeline)
+                Row(Modifier.align(Alignment.TopStart), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (ui.subtitles.isNotEmpty())
+                        ControlButton(
+                            if (ui.subtitleIndex >= 0) Icons.Default.ClosedCaption else Icons.Default.ClosedCaptionDisabled, t("Subtitles"),
+                            Modifier.focusRequester(focus.subs).then(focus.track("subs")),
+                        ) { act.open(Menu.SUBTITLES, "subs") }
+                    if (ui.streams.size > 1)
+                        ControlButton(
+                            Icons.Default.HighQuality, t("Quality") + com.cinematv.app.ui.Labels.SEP + ui.streams.getOrNull(ui.streamIndex)?.label.orEmpty(),
+                            Modifier.focusRequester(focus.quality).then(focus.track("quality")),
+                        ) { act.open(Menu.QUALITY, "quality") }
+                    ControlButton(
+                        Icons.Default.Tune, t("More"),
+                        Modifier.focusRequester(focus.more).then(focus.track("more")),
+                    ) { act.open(Menu.MORE, "more") }
+                }
+                // playback in the middle
+                Row(Modifier.align(Alignment.TopCenter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ControlButton(Icons.Default.Replay10, t("Back 10s")) { act.seekBy(-10_000); onPoke() }
+                    // The icon shows what you asked for; a ring around it while it loads after Play.
+                    ControlButton(
+                        if (ui.wantPlay) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        if (ui.wantPlay) t("Pause") else t("Play"),
+                        Modifier.focusRequester(focus.play).then(focus.track("play")),
+                        busy = (ui.wantPlay && !ui.isPlaying && !ui.ended) || ui.buffering, big = true,
+                    ) { act.toggle(); onPoke() }
+                    ControlButton(Icons.Default.Forward10, t("Forward 10s")) { act.seekBy(10_000); onPoke() }
+                }
+                // what to watch next on the right (lined up with the end of the timeline)
+                Row(Modifier.align(Alignment.TopEnd), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (ui.episodes.size > 1)
+                        ControlButton(
+                            Icons.Default.VideoLibrary, t("Episodes"),
+                            Modifier.focusRequester(focus.episodes).then(focus.track("episodes")),
+                        ) { act.open(Menu.EPISODES, "episodes") }
+                    if (ui.next != null)
+                        ControlButton(Icons.Default.SkipNext, t("Next episode")) { act.next() }
+                }
+            }
+        }
+    }
+}
+
 internal fun seekStep(repeat: Int): Long = when {
     repeat > 30 -> 60_000
     repeat > 15 -> 30_000
