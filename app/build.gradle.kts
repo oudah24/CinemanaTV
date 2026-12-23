@@ -98,7 +98,6 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     // Installs the libraries' precompiled screen profiles on sideloaded installs: faster first launch, less stutter.
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")
-    implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     implementation("androidx.core:core-ktx:1.13.1")

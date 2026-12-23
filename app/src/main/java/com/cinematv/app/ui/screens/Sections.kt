@@ -848,7 +848,7 @@ fun UserListSection(kind: UserListKind, title: String, appState: AppStateViewMod
     val session by appState.session.collectAsStateWithLifecycle()
     if (session == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            EmptyState(if (kind == UserListKind.WATCH_LATER) Icons.Default.Bookmark else Icons.Default.Favorite, t("Sign in to see your") + " $title", t("Sign in"), onAction = signIn)
+            EmptyState(if (kind == UserListKind.WATCH_LATER) Icons.Default.Bookmark else Icons.Default.Favorite, t("Sign in to see") + " $title", t("Sign in"), onAction = signIn)
         }
         return
     }
@@ -865,7 +865,7 @@ fun UserListSection(kind: UserListKind, title: String, appState: AppStateViewMod
     var sort by rememberSaveable { mutableStateOf(com.cinematv.app.data.model.SortOption.ADDED) }
     var picker by remember { mutableStateOf<Picker?>(null) }
     Box(Modifier.fillMaxSize()) {
-        PagedGrid(vm, appState, openDetails, sortLocal = sort, liveItems = live, focusKeyPrefix = (if (kind == UserListKind.WATCH_LATER) "mylist" else "favorites") + "|grid", emptyText = if (title == t("My List")) t("Your My List is empty") else t("Your Favourites is empty"), header = {
+        PagedGrid(vm, appState, openDetails, sortLocal = sort, liveItems = live, focusKeyPrefix = (if (kind == UserListKind.WATCH_LATER) "mylist" else "favorites") + "|grid", emptyText = if (kind == UserListKind.WATCH_LATER) t("My List is empty") else t("No favourites yet"), header = {
             GridHeader(title) {
                 FilterButton(t("Sort by"), t(sort.label)) { picker = sortPicker(sort, false) { sort = it } }
             }

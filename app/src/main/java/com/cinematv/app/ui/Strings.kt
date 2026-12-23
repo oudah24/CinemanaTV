@@ -57,8 +57,8 @@ object Strings {
         "Type a title to search Cinemana" to "اكتب اسم عمل للبحث في سينمانا",
         "Sign in" to "تسجيل الدخول", "Sign out" to "تسجيل الخروج", "Try again" to "حاول مجدداً",
         "Recently added" to "أضيف مؤخراً", "Newest" to "الأحدث", "Oldest" to "الأقدم", "Top rated" to "الأعلى تقييماً",
-        "Most viewed" to "الأكثر مشاهدة", "A–Z" to "أ–ي", "Your My List is empty" to "قائمتك فارغة",
-        "Your Favourites is empty" to "المفضلة فارغة", "Sign in to see your" to "سجّل الدخول لعرض",
+        "Most viewed" to "الأكثر مشاهدة", "A–Z" to "أ–ي", "My List is empty" to "قائمتك فارغة",
+        "No favourites yet" to "المفضلة فارغة", "Sign in to see" to "سجّل الدخول لعرض",
         "Couldn't load this page" to "تعذّر تحميل هذه الصفحة",
         // settings
         "Account" to "الحساب", "Signed in as" to "مسجّل باسم", "Not signed in" to "غير مسجّل الدخول",
