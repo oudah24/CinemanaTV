@@ -2,9 +2,9 @@
 
 Kept so any session can pick up where the last one stopped. Facts here were checked; anything not checked says so.
 
-## Current state (23 Dec 2026, 18:52; dev updated 19:40)
+## Current state (23 Dec 2026, 19:35)
 
-- **On dev, not published (would be 1.57; needs the owner's go-ahead):** the three TV reports of 19:02–19:04 (see
+- **Being published: 1.57, the owner's three TV reports** (owner's go-ahead 23 Dec 19:31): the reports of 19:02–19:04 (see
   WAITING_LIST.md and README "New in 1.57"): subtitle font choice; room colour 0.15 → 0.30; Home not held by the sign-in
   renewal, "Reconnecting" counting only Cinemana's servers. dev cae2d63: build 136 and screens 35 green, 97 tests,
   0 errors / 17 warnings. The cause of the slow start on the TV is not known (no logs); the changes remove two
