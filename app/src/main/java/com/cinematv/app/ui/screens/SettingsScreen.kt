@@ -391,12 +391,14 @@ private fun SubtitlesPane(s: AppSettings, first: SafeRequester, rowMod: Modifier
                 it.copy(subColor = keys[i])
             }
         })
+    OptionRow(t("Font"), rowMod, icon = Icons.Default.TextFields, value = ch.font(s.subFont), values = ch.fonts(),
+        onAdjust = { d -> app.update { it.copy(subFont = ch.nextFont(it.subFont, d)) } })
     OptionRow(t("Line spacing"), rowMod, icon = Icons.Default.FormatLineSpacing, value = ch.spacing(s.subLineSpacing), values = ch.spacings(),
         onAdjust = { d -> app.update { it.copy(subLineSpacing = stepF(it.subLineSpacing, 0.05f * d, 0.9f, 2.0f)) } })
     OptionRow(t("Position"), rowMod, icon = Icons.Default.VerticalAlignBottom, value = ch.position(s.subLift), values = ch.positions(),
         onAdjust = { d -> app.update { it.copy(subLift = stepF(it.subLift, 0.01f * d, -0.06f, 0.5f)) } })
     OptionRow(t("Reset to default"), rowMod, icon = Icons.Default.RestartAlt) {
-        app.update { it.copy(subtitleScale = 1f, subBgOpacity = 0f, subLineSpacing = 1.25f, subColor = "white", subLift = 0f) }
+        app.update { it.copy(subtitleScale = 1f, subBgOpacity = 0f, subLineSpacing = 1.25f, subColor = "white", subLift = 0f, subFont = "default") }
     }
 }
 
@@ -426,7 +428,7 @@ private fun SubtitlePreview(s: AppSettings) {
                     color = when (s.subColor) { "yellow" -> Color(0xFFFFE14D); "cyan" -> Color(0xFF7FE7FF); else -> Color.White },
                     fontSize = size, lineHeight = size * s.subLineSpacing, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
                     style = androidx.compose.ui.text.TextStyle(
-                        fontFamily = com.cinematv.app.ui.theme.Plex, textDirection = androidx.compose.ui.text.style.TextDirection.Content,
+                        fontFamily = SubtitleChoices.fontFamily(s.subFont), textDirection = androidx.compose.ui.text.style.TextDirection.Content,
                         shadow = androidx.compose.ui.graphics.Shadow(Color.Black, androidx.compose.ui.geometry.Offset(0f, 1f), if (s.subBgOpacity < 0.3f) 6f else 1f),
                     ),
                     modifier = Modifier

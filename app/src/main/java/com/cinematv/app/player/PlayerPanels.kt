@@ -68,7 +68,7 @@ internal fun SubtitleOverlay(text: String, s: AppSettings, controls: Boolean, st
             // stop or comma at its end (on the left), in an English page too, and an English line's "?" at its end
             // in an Arabic one (with the page's direction, they came out at the line's start)
             style = TextStyle(
-                fontFamily = Plex, textDirection = TextDirection.Content,
+                fontFamily = com.cinematv.app.ui.components.SubtitleChoices.fontFamily(s.subFont), textDirection = TextDirection.Content,
                 shadow = Shadow(Color.Black, Offset(0f, 2f), if (s.subBgOpacity < 0.3f) 10f else 2f),
             ),
             modifier = Modifier
@@ -117,12 +117,16 @@ internal fun SubtitleStylePanel(s: AppSettings, delayMs: Long?, onTiming: (Int) 
             onAdjust = { d -> update { it.copy(subLift = step(it.subLift, 0.01f * d, -0.06f, 0.5f)) } },
         )
         OptionRow(
-            t("Colour"), trap(lastRow = true), icon = Icons.Default.Palette, value = ch.colour(s.subColor), values = ch.colours(), divider = false,
+            t("Colour"), trap(), icon = Icons.Default.Palette, value = ch.colour(s.subColor), values = ch.colours(),
             onAdjust = { d ->
                 val keys = ch.colourKeys
                 val i = (keys.indexOf(s.subColor).coerceAtLeast(0) + d + keys.size) % keys.size
                 update { it.copy(subColor = keys[i]) }
             },
+        )
+        OptionRow(
+            t("Font"), trap(lastRow = true), icon = Icons.Default.TextFields, value = ch.font(s.subFont), values = ch.fonts(), divider = false,
+            onAdjust = { d -> update { it.copy(subFont = ch.nextFont(s.subFont, d)) } },
         )
     }
 }

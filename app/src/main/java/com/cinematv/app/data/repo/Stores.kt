@@ -54,7 +54,7 @@ data class AppSettings(
     val subLineSpacing: Float = 1.25f,   // line height multiplier
     val subColor: String = "white",      // white | yellow
     val subLift: Float = 0f,             // extra distance from the bottom, as a fraction of screen height
-    val subFont: String = "default",     // kept for compatibility (font picker was removed)
+    val subFont: String = "default",     // the subtitles' typeface: "default" the app's (Plex), "tv" the TV's own (as before 1.54)
     val autoSkipIntro: Boolean = false,  // no longer used: auto-skip is chosen per show (ShowPrefs)
     val arabicUi: Boolean = false,       // interface language
     val homeHidden: Set<String> = emptySet(),   // home row titles the user hid

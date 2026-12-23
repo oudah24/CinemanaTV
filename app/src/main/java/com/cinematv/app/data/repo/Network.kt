@@ -82,12 +82,17 @@ class Network(private val stores: Stores, private val refresher: suspend (failed
         else response.request.newBuilder().header("authorization", after).build()
     }
 
-    /** Notes whether Cinemana answers (see [Connection]); a call cancelled by the app itself says nothing. */
+    /**
+     * Notes whether Cinemana answers (see [Connection]): only Cinemana's own servers count (a slow account server
+     * isn't "Cinemana can't be reached"); a call cancelled by the app itself says nothing.
+     */
     private val watch = Interceptor { chain ->
+        val host = chain.request().url.host
+        val cinemana = host.startsWith("cinemana.") || host.startsWith("recommend.")
         try {
-            chain.proceed(chain.request()).also { Connection.answered() }
+            chain.proceed(chain.request()).also { if (cinemana) Connection.answered() }
         } catch (e: java.io.IOException) {
-            if (!chain.call().isCanceled()) Connection.failed()
+            if (cinemana && !chain.call().isCanceled()) Connection.failed()
             throw e
         }
     }

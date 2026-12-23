@@ -25,6 +25,14 @@ object SubtitleChoices {
     }
     fun positions() = listOf(t("Default"), n("↑ 50%"), n("↓ 6%"))
 
+    /** The subtitles' typeface: the app's (Plex, "default") or the TV's own, as before 1.54 ("tv"). */
+    val fontKeys = listOf("default", "tv")
+    fun font(key: String) = if (key == "tv") t("Classic") else t("New")
+    fun fonts() = fontKeys.map { font(it) }
+    fun fontFamily(key: String): androidx.compose.ui.text.font.FontFamily =
+        if (key == "tv") androidx.compose.ui.text.font.FontFamily.Default else com.cinematv.app.ui.theme.Plex
+    fun nextFont(key: String, d: Int): String = fontKeys[(fontKeys.indexOf(key).coerceAtLeast(0) + d + fontKeys.size) % fontKeys.size]
+
     val colourKeys = listOf("white", "yellow", "cyan")
     fun colour(key: String) = when (key) { "yellow" -> t("Yellow"); "cyan" -> t("Cyan"); else -> t("White") }
     fun colours() = colourKeys.map { colour(it) }

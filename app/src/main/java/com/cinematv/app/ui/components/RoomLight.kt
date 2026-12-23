@@ -51,7 +51,7 @@ object RoomLight {
     const val LIGHT_MS = 700
 
     /** How much of the title's colour (see [ArtTone.tone]: a fixed brightness) is in the room. */
-    const val STRENGTH = 0.15f
+    const val STRENGTH = 0.30f
 }
 
 /**

@@ -174,7 +174,11 @@ class CinemanaRepository(
     private val rowItems = java.util.concurrent.ConcurrentHashMap<String, List<Video>>()
 
     suspend fun home(): List<Row> = coroutineScope {
-        auth.ensureFresh()
+        // The sign-in is renewed alongside, holding Home up 4 seconds at most: a slow account server never keeps
+        // Home waiting (its rows don't need the sign-in, and a request refused for an old one is renewed and
+        // asked again by itself).
+        val renewing = com.cinematv.app.CinemaApp.instance.appScope.async { runCatching { auth.ensureFresh() } }
+        kotlinx.coroutines.withTimeoutOrNull(4_000) { renewing.await() }
         val s = stores.currentSettings()
         val banner = async { runCatching { api.banner(s.parentalLevel) }.getOrDefault(emptyList()) }
         val groups = async { runCatching { api.homeGroups(s.contentLang, s.parentalLevel).groups } }
