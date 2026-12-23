@@ -1,15 +1,25 @@
 package com.cinematv.app
 
 import com.cinematv.app.data.model.TranscodedFile
+import com.cinematv.app.data.model.Video
+import com.cinematv.app.player.MediaCache
 import com.cinematv.app.player.SubtitleFiles
 import com.cinematv.app.player.cleanUrl
+import com.cinematv.app.player.episodesAfter
 import com.cinematv.app.player.pickStream
 import com.cinematv.app.player.resumeStepBackMs
+import com.cinematv.app.player.roomForNext
 import com.cinematv.app.player.usualRate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The player's own rules: where a title goes on from, which copy it starts with, the frame rate, subtitle files. */
+/**
+ * The player's own rules: where a title goes on from, which copy it starts with, the next episodes got ready on the
+ * TV, the frame rate, subtitle files.
+ */
 class PlayerTest {
     private val minute = 60_000L
 
@@ -32,6 +42,33 @@ class PlayerTest {
         assertEquals(1, pickStream(streams, qualityHeight = 360))
         assertEquals(0, pickStream(copies("2160p", "1440p"), qualityHeight = null))
         assertEquals(0, pickStream(emptyList(), qualityHeight = 720))
+    }
+
+    @Test fun `the next episodes got ready on the TV - the next one first, three at most, none after the last`() {
+        val eps = (1..6).map { Video(nb = "e$it") }
+        assertEquals(listOf("e3", "e4", "e5"), episodesAfter(eps, "e2"))
+        assertEquals(listOf("e6"), episodesAfter(eps, "e5"))
+        assertEquals(emptyList<String>(), episodesAfter(eps, "e6"))
+        // a film (not among a show's episodes): none
+        assertEquals(emptyList<String>(), episodesAfter(eps, "film"))
+        assertEquals(emptyList<String>(), episodesAfter(emptyList(), "e1"))
+    }
+
+    @Test fun `the next episodes only take the room left after the one being watched`() {
+        val gb = 1L shl 30
+        // 6 GB for videos, this episode 1 GB: 4.4 GB for the next ones (only older videos make way for them)
+        assertEquals(6 * gb * 9 / 10 - gb, roomForNext(6 * gb, gb))
+        // no room left: none
+        assertTrue(roomForNext(1 * gb, gb) < 0)
+    }
+
+    @Test fun `a file is kept under the same name whatever its web address, so the next episode is found when it plays`() {
+        val f = TranscodedFile(resolution = "1080p", fileName = "ep2_1080.mp4", videoUrl = "https://cdn.example.com/ep2_1080.mp4?token=1")
+        assertEquals(MediaCache.key("e2", f), MediaCache.key("e2", f.copy(videoUrl = "https://cdn.example.com/ep2_1080.mp4?token=2")))
+        assertNotEquals(MediaCache.key("e2", f), MediaCache.key("e2", f.copy(fileName = "ep2_720.mp4", resolution = "720p")))
+        assertNotEquals(MediaCache.key("e2", f), MediaCache.key("e3", f))
+        assertTrue(MediaCache.canKeep("https://cdn.example.com/ep2_1080.mp4?token=1"))
+        assertFalse(MediaCache.canKeep("https://cdn.example.com/live/index.m3u8?token=1"))
     }
 
     @Test fun `a video's frame rate snaps to the usual rates (within 1 percent), others are kept as they are`() {

@@ -1,2 +1,1 @@
-- Safer updates: every new version now has to pass 66 automatic checks before it's published (finding pictures, episodes and subtitles, what counts as watched, the Arabic of every line…)
-- Nothing else changes in the app
+- Next episodes ready ahead: while you watch, the next episodes (up to 3) download in the background as storage allows, so the next one starts at once and keeps playing through internet drops

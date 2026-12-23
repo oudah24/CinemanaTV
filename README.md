@@ -20,12 +20,17 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
 - **Trailers** on a title's page, played inside the app with the player's own controls (Cinemana's own trailer, else YouTube's, found through TMDB).
 - **Sleep timer** and subtitle timing in the player.
 - **Videos kept on the TV** while they're watched: the rest of the file downloads in the background whenever the
-  player rests (paused too), so playback carries on through internet drops; the room used follows the free storage.
+  player rests (paused too), so playback carries on through internet drops; then the next episodes (up to 3), so the
+  next one starts at once from the TV's copy. The room used follows the free storage.
 - **Nothing lost offline**: history and My List / Favourites changes made without internet are kept on the TV and
   sent, in order, when the connection is back. On a weak connection, lists and pages try again by themselves
   (a small "Reconnecting…" note says so) and never stop at their first titles.
 - **Continue watching on the TV's home screen** (Android TV / Google TV "Play Next").
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
+
+## New in 1.49
+- Next episodes ready ahead (#121): once the episode playing is on the TV (its `Filler` has reached the end), the next episodes download too, in order, up to 3 (`EPISODES_AHEAD`), each from its start. Each is the file the player will pick for it (the show's quality, else 1080p or lower: `PlayerViewModel.fileToKeep`, through `pickStream`) under the same cache key (`MediaCache.key`: the title and its file, whatever the web address), so when its turn comes it plays from the TV's copy: it starts at once and carries on through internet drops. They take only the room left after the episode playing (90 % of the videos' room less its size: `roomForNext`), so only older videos make way for them, never the rest of the one being watched; one that doesn't fit whole is kept from its start as far as the room goes. Like the rest, they download only while the player rests (paused too), and stop when the player closes or another title starts; the next episode, once playing, carries on its own download from where it had got. A file whose address stopped working is asked from Cinemana again, once (`fresh`).
+- Tests: 69 (the next episodes' order and room; a file keeps its key whatever its address).
 
 ## New in 1.48
 - Automatic tests (#258): 66 tests in `app/src/test` (JUnit 4) that every GitHub build runs before making the app (`./gradlew testReleaseUnitTest assembleRelease`): when one fails, no APK is made and no release is published, so a broken update never reaches the TV. They cover how a film is found on TMDB for its pictures (The Message's cases, against a stand-in TMDB: nothing goes out and no key is used), a card's look (`CardArt.decide` / `looks`, `ArtPick` keys), "watched" (`WatchedRule`) and the episode Play starts (`nextUp`), Cinemana's seasons lined up with TVmaze's / TMDB's (`SeasonMatch`), people's and episodes' names and episode pictures (`personKey`, `joinSplitNames`, `episodeName`, `sharedPictures`), what the app reads from Cinemana's titles (cast, subtitles, intro times, scenes marked for families, lengths, age ratings, titles, genres), the player's rules (`resumeStepBackMs`, `pickStream`, `usualRate`, subtitle files in UTF-8 / Windows-1256 / UTF-16, `cleanUrl`), and that every `t("…")` phrase has its Arabic in `ui/Strings.kt`, once. Android's own parts are stand-ins during the tests (`unitTests.isReturnDefaultValues`), with Android's own org.json (`android-json`) for TMDB's answers; a failed test shows in the build's log what it expected and what it got.

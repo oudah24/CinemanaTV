@@ -19,11 +19,13 @@ import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.cinematv.app.CinemaApp
 import com.cinematv.app.data.model.TranscodedFile
+import com.cinematv.app.data.model.Video
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
@@ -122,14 +124,43 @@ object MediaCache {
     internal fun lowOnSpace(): Boolean = runCatching { app.cacheDir.usableSpace < (150L shl 20) }.getOrDefault(true)
 }
 
+/** A file to keep on the TV: its web address, and its key in the video cache ([MediaCache.key]). */
+class FileToKeep(val url: String, val key: String)
+
+/** How many episodes after the one playing are got ready on the TV (#121). */
+internal const val EPISODES_AHEAD = 3
+
+/** The episodes after [currentId] among the show's [episodes] (in order), the next one first: at most [count]. */
+internal fun episodesAfter(episodes: List<Video>, currentId: String, count: Int = EPISODES_AHEAD): List<String> {
+    val at = episodes.indexOfFirst { it.id == currentId }
+    return if (at < 0) emptyList() else episodes.drop(at + 1).take(count).map { it.id }
+}
+
+/**
+ * The room (bytes) the next episodes may take: 90 % of the videos' room, less the file playing. As long as they
+ * fit in it, what makes way for them is only older videos, never the rest of the file being watched.
+ */
+internal fun roomForNext(maxBytes: Long, playing: Long): Long = maxBytes * 9 / 10 - playing
+
 /**
  * Downloads the rest of the video being watched to the TV, in the background: its first part (the
  * player reads it again on any reload), then from a little before where it's being watched to the end,
- * as far as the room for videos allows. It runs only while the player isn't loading, and stops when
- * another video starts or the player closes.
+ * as far as the room for videos allows. Once it's all there, the next episodes (#121): the next one, then
+ * the ones after it ([EPISODES_AHEAD] in all), each from its start, as far as the room left allows: the
+ * next episode then starts from the TV's copy and plays on through internet drops. It runs only while the
+ * player isn't loading, and stops when another video starts or the player closes.
+ *
+ * [fileFor] finds the file an episode will play when its turn comes (picked as the player will pick it);
+ * fresh = asked from Cinemana again (its address stopped working: they don't last forever). null: none.
  */
-class Filler(private val scope: CoroutineScope) {
+class Filler(
+    private val scope: CoroutineScope,
+    private val fileFor: suspend (id: String, fresh: Boolean) -> FileToKeep? = { _, _ -> null },
+) {
     private var run: Run? = null
+
+    /** The episodes after the one playing, the next one first: got ready once its own file is on the TV. */
+    var next: List<String> = emptyList()
 
     /** Fills [key] (the file at [url]) from [fraction] of the way in (0..1). Already filling it: goes on. */
     fun start(url: String, key: String, fraction: Double) {
@@ -137,8 +168,13 @@ class Filler(private val scope: CoroutineScope) {
         if (cur != null && cur.key == key && cur.active && fraction <= cur.reached + 0.01) return
         stop()
         if (!MediaCache.canKeep(url)) return
+        val after = next
         run = Run(url, key, fraction.coerceIn(0.0, 1.0)).also { r ->
-            r.job = scope.launch { runCatching { runInterruptible(Dispatchers.IO) { r.fill() } } }
+            r.job = scope.launch {
+                runCatching {
+                    if (runInterruptible(Dispatchers.IO) { r.fill() }) withContext(Dispatchers.IO) { r.fillNext(after, fileFor) }
+                }
+            }
         }
     }
 
@@ -153,6 +189,9 @@ class Filler(private val scope: CoroutineScope) {
         run = null
     }
 
+    /** How a download ended. */
+    private enum class Ended { DONE, STOPPED, FULL, GONE, FAILED }
+
     private class Run(val url: String, val key: String, val from: Double) {
         var job: Job? = null
         @Volatile var stopped = false
@@ -164,24 +203,61 @@ class Filler(private val scope: CoroutineScope) {
 
         fun cancel() { stopped = true; writer?.cancel(); job?.cancel() }
 
-        fun fill() {
-            if (MediaCache.lowOnSpace()) return
-            val total = MediaCache.knownLength(key) ?: MediaCache.remoteLength(url)?.also { MediaCache.rememberLength(key, it) } ?: return
+        /** This file; true once it's on the TV to its end (from where it's being watched). */
+        fun fill(): Boolean {
+            if (MediaCache.lowOnSpace()) return false
+            val total = MediaCache.knownLength(key) ?: MediaCache.remoteLength(url)?.also { MediaCache.rememberLength(key, it) } ?: return false
             val uri = Uri.parse(url)
             // a video takes at most most of the room: the oldest ones are what make way for it
             val budget = (MediaCache.maxBytes * 4 / 5).coerceAtLeast(1L)
             MediaCache.priority.add(C.PRIORITY_DOWNLOAD)
             try {
-                write(uri, 0L, minOf(HEAD_BYTES, total), total, Long.MAX_VALUE, track = false)
+                write(uri, key, 0L, minOf(HEAD_BYTES, total), total, Long.MAX_VALUE, track = false)
                 val start = (total * from * 0.97).toLong().coerceIn(0L, total)
-                write(uri, start, C.LENGTH_UNSET.toLong(), total, budget, track = true)
+                return write(uri, key, start, C.LENGTH_UNSET.toLong(), total, budget, track = true) == Ended.DONE
             } finally {
                 MediaCache.priority.remove(C.PRIORITY_DOWNLOAD)
             }
         }
 
-        private fun write(uri: Uri, position: Long, length: Long, total: Long, budget: Long, track: Boolean) {
-            if (stopped || full) return
+        /**
+         * The next episodes ([ids], the next one first), each from its start, in the room left after this file
+         * ([roomForNext]); one that doesn't fit whole is kept from its start as far as the room goes. A file
+         * whose address stopped working is asked for again, once.
+         */
+        suspend fun fillNext(ids: List<String>, fileFor: suspend (String, Boolean) -> FileToKeep?) {
+            val own = MediaCache.knownLength(key) ?: return
+            var room = roomForNext(MediaCache.maxBytes, own)
+            for (id in ids.take(EPISODES_AHEAD)) {
+                if (stopped || room < HEAD_BYTES || MediaCache.lowOnSpace()) return
+                var file = fileFor(id, false) ?: continue
+                var ended = runInterruptible(Dispatchers.IO) { keep(file, room) }
+                if (ended == Ended.GONE && !stopped) {
+                    file = fileFor(id, true) ?: continue
+                    ended = runInterruptible(Dispatchers.IO) { keep(file, room) }
+                }
+                // no room, no connection, or stopped: none further
+                if (ended != Ended.DONE) return
+                room -= MediaCache.knownLength(file.key) ?: return
+            }
+        }
+
+        /** [f] from its start, at most [room] bytes of it. */
+        private fun keep(f: FileToKeep, room: Long): Ended {
+            if (MediaCache.lowOnSpace()) return Ended.FAILED
+            val total = MediaCache.knownLength(f.key) ?: MediaCache.remoteLength(f.url)?.also { MediaCache.rememberLength(f.key, it) }
+                ?: return Ended.GONE
+            MediaCache.priority.add(C.PRIORITY_DOWNLOAD)
+            try {
+                return write(Uri.parse(f.url), f.key, 0L, minOf(total, room), total, Long.MAX_VALUE, track = false)
+            } finally {
+                MediaCache.priority.remove(C.PRIORITY_DOWNLOAD)
+            }
+        }
+
+        private fun write(uri: Uri, key: String, position: Long, length: Long, total: Long, budget: Long, track: Boolean): Ended {
+            if (stopped) return Ended.STOPPED
+            if (full) return Ended.FULL
             val spec = DataSpec.Builder().setUri(uri).setKey(key).setPosition(position).setLength(length)
                 .setFlags(DataSpec.FLAG_ALLOW_CACHE_FRAGMENTATION).build()
             val w = CacheWriter(MediaCache.downloadSource(), spec, null) { _, cached, _ ->
@@ -194,19 +270,21 @@ class Filler(private val scope: CoroutineScope) {
                 try {
                     MediaCache.priority.proceed(C.PRIORITY_DOWNLOAD)    // waits while the player is loading
                     w.cache()
-                    return
+                    return Ended.DONE
                 } catch (e: PriorityTaskManager.PriorityTooLowException) {
                     // the player needs the connection now: wait until it's done, then carry on
                 } catch (e: IOException) {
-                    if (stopped || full || (e is InterruptedIOException && e !is java.net.SocketTimeoutException)) return
-                    // the file isn't there (any more), or the TV can't store it: no point trying again
-                    if (e is HttpDataSource.InvalidResponseCodeException && e.responseCode in 400..499) return
-                    if (e is androidx.media3.datasource.cache.Cache.CacheException) return
+                    if (stopped || full || (e is InterruptedIOException && e !is java.net.SocketTimeoutException)) break
+                    // the file isn't there (any more), or its address stopped working
+                    if (e is HttpDataSource.InvalidResponseCodeException && e.responseCode in 400..499) return Ended.GONE
+                    // the TV can't store it: no point trying again
+                    if (e is androidx.media3.datasource.cache.Cache.CacheException) return Ended.FAILED
                     // the connection dropped, or the server didn't answer: again in a while (not forever)
-                    if (++failures > 20 || MediaCache.lowOnSpace()) return
+                    if (++failures > 20 || MediaCache.lowOnSpace()) return Ended.FAILED
                     Thread.sleep(minOf(60_000L, 3_000L * failures))
                 }
             }
+            return if (full) Ended.FULL else Ended.STOPPED
         }
     }
 

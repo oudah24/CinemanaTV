@@ -151,8 +151,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         // while it loads, the background download waits
         .also { it.setPriorityTaskManager(MediaCache.priority) }
 
-    /** Downloads the rest of the file playing to the TV while the player rests. */
-    private val filler = Filler(viewModelScope)
+    /** Downloads the rest of the file playing to the TV while the player rests, then the next episodes (#121). */
+    private val filler = Filler(viewModelScope) { id, fresh -> fileToKeep(id, fresh) }
     /** The file in the player, as the cache knows it. */
     private var currentKey = ""
     private var currentUrl = ""
@@ -579,12 +579,28 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         else -> MimeTypes.APPLICATION_SUBRIP
     }
 
-    /** The rest of the file playing, from about where it's watched, onto the TV (in the background). */
+    /**
+     * The rest of the file playing, from about where it's watched, onto the TV (in the background); then the
+     * next episodes (#121).
+     */
     private fun fillAhead() {
         val dur = player.duration.takeIf { it > 0 } ?: return
         if (currentKey.isEmpty() || player.currentMediaItem?.mediaId != currentId) return
+        filler.next = episodesAfter(episodes, currentId)
         filler.start(currentUrl, currentKey, player.currentPosition.toDouble() / dur)
     }
+
+    /**
+     * The file episode [id] will play when its turn comes, picked as [load] picks it (this show's quality, else
+     * 1080p or lower), to get it ready on the TV (#121). [fresh]: its files asked from Cinemana again.
+     */
+    private suspend fun fileToKeep(id: String, fresh: Boolean): FileToKeep? = runCatching {
+        val streams = (if (fresh) null else repo.freshStreams(id)) ?: repo.streams(id)
+        val prefs = seriesRoot?.let { app.stores.showPrefs(it.id) }
+        val stream = streams.getOrNull(pickStream(streams, prefs?.qualityHeight)) ?: return null
+        val url = cleanUrl(stream.videoUrl.orEmpty())
+        if (MediaCache.canKeep(url)) FileToKeep(url, MediaCache.key(id, stream)) else null
+    }.getOrNull()
 
     private var keptMs = 0L
     private var keptCheckedAt = 0L
