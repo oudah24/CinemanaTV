@@ -60,7 +60,11 @@ android {
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
     // The tests (app/src/test) run on the computer that builds the app, where Android's own parts are stand-ins:
     // they answer 0 / false / nothing instead of stopping the test.
-    testOptions { unitTests.isReturnDefaultValues = true }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        // the screens (app/src/testDebug: Robolectric) read the app's own resources and manifest
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 // (Kotlin 2.2+ no longer takes the old kotlinOptions { } block: the same setting, written the new way)
@@ -76,6 +80,11 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         events(org.gradle.api.tasks.testing.logging.TestLogEvent.FAILED)
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
+    // The screens: pictures of the real composables with made-up titles (app/src/testDebug/.../screens), drawn by
+    // Robolectric's native graphics only when asked (-Pscreens: the Screens workflow). Every other build skips them.
+    val screens = project.hasProperty("screens")
+    systemProperty("roborazzi.test.record", screens.toString())
+    if (screens) maxHeapSize = "3g" else exclude("**/screens/**")
 }
 
 dependencies {
@@ -122,4 +131,14 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // Android's own org.json, for the tests: the pictures' lookups read TMDB's answers with it (the stand-in reads nothing)
     testImplementation("com.vaadin.external.google:android-json:0.0.20131108.vaadin1")
+
+    // The screens (app/src/testDebug): Robolectric draws the real composables, Roborazzi saves the pictures. Test-only:
+    // none of it is in the app (ui-test-manifest only adds the test's empty activity to debug builds, never released).
+    testDebugImplementation(composeBom)
+    testDebugImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testDebugImplementation("org.robolectric:robolectric:4.18.1")
+    testDebugImplementation("io.github.takahirom.roborazzi:roborazzi:1.82.0")
+    testDebugImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.82.0")
+    testDebugImplementation("androidx.test.ext:junit:1.2.1")
 }

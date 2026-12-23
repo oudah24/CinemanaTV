@@ -530,7 +530,7 @@ private object NoVerticalNudge : androidx.compose.foundation.gestures.BringIntoV
  * the card is about) and two lines of its story. Always the same height: the rows never move.
  */
 @Composable
-private fun HomeHeader(info: HeaderInfo?, ar: Boolean, modifier: Modifier) {
+internal fun HomeHeader(info: HeaderInfo?, ar: Boolean, modifier: Modifier) {
     // each card's latest words (they're filled in as you rest on it), for the short fade between cards
     val byKey = remember { HashMap<String, HeaderInfo>() }
     if (info != null) byKey[info.key] = info

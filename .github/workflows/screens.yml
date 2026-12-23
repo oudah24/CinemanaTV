@@ -1,0 +1,40 @@
+name: Screens
+# Pictures of the app's real composables with made-up titles (app/src/testDebug/.../screens), drawn by Robolectric's
+# native graphics at a TV's 1920×1080. Saved to the "screens" branch (replaced each time), with the test results.
+# Test-only: nothing is built for the TV and nothing is published.
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths: ["app/**", ".github/workflows/screens.yml"]
+permissions:
+  contents: write
+concurrency:
+  group: screens
+  cancel-in-progress: true
+jobs:
+  screens:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Draw the screens
+        run: chmod +x gradlew && ./gradlew testDebugUnitTest --tests 'com.cinematv.app.screens.*' -Pscreens --stacktrace
+      - name: Save the pictures (branch "screens")
+        if: always()
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          OUT=$(mktemp -d)
+          cp -r app/build/screens/. "$OUT/" 2>/dev/null || true
+          mkdir -p "$OUT/results" && cp app/build/test-results/testDebugUnitTest/*.xml "$OUT/results/" 2>/dev/null || true
+          cd "$OUT"
+          echo "From ${GITHUB_SHA::7} (run ${GITHUB_RUN_NUMBER})" > README.md
+          git init -q -b screens && git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Screens from ${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" screens
