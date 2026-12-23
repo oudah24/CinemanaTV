@@ -2,14 +2,16 @@
 
 Kept so any session can pick up where the last one stopped. Facts here were checked; anything not checked says so.
 
-## Current state (23 Dec 2026, 19:35)
+## Current state (23 Dec 2026, 19:40)
 
-- **Being published: 1.57, the owner's three TV reports** (owner's go-ahead 23 Dec 19:31): the reports of 19:02–19:04 (see
+- **Published: 1.57, the owner's three TV reports** (owner's go-ahead 23 Dec 19:31): the reports of 19:02–19:04 (see
   WAITING_LIST.md and README "New in 1.57"): subtitle font choice; room colour 0.15 → 0.30; Home not held by the sign-in
-  renewal, "Reconnecting" counting only Cinemana's servers. dev cae2d63: build 136 and screens 35 green, 97 tests,
-  0 errors / 17 warnings. The cause of the slow start on the TV is not known (no logs); the changes remove two
-  possible causes found in the code.
-- **Published: 1.56, the first engineering pass** (owner's go-ahead 23 Dec 18:45; see "Engineering phase"): release
+  renewal, "Reconnecting" counting only Cinemana's servers. Release v138 (1.57.138, main 7ca4236), built and tested on
+  GitHub (97 tests; 38 renders on dev), checked here: version 1.57.138; the original key for Android 8.1 and older, the
+  new key with its record for Android 9+; 5 fonts, the licence and the text reader inside. 24,123,173 bytes, the same as
+  1.56 to the byte by the 16 KB alignment (a different file: classes.dex 7,254,620 → 7,257,912). Not yet seen on a TV.
+  The cause of the slow start on the TV is not known (no logs); the changes remove two possible causes found in the code.
+- **Before that: 1.56, the first engineering pass** (owner's go-ahead 23 Dec 18:45; see "Engineering phase"): release
   v133 (1.56.133), built and tested on GitHub (97 tests), checked here: version 1.56.133; the original key for Android
   8.1 and older, the new key with its record for Android 9+; fonts, licence and the text reader inside. 24,123,173 bytes
   (classes.dex 7,253,712 → 7,254,620). Not yet seen on a TV.
