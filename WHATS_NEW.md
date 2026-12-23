@@ -2,3 +2,4 @@
 - Up next shows the next episode's picture, with the countdown in its button
 - Arabic: in the player −10 s is now on the left and +10 s on the right, as the timeline runs; countdowns fill from the right
 - Side panels (subtitles, quality, episodes, filters) always open with a line highlighted
+- Arabic search keyboard: the digits now read 1 to 0 from the left, as on phones

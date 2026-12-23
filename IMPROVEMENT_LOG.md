@@ -82,8 +82,9 @@ What the first renders showed (before), and what was done:
 Also reviewed with renders, nothing to change: Search (typed, results, suggestions, tabs) and a Movies page (filters,
 grid), English and Arabic, beside the side menu (scenes 40–43; the search's data seeded in its model, the page's in its
 loader); the Resume question; the Episodes panel (33–34).
-Open question for the owner, not changed: the Arabic search keyboard runs its digits right to left after the letters
-(1 at the right, as documented when it was made); phone keyboards in Arabic show 1–0 left to right.
+The Arabic search keyboard ran its digits right to left after the letters ("4 3 2 1 أ ى" from the left); asked, the
+owner left it to judgement (23 Dec 17:32): they now read 1–0 from the left, as on Arabic phone keyboards, in the same
+cells (the letters still run right to left from the top right). Two unit tests (the old order caught); render 41.
 
 Not verified: anything in motion in the player; the TV's 12/24-hour setting; how the deeper shade feels on a panel.
 Considered, not done: the title's room colour behind the Resume question and while a title starts (now black). The

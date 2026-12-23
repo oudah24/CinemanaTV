@@ -33,14 +33,15 @@ import com.cinematv.app.ui.theme.Ui
 
 private const val COLS = 6
 // English: a–z, then 1–0, six to a row (as on Prime Video).
-private val EN_KEYS = ("abcdefghijklmnopqrstuvwxyz" + "1234567890").map { it.toString() }.chunked(COLS)
-// Arabic: the 28 letters in alphabetical order, then ء ة ى أ, then 1–0, six to a row, read right to
-// left. (إ ؤ ئ aren't needed: search treats them as ا و ي.)
-private val AR_KEYS = (
+internal val EN_KEYS = ("abcdefghijklmnopqrstuvwxyz" + "1234567890").map { it.toString() }.chunked(COLS)
+// Arabic: the 28 letters in alphabetical order, then ء ة ى أ, six to a row, read right to left; then the digits,
+// left to right as on Arabic phone keyboards (1 2 3 4 beside ى أ, then 5–0 under them). The rows are laid out right
+// to left, so the digits are listed backwards. (إ ؤ ئ aren't needed: search treats them as ا و ي.)
+internal val AR_KEYS = (
     listOf(
         "ا", "ب", "ت", "ث", "ج", "ح", "خ", "د", "ذ", "ر", "ز", "س", "ش", "ص", "ض", "ط",
         "ظ", "ع", "غ", "ف", "ق", "ك", "ل", "م", "ن", "ه", "و", "ي", "ء", "ة", "ى", "أ",
-    ) + "1234567890".map { it.toString() }
+    ) + "4321098765".map { it.toString() }
 ).chunked(COLS)
 private val KEY_W = 44.dp
 private val KEY_H = 40.dp

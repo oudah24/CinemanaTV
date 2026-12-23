@@ -33,8 +33,9 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
 - Arabic in the player: the playback buttons keep −10 s on the left and +10 s on the right, as the timeline runs (they were mirrored); skipping with the controls hidden shows its ripple on the side of the arrow pressed (`rippleSide`); Skip intro and Up next slide in from the edge they sit at; a button's line (Up next's countdown, a film's Resume) fills from the right; seconds in Arabic ("14 ث", `Labels.seconds`).
 - Up next: the next episode's still (else its number on a tile), its name, and the countdown as a line filling in its button. With the controls open, it, Skip intro and the subtitles sit above them (`CONTROLS_CLEAR`).
 - Side panels give their first line the highlight reliably (`giveHighlight`: asked again until it's there, never moved once inside): every picker and choice list, Playback, Subtitle style, a card's quick options, Episodes. One early try could come before the panel's list was laid out and leave nothing highlighted.
+- The Arabic search keyboard's digits read 1 to 0 from the left, as on Arabic phone keyboards (they ran right to left after the letters: "4 3 2 1 أ ى"); the letters still run right to left from the top right.
 - Renders (test-only): the player (controls in both languages, a bright picture, Up next, the Resume question, the Subtitles and Episodes panels) and discovery (Search and a Movies page beside the side menu, their data seeded in memory).
-- Tests: 82 (the end time, the ripple's side, Arabic seconds).
+- Tests: 84 (the end time, the ripple's side, Arabic seconds, the keyboards' digits).
 
 ## New in 1.54
 - A design language of its own. IBM Plex Sans Arabic for everything (its Latin and Arabic drawn together: one voice for mixed screens, the same on every TV; OFL, `assets/licenses`; loaded in the background at start), each style with its own line height; the icon's red as the accent; a neutral black base and warm white words.
