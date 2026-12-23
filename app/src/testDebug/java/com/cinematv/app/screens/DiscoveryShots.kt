@@ -64,7 +64,7 @@ class DiscoveryShots {
 
     @After fun english() {
         Strings.arabic = false
-        runBlocking { CinemaApp.instance.stores.updateSettings { it.copy(arabicUi = false) } }
+        runBlocking { CinemaApp.instance.stores.updateSettings { it.copy(arabicUi = false, subFont = "default") } }
     }
 
     /** [section]'s page beside the closed side menu; the highlight on the card or key showing [focusText], if given. */
@@ -136,6 +136,12 @@ class DiscoveryShots {
     @Test fun settingsArabic() = page(true, "settings", "45-settings-ar") { SettingsSection(it, signIn = {}, signedOut = {}) }
 
     /** My List, signed out: what it says and offers. */
+    /** Settings → Subtitles with the TV's own font chosen: the preview draws it, the Font row says Classic. */
+    @Test fun settingsSubtitlesClassic() {
+        runBlocking { CinemaApp.instance.stores.updateSettings { it.copy(subFont = "tv") } }
+        page(false, "settings", "48-settings-subtitles-classic", focusText = "Subtitles") { SettingsSection(it, signIn = {}, signedOut = {}) }
+    }
+
     @Test fun myListSignedOut() = page(false, "mylist", "46-mylist-signed-out") {
         UserListSection(com.cinematv.app.data.model.UserListKind.WATCH_LATER, t("My List"), it, openDetails = {}, signIn = {})
     }

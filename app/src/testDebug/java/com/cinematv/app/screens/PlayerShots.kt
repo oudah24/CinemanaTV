@@ -197,6 +197,20 @@ class PlayerShots {
         }
     }
 
+    /** Subtitle style while watching, the TV's own font chosen (the Font row last), in Arabic. */
+    @Test fun subtitleStyleClassicArabic() {
+        moment(true, "35-subtitle-style-classic-ar", still = 1) {
+            Box(Modifier.fillMaxSize().background(Ui.PlayerDim))
+            CompositionLocalProvider(LocalPanelAtStart provides true) {
+                Box(Modifier.align(Alignment.CenterStart)) {
+                    com.cinematv.app.player.SubtitleStylePanel(
+                        com.cinematv.app.data.repo.AppSettings(subFont = "tv"), delayMs = 0L, onTiming = {}, update = {},
+                    )
+                }
+            }
+        }
+    }
+
     /**
      * The Episodes panel, from the end of the screen (as the player opens it): the episodes' stills and names, the one
      * playing, two watched, one begun.
