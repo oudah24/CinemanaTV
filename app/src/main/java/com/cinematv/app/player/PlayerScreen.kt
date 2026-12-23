@@ -829,10 +829,14 @@ internal enum class LabelAt(val anchor: Float, val align: Alignment) {
     Start(0f, Alignment.BottomStart), Center(0.5f, Alignment.BottomCenter), End(1f, Alignment.BottomEnd)
 }
 
-/** Drawn at its full width but taking none ([anchor]: 0 from its start, ½ centred, 1 to its end). */
+/**
+ * Drawn at its full width but taking none ([anchor]: 0 from its start, ½ centred, 1 to its end). Placed by hand on
+ * the side the line runs to: nothing mirrors a box with no width, so an Arabic name would run off the wrong side.
+ */
 private fun Modifier.noWidth(anchor: Float) = layout { m, c ->
     val p = m.measure(c.copy(minWidth = 0, maxWidth = androidx.compose.ui.unit.Constraints.Infinity))
-    layout(0, p.height) { p.placeRelative(kotlin.math.round(-p.width * anchor).toInt(), 0) }
+    val a = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) 1f - anchor else anchor
+    layout(0, p.height) { p.place(kotlin.math.round(-p.width * a).toInt(), 0) }
 }
 
 /**

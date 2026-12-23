@@ -45,6 +45,17 @@ class PlayerShots {
 
     @After fun english() { Strings.arabic = false }
 
+    /** A film (no episodes) over a bright, snowy picture: the hardest place for the controls to be read. */
+    private fun film(arabic: Boolean): PlayerUi {
+        val film = Fake.video(2)
+        return PlayerUi(
+            loading = false, video = film, title = if (arabic) film.arTitle!! else film.enTitle!!, subtitleLine = "2023",
+            streams = listOf(TranscodedFile(resolution = "1080p"), TranscodedFile(resolution = "720p"), TranscodedFile(resolution = "480p")),
+            streamIndex = 1, subtitles = listOf(Subtitle("English", "en", "vtt", "")), subtitleIndex = -1,
+            isPlaying = false, wantPlay = false, positionMs = 3_725_000, durationMs = 6_840_000, bufferedMs = 3_900_000,
+        )
+    }
+
     private fun ui(arabic: Boolean): PlayerUi {
         val show = Fake.video(1)
         val episodes = (1..8).map { e -> show.copy(nb = "77$e", rootSeries = show.id, season = "1", episodeNummer = "$e") }
@@ -59,12 +70,11 @@ class PlayerShots {
         )
     }
 
-    private fun controls(arabic: Boolean, name: String, keys: List<Key> = emptyList()) {
+    private fun controls(arabic: Boolean, name: String, keys: List<Key> = emptyList(), still: Int = 1, state: PlayerUi = ui(arabic)) {
         Strings.arabic = arabic
         val play = FocusRequester()
         val focus = ControlsFocus(play, FocusRequester(), FocusRequester(), FocusRequester(), FocusRequester()) { Modifier }
         val act = ControlsActions(seekBy = {}, toggle = {}, hide = {}, open = { _, _ -> }, next = {})
-        val state = ui(arabic)
         compose.mainClock.autoAdvance = false
         compose.activity.setContent {
             val input = LocalInputModeManager.current
@@ -73,7 +83,7 @@ class PlayerShots {
                 CinemaTheme {
                     Box(Modifier.fillMaxSize()) {
                         coil.compose.AsyncImage(
-                            model = Fake.backdrop(1), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                            model = Fake.backdrop(still), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
                         )
                         AnimatedVisibility(visible = true) { PlayerControls(state, focus, act, onPoke = {}) }
                     }
@@ -100,4 +110,10 @@ class PlayerShots {
 
     /** The first button at the start: its name starts on the margin, with the subtitles in use. */
     @Test fun firstButton() = controls(false, "24-player-subtitles", List(4) { Key.DirectionLeft })
+
+    /** A film over snow, the first button in Arabic (the right): its name starts on the margin there. */
+    @Test fun brightArabic() = controls(true, "25-player-bright-ar", List(4) { Key.DirectionRight }, still = 2, state = film(true))
+
+    /** The same film in English, the highlight on Play. */
+    @Test fun bright() = controls(false, "26-player-bright", still = 2, state = film(false))
 }
