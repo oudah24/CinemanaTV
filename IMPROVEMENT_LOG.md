@@ -2,9 +2,9 @@
 
 Kept so any session can pick up where the last one stopped. Facts here were checked; anything not checked says so.
 
-## Current state (23 Dec 2026, 23:20)
+## Current state (23 Dec 2026, 23:20; publishing)
 
-- **On dev, not published (would be 1.60; needs the owner's go-ahead):** the room's colour from the highlighted
+- **Being published: 1.60** (owner's go-ahead 23 Dec 23:18): the room's colour from the highlighted
   card's own picture (owner, 22:53–22:56 on 1.59, photos: colours that don't fit the cover, e.g. Drummer Boy's blue
   card with a purple room; the colour stopping while moving along a row). See README "New in 1.60". Cause of the
   mismatch, from the code: the colour came from Cinemana's poster, which Home doesn't show. The stopping: not seen
