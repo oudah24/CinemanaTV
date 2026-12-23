@@ -20,7 +20,8 @@ jobs:
           java-version: "17"
       # (v5: v6 moved its caching to separate terms of use)
       - uses: gradle/actions/setup-gradle@v5
-      - run: chmod +x gradlew && ./gradlew assembleRelease -PbuildNumber=${{ github.run_number }} --stacktrace
+      # The tests (app/src/test) run first: if one fails, the app isn't made and no release is published.
+      - run: chmod +x gradlew && ./gradlew testReleaseUnitTest assembleRelease -PbuildNumber=${{ github.run_number }} --stacktrace
         env:
           # movie / show background pictures (Settings → Secrets and variables → Actions)
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
