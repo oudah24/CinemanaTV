@@ -21,9 +21,21 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      # (a test branch may keep the libraries it downloaded: the next run doesn't fetch them all again)
       - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: false
+      # A download refused by Maven Central (429, too many requests) is tried again; a real failure isn't.
       - name: Draw the screens
-        run: chmod +x gradlew && ./gradlew testDebugUnitTest --tests 'com.cinematv.app.screens.*' -Pscreens --stacktrace
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          for i in 1 2 3; do
+            if ./gradlew testDebugUnitTest --tests 'com.cinematv.app.screens.*' -Pscreens --stacktrace 2>&1 | tee /tmp/gradle.log; then exit 0; fi
+            grep -q -E "Could not (resolve|download|GET)|status code 429" /tmp/gradle.log || exit 1
+            echo "::warning::a download was refused (try $i): again in 40 s"; sleep 40
+          done
+          exit 1
       - name: Save the pictures (branch "screens")
         if: always()
         env:
@@ -31,7 +43,7 @@ jobs:
         run: |
           set -euo pipefail
           OUT=$(mktemp -d)
-          cp -r app/build/screens/. "$OUT/" 2>/dev/null || true
+          cp -R app/build/screens/. "$OUT/" 2>/dev/null || true
           mkdir -p "$OUT/results" && cp app/build/test-results/testDebugUnitTest/*.xml "$OUT/results/" 2>/dev/null || true
           cd "$OUT"
           echo "From ${GITHUB_SHA::7} (run ${GITHUB_RUN_NUMBER})" > README.md
