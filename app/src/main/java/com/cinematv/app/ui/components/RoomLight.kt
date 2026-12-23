@@ -86,38 +86,101 @@ object ArtTone {
         return Color(tone)
     }
 
-    /** The highest saturation a room's light can have: no neon rooms. */
-    const val MAX_SATURATION = 0.62f
-    /** Below this, a picture counts as grey: a neutral light, which leaves the room dark (see [casts]). */
-    const val GREY = 0.10f
-    /** Every light has this brightness (the room's shade doesn't depend on how bright the picture is). */
-    const val BRIGHTNESS = 0.60f
+    /** The light's own lightness (Oklab): only its hue and how colourful it is reach the room (see [room]). */
+    const val TONE_LIGHTNESS = 0.65
+    /** A pixel less colourful than this (Oklab chroma) counts as grey: it has no colour to give. */
+    const val GREY_CHROMA = 0.02
+    /**
+     * … and one this colourful counts in full (between the two, in part): faces and browns, mildly coloured, count
+     * less than a blue sky or a red wall, so three faces and a fire don't outweigh a blue planet.
+     */
+    const val FULL_CHROMA = 0.10
+    /** A light less colourful than this is grey: the plain dark (a faintly tinted grey room only looks grey). */
+    const val MIN_TONE_CHROMA = 0.015
+    /** How far (degrees of hue) a pixel's colour may be from the picture's main colour and still count towards it. */
+    const val SAME_COLOUR = 30.0
+    /** Less of the picture than this in its main colour: no colour of its own (the plain dark). */
+    const val MIN_SHARE = 0.04
 
     /**
-     * The colour a picture casts (its ARGB [pixels]): the colours of its vivid, bright parts count most, as light
-     * comes from what's bright (a fire in a deep blue night lights the room orange; a red dress in a dark room, red),
-     * taken to a fixed [BRIGHTNESS], with a saturation of at
-     * most [MAX_SATURATION]; a grey picture gives a grey light. Null for a picture with no visible pixel.
+     * The colour a picture casts (its ARGB [pixels]): its **main colour**, the hue that covers the most of it, as the
+     * eye names a picture's colour (a mostly blue card with a yellow logo is blue). Only that colour's pixels make
+     * the light: colours are never mixed into one that isn't in the picture (before 1.61 the bright, vivid parts were
+     * averaged, and Cyberpunk's blue city with its yellow logo lit the room green-teal: the owner, 23 Dec). Nearly
+     * black and nearly white pixels carry no colour and don't count; a picture that is mostly grey (or whose main
+     * colour covers too little of it) gives a neutral light, which leaves the room dark (see [casts]). The more of the
+     * picture is in its colour, and the more colourful that is, the more colourful the light. Null for a picture
+     * with no visible pixel.
      */
     fun tone(pixels: IntArray): Int? {
-        var wr = 0.0; var wg = 0.0; var wb = 0.0; var weights = 0.0
-        var n = 0
+        val n = pixels.count { (it ushr 24) >= 128 }
+        if (n == 0) return null
+        val lab = DoubleArray(3)
+        val bins = DoubleArray(36)
+        var visible = 0.0
+        // where the colour is: how much of the picture each hue covers
         for (p in pixels) {
             if ((p ushr 24) < 128) continue
-            val r = p shr 16 and 0xFF; val g = p shr 8 and 0xFF; val b = p and 0xFF
-            val max = maxOf(r, g, b); val min = minOf(r, g, b)
-            val s = if (max == 0) 0.0 else (max - min).toDouble() / max
-            val v = max / 255.0
-            val w = s * s * v * v + 0.002
-            wr += r * w; wg += g * w; wb += b * w; weights += w
-            n++
+            oklabInto(p, lab)
+            val m = midTone(lab[0]); visible += m
+            val w = m * colourWeight(lab)
+            if (w > 0) bins[(Math.toDegrees(kotlin.math.atan2(lab[2], lab[1])).mod(360.0) / 10).toInt() % 36] += w
         }
-        if (n == 0) return null
-        val r = wr / weights; val g = wg / weights; val b = wb / weights
-        val max = maxOf(r, g, b); val min = minOf(r, g, b)
-        var s = if (max <= 0.0) 0.0 else (max - min) / max
-        s = if (s < GREY) 0.0 else s.coerceAtMost(MAX_SATURATION.toDouble())
-        return hsv(hue(r, g, b, max, min), s, BRIGHTNESS.toDouble())
+        if (visible <= 0.0 || bins.sum() <= 0.0) return neutral()
+        // the hue with the most around it (each hue with its neighbours, so a colour split between two bins still wins)
+        var peak = 0; var best = -1.0
+        for (i in 0 until 36) {
+            val around = bins[(i + 34) % 36] + 2 * bins[(i + 35) % 36] + 3 * bins[i] + 2 * bins[(i + 1) % 36] + bins[(i + 2) % 36]
+            if (around > best) { best = around; peak = i }
+        }
+        val centre = Math.toRadians(peak * 10.0 + 5.0)
+        // that colour: its own pixels only
+        var a = 0.0; var b = 0.0; var weights = 0.0; var chroma = 0.0
+        for (p in pixels) {
+            if ((p ushr 24) < 128) continue
+            oklabInto(p, lab)
+            val w = midTone(lab[0]) * colourWeight(lab)
+            if (w <= 0.0) continue
+            val off = Math.toDegrees(kotlin.math.atan2(lab[2], lab[1]) - centre).let { ((it + 180.0).mod(360.0)) - 180.0 }
+            if (kotlin.math.abs(off) > SAME_COLOUR) continue
+            a += lab[1] * w; b += lab[2] * w; weights += w; chroma += kotlin.math.hypot(lab[1], lab[2]) * w
+        }
+        val share = weights / visible
+        if (weights <= 0.0 || share < MIN_SHARE) return neutral()
+        val hue = kotlin.math.atan2(b, a)
+        // a colour covering more of the picture, and more colourful, gives a more colourful light
+        val strength = ((share - 0.05) / 0.25).coerceIn(0.4, 1.0) * (chroma / weights / 0.08).coerceIn(0.5, 1.0)
+        val c = minOf(chroma / weights * strength, maxChroma(TONE_LIGHTNESS, hue))
+        if (c < MIN_TONE_CHROMA) return neutral()
+        return srgb(TONE_LIGHTNESS, c * kotlin.math.cos(hue), c * kotlin.math.sin(hue))
+    }
+
+    /** A grey light (no colour of its own): the room keeps the plain dark. */
+    private fun neutral(): Int = srgb(TONE_LIGHTNESS, 0.0, 0.0)
+
+    /** How much a pixel's lightness lets it show a colour: none nearly black or nearly white. */
+    private fun midTone(lightness: Double): Double = when {
+        lightness < 0.12 || lightness > 0.97 -> 0.0
+        lightness < 0.28 -> (lightness - 0.12) / 0.16
+        lightness > 0.90 -> (0.97 - lightness) / 0.07
+        else -> 1.0
+    }
+
+    /** How much a pixel counts for its colour: by the area it covers, more the more colourful it is (see [FULL_CHROMA]). */
+    private fun colourWeight(lab: DoubleArray): Double {
+        val c = kotlin.math.hypot(lab[1], lab[2])
+        return ((c - GREY_CHROMA) / (FULL_CHROMA - GREY_CHROMA)).coerceIn(0.0, 1.0)
+    }
+
+    /** The most colour (Oklab chroma) a [lightness] holds at [hue] in the TV's colours. */
+    private fun maxChroma(lightness: Double, hue: Double): Double {
+        val cos = kotlin.math.cos(hue); val sin = kotlin.math.sin(hue)
+        var lo = 0.0; var hi = 0.5
+        repeat(30) {
+            val mid = (lo + hi) / 2
+            if (inGamut(lightness, mid * cos, mid * sin)) lo = mid else hi = mid
+        }
+        return lo
     }
 
     /**
@@ -138,28 +201,27 @@ object ArtTone {
     fun room(tone: Int): Int {
         val lab = oklab(tone)
         val hue = kotlin.math.atan2(lab[2], lab[1])
-        val cos = kotlin.math.cos(hue); val sin = kotlin.math.sin(hue)
-        // the most colour this lightness holds at this hue (inside the TV's colours), found by halving
-        var lo = 0.0; var hi = 0.5
-        repeat(30) {
-            val mid = (lo + hi) / 2
-            if (inGamut(ROOM_LIGHTNESS, mid * cos, mid * sin)) lo = mid else hi = mid
-        }
-        val chroma = minOf(kotlin.math.hypot(lab[1], lab[2]), lo * ROOM_COLOUR)
-        return srgb(ROOM_LIGHTNESS, chroma * cos, chroma * sin)
+        val chroma = minOf(kotlin.math.hypot(lab[1], lab[2]), maxChroma(ROOM_LIGHTNESS, hue) * ROOM_COLOUR)
+        return srgb(ROOM_LIGHTNESS, chroma * kotlin.math.cos(hue), chroma * kotlin.math.sin(hue))
     }
 
     /** A colour's Oklab lightness, a and b (Björn Ottosson's Oklab). */
-    internal fun oklab(argb: Int): DoubleArray {
-        val r = linear(argb shr 16 and 0xFF); val g = linear(argb shr 8 and 0xFF); val b = linear(argb and 0xFF)
+    internal fun oklab(argb: Int): DoubleArray = DoubleArray(3).also { oklabInto(argb, it) }
+
+    private fun oklabInto(argb: Int, out: DoubleArray) {
+        val r = LINEAR[argb shr 16 and 0xFF]; val g = LINEAR[argb shr 8 and 0xFF]; val b = LINEAR[argb and 0xFF]
         val l = kotlin.math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
         val m = kotlin.math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
         val s = kotlin.math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
-        return doubleArrayOf(
-            0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
-            1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
-            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
-        )
+        out[0] = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s
+        out[1] = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s
+        out[2] = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+    }
+
+    /** sRGB 0..255 to linear light, worked out once. */
+    private val LINEAR = DoubleArray(256) { c ->
+        val x = c / 255.0
+        if (x <= 0.04045) x / 12.92 else Math.pow((x + 0.055) / 1.055, 2.4)
     }
 
     /** Oklab to linear red, green, blue (outside 0..1: a colour the TV can't show). */
@@ -186,43 +248,12 @@ object ArtTone {
         return (0xFF shl 24) or (ch(c[0]) shl 16) or (ch(c[1]) shl 8) or ch(c[2])
     }
 
-    private fun linear(c: Int): Double {
-        val x = c / 255.0
-        return if (x <= 0.04045) x / 12.92 else Math.pow((x + 0.055) / 1.055, 2.4)
-    }
-
     /** Whether a light of this [tone] colours the room: a neutral (grey) one doesn't. */
     fun casts(tone: Int): Boolean {
         val r = tone shr 16 and 0xFF; val g = tone shr 8 and 0xFF; val b = tone and 0xFF
         return !(r == g && g == b)
     }
 
-    private fun hue(r: Double, g: Double, b: Double, max: Double, min: Double): Double {
-        val d = max - min
-        if (d <= 0.0) return 0.0
-        val h = when (max) {
-            r -> ((g - b) / d).mod(6.0)
-            g -> (b - r) / d + 2.0
-            else -> (r - g) / d + 4.0
-        }
-        return h * 60.0
-    }
-
-    private fun hsv(h: Double, s: Double, v: Double): Int {
-        val c = v * s
-        val x = c * (1 - kotlin.math.abs((h / 60.0).mod(2.0) - 1))
-        val m = v - c
-        val (r, g, b) = when ((h / 60.0).toInt().coerceIn(0, 5)) {
-            0 -> Triple(c, x, 0.0)
-            1 -> Triple(x, c, 0.0)
-            2 -> Triple(0.0, c, x)
-            3 -> Triple(0.0, x, c)
-            4 -> Triple(x, 0.0, c)
-            else -> Triple(c, 0.0, x)
-        }
-        fun ch(f: Double) = ((f + m) * 255.0).toInt().coerceIn(0, 255)
-        return (0xFF shl 24) or (ch(r) shl 16) or (ch(g) shl 8) or ch(b)
-    }
 }
 
 /**

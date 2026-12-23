@@ -1,3 +1,2 @@
-- The background's colour now comes from the picture on the card you're on, so a blue cover gives a blue room. Before, it came from Cinemana's own poster, which Home doesn't show, so it could clash with the cover
-- The colour no longer gets stuck while moving along a row. It's worked out from the card's picture already on the TV, with nothing extra to download
-- A title's page keeps the colour of the card you opened it from
+- The background's colour is now the card's main colour: the colour that covers most of the card. A mostly blue card gives a blue room even with a yellow logo, bright fire or faces on it. Before, the brightest parts were mixed together, which could make a colour that isn't on the card at all, like green from blue and yellow
+- A card with no clear colour of its own keeps the plain dark instead of a greyish tint

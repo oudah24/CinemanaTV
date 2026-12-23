@@ -62,19 +62,51 @@ class RoomLightTest {
     }
 
     @Test
-    fun `a pale cover gives a quieter room than a vivid one of the same hue`() {
+    fun `a pale cover gives a quieter room than a vivid one of the same hue - a barely tinted one the plain dark`() {
         val vivid = roomOf(argb(230, 30, 30) to 100)
-        val pale = roomOf(argb(200, 170, 170) to 100)
+        val paleTone = ArtTone.tone(picture(argb(200, 150, 150) to 100))!!
+        assertTrue("a pale cover still has a colour", ArtTone.casts(paleTone))
+        val pale = ArtTone.room(paleTone)
         assertTrue("vivid ${chroma(vivid)}, pale ${chroma(pale)}", chroma(vivid) > chroma(pale) + 0.01)
+        assertFalse("barely tinted: no colour of its own", ArtTone.casts(ArtTone.tone(picture(argb(205, 188, 178) to 100))!!))
     }
 
     @Test
-    fun `a red picture lights the room red - at the room's own brightness, never neon`() {
+    fun `three faces and a fire don't outweigh a blue planet`() {
+        // the owner's Geocentric Crisis card (23 Dec): a blue planet and sky, three faces, an orange blast, a brown claw
+        val tone = ArtTone.tone(picture(
+            argb(60, 110, 190) to 40, argb(210, 160, 130) to 15, argb(250, 180, 60) to 10, argb(110, 60, 40) to 15,
+            argb(150, 60, 90) to 10, argb(15, 15, 25) to 10,
+        ))!!
+        channels(tone).let { (r, g, b) -> assertTrue("blue: $r $g $b", b > r + 30 && b > g) }
+        // faces and browns are mildly coloured: more of them than of a clear blue still leaves the picture blue
+        val faces = ArtTone.tone(picture(argb(60, 110, 190) to 30, argb(210, 160, 130) to 25, argb(110, 60, 40) to 15, argb(15, 15, 25) to 30))!!
+        channels(faces).let { (r, g, b) -> assertTrue("still blue: $r $g $b", b > r + 30 && b > g) }
+    }
+
+    @Test
+    fun `two colours aren't mixed into a third - half blue, two fifths yellow is blue, not teal`() {
+        val tone = ArtTone.tone(picture(argb(40, 80, 200) to 50, argb(235, 215, 40) to 40, argb(15, 15, 20) to 10))!!
+        assertEquals("the blue's own hue", hueDegrees(argb(40, 80, 200)), hueDegrees(tone), 12.0)
+    }
+
+    @Test
+    fun `a red picture gives a red light - at the light's own lightness`() {
         val tone = ArtTone.tone(picture(argb(230, 20, 30) to 100))!!
         val (r, g, b) = channels(tone)
         assertTrue("red leads: $r $g $b", r > g + 40 && r > b + 40)
-        assertEquals(ArtTone.BRIGHTNESS.toDouble(), brightness(tone), 0.01)
-        assertTrue(saturation(tone) <= ArtTone.MAX_SATURATION + 0.01)
+        assertEquals(ArtTone.TONE_LIGHTNESS, lab(tone)[0], 0.01)
+    }
+
+    @Test
+    fun `two colours don't mix into a third - a mostly blue card with a yellow logo gives a blue light, not green`() {
+        // the owner's Cyberpunk card (23 Dec): a blue city, a bright cyan sky, a vivid yellow logo, red lines
+        val tone = ArtTone.tone(picture(
+            argb(70, 60, 170) to 55, argb(60, 200, 230) to 20, argb(240, 230, 40) to 10, argb(220, 30, 40) to 5, argb(20, 20, 40) to 10,
+        ))!!
+        val (r, g, b) = channels(tone)
+        assertTrue("blue, not green: $r $g $b", b > g + 30 && b > r + 30)
+        assertEquals("the blue's own hue", hueDegrees(argb(70, 60, 170)), hueDegrees(tone), 12.0)
     }
 
     @Test
@@ -87,11 +119,14 @@ class RoomLightTest {
     }
 
     @Test
-    fun `a small bright part of a dark picture sets the light - not the dark around it`() {
-        // nine tenths a deep night blue, one tenth a bright orange (a fire in the night): plain averaging gives blue
-        val tone = ArtTone.tone(picture(argb(10, 20, 60) to 900, argb(255, 120, 20) to 100))!!
+    fun `the picture's main colour sets the light - not a small vivid part`() {
+        // nine tenths a night blue, one tenth a bright orange: the picture is blue
+        val tone = ArtTone.tone(picture(argb(30, 50, 120) to 900, argb(255, 120, 20) to 100))!!
         val (r, g, b) = channels(tone)
-        assertTrue("orange leads: $r $g $b", r > g && g > b && r - b > 60)
+        assertTrue("blue leads: $r $g $b", b > r + 30 && b > g)
+        // nearly black and nearly white parts carry no colour: a black card with a yellow title is yellow
+        val title = ArtTone.tone(picture(argb(8, 8, 10) to 60, argb(250, 250, 248) to 25, argb(240, 200, 30) to 15))!!
+        channels(title).let { (r, g, b) -> assertTrue("yellow: $r $g $b", r > b + 30 && g > b + 30) }
     }
 
     @Test

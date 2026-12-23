@@ -2,7 +2,13 @@
 
 Kept so any session can pick up where the last one stopped. Facts here were checked; anything not checked says so.
 
-## Current state (23 Dec 2026, 23:30)
+## Current state (23 Dec 2026, 23:55)
+
+- **On dev, not published (would be 1.61; needs the owner's go-ahead):** a card's colour is its main colour (README
+  "New in 1.61"), after the owner's photos on 1.60 (23:36–23:40: Cyberpunk greenish, Geocentric Crisis orange, Ray
+  Gunn maroon, each "mostly blue"). Cause from the code: averaged vivid parts. Checked on stand-ins (unit tests),
+  not on the cards themselves (their pictures can't be fetched here; the photos are tinted blue by the camera, so on
+  them even the 1.60 way looks blue).
 
 - **Published: 1.60, the room's colour from the highlighted card** (owner's go-ahead 23 Dec 23:18; README "New in
   1.60"): release v152 (1.60.152, main 30ae6a2), built and tested on GitHub (102 tests; 39 render tests on dev, the
