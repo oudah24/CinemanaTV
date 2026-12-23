@@ -865,12 +865,13 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     fun stats(): PlaybackStats {
         val f = player.videoFormat
         val dur = player.duration.takeIf { it > 0 } ?: _ui.value.durationMs
-        // the file's own average when the video doesn't say: its size over its length
-        val fileBps = MediaCache.knownLength(currentKey)?.takeIf { dur > 0 }?.let { it * 8_000 / dur } ?: 0L
-        val bps = f?.averageBitrate?.takeIf { it > 0 }?.toLong() ?: f?.bitrate?.takeIf { it > 0 }?.toLong() ?: fileBps
+        // the video's own bitrate; when it doesn't say, the file's average: its size over its length
+        val bps = f?.averageBitrate?.takeIf { it > 0 }?.toLong() ?: f?.bitrate?.takeIf { it > 0 }?.toLong()
+            ?: MediaCache.knownLength(currentKey)?.takeIf { dur > 0 }?.let { it * 8_000 / dur } ?: 0L
         val counters = player.videoDecoderCounters?.also { it.ensureUpdated() }
         val pos = player.currentPosition
-        val kept = if (currentKey.isEmpty() || dur <= 0) -1L else MediaCache.keptAhead(currentKey, pos, dur)
+        // the timeline's own answer (the copy is asked at most every 2 seconds): the panel adds no lookups of its own
+        val kept = if (currentKey.isEmpty() || dur <= 0) -1L else (keptUntil(pos, dur) - pos).coerceAtLeast(0L)
         return PlaybackStats(
             video = if (f == null) "—" else videoText(f.width, f.height, f.frameRate, codecName(f.codecs, f.sampleMimeType), bps),
             dropped = counters?.let { droppedText(it.droppedBufferCount, it.renderedOutputBufferCount) } ?: "—",

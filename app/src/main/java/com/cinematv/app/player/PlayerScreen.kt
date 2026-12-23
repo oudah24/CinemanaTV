@@ -57,6 +57,8 @@ import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.Motion
 import com.cinematv.app.ui.theme.Ui
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideInVertically
@@ -471,7 +473,15 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
         }
 
         // ---------- playback details (Playback → Playback details) ----------
-        if (settings.playbackDetails) PlaybackDetails(vm, Modifier.align(Alignment.TopStart).padding(start = Ui.Edge, top = 28.dp))
+        // It glides below the title while the controls show, so neither covers the other (moved when it's placed:
+        // nothing is rebuilt while it moves).
+        if (settings.playbackDetails) {
+            val detailsDrop = animateDpAsState(if (controlsShown) Ui.EdgeTop + 64.dp - 28.dp else 0.dp, tween(220), label = "detailsDrop")
+            PlaybackDetails(
+                vm, Modifier.align(Alignment.TopStart).padding(start = Ui.Edge, top = 28.dp)
+                    .offset { IntOffset(0, detailsDrop.value.roundToPx()) },
+            )
+        }
 
         // ---------- skip intro ----------
         AnimatedVisibility(
@@ -1062,7 +1072,8 @@ private fun PlaybackDetails(vm: PlayerViewModel, modifier: Modifier) {
     ) {
         for ((label, value) in lines) Row {
             Text(label, color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.width(140.dp))
-            Text(value, color = Color.White, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1)
+            // kept left to right in Arabic too (numbers and units: "12 / 35212 (0.03 %)" would come out backwards)
+            Text("\u2066$value\u2069", color = Color.White, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1)
         }
     }
 }
