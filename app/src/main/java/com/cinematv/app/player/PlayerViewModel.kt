@@ -850,12 +850,20 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         saveProgress(force = true)
     }
 
+    /** The TV has a connection to the internet (Android says so); true when it can't tell. */
+    private fun online(): Boolean = runCatching {
+        val cm = app.getSystemService(android.net.ConnectivityManager::class.java)
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    }.getOrDefault(true)
+
     /**
      * Playback keeps stopping to load (3 times in 2 minutes, or once for over 8 seconds): one quality lower from the
      * same spot, said on screen. For this title only: not kept for the show (the next title starts at its highest
      * again, as a quality picked in the Quality panel is). Again one lower if it still keeps stopping.
      */
     private fun stepDownForSlowInternet() {
+        // no internet at all (not a slow one): a lower quality wouldn't load either; the player's own retries carry on
+        if (!online()) return
         val s = _ui.value
         val lower = stepDown(s.streams, s.streamIndex) ?: return
         switchStream(lower, userChoice = false)

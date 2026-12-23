@@ -5,9 +5,10 @@ on:
 permissions:
   contents: write
 # The actions below run on Node 24 (GitHub's current runtime: no warnings about Node 20).
-# A new upload cancels a build that is still running, so only the latest change is built.
+# A new upload cancels a build of the same branch that is still running, so only the latest change is built
+# (a test branch never cancels a build of main).
 concurrency:
-  group: build-apk
+  group: build-apk-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
@@ -30,8 +31,11 @@ jobs:
         with:
           name: CinemanaTV-apk
           path: CinemanaTV.apk
-      # Published as a Release: the app's built-in updater finds the newest one here.
-      - uses: softprops/action-gh-release@v3
+      # Published as a Release: the app's built-in updater finds the newest one here. Only main publishes:
+      # any other branch is built and tested, its APK kept with the run (Actions → the run → CinemanaTV-apk),
+      # so changes can be tried without reaching the TVs.
+      - if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ github.run_number }}
           name: Cinemana TV build ${{ github.run_number }}

@@ -28,6 +28,12 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
 - **Continue watching on the TV's home screen** (Android TV / Google TV "Play Next").
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.51
+- Home's rows a screen further down are made ahead, in the quiet moments between presses, pictures included (#263: `aheadWindow`, Compose's `LazyLayoutCacheWindow`; half a screen on a TV short of memory). Rows already passed are let go as before, so Home's own way of keeping each row's place is unchanged. The grids use the same rule (they also keep half a screen passed).
+- The slow-internet step-down (1.50) waits when the TV has no internet at all (`online()`): a lower quality wouldn't load either, and the title would have stayed lower after the connection came back.
+- Releases only from `main` (`.github/workflows/build.yml`): any other branch is built and tested, and its APK kept with the run, so changes can be tried without reaching the TVs. Builds of different branches don't cancel each other.
+- `IMPROVEMENT_LOG.md`: the project's state, decisions, what's verified and what isn't, checks pending on the TV, and next steps.
+
 ## New in 1.50
 - Always the highest quality (#117, reworked as asked: "always have the highest quality possible"). A title starts at the quality picked for its show in the Quality panel, else at the highest its files have up to what the TV's screen shows (`maxStartHeight`: the tallest of the display's modes, their shorter side; `startHeightFor`: never below 1080p): 4K files only on a 4K TV. Before: 1080p or lower. A TV that can't play a file still moves on to the next quality by itself, as before.
 - Playback that keeps stopping to load (3 times within 2 minutes, or once for over 8 seconds) goes one quality lower by itself from the same spot (`stepDown`), and says so ("Slow connection: switched to 720p"), for that title only: the next title starts at its highest again. Again one lower if it still keeps stopping. This replaces the "Slow connection? Switch to…" offer, which kept the lower quality for the whole show.

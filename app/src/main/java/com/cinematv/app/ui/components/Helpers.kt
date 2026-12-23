@@ -259,6 +259,21 @@ class FocusMemory(
 }
 
 /**
+ * How much of what's coming a page makes before it's on screen, in the quiet moments between presses (their
+ * pictures start loading then): a screen's worth ahead, half a screen's on a TV short of memory. [keepPassed]: the
+ * lines just passed are kept too (half a screen; none on such a TV), so going back up finds them ready. A line
+ * arriving on screen is then ready and the glide doesn't stall while it's made (#262, #263).
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun aheadWindow(keepPassed: Boolean): androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow {
+    val low = com.cinematv.app.CinemaApp.instance.lowMemory
+    return androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(
+        aheadFraction = if (low) 0.5f else 1f,
+        behindFraction = if (keepPassed && !low) 0.5f else 0f,
+    )
+}
+
+/**
  * Brings item [index] of a list to its top when the highlight moves into it: the rows' own glide
  * ([com.cinematv.app.ui.theme.Motion.Glide]) for a single press, straight there while an arrow is held.
  * (A new glide started for every repeated press never got going before the next one cancelled it, so

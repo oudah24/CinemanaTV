@@ -1,0 +1,107 @@
+# Cinemana TV: improvement log
+
+Kept so any session can pick up where the last one stopped. Facts here were checked; anything not checked says so.
+
+## Current state (23 Dec 2026)
+
+- **Published:** 1.50 (build 79, GitHub release v79). Installed on the owner's TV: not yet confirmed.
+- **Ready locally, not published:** 1.51 (this cycle's changes, below). Nothing is pushed without the owner's go-ahead:
+  any push to GitHub, on any branch, currently publishes a public release that every TV is offered.
+- **Toolkit:** Kotlin 2.3.21, Compose BOM 2026.03.01 (Compose 1.10.6), Media3 1.10.1, AGP 8.13.2, compileSdk 36,
+  targetSdk 34, minSdk 23.
+- **Tests:** 71 JVM unit tests (`app/src/test`), run by every GitHub build before the app is made (since 1.48).
+
+## How work is checked here (and what can't be)
+
+| Check | How | Limit |
+| --- | --- | --- |
+| Compiles | Kotlin 2.3.21 with the Compose compiler against Compose 1.10.3 desktop jars + check-only stand-ins (`/tmp/tc110/check.sh`) | Not the real Android build: Google's Maven is unreachable from here |
+| Unit tests | JUnit 4 with an android.jar made like Gradle's (every method returns 0/false/null) and Android's own org.json (`/tmp/ut/run.sh`) | JVM only |
+| Tests catch real bugs | Mistakes planted one at a time (`/tmp/ut/mutate.sh`): 8 of 8 caught (1.48) | — |
+| Real build | GitHub Actions (each build runs the tests first) | Publishes a release, see above |
+| On the TV | Only the owner can | Feel, speed, playback, 4K, frame rate |
+
+No speed, memory or frame measurements have been taken: there is no device here. None are reported as results.
+
+## Completed improvements
+
+| Version | What | Verified |
+| --- | --- | --- |
+| 1.46 | Toolkit update (Compose 1.10, Media3 1.10.1, Kotlin 2.3.21) | Built (v73); "maybe a bit smoother" (owner) |
+| 1.47 | Back to Home without the slide; player time bubble; side menu fade; TV frame-rate matching | Built (v74); "All worked" (owner) |
+| 1.48 | 66 automatic tests run by every build | Built (v76): tests ran and passed on GitHub |
+| 1.49 | Next 3 episodes downloaded ahead while watching | Built (v78), 69 tests; not yet tried on the TV |
+| 1.50 | Highest quality the screen shows (4K only on a 4K TV); one step down by itself on slow internet, that title only; Movies/Series grids move one line a press and make the next screen ahead | Built (v79), 71 tests; not yet tried on the TV |
+| 1.51 (local) | Releases only from `main`; Home's rows made a screen ahead; no quality step-down when the TV has no internet at all | Compiles (0 errors, 23 warnings as before), 71 tests pass |
+
+## 1.51 decisions and why
+
+- **Only `main` publishes a release** (`.github/workflows/build.yml`). Other branches are built and tested, and their
+  APK is kept with the run as an artifact. This makes it safe to try a change on a branch before it reaches the TVs.
+  Builds of different branches no longer cancel each other.
+- **Home's rows made a screen ahead** (`aheadWindow`, Compose's `LazyLayoutCacheWindow`). Rows already passed are
+  let go as before, so Home's own way of keeping each row's place is untouched. The rows' effects that run when a
+  row is made early are harmless (picture warm-up, place bookkeeping); the default one-row prefetch already ran them.
+- **Grids and Home share one rule**: a screen ahead (half on a TV short of memory), grids also keep half a screen
+  passed (none on such a TV).
+- **No step-down without internet**: stalls caused by a lost connection no longer lower the quality for the rest of
+  the title; the player's own retries handle it.
+
+## Remaining weaknesses
+
+1. **Security: the signing key is public.** The repository is public and holds `app/cinematv.keystore` with its
+   password in `app/build.gradle.kts`. Anyone can sign an APK that Android accepts as an update to the installed
+   app. Fix needs the owner (see "Needs the owner").
+2. **The TMDB key is inside every public APK** (it has to be, for the app to use it). Low risk (free key, can be
+   regenerated on TMDB at any time).
+3. **Startup reads two settings files on the main thread** (`Stores.cachedSession`, `MainActivity` settings).
+   Deliberate: the first screen needs the language and the account. The second read comes from memory.
+4. **Some in-memory lookups have no size limit** (`Backdrops.arts` and similar): small entries, a few MB at most in a
+   very long session. Not worth the risk of changing now.
+5. **The downloading of next episodes (1.49) has no automated test**: Media3's real cache classes aren't available
+   here. Covered by the TV check below.
+6. **The 4K start (1.50)** relies on the TV decoding 4K well; a box that decodes it but drops frames isn't detected
+   (only a decode failure falls back to the next quality).
+
+## Unverified assumptions
+
+- Grid stutter came from 2–3 lines being made in the middle of one long glide (1.50's fix). Judged from the code,
+  not measured.
+- `LazyLayoutCacheWindow` behaves the same in Compose 1.10.6 for Android as in the 1.10.3 desktop build checked here
+  (the 1.50 build on GitHub compiled with it).
+
+## Pending checks on the TV
+
+- 1.49: the next episode starts at once and its timeline shows it fully loaded; Wi-Fi off after it downloaded: keeps playing.
+- 1.50: a title starts at its highest quality; with slow internet the note "Slow connection: switched to …"; Movies and
+  Series move one line a press, smoothly, also holding ▼.
+- 1.51: Home moving down quickly (holding ▼) stays smooth; nothing else on Home changed.
+
+## Needs the owner
+
+- **Authorization to publish 1.51** (push to `main`, which builds and releases it).
+- **The signing key** — one of:
+  - make the repository private (the key stays secret from now on; the in-app updater then needs a token, so this
+    needs a small change first), or
+  - move to a new key kept in GitHub's secrets (the TV app must be uninstalled once and installed again; Cinemana's
+    history comes back on sign-in, settings on the TV don't).
+
+## Approaches considered and rejected
+
+- **Robolectric to test the downloads of next episodes:** needs Android jars from Google's Maven at test time; heavy
+  for one feature. Kept to the TV check.
+- **Choosing the quality from the measured download speed (bitrate vs estimate):** the speed estimate is a guess at
+  the start of a title; without a device to tune it, a wrong guess would lower quality for no reason. The owner's
+  rule (highest first, one step down on real stalls) is simpler and can't be fooled by a bad estimate.
+- **Keeping Home's passed rows composed:** Home's rows restore their own place and focus; keeping them alive
+  off-screen could change that. Only rows ahead are made early.
+- **Moving the startup settings reads off the main thread:** the first screen would draw before it knows the
+  language (a flash of the wrong direction in Arabic).
+
+## Next highest-value improvements
+
+1. After the TV checks: anything they show (they outrank everything below).
+2. The signing key, once the owner chooses.
+3. A way to see speed on the TV without tools: an optional "Stats for nerds" panel in the player (resolution, frame
+   rate, dropped frames, buffer, download speed), so playback quality can be checked instead of guessed.
+4. Startup: measure first (the panel above, or `adb shell am start -W`), then decide.

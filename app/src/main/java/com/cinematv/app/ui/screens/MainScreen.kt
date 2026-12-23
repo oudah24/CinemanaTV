@@ -377,7 +377,12 @@ fun HomeSection(
             val backRow = remember { if (returning) vm.homeRow?.takeIf { k -> rowEntries.any { it.first == k } } else null }
             // the row with the highlight, by its key (rows arriving above it never confuse it)
             var focusedKey by remember { mutableStateOf(backRow) }
-            val listState = remember { LazyListState(rowEntries.indexOfFirst { it.first == backRow }.coerceAtLeast(0), 0) }
+            // the rows a screen further down are made ahead, between presses (only ahead: a row passed is let go,
+            // as before, so Home's own way of keeping each row's place is unchanged) (#263)
+            @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+            val listState = remember {
+                LazyListState(com.cinematv.app.ui.components.aheadWindow(keepPassed = false), rowEntries.indexOfFirst { it.first == backRow }.coerceAtLeast(0), 0)
+            }
             SideEffect { focusedKey?.let { vm.homeRow = it } }
             // … and stays there until the highlight is back on its card (or you move): whatever the rows do meanwhile
             // (a row coming in above it…), it's put back at once, never glided, while they're still fading in.

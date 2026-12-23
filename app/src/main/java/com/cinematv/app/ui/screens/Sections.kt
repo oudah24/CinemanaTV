@@ -97,7 +97,7 @@ private fun rememberGridPivot(): androidx.compose.foundation.gestures.BringIntoV
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun rememberGridState(): androidx.compose.foundation.lazy.grid.LazyGridState {
-    val window = remember { androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 0.5f) }
+    val window = remember { com.cinematv.app.ui.components.aheadWindow(keepPassed = true) }
     return rememberLazyGridState(cacheWindow = window)
 }
 
