@@ -28,7 +28,7 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
 - **Continue watching on the TV's home screen** (Android TV / Google TV "Play Next").
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
-## New in 1.59 (on dev, not published)
+## New in 1.59
 - The room's colour (owner, 23 Dec 22:07, on 1.58: "The fade worked, but I don't think I like the lighter shade … the same hue, but it always on the darker side, I don't mind if it is saturated … lighter shades doesn't look good on TV"): each title's room is its light's own hue at one deep lightness for every title (`ArtTone.room`: Oklab lightness 0.19, where the plain dark is 0.15 and 1.54–1.58's rooms were about 0.25), as colourful as the cover's colour is, up to 72 % of the most colour that lightness can hold in sRGB (a vivid cover a rich room, a pale one a quieter room; never at the edge of the TV's colours). Worked out in Oklab so a yellow and a blue room are equally dark. Replaces mixing 24 % of the light into the plain dark (`STRENGTH`, removed), which gave light, greyish rooms. Grey covers keep the plain dark.
 - Tests: 101 (every room equally deep whatever its hue, its cover's hue kept, a pale cover a quieter room than a vivid one; each shown to fail without its rule).
 
