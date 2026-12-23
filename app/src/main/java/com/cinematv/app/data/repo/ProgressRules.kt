@@ -23,3 +23,35 @@ internal fun mergeProgress(saved: Map<String, ProgressEntry>, entries: List<Prog
     }
     return map
 }
+
+/**
+ * Saved positions after marking [entries] (one episode, a season, a whole show) as [watched] or not (see
+ * [Stores.markEpisode]). Watched: finished on this TV; if one of them was the show's current one (under way or "up
+ * next"), [next] (the episode after them) comes up next, unless it's under way or finished already. Not watched: back
+ * to the start, this TV's record deciding over the Cinemana history; if Continue watching pointed at a later episode of
+ * the show, it points at the first of them instead.
+ */
+internal fun markProgress(
+    saved: Map<String, ProgressEntry>, entries: List<ProgressEntry>, watched: Boolean, next: ProgressEntry?,
+): Map<String, ProgressEntry> {
+    if (entries.isEmpty()) return saved
+    val map = saved.toMutableMap()
+    val ids = entries.map { it.videoId }.toSet()
+    if (watched) {
+        val wasCurrent = entries.any { e -> map[e.videoId]?.let { it.upNext || it.inContinue } == true }
+        entries.forEach { e -> map[e.videoId] = e.copy(positionMs = e.durationMs, upNext = false) }
+        if (wasCurrent && next != null && next.videoId !in ids && map[next.videoId]?.let { it.inContinue || it.isFinished } != true) {
+            map[next.videoId] = next
+        }
+    } else {
+        val first = entries.minWith(compareBy({ it.season }, { it.episode }))
+        val sid = first.seriesId
+        val later = if (sid == null) emptyList() else map.values.filter {
+            it.upNext && it.seriesId == sid && it.videoId !in ids &&
+                (it.season > first.season || (it.season == first.season && it.episode > first.episode))
+        }
+        later.forEach { map.remove(it.videoId) }
+        entries.forEach { e -> map[e.videoId] = e.copy(positionMs = 0, upNext = e.videoId == first.videoId && later.isNotEmpty()) }
+    }
+    return map
+}

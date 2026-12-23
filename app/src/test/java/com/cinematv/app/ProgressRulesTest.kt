@@ -1,6 +1,7 @@
 package com.cinematv.app
 
 import com.cinematv.app.data.repo.ProgressEntry
+import com.cinematv.app.data.repo.markProgress
 import com.cinematv.app.data.repo.mergeProgress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,5 +48,45 @@ class ProgressRulesTest {
         val e = out.getValue("m1")
         assertTrue(e.kept && e.inContinue)
         assertEquals(10_000L, e.positionMs)
+    }
+
+    /** Episode [n] of season 1 of show "s". */
+    private fun ep(n: Int, pos: Long = 0, updated: Long = 100, upNext: Boolean = false) = ProgressEntry(
+        videoId = "s1e$n", positionMs = pos, durationMs = if (upNext) 0 else 44 * min, updatedAt = updated,
+        seriesId = "s", season = 1, episode = n, upNext = upNext,
+    )
+
+    @Test fun `marking the episode under way as watched finishes it and brings the next one up`() {
+        val out = markProgress(saved(ep(3, pos = 20 * min)), listOf(ep(3)), watched = true, next = ep(4, upNext = true))
+        assertTrue(out.getValue("s1e3").isFinished)
+        assertTrue(out.getValue("s1e4").upNext)
+    }
+
+    @Test fun `marking another episode as watched leaves Continue watching where it was`() {
+        val out = markProgress(saved(ep(3, pos = 20 * min)), listOf(ep(7)), watched = true, next = ep(8, upNext = true))
+        assertTrue(out.getValue("s1e7").isFinished)
+        assertFalse("s1e8" in out)
+        assertEquals(20 * min, out.getValue("s1e3").positionMs)
+    }
+
+    @Test fun `the next episode already under way isn't turned back into a placeholder`() {
+        val out = markProgress(saved(ep(3, pos = 20 * min), ep(4, pos = 5 * min)), listOf(ep(3)), watched = true, next = ep(4, upNext = true))
+        assertEquals(5 * min, out.getValue("s1e4").positionMs)
+        assertFalse(out.getValue("s1e4").upNext)
+    }
+
+    @Test fun `marking an earlier episode not watched points Continue watching back at it`() {
+        val out = markProgress(saved(ep(6, upNext = true)), listOf(ep(2, pos = 44 * min)), watched = false, next = null)
+        assertFalse("s1e6" in out)
+        assertTrue(out.getValue("s1e2").upNext)
+        assertEquals(0L, out.getValue("s1e2").positionMs)
+    }
+
+    @Test fun `a whole season marked not watched - its first episode comes up, the later placeholder goes`() {
+        val season = (1..5).map { ep(it, pos = 44 * min) }
+        val out = markProgress(saved(ep(6, upNext = true)), season.reversed(), watched = false, next = null)
+        assertTrue(out.getValue("s1e1").upNext)
+        assertTrue((2..5).none { out.getValue("s1e$it").upNext })
+        assertFalse("s1e6" in out)
     }
 }

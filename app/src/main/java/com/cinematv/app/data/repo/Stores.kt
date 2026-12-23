@@ -327,24 +327,7 @@ class Stores(private val context: Context) {
      * watching already points at a later episode of the show, it points back at this one.
      */
     suspend fun markEpisode(entry: ProgressEntry, watched: Boolean, next: ProgressEntry?) {
-        context.prefs.edit { p ->
-            val map = parseProgress(p[K.progress])?.toMutableMap() ?: mutableMapOf()
-            val old = map[entry.videoId]
-            if (watched) {
-                map[entry.videoId] = entry.copy(positionMs = entry.durationMs, upNext = false)
-                val wasCurrent = old != null && (old.upNext || old.inContinue)
-                if (wasCurrent && next != null && map[next.videoId]?.let { it.inContinue || it.isFinished } != true) map[next.videoId] = next
-            } else {
-                val sid = entry.seriesId
-                val later = if (sid == null) emptyList() else map.values.filter {
-                    it.upNext && it.seriesId == sid && it.videoId != entry.videoId &&
-                        (it.season > entry.season || (it.season == entry.season && it.episode > entry.episode))
-                }
-                later.forEach { map.remove(it.videoId) }
-                map[entry.videoId] = entry.copy(positionMs = 0, upNext = later.isNotEmpty())
-            }
-            putProgress(p, map)
-        }
+        context.prefs.edit { p -> putProgress(p, markProgress(parseProgress(p[K.progress]).orEmpty(), listOf(entry), watched, next)) }
     }
 
     /**
@@ -354,27 +337,7 @@ class Stores(private val context: Context) {
      */
     suspend fun markEpisodes(entries: List<ProgressEntry>, watched: Boolean, next: ProgressEntry?) {
         if (entries.isEmpty()) return
-        context.prefs.edit { p ->
-            val map = parseProgress(p[K.progress])?.toMutableMap() ?: mutableMapOf()
-            val ids = entries.map { it.videoId }.toSet()
-            val sid = entries.first().seriesId
-            if (watched) {
-                val wasCurrent = entries.any { e -> map[e.videoId]?.let { it.upNext || it.inContinue } == true }
-                entries.forEach { e -> map[e.videoId] = e.copy(positionMs = e.durationMs, upNext = false) }
-                if (wasCurrent && next != null && next.videoId !in ids && map[next.videoId]?.let { it.inContinue || it.isFinished } != true) {
-                    map[next.videoId] = next
-                }
-            } else {
-                val first = entries.minWithOrNull(compareBy({ it.season }, { it.episode }))!!
-                val later = if (sid == null) emptyList() else map.values.filter {
-                    it.upNext && it.seriesId == sid && it.videoId !in ids &&
-                        (it.season > first.season || (it.season == first.season && it.episode > first.episode))
-                }
-                later.forEach { map.remove(it.videoId) }
-                entries.forEach { e -> map[e.videoId] = e.copy(positionMs = 0, upNext = e.videoId == first.videoId && later.isNotEmpty()) }
-            }
-            putProgress(p, map)
-        }
+        context.prefs.edit { p -> putProgress(p, markProgress(parseProgress(p[K.progress]).orEmpty(), entries, watched, next)) }
     }
 
     /** Removes every saved position matching [which] (used by "Remove from Continue watching"). */
