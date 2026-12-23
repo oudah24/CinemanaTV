@@ -1,1 +1,4 @@
-- Safer updates: on Android 9 and newer the app is now signed with a new private key, and from this version on only updates signed with it can install over the app. It installs like any other update.
+- A new look: a typeface of its own for English and Arabic, and Home's top and each title's page lit with the title's own colour
+- The highlighted card is lit, the others sit a little in the dark
+- Smoother as you move: Home's top keeps up when you run along a row and fades cleanly when you stop
+- Arabic subtitles: full stops, commas and "!" now at the end of the line (they appeared at its start), and the same for English titles and stories in the Arabic layout

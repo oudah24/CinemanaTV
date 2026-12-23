@@ -566,8 +566,8 @@ internal fun HomeHeader(info: HeaderInfo?, ar: Boolean, modifier: Modifier) {
             info.key,
             transitionSpec = {
                 if (fast[0]) EnterTransition.None togetherWith ExitTransition.None
-                else (fadeIn(tween(220, delayMillis = 70, easing = LinearOutSlowInEasing)) +
-                    slideInVertically(tween(320, delayMillis = 70, easing = FastOutSlowInEasing)) { it / 30 })
+                else (fadeIn(tween(220, delayMillis = 90, easing = LinearOutSlowInEasing)) +
+                    slideInVertically(tween(320, delayMillis = 90, easing = FastOutSlowInEasing)) { it / 30 })
                     .togetherWith(fadeOut(tween(90, easing = FastOutLinearInEasing)))
                     .using(SizeTransform(clip = false))
             },
@@ -715,7 +715,7 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
         AnimatedContent(
             target,
             transitionSpec = {
-                if (bare) fadeIn(tween(POSTER_IN_MS, delayMillis = POSTER_OUT_MS / 2, easing = LinearOutSlowInEasing))
+                if (bare) fadeIn(tween(POSTER_IN_MS, delayMillis = POSTER_OUT_MS, easing = LinearOutSlowInEasing))
                     .togetherWith(fadeOut(tween(POSTER_OUT_MS, easing = FastOutLinearInEasing)))
                 else fadeIn(tween(HERO_FADE_MS)).togetherWith(fadeOut(tween(HERO_FADE_MS)))
             },

@@ -28,6 +28,16 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
 - **Continue watching on the TV's home screen** (Android TV / Google TV "Play Next").
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.54 (on the dev branch: not published)
+- A design language of its own. IBM Plex Sans Arabic for everything (its Latin and Arabic drawn together: one voice for mixed screens, the same on every TV; OFL, `assets/licenses`; loaded in the background at start), each style with its own line height; the icon's red as the accent; a neutral black base and warm white words.
+- The room's light (`RoomLight`, `ArtTone`): Home's top and a title's page take a deep shade of the title's own colour (from its poster, decoded at 24×36 off the main thread), changing in 700 ms; everything that fades into the page reads the same colour, and a title's page keeps it from Home. Tiles without a picture are made of the same light.
+- The highlight: the other cards sit 20% in the dark, the ring is 2 dp.
+- A title shown by its poster alone stands in the lit room (Home's top and a title's page): clear of the rows, unshaded, still; on a title's page it steps back while you browse the episodes.
+- Motion that follows the pace: after a pause Home's top fades through (never two titles over each other); running along a row it swaps at once; a poster fades through, a wide picture dissolves.
+- Subtitles in Plex, each line in its own direction: an Arabic subtitle's full stop, comma or "!" was at the line's start in an English page (and an English "?" in an Arabic one). Stories and names are drawn in their own direction too (`Labels.own`).
+- The Screens workflow: pictures of the real screens (Home, a title's page, motion frames) with made-up titles and art, drawn on GitHub by Robolectric (`app/src/testDebug`), on the `screens` branch. Test-only.
+- Tests: 78 (the room's colour, words in their own direction).
+
 ## New in 1.53
 - A new signing key for Android 9 and newer (APK Signature Scheme v3 key rotation; `.github/signing`). The original key (`app/cinematv.keystore`, public in this repository since the start) still signs for Android 8.1 and older and vouches for the new key in a record (`app/signing/lineage.bin`). The new key (`app/signing/cinematv-2.p12`, RSA 4096) is locked with the owner's `SIGNING_PASSWORD` secret at 1,000,000 rounds per guess. In the record the original key has no "rollback": once a TV on Android 9+ has 1.53, an APK signed with the public key alone can't update it. 1.53 installs over 1.52 like any update.
 - Every build signs, then checks the result (`sign-apk.sh`): Android 8.1 and older must see the original certificate and Android 9+ the new one (both pinned), the record must say rollback off and data kept, and the native libraries must keep their 16 KB alignment. Anything else stops the build, so nothing unexpected is published. Rehearsed first with a throwaway key (builds 86–87); the real key was made by build 88, and the one-time step was then taken out of the build (`make-key.sh` is kept as the record and must not be run again).
