@@ -61,6 +61,11 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onPlaced
 
+// (compiled once: suggestions are worked out for every title found at every key pressed)
+private val IN_BRACKETS = Regex("""\(.*?\)|\[.*?\]""")
+private val DOTS_APOSTROPHES = Regex("""[.'’]""")
+private val NON_WORD = Regex("""[^\p{L}\p{N}]+""")
+
 // ------------------------------------------------------------------ shared grid
 
 /**
@@ -496,9 +501,9 @@ private fun FilterTab(text: String, selected: Boolean, glide: GlideHighlight, ke
 /** Title text reduced to plain words for suggestions: lower case, no punctuation ("House M.D." → "house md"). */
 private fun suggestionWords(title: String): List<String> =
     title.lowercase()
-        .replace(Regex("""\(.*?\)|\[.*?\]"""), " ")
-        .replace(Regex("""[.'’]"""), "")
-        .split(Regex("""[^\p{L}\p{N}]+"""))
+        .replace(IN_BRACKETS, " ")
+        .replace(DOTS_APOSTROPHES, "")
+        .split(NON_WORD)
         .filter { it.isNotBlank() }
 
 /**

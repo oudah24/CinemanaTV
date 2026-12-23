@@ -6,6 +6,8 @@ import com.google.gson.Gson
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+private val SUB_CLAIM = Regex("\"sub\"\\s*:\\s*\"([^\"]+)\"")
+
 class AuthRepository(private val stores: Stores) {
     lateinit var network: Network
     private val mutex = Mutex()
@@ -149,6 +151,6 @@ class AuthRepository(private val stores: Stores) {
     private fun jwtSub(jwt: String): String? = runCatching {
         val payload = jwt.split(".")[1]
         val json = String(android.util.Base64.decode(payload, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING))
-        Regex("\"sub\"\\s*:\\s*\"([^\"]+)\"").find(json)?.groupValues?.get(1)
+        SUB_CLAIM.find(json)?.groupValues?.get(1)
     }.getOrNull()
 }

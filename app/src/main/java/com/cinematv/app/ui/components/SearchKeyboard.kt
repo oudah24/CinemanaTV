@@ -31,6 +31,8 @@ import com.cinematv.app.ui.t
 import com.cinematv.app.ui.theme.Motion
 import com.cinematv.app.ui.theme.Ui
 
+
+
 private const val COLS = 6
 // English: a–z, then 1–0, six to a row (as on Prime Video).
 internal val EN_KEYS = ("abcdefghijklmnopqrstuvwxyz" + "1234567890").map { it.toString() }.chunked(COLS)
@@ -174,13 +176,18 @@ fun normalizeForSearch(s: String): String {
             'ة' -> sb.append('ه')
             'ى', 'ئ' -> sb.append('ي')
             'ؤ' -> sb.append('و')
+            // as typed on a Kurdish or Persian keyboard (common in Iraq): the Arabic letters titles are written with
+            'ی', 'ێ' -> sb.append('ي')
+            'ک' -> sb.append('ك')
+            'ە', 'ھ' -> sb.append('ه')
+            in '۰'..'۹' -> sb.append('0' + (ch - '۰'))
             'ـ' -> Unit
             in 'ً'..'ْ' -> Unit
             in '٠'..'٩' -> sb.append('0' + (ch - '٠'))
             else -> sb.append(ch)
         }
     }
-    return sb.toString().replace(Regex("\\s+"), " ").trim()
+    return sb.toString().replace(SPACES, " ").trim()
 }
 
 private val APOSTROPHES = Regex("['’`]")

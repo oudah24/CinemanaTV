@@ -17,6 +17,10 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
+private val SHOW_IN_LINK = Regex("""/shows/(\d+)""")
+private val APOSTROPHES = Regex("""['’`]""")
+private val NON_WORD = Regex("""[^\p{L}\p{N}]+""")
+
 
 /** Lines Cinemana's episodes up with another site's "season:number" list (see SeasonMatch). */
 typealias Matcher = (List<Video>, Set<String>) -> Map<String, String>
@@ -318,7 +322,7 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
             val req = Request.Builder().url("https://api.tvmaze.com/lookup/shows?imdb=$imdb").header("Accept", "application/json").build()
             noRedirect.newCall(req).execute().use { r ->
                 if (r.code in 300..399) {
-                    Regex("""/shows/(\d+)""").find(r.header("Location").orEmpty())?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
+                    SHOW_IN_LINK.find(r.header("Location").orEmpty())?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
                 } else if (r.isSuccessful) {
                     r.body?.string()?.let { body -> JSONObject(body).optInt("id").takeIf { it > 0 }?.let { return it } }
                 } else if (r.code != 404) throw java.io.IOException("HTTP ${r.code}")
@@ -343,7 +347,7 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
         val year = show.year?.take(4)?.toIntOrNull() ?: return null
         val body = get("https://api.tvmaze.com/singlesearch/shows?embed=akas&q=" + java.net.URLEncoder.encode(name, "UTF-8")) ?: return null
         val j = JSONObject(body)
-        fun plain(t: String) = t.lowercase().replace(Regex("""['’`]"""), "").replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+        fun plain(t: String) = t.lowercase().replace(APOSTROPHES, "").replace(NON_WORD, " ").trim()
         val want = plain(name)
         val names = listOf(j.optString("name")) + (j.optJSONObject("_embedded")?.optJSONArray("akas")
             ?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("name") } }.orEmpty())

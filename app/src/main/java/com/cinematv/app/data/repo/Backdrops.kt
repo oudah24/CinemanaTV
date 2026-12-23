@@ -20,6 +20,21 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
+// (compiled once: titles' names are compared for every card and every lookup)
+private val SVG_END = Regex("""\.svg$""")
+private val IMDB_ID = Regex("""tt\d{5,10}""")
+private val GEKIJOUBAN = Regex("""^gekij(?:ou|oo|o|ō)ban\s+""")
+private val MOVIE_AT_END = Regex("""\s+(?:the\s+)?(?:movie|film)$""")
+private val NAME_PARTS = Regex("""[\s()\[\]]+""")
+private val SPACES = Regex("""\s+""")
+private val MARKS = Regex("""\p{Mn}+""")
+private val NON_WORD = Regex("""[^\p{L}\p{N}]+""")
+private val APOSTROPHES = Regex("""['’`]""")
+private val COLLECTION_AT_END = Regex("""(?i)\s*[-–:]?\s*collection$""")
+private val INVISIBLE_MARKS = Regex("[\\p{Cf}\u0640]")
+private val ANY_SPACES = Regex("[\\s\\p{Z}]+")
+private val TMDB_SIZE = Regex("/t/p/[^/]+/")
+
 /**
  * Sharp background pictures for a title, from two places:
  *  - TMDB (movies and shows, found by the IMDb id Cinemana keeps; needs the key from the GitHub
@@ -659,7 +674,7 @@ class Backdrops(
         // logos: the best rated one light enough to read over a dark picture (a few are black)
         val logos = list("logos")
         fun logoOf(l: String) = logos.filter { lang(it) == l }.sortedWith(best).take(3)
-            .map { it.optString("file_path").replace(Regex("""\.svg$"""), ".png") }
+            .map { it.optString("file_path").replace(SVG_END, ".png") }
             .firstOrNull { isLight("https://image.tmdb.org/t/p/w92$it") }
             ?.let { "https://image.tmdb.org/t/p/w300$it" }.orEmpty()
         val posters = list("posters")
@@ -881,7 +896,7 @@ class Backdrops(
         if (pictures) "ok" else "images"
     }
 
-    private fun imdbOf(video: Video) = Regex("""tt\d{5,10}""").find(video.imdbUrlRef.orEmpty())?.value
+    private fun imdbOf(video: Video) = IMDB_ID.find(video.imdbUrlRef.orEmpty())?.value
 
     /** The show an episode's or season's IMDb id belongs to (TMDB id), from a /find answer. */
     private fun showOf(j: JSONObject): Int? =
@@ -939,8 +954,8 @@ class Backdrops(
         year ?: return null
         val cut = Regex("""\s*(?::|\s[-–—]\s)\s*""").find(name) ?: return null
         val short = plainName(name.substring(0, cut.range.first))
-            .replace(Regex("""^gekij(?:ou|oo|o|ō)ban\s+"""), "")
-            .replace(Regex("""\s+(?:the\s+)?(?:movie|film)$"""), "").trim()
+            .replace(GEKIJOUBAN, "")
+            .replace(MOVIE_AT_END, "").trim()
         val restText = name.substring(cut.range.last + 1).replace(Regex("""(?i)[-\s]hen$"""), "").trim()
         val rest = squeezed(restText)
         if (short.length < 4 || rest.length < 4) return null
@@ -1042,7 +1057,7 @@ class Backdrops(
 
     /** Cinemana's Arabic name, without words like "dubbed" (null when it has no Arabic letters). */
     private fun arabicTitle(video: Video): String? =
-        video.arTitle?.let(::tidyName)?.split(Regex("""[\s()\[\]]+"""))?.filter { it.isNotBlank() && it !in NOT_NAME }?.joinToString(" ")
+        video.arTitle?.let(::tidyName)?.split(NAME_PARTS)?.filter { it.isNotBlank() && it !in NOT_NAME }?.joinToString(" ")
             ?.takeIf { arabicName(it) }
 
     private val NOT_NAME = setOf("مدبلج", "مدبلجة", "مترجم", "مترجمة", "دبلجة")
@@ -1099,16 +1114,16 @@ class Backdrops(
                 else -> b.append(if (c.isLetterOrDigit()) c else ' ')
             }
         }
-        return b.toString().replace(Regex("""\s+"""), " ").trim()
+        return b.toString().replace(SPACES, " ").trim()
     }
 
     /** Letters and digits only, without accents ("Mugen Ressha-hen" → "mugenresshahen"). */
     private fun squeezed(t: String) =
-        java.text.Normalizer.normalize(t, java.text.Normalizer.Form.NFD).replace(Regex("""\p{Mn}+"""), "")
-            .lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), "")
+        java.text.Normalizer.normalize(t, java.text.Normalizer.Form.NFD).replace(MARKS, "")
+            .lowercase().replace(NON_WORD, "")
 
     /** A name reduced to plain words for comparing ("Frieren: Beyond Journey's End" → "frieren beyond journeys end"). */
-    private fun plainName(t: String) = t.lowercase().replace(Regex("""['’`]"""), "").replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+    private fun plainName(t: String) = t.lowercase().replace(APOSTROPHES, "").replace(NON_WORD, " ").trim()
 
     /**
      * A show TMDB doesn't find by its name on Cinemana: TVmaze's looser search finds it (by its name or
@@ -1155,7 +1170,7 @@ class Backdrops(
 
     /** A collection's own name, without the word "Collection" ("Mobile Suit Gundam: The Origin"). */
     private fun collectionName(j: JSONObject): String =
-        j.optString("name").trim().takeIf { it != "null" }.orEmpty().replace(Regex("""(?i)\s*[-–:]?\s*collection$"""), "").trim()
+        j.optString("name").trim().takeIf { it != "null" }.orEmpty().replace(COLLECTION_AT_END, "").trim()
 
     /**
      * The collection a film belongs to, for a show TMDB knows only as films. Null when it isn't part of
@@ -1818,7 +1833,7 @@ class TmdbVideo(
  * A name as TMDB's search should get it: without invisible marks (direction marks, joiners: Cinemana's names
  * carry some at times) or stretching (ـ), its spaces single.
  */
-internal fun tidyName(t: String): String = t.replace(Regex("[\\p{Cf}\u0640]"), "").replace(Regex("[\\s\\p{Z}]+"), " ").trim()
+internal fun tidyName(t: String): String = t.replace(INVISIBLE_MARKS, "").replace(ANY_SPACES, " ").trim()
 
 /** Where a card's pictures came from when they're the title page's ([Backdrops.artNote]: About's Pictures line). */
 const val FROM_PAGE = "page"
@@ -1826,7 +1841,7 @@ const val FROM_PAGE = "page"
 /** The title page's saved pictures (TMDB's, at the screen's size) at a card's size: TMDB's only, each once. */
 internal fun pagePicturesForCard(urls: List<String>): List<String> =
     urls.filter { it.startsWith("https://image.tmdb.org/t/p/") }
-        .map { it.replace(Regex("/t/p/[^/]+/"), "/t/p/w780/") }
+        .map { it.replace(TMDB_SIZE, "/t/p/w780/") }
         .distinct()
 
 /**
@@ -1888,7 +1903,7 @@ fun joinSplitNames(people: List<com.cinematv.app.data.model.Person>, tmdbNames: 
  * ("Ryûnosuke Kamiki" = "Kamiki Ryuunosuke").
  */
 fun personKey(name: String): String =
-    java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD).replace(Regex("""\p{Mn}+"""), "").lowercase()
-        .split(Regex("""[^\p{L}\p{N}]+""")).filter { it.isNotEmpty() }
+    java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD).replace(MARKS, "").lowercase()
+        .split(NON_WORD).filter { it.isNotEmpty() }
         .map { it.replace("uu", "u").replace("ou", "o").replace("oo", "o") }
         .sorted().joinToString(" ")

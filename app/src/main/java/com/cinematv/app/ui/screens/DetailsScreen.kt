@@ -77,6 +77,9 @@ import com.cinematv.app.ui.theme.Ui
 import com.cinematv.app.player.Start
 import com.cinematv.app.ui.t
 
+private val APOSTROPHES = Regex("""['’`]""")
+private val NON_WORD = Regex("""[^\p{L}\p{N}]+""")
+
 @Composable
 fun DetailsScreen(
     id: String,
@@ -604,7 +607,7 @@ private fun AiringLine(a: com.cinematv.app.data.repo.Airing) {
 }
 
 /** A name reduced to plain words for comparing ("Sousou no Frieren!" → "sousou no frieren"). */
-private fun plainWords(t: String) = t.lowercase().replace(Regex("""['’`]"""), "").replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+private fun plainWords(t: String) = t.lowercase().replace(APOSTROPHES, "").replace(NON_WORD, " ").trim()
 
 /** Cinemana's own name says more than the name shown: neither holds the other ("House M.D." and "House" don't). */
 private fun ownNameAdds(own: String, shown: String): Boolean {

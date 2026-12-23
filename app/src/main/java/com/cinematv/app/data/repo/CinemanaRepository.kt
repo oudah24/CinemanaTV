@@ -9,6 +9,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
+private val PART_AT_END = Regex("""\b(part|chapter|season|vol\.?|volume)\s*\w+$""")
+private val NUMBER_AT_END = Regex("""\s+(\d+|[ivx]+)$""")
+
 /**
  * One Home row. [id]: the list id the official app pages the category with (the first item's list_id,
  * else groupsID). [builtin]: the title is the app's own (translated), not Cinemana's. [collections]: a
@@ -1140,8 +1143,8 @@ class CinemanaRepository(
         var t = title.lowercase().trim()
         t = t.substringBefore(':').substringBefore(" - ").trim()
         t = t.removePrefix("the ").trim()
-        t = t.replace(Regex("""\b(part|chapter|season|vol\.?|volume)\s*\w+$"""), "").trim()
-        t = t.replace(Regex("""\s+(\d+|[ivx]+)$"""), "").trim()
+        t = t.replace(PART_AT_END, "").trim()
+        t = t.replace(NUMBER_AT_END, "").trim()
         return t
     }
 

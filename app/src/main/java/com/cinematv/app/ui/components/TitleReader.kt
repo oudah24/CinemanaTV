@@ -16,6 +16,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
+private val APOSTROPHES = Regex("""['’`]""")
+private val NON_WORD = Regex("""[^\p{L}\p{N}]+""")
+
 /**
  * The text reader (Settings → Pictures → "Check titles on pictures"): reads what is written on a card's
  * wide picture, on the TV itself (Google's ML Kit, no internet needed), to know whether the title is
@@ -278,7 +281,7 @@ object TitleReader {
     )
 
     private fun words(s: String): List<String> =
-        s.lowercase().replace(Regex("""['’`]"""), "").split(Regex("""[^\p{L}\p{N}]+""")).filter { it.isNotBlank() }
+        s.lowercase().replace(APOSTROPHES, "").split(NON_WORD).filter { it.isNotBlank() }
 
     /** The same word, or (a long one) misread by one letter. */
     private fun same(a: String, b: String): Boolean {

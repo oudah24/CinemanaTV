@@ -94,6 +94,37 @@ Not verified: anything in motion in the player; the TV's 12/24-hour setting; how
 Considered, not done: the title's room colour behind the Resume question and while a title starts (now black). The
 continuity is real but subtle, and a picture behind it would compete with the video for the connection at its start.
 
+### Engineering phase (from 23 Dec 17:42; owner's brief: audit, cleanup, logic, performance, reliability; dev only)
+Audit, measured or checked here:
+- **The APK (1.55.122, 23.98 MB stored):** the text reader's native library is 17.84 MB (arm64 11.06 + armv7 6.78; 74%)
+  and its models 1.27 MB (5%): 80% of the download. The program itself is 3.34 MB (R8 on; names kept on purpose for
+  crash reports), everything else about 1.5 MB. Kept: the reader is a setting (Pictures → Check titles on pictures), and
+  the small ML Kit that downloads its model needs Google Play Services, which Fire TV doesn't have. x86 was already out.
+- **Dead code:** a scan of every declaration against every use found nothing unused (8 hits, all false: Gson fields,
+  overrides, a receiver named in the manifest). No logging, no TODO/FIXME, every resource used.
+- **Shared state:** the caches read and written from several threads are concurrent maps or synchronised (`BoundedCache`,
+  `PlayWarmer`, the saved store's change sets). Retries are bounded (8 with back-off up to 30 s, then when the connection
+  comes back; OkHttp tries a GET twice more). Caches have limits: pictures 220 + 300 MB on disk, 16–22 % / 7–10 % of
+  memory (lower on low-memory TVs); videos half the free storage (200 MB–6 GB); progress 300 titles, history 500; the
+  small database keeps the newest per store and starts afresh if damaged.
+- **Libraries:** `ui-tooling-preview` was unused (no previews): removed. The HLS module has no import but ExoPlayer loads
+  it by reflection for `.m3u8` links: kept. `profileinstaller` works from the manifest (the baseline profile): kept.
+- **Main thread at start:** the saved session is read with `runBlocking` when the stores are made, and MainActivity reads
+  the settings the same way (already in memory by then). Both are needed before the first frame (language, signed in);
+  making them asynchronous would only move the wait and risk a "signed out" flash. Not measurable here: left.
+- **Compiler warnings 23 → 17:** four needless `!!`, a listener's parameter named unlike the interface. The 17 left are
+  deprecated focus (`enter`/`exit`) and bring-into-view APIs: their replacements behave slightly differently, and the
+  focus paths they guard can't be tried on a TV here. Left, listed.
+- **CI:** build 120 failed on Maven Central's 429 (the build had restored the Screens job's Gradle cache, which lacks the
+  release-only jars). The build now tries a refused download again, as the Screens workflow does.
+
+Done:
+| Change | Verified |
+|---|---|
+| The player's 1,199-line file split: the screen (569), its controls (`PlayerControls.kt`, 395), its panels (`PlayerPanels.kt`, 306); moved as they were | Compiles; 84 tests; all 34 renders: 24 pixel-identical, the others differ only where expected (the end time's minutes, the wording below) or by a few pixels of picture sampling in one |
+| My List / Favourites: "Sign in to see your My List", "Your My List is empty" → "Sign in to see My List", "My List is empty", "No favourites yet"; the empty text chosen by the list's kind, not by comparing translated titles | Render 46; translations test |
+| A side panel showing new lines in the same place hands them the highlight (`giveHighlight` kept per first line) | Compiles; panel renders |
+
 ### Rejected (and why)
 - A full-screen hero picture: the picture carried between Home and a title's page (PageMove) depends on today's
   geometry; a change can't be seen in motion here. Revisit with frame renders.
