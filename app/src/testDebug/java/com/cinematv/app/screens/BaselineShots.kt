@@ -15,12 +15,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextStyle
@@ -55,15 +58,18 @@ class BaselineShots {
 
     @Composable
     private fun Page(arabic: Boolean, content: @Composable () -> Unit) {
+        // the remote's mode (keys, not touch): only then can a card take the highlight, as on the TV
+        val input = LocalInputModeManager.current
+        SideEffect { input.requestInputMode(InputMode.Keyboard) }
         CompositionLocalProvider(LocalLayoutDirection provides if (arabic) LayoutDirection.Rtl else LayoutDirection.Ltr) {
             CinemaTheme { Box(Modifier.fillMaxSize().background(C.Bg)) { content() } }
         }
     }
 
-    /** The highlight on focusable thing number [n] (in the screen's order), as the remote would put it. */
-    private fun focus(n: Int) {
-        compose.press(Key.DirectionUp)   // keys mode, as on the TV
-        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.RequestFocus))[n]
+    /** The highlight on the card named [name] (the first one, if it's in several rows). */
+    private fun focus(name: String) {
+        compose.settle(300)
+        compose.onAllNodes(hasText(name, substring = true) and hasClickAction())[0]
             .performSemanticsAction(SemanticsActions.RequestFocus)
     }
 
@@ -83,7 +89,7 @@ class BaselineShots {
                 }
             }
         }
-        focus(2)
+        focus(if (arabic) "الصمت الأبيض" else "White Silence")
         compose.shoot(name, 3_200)
     }
 
@@ -100,7 +106,7 @@ class BaselineShots {
                 }
             }
         }
-        focus(1)
+        focus("Red Season")
         compose.shoot("03-row-focus", 3_000)
     }
 
