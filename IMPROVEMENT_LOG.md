@@ -2,13 +2,15 @@
 
 Kept so any session can pick up where the last one stopped. Facts here were checked; anything not checked says so.
 
-## Current state (23 Dec 2026, 21:16)
+## Current state (23 Dec 2026, 21:25)
 
-- **Being published: 1.58** (owner's go-ahead 23 Dec 21:14): the owner's TV reports of 19:49–20:03 on
-  1.57 (see "After 1.57" below and README "New in 1.58"). dev 29c9965: build 142 and screens 38 green; 98 unit tests;
-  39 render tests, the new one (`roomFollowsTheTitle`) shown to fail on the old code (run 37, throwaway branch
-  `check-room`, which this session could not delete: the proxy refuses ref deletion; harmless, publishes nothing).
-- **Published: 1.57, the owner's three TV reports** (owner's go-ahead 23 Dec 19:31): the reports of 19:02–19:04 (see
+- **Published: 1.58, the owner's TV reports after 1.57** (owner's go-ahead 23 Dec 21:14; see "After 1.57"): release
+  v144 (1.58.144, main 3617fb4), built and tested on GitHub (98 tests; 39 render tests on dev, the room's new one shown
+  to fail on the old code), checked here: version 1.58.144; the original key for Android 8.1 and older, the new key
+  with its record for Android 9+; 5 fonts, the licence and the text reader inside. 24,123,173 bytes, the same as 1.57
+  to the byte by the 16 KB alignment (a different file: classes.dex 7,257,912 → 7,267,760). Not yet seen on a TV.
+  Leftover: the throwaway branch `check-room` on GitHub (this session can't delete branches).
+- **Before that: 1.57, the owner's three TV reports** (owner's go-ahead 23 Dec 19:31): the reports of 19:02–19:04 (see
   WAITING_LIST.md and README "New in 1.57"): subtitle font choice; room colour 0.15 → 0.30; Home not held by the sign-in
   renewal, "Reconnecting" counting only Cinemana's servers. Release v138 (1.57.138, main 7ca4236), built and tested on
   GitHub (97 tests; 38 renders on dev), checked here: version 1.57.138; the original key for Android 8.1 and older, the
