@@ -2,9 +2,9 @@
 
 Kept so any session can pick up where the last one stopped. Facts here were checked; anything not checked says so.
 
-## Current state (23 Dec 2026, 23:55)
+## Current state (24 Dec 2026, 00:10; publishing)
 
-- **On dev, not published (would be 1.61; needs the owner's go-ahead):** a card's colour is its main colour (README
+- **Being published: 1.61** (owner's go-ahead 24 Dec 00:09): a card's colour is its main colour (README
   "New in 1.61"), after the owner's photos on 1.60 (23:36–23:40: Cyberpunk greenish, Geocentric Crisis orange, Ray
   Gunn maroon, each "mostly blue"). Cause from the code: averaged vivid parts. Checked on stand-ins (unit tests),
   not on the cards themselves (their pictures can't be fetched here; the photos are tinted blue by the camera, so on
