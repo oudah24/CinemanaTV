@@ -157,8 +157,8 @@ object ArtTone {
 @Composable
 fun rememberArtTone(url: String?): Color? {
     val context = LocalContext.current
-    val tone by produceKeyedState(url?.let { ArtTone.cached(it) }, url) {
-        if (url == null || value != null) return@produceKeyedState
+    val tone by androidx.compose.runtime.produceState(url?.let { ArtTone.cached(it) }, url) {
+        if (url == null || value != null) return@produceState
         value = withContext(Dispatchers.IO) { runCatching { ArtTone.of(context, url) }.getOrNull() }
     }
     return tone
