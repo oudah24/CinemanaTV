@@ -138,12 +138,12 @@ object Txt {
     )
     /** A title's name written on its wide card (when it has no picture with the title on it, nor a logo). */
     val bannerName = TextStyle(
-        fontFamily = Plex, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, lineHeight = 19.sp,
+        fontFamily = Plex, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, lineHeight = 19.sp, letterSpacing = (-0.15).sp,
         shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 8f),
     )
     /** The same on a card built from the poster (narrower: smaller). */
     val bannerNameSmall = TextStyle(
-        fontFamily = Plex, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White, lineHeight = 17.sp,
+        fontFamily = Plex, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White, lineHeight = 17.sp, letterSpacing = (-0.1).sp,
         shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.6f), blurRadius = 6f),
     )
     /** A title's name at the top of a page, where its logo goes when it has none (or while it loads). */

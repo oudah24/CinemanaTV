@@ -72,6 +72,8 @@ class DetailsShots {
     private fun page(title: Video, episodes: List<Video>, arabic: Boolean, name: String) {
         Strings.arabic = arabic
         CinemaApp.instance.repo.seedForTests(title, episodes)
+        // (the page's pictures take turns forever: its clock only moves when the scene moves it, see settle)
+        compose.mainClock.autoAdvance = false
         compose.setContent {
             Page(arabic) {
                 DetailsScreen(

@@ -701,7 +701,10 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
             DisposableEffect(url) { onDispose { if (shown == latest) HeroZoom.keep(url, zoom.value) } }
             // shows: their sharp pictures, taking turns (Cinemana's small one only until they're known)
             ShowBackdrop(
-                url, shown?.second, shown?.third == true, Modifier.fillMaxSize().graphicsLayer { scaleX = zoom.value; scaleY = zoom.value },
+                // (a poster alone in the room keeps still: the slow zoom is a wide picture's, it would walk a poster out of the
+                // TV's safe area)
+                url, shown?.second, shown?.third == true,
+                Modifier.fillMaxSize().graphicsLayer { val z = if (bare) 1f else zoom.value; scaleX = z; scaleY = z },
                 spot = if (shown == target) PageMove.homePicture else null, zoom = { zoom.value },
                 // a poster (no wide picture) stands in the top's own space, clear of the first row
                 posterRoom = posterRoom, onLook = { b -> look = shown?.second to b },
