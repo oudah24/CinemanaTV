@@ -35,34 +35,55 @@ import com.cinematv.app.ui.components.MediaRow
 import com.cinematv.app.ui.screens.HeaderInfo
 import com.cinematv.app.ui.screens.HeroBackdrop
 import com.cinematv.app.ui.screens.HomeHeader
+import com.cinematv.app.ui.screens.homeHeaderHeight
+import com.cinematv.app.ui.components.RoomLight
+import com.cinematv.app.ui.components.RoomLit
+import com.cinematv.app.ui.components.roomBackground
+import com.cinematv.app.ui.theme.Plex
+import kotlinx.coroutines.runBlocking
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.fillMaxHeight
 import com.cinematv.app.ui.t
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.CinemaTheme
 import com.cinematv.app.ui.theme.Txt
 import com.cinematv.app.ui.theme.Ui
 import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Pictures of the screens as they are: the starting point of each redesign, and what it's compared with. */
+/**
+ * Home: its top lit by the title on show (the room's light), the rows with the highlight, in English and Arabic;
+ * the type and colours; subtitles in the system font and in Plex, side by side.
+ */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
-class BaselineShots {
+class HomeShots {
     @get:Rule val compose = createComposeRule()
+
+    @Before fun darkRoom() = runBlocking { RoomLight.reset() }
 
     @After fun english() { Strings.arabic = false }
 
     @Composable
-    private fun Page(arabic: Boolean, content: @Composable () -> Unit) {
+    private fun Page(arabic: Boolean, room: Boolean = false, content: @Composable () -> Unit) {
         // the remote's mode (keys, not touch): only then can a card take the highlight, as on the TV
         val input = LocalInputModeManager.current
         SideEffect { input.requestInputMode(InputMode.Keyboard) }
         CompositionLocalProvider(LocalLayoutDirection provides if (arabic) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-            CinemaTheme { Box(Modifier.fillMaxSize().background(C.Bg)) { content() } }
+            CinemaTheme { Box(Modifier.fillMaxSize().then(if (room) Modifier.roomBackground() else Modifier.background(C.Bg))) { content() } }
         }
     }
 
@@ -73,29 +94,33 @@ class BaselineShots {
             .performSemanticsAction(SemanticsActions.RequestFocus)
     }
 
-    private fun home(arabic: Boolean, name: String) {
+    /** Home's top for title [i] (as HomeSection lays it out), the highlight on its card in the first row. */
+    private fun home(i: Int, arabic: Boolean, name: String) {
         Strings.arabic = arabic
-        val hero = Fake.video(2)
+        val hero = Fake.video(i)
         compose.setContent {
-            Page(arabic) {
+            Page(arabic, room = true) {
+                RoomLit(hero.poster)
                 HeroBackdrop(hero)
                 Column {
                     HomeHeader(
-                        HeaderInfo(key = "h", video = hero, showId = hero.id, isShow = false, resolved = true),
-                        arabic, Modifier.fillMaxWidth().height(275.dp),
+                        HeaderInfo(key = "h", video = hero, showId = hero.id, isShow = hero.isSeries, resolved = true),
+                        arabic, Modifier.fillMaxWidth().height(homeHeaderHeight()),
                     )
-                    MediaRow(t("Featured"), Fake.videos(0), arabic, onFocus = {}, onClick = {})
-                    MediaRow(t("Recently added"), Fake.videos(4), arabic, onFocus = {}, onClick = {})
+                    MediaRow(t("Featured"), Fake.videos(i), arabic, onFocus = {}, onClick = {})
+                    MediaRow(t("Recently added"), Fake.videos(i + 4), arabic, onFocus = {}, onClick = {})
                 }
             }
         }
-        focus(if (arabic) "الصمت الأبيض" else "White Silence")
+        focus(if (arabic) hero.arTitle!! else hero.enTitle!!)
         compose.shoot(name, 3_200)
     }
 
-    @Test fun homeEnglish() = home(false, "01-home-en")
+    @Test fun homeEnglish() = home(2, false, "01-home-en")
 
-    @Test fun homeArabic() = home(true, "02-home-ar")
+    @Test fun homeAnotherTitle() = home(1, false, "02-home-en-another")
+
+    @Test fun homeArabic() = home(4, true, "03-home-ar")
 
     @Test fun rowFocus() {
         compose.setContent {
@@ -107,7 +132,7 @@ class BaselineShots {
             }
         }
         focus("Red Season")
-        compose.shoot("03-row-focus", 3_000)
+        compose.shoot("04-row-focus", 3_000)
     }
 
     /** Today's colours and type, side by side: what the new design language is measured against. */
@@ -136,5 +161,37 @@ class BaselineShots {
             }
         }
         compose.shoot("00-tokens", 600)
+    }
+
+    /** Subtitles at the default settings (24 sp, semi-bold, lines 1.25 apart, a soft shadow): now and in Plex. */
+    @Test fun subtitles() {
+        compose.setContent {
+            Page(false) {
+                coil.compose.AsyncImage(
+                    model = Fake.backdrop(7), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                )
+                Row(Modifier.fillMaxSize()) {
+                    listOf(FontFamily.Default to "System font (now)", Plex to "IBM Plex Sans Arabic").forEach { (family, label) ->
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                            Text(label, Modifier.align(Alignment.TopCenter).padding(top = 24.dp), color = Color.White, fontSize = 14.sp)
+                            Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+                                listOf(
+                                    "Where were you last night?\nأين كنت الليلة الماضية؟",
+                                    "لا أعرف ما الذي تتحدث عنه،\nكنت في المنزل طوال الليل.",
+                                ).forEach { line ->
+                                    Text(
+                                        line, color = Color.White, fontSize = 24.sp, lineHeight = 30.sp, fontFamily = family,
+                                        fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                                        style = TextStyle(shadow = Shadow(Color.Black, Offset(0f, 2f), 10f)),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        compose.shoot("05-subtitles", 1_600)
     }
 }

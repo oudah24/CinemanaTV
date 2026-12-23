@@ -5,6 +5,7 @@ package com.cinematv.app.ui.components
 import androidx.compose.animation.core.animateDpAsState
 import com.cinematv.app.ui.t
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -239,6 +240,12 @@ fun WideCard(
                 badge?.let { CardBadge(it, icon = badgeIcon) }
             }
             if (bottomLine) CardProgress(progress, time, Modifier.align(Alignment.BottomStart), label)
+            // the cards without the highlight sit a little in the dark; the highlighted one comes into the light at
+            // once and the one it left fades back gently (read when drawn: nothing else is redrawn)
+            val dim by animateFloatAsState(
+                if (cardFocused) 0f else Ui.IdleDim, tween(if (cardFocused) Motion.HIGHLIGHT_MS else Motion.IN_MS), label = "dim",
+            )
+            Box(Modifier.matchParentSize().drawBehind { if (dim > 0f) drawRect(Color.Black, alpha = dim) })
         }
         if (lines > 0) Spacer(Modifier.height(8.dp))
         if (lines >= 2) CardTitleText(title, scrollTitle && cardFocused)

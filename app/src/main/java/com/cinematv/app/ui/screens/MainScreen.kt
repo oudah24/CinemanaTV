@@ -38,6 +38,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -97,7 +98,9 @@ fun MainScreen(
     val appState: AppStateViewModel = viewModel()
 
     // (placed: the staged move back from a title's page knows Home is there)
-    Box(Modifier.fillMaxSize().background(C.Bg).onPlaced { PageMove.placed(PageMove.HOME) }) {
+    // (the room's light: Home's top lights it with the title on show; the other pages put it back to the plain dark)
+    LaunchedEffect(section) { if (section != "home") RoomLight.light(null) }
+    Box(Modifier.fillMaxSize().roomBackground().onPlaced { PageMove.placed(PageMove.HOME) }) {
         // [rail.page] highlights the page's top when a page has nothing of its own to highlight.
         // (Leaving the menu with ▶ or Back returns to the last item through FocusMemories.page.)
         // ▲ / ▼ never leave the page (the side menu opens only with ◀, ▶ in Arabic).
@@ -201,9 +204,8 @@ fun HomeSection(
     val settings by appState.settings.collectAsStateWithLifecycle()
     val ar = settings.preferArabicTitles
     LaunchedEffect(settings.parentalLevel, settings.contentLang) { vm.onSettings(settings.parentalLevel + "|" + settings.contentLang) }
-    val screenH = LocalConfiguration.current.screenHeightDp.dp
     // the top of Home: always this tall, so the rows never move up or down
-    val headerH = (screenH * 0.51f).coerceIn(220.dp, 340.dp)
+    val headerH = homeHeaderHeight()
 
     when (val r = rows) {
         is Load.Loading -> SkeletonRows(2, Modifier.padding(top = headerH))
@@ -218,6 +220,8 @@ fun HomeSection(
             // fast along a row doesn't load and cross-fade a big picture for every card you pass.
             // (Read only by the picture itself, so the rows below never redraw when it changes.)
             val backdrop = vm.backdrop
+            // the room takes the colour of the title on show, with the picture (see RoomLight)
+            RoomFollows(backdrop)
             LaunchedEffect(Unit) {
                 snapshotFlow { header?.video }.collectLatest { v ->
                     // (the same title's fuller details arriving don't change its picture)
@@ -660,6 +664,7 @@ private fun HeroBackdropOf(state: State<Video?>, modifier: Modifier) = HeroBackd
 
 @Composable
 fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     // an episode stands for its show: the show's pictures (looked up and kept once per show)
     val target = video?.let { Triple(it.poster, it.showId, it.isSeries || it.isEpisode) }
     // another title's picture fading in: it can't be carried to a title's page meanwhile ([PageMove])
@@ -669,6 +674,7 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
         if (before[0] != null && before[0] != target) PageMove.homePicture.busy(HERO_FADE_MS)
         before[0] = target
     }
+    val posterRoom = homeHeaderHeight() - POSTER_TOP - 22.dp
     Box(modifier.fillMaxSize()) {
         Crossfade(
             target, animationSpec = tween(HERO_FADE_MS), label = "hero",
@@ -691,6 +697,8 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
             ShowBackdrop(
                 url, shown?.second, shown?.third == true, Modifier.fillMaxSize().graphicsLayer { scaleX = zoom.value; scaleY = zoom.value },
                 spot = if (shown == target) PageMove.homePicture else null, zoom = { zoom.value },
+                // a poster (no wide picture) stands in the top's own space, clear of the first row
+                posterRoom = posterRoom,
             )
         }
         // (the title page's picture on its way back here; it brings its own shading until it lands)
@@ -698,14 +706,18 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
         Box(
             Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.72f)
                 .graphicsLayer { alpha = PageMove.shadingAlpha(PageMove.homePicture) }
-                .background(startToEndGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.6f), Color.Transparent)))
+                .roomFadeStartToEnd(rtl, 0.6f)
         )
         Box(
             Modifier.fillMaxWidth().fillMaxHeight(0.72f).graphicsLayer { alpha = PageMove.shadingAlpha(PageMove.homePicture) }
-                .background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to C.Bg))
+                .roomFadeDown(0.45f, 1f)
         )
     }
 }
+
+/** The top of Home's height: about half the screen. */
+@Composable
+internal fun homeHeaderHeight(): Dp = (LocalConfiguration.current.screenHeightDp.dp * 0.51f).coerceIn(220.dp, 340.dp)
 
 /** Home's picture: a new title's fades in over the last one's (ms). */
 private const val HERO_FADE_MS = 450
@@ -735,12 +747,13 @@ private object HeroZoom {
 fun ShowBackdrop(
     fallback: String?, titleId: String?, isShow: Boolean, modifier: Modifier,
     spot: PictureSpot? = null, zoom: () -> Float = { 1f },
+    posterRoom: Dp? = null,     // a poster's height at most (it then stands at the top), else it's centred
 ) {
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     // Settings → Pictures: sharp backgrounds off = Cinemana's picture only
     if (!PictureSettings.hdBackdrops) {
         if (spot != null) SideEffect { spot.follow(titleId, "", rtl, zoom) }
-        Box(modifier) { if (fallback != null) OwnPicture(fallback) }
+        Box(modifier) { if (fallback != null) OwnPicture(fallback, posterRoom) }
         return
     }
     val repo = CinemaApp.instance.repo
@@ -758,7 +771,7 @@ fun ShowBackdrop(
     }
     Box(modifier) {
         val list = pics
-        if (checked && (!knownBefore || list.isNullOrEmpty()) && fallback != null) OwnPicture(fallback)
+        if (checked && (!knownBefore || list.isNullOrEmpty()) && fallback != null) OwnPicture(fallback, posterRoom)
         if (!list.isNullOrEmpty() && titleId != null) Slideshow(titleId, list, Modifier.fillMaxSize(), spot, zoom)
         else if (spot != null) SideEffect { spot.follow(titleId, "", rtl, zoom) }
     }
@@ -771,7 +784,7 @@ fun ShowBackdrop(
  * Nothing shows until it's known which it is.
  */
 @Composable
-private fun OwnPicture(url: String) {
+private fun OwnPicture(url: String, posterRoom: Dp? = null) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     // big pictures have their own downloads and space on the TV (the cards' posters never wait for them)
     val big = CinemaApp.instance.bigPictures
@@ -785,18 +798,22 @@ private fun OwnPicture(url: String) {
             )
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
         }
-        val posterH = maxHeight * 0.78f
+        val posterH = if (posterRoom != null) minOf(maxHeight * 0.78f, posterRoom) else maxHeight * 0.78f
         AsyncImage(
             model = url, contentDescription = null, imageLoader = big,
             contentScale = if (poster) ContentScale.Fit else ContentScale.Crop,
             onSuccess = { r -> r.painter.intrinsicSize.takeIf { it.height > 0f }?.let { aspect = it.width / it.height } },
-            modifier = (if (poster) Modifier.align(Alignment.CenterEnd).padding(end = 56.dp).size(posterH * 0.667f, posterH)
+            modifier = (if (poster) Modifier.align(if (posterRoom != null) Alignment.TopEnd else Alignment.CenterEnd)
+                .padding(top = if (posterRoom != null) POSTER_TOP else 0.dp, end = 56.dp).size(posterH * 0.667f, posterH)
                 .graphicsLayer { shadowElevation = 24f; shape = Ui.ShapeM; clip = true }
                 else Modifier.fillMaxSize())
                 .graphicsLayer { alpha = if (aspect > 0f) 1f else 0f },
         )
     }
 }
+
+/** Where a poster standing in the top's own space starts (see [OwnPicture]). */
+private val POSTER_TOP = 24.dp
 
 /** The picture the latest title's background shows: a page showing that title next starts with it. */
 private object ShownPicture {

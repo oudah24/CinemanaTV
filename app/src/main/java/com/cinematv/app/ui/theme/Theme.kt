@@ -8,19 +8,38 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import com.cinematv.app.R
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+/**
+ * The app's one typeface, IBM Plex Sans Arabic, for both scripts: its Latin and its Arabic were drawn together
+ * (same weights, same height, same rhythm), so an English title on an Arabic page, or the reverse, reads as
+ * one voice; and the app looks the same on every TV (Android TV and Fire TV have different system fonts).
+ * Four weights (Black and ExtraBold use Bold). SIL Open Font License 1.1: assets/licenses.
+ */
+val Plex = FontFamily(
+    Font(R.font.plex_regular, FontWeight.Normal),
+    Font(R.font.plex_medium, FontWeight.Medium),
+    Font(R.font.plex_semibold, FontWeight.SemiBold),
+    Font(R.font.plex_bold, FontWeight.Bold),
+)
+
 object C {
-    val Bg = Color(0xFF0B0B0F)
-    val Surface = Color(0xFF16161D)
-    val SurfaceHi = Color(0xFF22222C)
-    val Accent = Color(0xFFE50914)
-    val Text = Color(0xFFF5F5F7)
-    val TextDim = Color(0xFFA7A7B3)
-    val TextFaint = Color(0xFF6E6E7A)
+    // A neutral black: the colour in the room comes from the titles themselves (see the pages' light).
+    val Bg = Color(0xFF0B0B0D)
+    val Surface = Color(0xFF17171A)
+    val SurfaceHi = Color(0xFF232327)
+    /** Cinemana's red, the icon's own (not a borrowed one): the brand, how much was watched, switches that are on. */
+    val Accent = Color(0xFFDC2026)
+    // Words: a warm white (paper, not screen-blue), and two quieter greys of the same warmth.
+    val Text = Color(0xFFF4F3F1)
+    val TextDim = Color(0xFFAAA8AD)
+    val TextFaint = Color(0xFF6F6E74)
     val Focus = Color(0xFFFFFFFF)
     val Gold = Color(0xFFF5C518)
     val Error = Color(0xFFFF6B6B)       // a line that says what went wrong (sign in, updates)
@@ -52,7 +71,7 @@ object Ui {
     val ShapeM = RoundedCornerShape(RadiusM)
     val ShapeL = RoundedCornerShape(RadiusL)
     val Pill = RoundedCornerShape(50)
-    val Ring = 2.5.dp          // the white ring around a highlighted card …
+    val Ring = 2.dp            // the white ring around a highlighted card (thin: the card's light does the rest) …
     val RingGap = 3.dp         // … and the gap between it and the picture
     /** Every side panel (pages, pickers, quick options, the player): about a third of the screen. */
     val Panel = 360.dp
@@ -62,6 +81,11 @@ object Ui {
     val Scrim = Color(0xB3000000)       // behind pop-ups
     val PanelDim = Color(0x8C000000)    // behind side panels and the open side menu (the page stays visible)
     val PlayerDim = Color(0x6B000000)   // the same in the player, a little lighter (the paused picture stays clear)
+    /**
+     * How far in the dark a card sits while another has the highlight: the highlighted one is lit (with its thin
+     * ring and its lift), so it reads at a glance from the sofa without a heavy frame.
+     */
+    const val IdleDim = 0.2f
 }
 
 /**
@@ -99,14 +123,14 @@ object Motion {
 }
 
 object Txt {
-    val cardTitle = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = C.Text, lineHeight = 19.sp)
-    val cardMeta = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = C.TextDim, lineHeight = 17.sp)
+    val cardTitle = TextStyle(fontFamily = Plex, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = C.Text, lineHeight = 19.sp)
+    val cardMeta = TextStyle(fontFamily = Plex, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = C.TextDim, lineHeight = 17.sp)
     /** The one line under a Continue watching card or an episode (its number and name). */
-    val cardLine = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(0xFFD8D8E0), lineHeight = 18.sp)
-    val badge = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, lineHeight = 15.sp)
+    val cardLine = TextStyle(fontFamily = Plex, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(0xFFD8D8E0), lineHeight = 18.sp)
+    val badge = TextStyle(fontFamily = Plex, fontSize = 12.sp, fontWeight = FontWeight.Bold, lineHeight = 15.sp)
     /** The time at a card's bottom ("15m left", "44m"), at the end of its bar (centred on it). */
     val cardTime = TextStyle(
-        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White, lineHeight = 14.sp,
+        fontFamily = Plex, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White, lineHeight = 14.sp,
         lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
             androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
         ),
@@ -114,40 +138,52 @@ object Txt {
     )
     /** A title's name written on its wide card (when it has no picture with the title on it, nor a logo). */
     val bannerName = TextStyle(
-        fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, lineHeight = 19.sp,
+        fontFamily = Plex, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, lineHeight = 19.sp,
         shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 8f),
     )
     /** The same on a card built from the poster (narrower: smaller). */
     val bannerNameSmall = TextStyle(
-        fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White, lineHeight = 17.sp,
+        fontFamily = Plex, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White, lineHeight = 17.sp,
         shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.6f), blurRadius = 6f),
     )
     /** A title's name at the top of a page, where its logo goes when it has none (or while it loads). */
-    val pageTitle = TextStyle(fontSize = 36.sp, fontWeight = FontWeight.Black, color = C.Text, lineHeight = 40.sp)
+    val pageTitle = TextStyle(fontFamily = Plex, fontSize = 36.sp, fontWeight = FontWeight.Bold, color = C.Text, lineHeight = 42.sp, letterSpacing = (-0.3).sp)
     /** Row titles on every page. */
-    val rowTitle = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = C.Text, lineHeight = 22.sp)
+    val rowTitle = TextStyle(fontFamily = Plex, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = C.Text, lineHeight = 22.sp)
     /** A line of a list (Settings, panels, pop-ups), a Settings category, a tab. */
-    val listLine = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, color = C.Text, lineHeight = 22.sp)
+    val listLine = TextStyle(fontFamily = Plex, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = C.Text, lineHeight = 22.sp)
     /** The grey line under a list's line (and under a page's or a panel's title). */
-    val listNote = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Normal, color = C.TextDim, lineHeight = 19.sp)
+    val listNote = TextStyle(fontFamily = Plex, fontSize = 14.sp, fontWeight = FontWeight.Normal, color = C.TextDim, lineHeight = 19.sp)
     /** A line's value at its far end ("Normal", "Off"). */
-    val listValue = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Normal, color = C.TextDim, lineHeight = 21.sp)
+    val listValue = TextStyle(fontFamily = Plex, fontSize = 16.sp, fontWeight = FontWeight.Normal, color = C.TextDim, lineHeight = 21.sp)
     /** A side panel's or a pop-up's title. */
-    val panelTitle = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Bold, color = C.Text, lineHeight = 30.sp)
+    val panelTitle = TextStyle(fontFamily = Plex, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = C.Text, lineHeight = 30.sp)
     /** A page's title (Settings, Movies, History…). */
-    val pageHeading = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Bold, color = C.Text, lineHeight = 34.sp)
+    val pageHeading = TextStyle(fontFamily = Plex, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = C.Text, lineHeight = 34.sp)
 }
 
-private val typography = Typography(
-    displaySmall = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.Black, color = C.Text, lineHeight = 46.sp),
-    headlineSmall = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, color = C.Text),
-    titleLarge = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = C.Text),
-    titleMedium = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = C.Text),
-    bodyLarge = TextStyle(fontSize = 17.sp, color = C.TextDim, lineHeight = 24.sp),
-    bodyMedium = TextStyle(fontSize = 15.sp, color = C.TextDim, lineHeight = 21.sp),
-    labelLarge = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
-    labelMedium = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = C.TextDim),
-)
+/**
+ * Material's styles, all in Plex, each with its own line height: Plex's natural lines are 1.5 times the size (room
+ * for Arabic), so a style without one would make its text taller than intended.
+ */
+private val typography = Typography().let { d ->
+    fun TextStyle.plex() = copy(fontFamily = Plex)
+    Typography(
+        displayLarge = d.displayLarge.plex(), displayMedium = d.displayMedium.plex(),
+        displaySmall = TextStyle(fontFamily = Plex, fontSize = 40.sp, fontWeight = FontWeight.Bold, color = C.Text, lineHeight = 46.sp, letterSpacing = (-0.4).sp),
+        headlineLarge = d.headlineLarge.plex(), headlineMedium = d.headlineMedium.plex(),
+        headlineSmall = TextStyle(fontFamily = Plex, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = C.Text, lineHeight = 32.sp),
+        titleLarge = TextStyle(fontFamily = Plex, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = C.Text, lineHeight = 26.sp),
+        titleMedium = TextStyle(fontFamily = Plex, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = C.Text, lineHeight = 22.sp),
+        titleSmall = d.titleSmall.plex(),
+        bodyLarge = TextStyle(fontFamily = Plex, fontSize = 17.sp, color = C.TextDim, lineHeight = 25.sp),
+        bodyMedium = TextStyle(fontFamily = Plex, fontSize = 15.sp, color = C.TextDim, lineHeight = 22.sp),
+        bodySmall = d.bodySmall.plex(),
+        labelLarge = TextStyle(fontFamily = Plex, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp),
+        labelMedium = TextStyle(fontFamily = Plex, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = C.TextDim, lineHeight = 17.sp),
+        labelSmall = d.labelSmall.plex(),
+    )
+}
 
 @Composable
 fun CinemaTheme(content: @Composable () -> Unit) {

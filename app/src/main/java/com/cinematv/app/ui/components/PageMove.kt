@@ -715,7 +715,7 @@ object PageMove {
         // (placed by its own numbers, measured on the screen: never mirrored)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Box(Modifier.fillMaxSize().onSizeChanged { screen = it }) {
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = curtain.floatValue }.background(C.Bg))
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = curtain.floatValue }.roomBackground())
                 logo?.let { CarriedLogoView(it) }
             }
         }
@@ -778,8 +778,9 @@ object PageMove {
                 if (r.width < 1f || r.height < 1f || a <= 0f) return@drawBehind
                 val inner = image.intrinsicSize
                 val look = c.fromLook.towards(c.toLook, g)
-                val mid = C.Bg.copy(alpha = look.mid)
-                val side = if (c.rtl) listOf(Color.Transparent, mid, C.Bg) else listOf(C.Bg, mid, Color.Transparent)
+                val room = RoomLight.color
+                val mid = room.copy(alpha = look.mid)
+                val side = if (c.rtl) listOf(Color.Transparent, mid, room) else listOf(room, mid, Color.Transparent)
                 // (the shading is drawn a little past the picture's place, inside the same clip: its own soft edges
                 // never fall inside)
                 val over = r.inflate(2f)
@@ -797,7 +798,7 @@ object PageMove {
                     drawRect(Brush.horizontalGradient(side, startX = r.left, endX = r.right), over.topLeft, over.size, alpha = a)
                     drawRect(
                         Brush.verticalGradient(
-                            look.fadeFrom to Color.Transparent, look.fadeTo to C.Bg, startY = r.top, endY = r.bottom,
+                            look.fadeFrom to Color.Transparent, look.fadeTo to room, startY = r.top, endY = r.bottom,
                         ),
                         over.topLeft, over.size, alpha = a,
                     )

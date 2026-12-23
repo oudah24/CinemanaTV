@@ -111,7 +111,7 @@ fun DetailsScreen(
         is Load.Loading -> {
             SideEffect { sawPlaceholders[0] = true }
             // (a picture carried here from Home goes on gliding while the placeholders show: never gone for a moment)
-            Box(Modifier.fillMaxSize().background(C.Bg)) {
+            Box(Modifier.fillMaxSize().roomBackground()) {
                 PageMove.PictureSlot(PageMove.pagePicture)
                 Box(Modifier.fillMaxSize().arrive(PageMove.Stage.HEADER, rise = 0.dp)) { DetailsSkeleton() }
             }
@@ -165,9 +165,11 @@ fun DetailsScreen(
             // Back from the player / another title puts the highlight where it was; otherwise on Play.
             LaunchedEffect(Unit) { if (!FocusRestore.pendingFor(screen)) { delay(80); runCatching { playFocus.requestFocus() } } }
 
+            // the room keeps the title's colour from Home (the same title), or takes it (see RoomLight)
+            RoomLit(v.poster)
             // (the background and the pictures aren't part of the fade from the placeholders: a picture carried here
             // goes on as it is, and the page's own fades in by itself as it loads)
-            Box(Modifier.fillMaxSize().background(C.Bg)) {
+            Box(Modifier.fillMaxSize().roomBackground()) {
                 // sharp pictures taking turns (Cinemana's small one only until they're known)
                 // (opened from Home, Home's picture glides here and gives way to this one; else it comes in last)
                 ShowBackdrop(
@@ -182,9 +184,9 @@ fun DetailsScreen(
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = fadeIn.value }) {
                 Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(PageMove.PAGE_PICTURE_WIDTH).fillMaxHeight(PageMove.PAGE_PICTURE_HEIGHT)
                     .graphicsLayer { alpha = PageMove.shadingAlpha(PageMove.pagePicture) }
-                    .background(startToEndGradient(listOf(C.Bg, C.Bg.copy(alpha = 0.5f), Color.Transparent))))
+                    .roomFadeStartToEnd(LocalLayoutDirection.current == LayoutDirection.Rtl, 0.5f))
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = PageMove.shadingAlpha(PageMove.pagePicture) }
-                    .background(Brush.verticalGradient(0.40f to Color.Transparent, 0.80f to C.Bg)))
+                    .roomFadeDown(0.40f, 0.80f))
 
                 // (the page's content starts where every page's does, past where the side menu's strip would be;
                 // its spacing is kept tight so the episodes, their names and the season buttons all show whole
