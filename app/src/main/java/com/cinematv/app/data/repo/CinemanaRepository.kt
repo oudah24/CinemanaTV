@@ -540,6 +540,13 @@ class CinemanaRepository(
     }
 
     fun cachedInfo(id: String): Video? = infoCache[id]
+
+    /** Tests only (the screens' pictures): a title and its episodes as if they had just come from Cinemana. */
+    internal fun seedForTests(video: Video, episodes: List<Video> = emptyList()) {
+        infoCache[video.id] = video
+        episodes.forEach { infoCache[it.id] = it }
+        if (episodes.isNotEmpty()) episodesCache[video.id] = System.currentTimeMillis() to episodes
+    }
     fun cachedEpisodes(rootId: String): List<Video>? = episodesCache[rootId]?.second
 
     /**
