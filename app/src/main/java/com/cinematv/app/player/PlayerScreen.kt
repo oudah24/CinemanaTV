@@ -1057,7 +1057,10 @@ internal fun EpisodesPanel(
     val start = list.indexOfFirst { it.id == currentId }.let { if (it >= 0) it else list.indexOfFirst { e -> e.id !in watched }.coerceAtLeast(0) }
     val listState = remember(season) { androidx.compose.foundation.lazy.LazyListState(firstVisibleItemIndex = (start - 2).coerceAtLeast(0)) }
     val first = remember(season) { FocusRequester() }
-    LaunchedEffect(season) { delay(60); runCatching { first.requestFocus() } }
+    // The highlight goes to the episode playing (or the first one not watched), asked again until a line of this season
+    // has it (see giveHighlight); a season switched with ◀ ▶ puts it on the new list.
+    var focusedIn by remember { mutableIntStateOf(-1) }      // the season of the line with the highlight
+    LaunchedEffect(season) { giveHighlight(first) { focusedIn == season } }
     fun switchSeason(d: Int) {
         val i = seasons.indexOf(season) + d
         if (i in seasons.indices) season = seasons[i]
@@ -1108,6 +1111,7 @@ internal fun EpisodesPanel(
                                 }
                             }
                             .clip(Ui.ShapeM).background(if (focused) Color.White else if (playing) Palette.SurfaceHi else Color.Transparent)
+                            .onFocusChanged { if (it.isFocused) focusedIn = ep.seasonNo }
                             .clickable(interactionSource = source, indication = null) { onPick(ep.id) }
                             .padding(6.dp),
                         verticalAlignment = Alignment.CenterVertically,

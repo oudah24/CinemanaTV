@@ -77,7 +77,17 @@ What the first renders showed (before), and what was done:
 | A button's line (Up next, a film's Resume) filled from the left in Arabic | From its start, as the cards' lines | Render 28 |
 | "Next episode in 14s" in Arabic | "… 14 ث" (`Labels.seconds`) | Unit test, render 28 |
 
+| A side panel's first line got the highlight from one try 50–80 ms after opening; in the render (its clock steps 80 ms) that try came before the list was laid out and the Subtitles panel opened with nothing highlighted | `giveHighlight`: asked again every 70 ms until the panel has it (never moved once inside), for every picker and choice list, Playback, Subtitle style, a card's quick options | Render 32 before (no line highlighted) and after (the chosen line). On a TV the single try usually lands; it can miss when the panel takes longer than that to lay out (a slow stick, a busy moment): plausible there, not seen |
+
+Also reviewed with renders, nothing to change: Search (typed, results, suggestions, tabs) and a Movies page (filters,
+grid), English and Arabic, beside the side menu (scenes 40–43; the search's data seeded in its model, the page's in its
+loader); the Resume question; the Episodes panel (33–34).
+Open question for the owner, not changed: the Arabic search keyboard runs its digits right to left after the letters
+(1 at the right, as documented when it was made); phone keyboards in Arabic show 1–0 left to right.
+
 Not verified: anything in motion in the player; the TV's 12/24-hour setting; how the deeper shade feels on a panel.
+Considered, not done: the title's room colour behind the Resume question and while a title starts (now black). The
+continuity is real but subtle, and a picture behind it would compete with the video for the connection at its start.
 
 ### Rejected (and why)
 - A full-screen hero picture: the picture carried between Home and a title's page (PageMove) depends on today's
