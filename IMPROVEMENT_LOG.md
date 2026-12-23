@@ -2,12 +2,14 @@
 
 Kept so any session can pick up where the last one stopped. Facts here were checked; anything not checked says so.
 
-## Current state (23 Dec 2026, 22:19)
+## Current state (23 Dec 2026, 22:25)
 
-- **Being published: 1.59** (owner's go-ahead 23 Dec 22:17): the room's colour deep and dark for every
-  title, its hue the cover's (owner, 22:07, on 1.58: "The fade worked, but … lighter shades doesn't look good on
-  TV"). See README "New in 1.59".
-- **Published: 1.58, the owner's TV reports after 1.57** (owner's go-ahead 23 Dec 21:14; see "After 1.57"): release
+- **Published: 1.59, the room deep and dark** (owner's go-ahead 23 Dec 22:17): each title's room its cover's hue at
+  one deep lightness (Oklab 0.19), richer colour (README "New in 1.59"). Release v148 (1.59.148, main 7bb5edb), built
+  and tested on GitHub (101 tests; 39 render tests on dev), checked here: version 1.59.148; the original key for
+  Android 8.1 and older, the new key with its record for Android 9+; 5 fonts, the licence and the text reader inside.
+  24,123,173 bytes (a different file from 1.58: classes.dex 7,267,760 → 7,268,944). Not yet seen on a TV.
+- **Before that: 1.58, the owner's TV reports after 1.57** (owner's go-ahead 23 Dec 21:14; see "After 1.57"): release
   v144 (1.58.144, main 3617fb4), built and tested on GitHub (98 tests; 39 render tests on dev, the room's new one shown
   to fail on the old code), checked here: version 1.58.144; the original key for Android 8.1 and older, the new key
   with its record for Android 9+; 5 fonts, the licence and the text reader inside. 24,123,173 bytes, the same as 1.57
