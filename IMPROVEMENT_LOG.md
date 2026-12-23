@@ -2,8 +2,12 @@
 
 Kept so any session can pick up where the last one stopped. Facts here were checked; anything not checked says so.
 
-## Current state (23 Dec 2026, 19:40)
+## Current state (23 Dec 2026, 20:35)
 
+- **On dev, not published (would be 1.58; needs the owner's go-ahead):** the owner's TV reports of 19:49–20:03 on
+  1.57 (see "After 1.57" below and README "New in 1.58"). dev 29c9965: build 142 and screens 38 green; 98 unit tests;
+  39 render tests, the new one (`roomFollowsTheTitle`) shown to fail on the old code (run 37, throwaway branch
+  `check-room`, which this session could not delete: the proxy refuses ref deletion; harmless, publishes nothing).
 - **Published: 1.57, the owner's three TV reports** (owner's go-ahead 23 Dec 19:31): the reports of 19:02–19:04 (see
   WAITING_LIST.md and README "New in 1.57"): subtitle font choice; room colour 0.15 → 0.30; Home not held by the sign-in
   renewal, "Reconnecting" counting only Cinemana's servers. Release v138 (1.57.138, main 7ca4236), built and tested on
@@ -23,6 +27,36 @@ Kept so any session can pick up where the last one stopped. Facts here were chec
   on GitHub (78 tests, signed and checked), 13 render scenes pass. Release v107 (1.54.107): checked here — version, the
   original key for Android 8.1 and older and the new key with its record for Android 9+, the four fonts and their licence
   inside. Not yet seen on the owner's TV.
+
+## After 1.57: the owner's TV reports (23 Dec 19:49–20:03)
+
+The TV: Amazon AFTGAZL, Android 9 (API 28), 3840×2160 at 59.94 Hz (from Playback details in the owner's photo).
+
+1. **"The ugly gray wasn't solved, even single title have the same grade of gray."** Measured in the four photos:
+   the page between the rows (114,118,141) against a black card's (16,15,20) in the same photo: the app drew a
+   grey, not the plain dark; its tint the same for a warm title (The Good, the Bad and the Ugly), a red one
+   (Proxies), a teal one (Bad Day) and a blue one (The Cat in the Hat). **Cause found in the code** (not seen on the
+   TV): `rememberArtTone` used `produceState(initial, url)`; Compose's `produceState` keeps its value when the key
+   changes, and the producer returned at once when the value wasn't null, so once Home's first title had its
+   light, every later title kept it (a title's page, a new composition, was right). The renders never caught it:
+   each scene drew one title. **Shown:** a render test changing the title on one Home failed on the old code
+   (expected the second title's light, got the first's red: run 37) and passes with the fix (run 38). Fix:
+   `produceKeyedState`; also where the same pattern could keep a previous title's card pictures, background
+   pictures, story, About details or the Episodes panel's watched list. A grey light now leaves the plain dark
+   (`ArtTone.casts`); strength 0.24 (owner: "go back to the darker shade"); the colour from the smaller poster.
+   **Expected on the TV, not seen:** each title its own colour.
+2. **"Opening for the first time still take time to load the episode title in continue watching even if the
+   supposed to be cashed."** Confirmed in the code: the cards' names, stills and lengths were remembered only while
+   the app ran; each start asked Cinemana for each show and all its episodes (and TVmaze, from its copy on the TV)
+   before a card had its name. Now kept between starts (`episode_looks.json`, app's own files) and shown at once.
+3. **"The titles images were loading faster yesterday, and I'm sure it is not internet issue."** Nothing found in
+   the changes since yesterday (1.52–1.57) that slows the cards' pictures; not measured on the TV. One possibility
+   that can't be checked from here: the cache cleared by Android when the TV runs short of space (videos kept there
+   take up to half the free space): Home's last rows and the cards' database then start from nothing. Those two are
+   now kept in the app's own files. Asked the owner for the TV's free space.
+4. **Playback details' download speed** read 1.6 Mbps at 0:30 and again at 6:00 with the whole episode on the TV:
+   it was Media3's estimate, which sees only the player's own reads. Now measured from the video downloads
+   (`VideoTraffic`, `SpeedMeter`).
 
 ## State at 12:10
 
