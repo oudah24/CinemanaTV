@@ -2,9 +2,13 @@
 
 Kept so any session can pick up where the last one stopped. Facts here were checked; anything not checked says so.
 
-## Current state (23 Dec 2026, 17:50)
+## Current state (23 Dec 2026, 18:52)
 
-- **Published: 1.55, the player** (owner's go-ahead 23 Dec 17:32; see "The player"): release v122 (1.55.122), built and
+- **Published: 1.56, the first engineering pass** (owner's go-ahead 23 Dec 18:45; see "Engineering phase"): release
+  v133 (1.56.133), built and tested on GitHub (97 tests), checked here: version 1.56.133; the original key for Android
+  8.1 and older, the new key with its record for Android 9+; fonts, licence and the text reader inside. 24,123,173 bytes
+  (classes.dex 7,253,712 → 7,254,620). Not yet seen on a TV.
+- **Before that: 1.55, the player** (owner's go-ahead 23 Dec 17:32; see "The player"): release v122 (1.55.122), built and
   tested on GitHub (84 tests), checked here: version 1.55.122; the original key for Android 8.1 and older, the new key
   with its record for Android 9+; the fonts and their licence inside. 24,123,274 bytes, the same as 1.54 to the byte by
   the native libraries' 16 KB alignment (a different file: classes.dex 7,244,076 → 7,253,712 bytes). Not yet seen on a TV.
