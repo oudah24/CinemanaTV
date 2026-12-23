@@ -50,7 +50,7 @@ class Trailers(private val backdrops: Backdrops, cacheDir: File?) {
         val fresh = saved != null &&
             System.currentTimeMillis() - saved.first < (if (saved.second.isEmpty()) NONE_KEPT else KEPT)
         // TMDB not reachable (or no key in this build): what it said last time, if anything
-        val ids = if (fresh) saved!!.second else lookUp(video, isShow, k) ?: saved?.second.orEmpty()
+        val ids = if (fresh) saved.second else lookUp(video, isShow, k) ?: saved?.second.orEmpty()
         return combine(video, ids)
     }
 

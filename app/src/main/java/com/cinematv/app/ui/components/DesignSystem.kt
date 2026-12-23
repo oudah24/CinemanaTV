@@ -282,7 +282,8 @@ fun SidePanel(
     first: FocusRequester? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    var inside by remember { mutableStateOf(false) }
+    // (kept per first line: a panel showing new lines in the same place hands the highlight to them)
+    var inside by remember(first) { mutableStateOf(false) }
     if (first != null) LaunchedEffect(first) { giveHighlight(first) { inside } }
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     // a panel at the screen's right: ◀ leads away from it; at its left: ▶

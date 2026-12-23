@@ -34,6 +34,9 @@ import com.cinematv.app.ui.screens.BrowseSection
 import com.cinematv.app.ui.screens.BrowseViewModel
 import com.cinematv.app.ui.screens.SearchSection
 import com.cinematv.app.ui.screens.SearchViewModel
+import com.cinematv.app.ui.screens.SettingsSection
+import com.cinematv.app.ui.screens.UserListSection
+import com.cinematv.app.ui.screens.HistorySection
 import com.cinematv.app.ui.screens.railItems
 import com.cinematv.app.ui.t
 import com.cinematv.app.ui.theme.CinemaTheme
@@ -126,4 +129,17 @@ class DiscoveryShots {
         movies()
         page(true, "movies", "43-movies-ar", focusText = "The Long Horizon") { BrowseSection("1", t("Movies"), it) {} }
     }
+
+    /** Settings, its first page (Account, signed out), English and Arabic. */
+    @Test fun settings() = page(false, "settings", "44-settings") { SettingsSection(it, signIn = {}, signedOut = {}) }
+
+    @Test fun settingsArabic() = page(true, "settings", "45-settings-ar") { SettingsSection(it, signIn = {}, signedOut = {}) }
+
+    /** My List, signed out: what it says and offers. */
+    @Test fun myListSignedOut() = page(false, "mylist", "46-mylist-signed-out") {
+        UserListSection(com.cinematv.app.data.model.UserListKind.WATCH_LATER, t("My List"), it, openDetails = {}, signIn = {})
+    }
+
+    /** History, nothing watched yet. */
+    @Test fun historyEmpty() = page(false, "history", "47-history-empty") { HistorySection(it) {} }
 }

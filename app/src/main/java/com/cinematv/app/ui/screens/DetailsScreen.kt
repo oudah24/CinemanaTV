@@ -434,13 +434,13 @@ fun DetailsScreen(
                                         title = epLine, subtitle = epLine, lines = 1, scrollSubtitle = true,
                                         // at the bottom, as on Continue watching: a started one has its short bar and the
                                         // time left beside it; the others their length (seen before choosing one)
-                                        time = if (inProgress) com.cinematv.app.ui.Labels.minutesLeft(p!!)
+                                        time = if (inProgress) com.cinematv.app.ui.Labels.minutesLeft(p)
                                             else d.lengthOf(ep, progress).takeIf { it > 0 }?.let { com.cinematv.app.ui.Labels.length(it) },
                                         image = picture,
                                         modifier = Modifier.onFocusChanged {
                                             if (it.hasFocus && vm.selectedSeason.value != ep.seasonNo) vm.selectedSeason.value = ep.seasonNo
                                         },
-                                        progress = if (inProgress) p!!.fraction else 0f,
+                                        progress = if (inProgress) p.fraction else 0f,
                                         focusKey = "$screen|ep/${ep.id}",
                                         // the same signs as Continue watching: the one "Play" starts next is UP NEXT, a
                                         // finished one WATCHED (with the player's "watched" check)

@@ -684,7 +684,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
         val v = app.repo.cachedInfo(id) ?: return
         val rootId = v.rootSeries?.takeIf { it.isNotBlank() && it != "0" }
         val isEpisode = rootId != null && rootId != v.id
-        val show = if (isEpisode) app.repo.cachedInfo(rootId!!) ?: return else v
+        val show = if (isEpisode) app.repo.cachedInfo(rootId) ?: return else v
         val series = v.isSeries || show.isSeries || isEpisode
         val eps = if (series) app.repo.cachedEpisodes(rootId ?: v.id) else emptyList()
         val loggedIn = app.stores.cachedSession != null
@@ -709,7 +709,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
             val v = app.repo.info(id)
             val rootId = v.rootSeries?.takeIf { it.isNotBlank() && it != "0" }
             val isEpisode = rootId != null && rootId != v.id
-            val show = if (isEpisode) runCatching { app.repo.info(rootId!!) }.getOrDefault(v) else v
+            val show = if (isEpisode) runCatching { app.repo.info(rootId) }.getOrDefault(v) else v
             val series = v.isSeries || show.isSeries || isEpisode
             // episode names / stills start loading now, alongside Cinemana's own episode list
             if (series) app.repo.episodeInfo.warm(show)

@@ -294,27 +294,27 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 pausedSince = if (playWhenReady) 0L else System.currentTimeMillis()
             }
 
-            override fun onPlaybackStateChanged(state: Int) {
+            override fun onPlaybackStateChanged(playbackState: Int) {
                 // playback stopping to load while it was playing (not a seek, a start or a new quality)
                 val now = System.currentTimeMillis()
-                if (state == Player.STATE_BUFFERING && started && player.playWhenReady && now - lastSeekAt > 3_000) {
+                if (playbackState == Player.STATE_BUFFERING && started && player.playWhenReady && now - lastSeekAt > 3_000) {
                     stallSince = now
                     stalls += now
                     stopsThisTitle++
                     stalls.removeAll { now - it > 120_000 }
                     if (stalls.size >= 3) stepDownForSlowInternet()      // three stops within two minutes
-                } else if (state != Player.STATE_BUFFERING) stallSince = 0L
-                if (state == Player.STATE_READY && !started) {
+                } else if (playbackState != Player.STATE_BUFFERING) stallSince = 0L
+                if (playbackState == Player.STATE_READY && !started) {
                     started = true
                     fillAhead()
                     _ui.value.next?.let { PlayWarmer.warm(it.id) }
                 }
                 _ui.value = _ui.value.copy(
-                    buffering = state == Player.STATE_BUFFERING,
-                    ended = state == Player.STATE_ENDED,
+                    buffering = playbackState == Player.STATE_BUFFERING,
+                    ended = playbackState == Player.STATE_ENDED,
                     durationMs = player.duration.takeIf { it > 0 } ?: _ui.value.durationMs,
                 )
-                if (state == Player.STATE_ENDED) onEnded()
+                if (playbackState == Player.STATE_ENDED) onEnded()
             }
 
             override fun onRenderedFirstFrame() {
