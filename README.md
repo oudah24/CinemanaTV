@@ -28,6 +28,12 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
 - **Continue watching on the TV's home screen** (Android TV / Google TV "Play Next").
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
+## New in 1.57 (on dev, not published)
+- Subtitles' font: "New" (Plex, the default) or "Classic" (the TV's own, as before 1.54), in Settings → Subtitles and in the player's Subtitle style; it reuses the stored `subFont` setting ("default" / "tv"), so nothing to migrate; Reset sets New. (Owner's TV report, 23 Dec 19:04.)
+- The room's colour (`RoomLight.STRENGTH`) 0.15 → 0.30: on the owner's TV every title's fade looked the same grey (23 Dec 19:03); renders show the colours apart at both strengths, so the panel's lifted blacks are the likely reason (not verified on the TV).
+- Home: the sign-in renewal runs alongside Home's first requests, which wait 4 s at most for it (before: Home waited for the account server's answer, up to its 15 s connect / 30 s read limits). "Reconnecting…" counts only Cinemana's own servers (before: the account server's failures counted too). From the owner's report of a slow first start with "Reconnecting…" (23 Dec 19:02); the cause on the TV isn't seen (no logs).
+- Renders: 38 (the Font row in the player and in Settings, Classic chosen).
+
 ## New in 1.56
 - An engineering review of the whole app (see IMPROVEMENT_LOG.md, "Engineering phase"): no unused code or resources found; caches, retries and the signed-in token's use checked; the APK measured (80 % of it is the text reader's native library and models, kept: the smaller ML Kit needs Google Play Services, which Fire TV lacks).
 - Search: what's typed on a Kurdish or Persian keyboard (ی ێ ک ە ھ, ۰–۹) is matched as the Arabic letters titles are written with (`normalizeForSearch`), so those searches also ask Cinemana for the Arabic spelling.

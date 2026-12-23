@@ -1,3 +1,3 @@
-- Search finds titles typed with a Kurdish or Persian keyboard (ی, ک, ە and their digits)
-- Clearer wording on My List and Favourites when you're signed out or they're empty
-- Behind the scenes: tidier code and more automatic checks for Continue watching, marking episodes and Skip intro (nothing changes in how they work)
+- Subtitles: choose the font. Settings → Subtitles → Font, or Subtitle style while watching: "New" (the app's) or "Classic" (the TV's own, as before)
+- Each title's colour in the background is stronger, so titles no longer all look the same grey on the TV
+- Home no longer waits for a slow account server before showing your rows, and "Reconnecting…" now only appears when Cinemana itself can't be reached
