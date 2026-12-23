@@ -99,8 +99,8 @@ object ArtTone {
     const val MIN_TONE_CHROMA = 0.015
     /** How far (degrees of hue) a pixel's colour may be from the picture's main colour and still count towards it. */
     const val SAME_COLOUR = 30.0
-    /** Less of the picture than this in its main colour: no colour of its own (the plain dark). */
-    const val MIN_SHARE = 0.04
+    /** Less of the picture than this in its main colour (by area): no colour of its own (the plain dark). */
+    const val MIN_SHARE = 0.10
 
     /**
      * The colour a picture casts (its ARGB [pixels]): its **main colour**, the hue that covers the most of it, as the
@@ -118,39 +118,41 @@ object ArtTone {
         val lab = DoubleArray(3)
         val bins = DoubleArray(36)
         var visible = 0.0
-        // where the colour is: how much of the picture each hue covers
+        // which colour: each coloured pixel votes for its hue, by its area and more the more colourful it is
         for (p in pixels) {
             if ((p ushr 24) < 128) continue
             oklabInto(p, lab)
             val m = midTone(lab[0]); visible += m
-            val w = m * colourWeight(lab)
-            if (w > 0) bins[(Math.toDegrees(kotlin.math.atan2(lab[2], lab[1])).mod(360.0) / 10).toInt() % 36] += w
+            val vote = m * colourWeight(lab)
+            if (vote > 0) bins[(Math.toDegrees(kotlin.math.atan2(lab[2], lab[1])).mod(360.0) / 10).toInt() % 36] += vote
         }
         if (visible <= 0.0 || bins.sum() <= 0.0) return neutral()
-        // the hue with the most around it (each hue with its neighbours, so a colour split between two bins still wins)
+        // the hue with the most votes around it (each with its neighbours, so a colour split between two bins still wins)
         var peak = 0; var best = -1.0
         for (i in 0 until 36) {
             val around = bins[(i + 34) % 36] + 2 * bins[(i + 35) % 36] + 3 * bins[i] + 2 * bins[(i + 1) % 36] + bins[(i + 2) % 36]
             if (around > best) { best = around; peak = i }
         }
         val centre = Math.toRadians(peak * 10.0 + 5.0)
-        // that colour: its own pixels only
-        var a = 0.0; var b = 0.0; var weights = 0.0; var chroma = 0.0
+        // that colour, from its own pixels only: its hue (by their votes), how much of the picture it covers (by
+        // area alone: a pale colour covering the picture is still its colour) and how colourful it typically is
+        var a = 0.0; var b = 0.0; var votes = 0.0; var area = 0.0; var chroma = 0.0
         for (p in pixels) {
             if ((p ushr 24) < 128) continue
             oklabInto(p, lab)
-            val w = midTone(lab[0]) * colourWeight(lab)
-            if (w <= 0.0) continue
+            val m = midTone(lab[0])
+            val vote = m * colourWeight(lab)
+            if (vote <= 0.0) continue
             val off = Math.toDegrees(kotlin.math.atan2(lab[2], lab[1]) - centre).let { ((it + 180.0).mod(360.0)) - 180.0 }
             if (kotlin.math.abs(off) > SAME_COLOUR) continue
-            a += lab[1] * w; b += lab[2] * w; weights += w; chroma += kotlin.math.hypot(lab[1], lab[2]) * w
+            a += lab[1] * vote; b += lab[2] * vote; votes += vote
+            area += m; chroma += kotlin.math.hypot(lab[1], lab[2]) * m
         }
-        val share = weights / visible
-        if (weights <= 0.0 || share < MIN_SHARE) return neutral()
+        val share = area / visible
+        if (votes <= 0.0 || share < MIN_SHARE) return neutral()
         val hue = kotlin.math.atan2(b, a)
-        // a colour covering more of the picture, and more colourful, gives a more colourful light
-        val strength = ((share - 0.05) / 0.25).coerceIn(0.4, 1.0) * (chroma / weights / 0.08).coerceIn(0.5, 1.0)
-        val c = minOf(chroma / weights * strength, maxChroma(TONE_LIGHTNESS, hue))
+        // as colourful as the colour is; a colour covering less of the picture gives a quieter light (half, at least)
+        val c = minOf(chroma / area * (0.5 + (share - MIN_SHARE) / 0.4).coerceIn(0.5, 1.0), maxChroma(TONE_LIGHTNESS, hue))
         if (c < MIN_TONE_CHROMA) return neutral()
         return srgb(TONE_LIGHTNESS, c * kotlin.math.cos(hue), c * kotlin.math.sin(hue))
     }

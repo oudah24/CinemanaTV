@@ -64,11 +64,12 @@ class RoomLightTest {
     @Test
     fun `a pale cover gives a quieter room than a vivid one of the same hue - a barely tinted one the plain dark`() {
         val vivid = roomOf(argb(230, 30, 30) to 100)
-        val paleTone = ArtTone.tone(picture(argb(200, 150, 150) to 100))!!
+        val paleTone = ArtTone.tone(picture(argb(200, 170, 170) to 100))!!
         assertTrue("a pale cover still has a colour", ArtTone.casts(paleTone))
         val pale = ArtTone.room(paleTone)
         assertTrue("vivid ${chroma(vivid)}, pale ${chroma(pale)}", chroma(vivid) > chroma(pale) + 0.01)
-        assertFalse("barely tinted: no colour of its own", ArtTone.casts(ArtTone.tone(picture(argb(205, 188, 178) to 100))!!))
+        // a grey picture with a little faint colour in it: no colour of its own
+        assertFalse("barely tinted", ArtTone.casts(ArtTone.tone(picture(argb(128, 128, 128) to 88, argb(205, 188, 178) to 12))!!))
     }
 
     @Test
@@ -82,6 +83,16 @@ class RoomLightTest {
         // faces and browns are mildly coloured: more of them than of a clear blue still leaves the picture blue
         val faces = ArtTone.tone(picture(argb(60, 110, 190) to 30, argb(210, 160, 130) to 25, argb(110, 60, 40) to 15, argb(15, 15, 25) to 30))!!
         channels(faces).let { (r, g, b) -> assertTrue("still blue: $r $g $b", b > r + 30 && b > g) }
+    }
+
+    @Test
+    fun `a little colour in a grey picture gives the plain dark - a pale colour covering it, a quiet room`() {
+        assertFalse("5 % blue in grey", ArtTone.casts(ArtTone.tone(picture(argb(128, 128, 128) to 95, argb(40, 80, 200) to 5))!!))
+        // a pale icy sky over most of it, snow and a dark shore (the screens' White Silence poster): still blue; a pale
+        // colour's coverage is its area (counted by its little colour as well, it was too little and the room went dark)
+        val icy = ArtTone.tone(picture(argb(155, 170, 185) to 50, argb(236, 238, 240) to 30, argb(30, 32, 40) to 20))!!
+        assertTrue("pale blue casts", ArtTone.casts(icy))
+        channels(ArtTone.room(icy)).let { (r, g, b) -> assertTrue("slate blue: $r $g $b", b > r + 8) }
     }
 
     @Test
