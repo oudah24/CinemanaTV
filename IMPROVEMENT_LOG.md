@@ -2,9 +2,9 @@
 
 Kept so any session can pick up where the last one stopped. Facts here were checked; anything not checked says so.
 
-## Current state (23 Dec 2026, 20:35)
+## Current state (23 Dec 2026, 21:16)
 
-- **On dev, not published (would be 1.58; needs the owner's go-ahead):** the owner's TV reports of 19:49–20:03 on
+- **Being published: 1.58** (owner's go-ahead 23 Dec 21:14): the owner's TV reports of 19:49–20:03 on
   1.57 (see "After 1.57" below and README "New in 1.58"). dev 29c9965: build 142 and screens 38 green; 98 unit tests;
   39 render tests, the new one (`roomFollowsTheTitle`) shown to fail on the old code (run 37, throwaway branch
   `check-room`, which this session could not delete: the proxy refuses ref deletion; harmless, publishes nothing).
