@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# USED ONCE, on 23 Dec 2026 (build 88): it made app/signing/cinematv-2.p12 and app/signing/lineage.bin. Never run it
+# again for this app: TVs that have 1.53 or later trust only that new key, so a second new key couldn't update them.
+# Kept as the record of how the key and the record were made.
 # Makes the app's new signing key, and the record in which the original key vouches for it (APK Signature Scheme v3
 # key rotation). Usage: make-key.sh <new-key.p12> <record.bin>, with the new key's password in NEW_KEY_PASSWORD.
 # - The new key is locked with that password: 1,000,000 rounds per guess, for the key and the integrity check alike.

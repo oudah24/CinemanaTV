@@ -1,2 +1,1 @@
-- New in the player: Playback → Playback details shows how a title really plays on your TV: its picture (size, frame rate, format), dropped frames, how far ahead it's loaded and how much is on the TV, download speed, how long the picture took, stops to load, and your TV's Android version
-- The player's times and speeds are written with 0–9 on every TV, whatever language the TV is set to
+- Safer updates: on Android 9 and newer the app is now signed with a new private key, and from this version on only updates signed with it can install over the app. It installs like any other update.

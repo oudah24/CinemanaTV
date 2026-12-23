@@ -19,22 +19,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      # The new signing key, made once, on the test branch, as soon as the owner has added the SIGNING_PASSWORD secret
-      # (the new key is locked with it; see .github/signing). Saved with the project: app/signing.
-      - name: Make the new signing key (once)
-        if: github.ref == 'refs/heads/dev' && hashFiles('app/signing/lineage.bin') == ''
-        env:
-          NEW_KEY_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
-        run: |
-          set -euo pipefail
-          if [ -z "${NEW_KEY_PASSWORD:-}" ]; then echo "::notice::Waiting for the SIGNING_PASSWORD secret: no new key yet."; exit 0; fi
-          mkdir -p app/signing
-          bash .github/signing/make-key.sh app/signing/cinematv-2.p12 app/signing/lineage.bin
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add app/signing/cinematv-2.p12 app/signing/lineage.bin
-          git commit -q -m "New signing key (locked with the SIGNING_PASSWORD secret) and its rotation record"
-          git push -q origin HEAD:dev
       # (v5: v6 moved its caching to separate terms of use)
       - uses: gradle/actions/setup-gradle@v5
       # The tests (app/src/test) run first: if one fails, the app isn't made and no release is published.
@@ -42,25 +26,14 @@ jobs:
         env:
           # movie / show background pictures (Settings → Secrets and variables → Actions)
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
-      # Rehearsal of the key switch (test branch, until the new key exists): the same two scripts with a throwaway key;
-      # nothing is kept or published.
-      - name: Rehearse the key switch (throwaway key, nothing kept)
-        if: github.ref != 'refs/heads/main' && hashFiles('app/signing/lineage.bin') == ''
-        run: |
-          set -euo pipefail
-          T=$(mktemp -d); NEW_KEY_PASSWORD=$(openssl rand -hex 24); export NEW_KEY_PASSWORD
-          bash .github/signing/make-key.sh "$T/new.p12" "$T/lineage.bin"
-          bash .github/signing/sign-apk.sh app/build/outputs/apk/release/app-release.apk "$T/rotated.apk" "$T/new.p12" "$T/lineage.bin"
-          rm -rf "$T"
-      # Once the new key exists: the original key signs for Android 8.1 and older, the new key for Android 9 and newer,
-      # and the result is checked (any surprise stops the build: nothing is published).
-      - name: Sign with the new key
-        if: hashFiles('app/signing/lineage.bin') != ''
+      # Signing (since 1.53): the original key (app/cinematv.keystore, public since the start) signs for Android 8.1 and
+      # older and vouches for the new key; the new key (app/signing/cinematv-2.p12, locked with the SIGNING_PASSWORD
+      # secret) signs for Android 9 and newer, so only it can update a TV that has 1.53 or later. The result is then
+      # checked, and any surprise stops the build: nothing unexpected is ever published (.github/signing).
+      - name: Sign (original key for Android 8.1 and older, new key for Android 9 and newer)
         env:
           NEW_KEY_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: bash .github/signing/sign-apk.sh app/build/outputs/apk/release/app-release.apk CinemanaTV.apk app/signing/cinematv-2.p12 app/signing/lineage.bin
-      - if: hashFiles('app/signing/lineage.bin') == ''
-        run: cp app/build/outputs/apk/release/app-release.apk CinemanaTV.apk
       - uses: actions/upload-artifact@v6
         with:
           name: CinemanaTV-apk

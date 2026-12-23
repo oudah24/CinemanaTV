@@ -2,15 +2,13 @@
 
 Kept so any session can pick up where the last one stopped. Facts here were checked; anything not checked says so.
 
-## Current state (23 Dec 2026)
+## Current state (23 Dec 2026, 12:10)
 
-- **Published:** 1.51 (build 80, release v80, approved by the owner 23 Dec 09:33; tests passed on GitHub, version
-  checked in the APK). Installed on the owner's TV: not yet confirmed.
-- **Releases:** only `main` publishes now (since 1.51); other branches are built and tested without a release.
-  Checked: the `dev` branch build (run 81) compiled with the real Android toolkit, ran the tests, and skipped the
-  release step (latest release stayed v80).
-- **In progress on `dev`, not published:** 1.52: the playback details panel, and times and speeds written with 0–9
-  on every TV.
+- **Published:** 1.52 (build 85, release v85, approved 23 Dec 11:27; tests passed on GitHub, version checked in the
+  APK). **1.53** (the signing-key switch, owner's go-ahead 23 Dec 11:27) is published with this version of the log.
+- **Releases:** only `main` publishes (since 1.51); other branches are built and tested without a release.
+- **Signing:** since 1.53, the original key for Android 8.1 and older and the new key for Android 9 and newer; every
+  build checks the result (see "Signing key switch (1.53)").
 - **Toolkit:** Kotlin 2.3.21, Compose BOM 2026.03.01 (Compose 1.10.6), Media3 1.10.1, AGP 8.13.2, compileSdk 36,
   targetSdk 34, minSdk 23.
 - **Tests:** 73 JVM unit tests on `dev` (71 in 1.51), run by every GitHub build before the app is made (since 1.48).
@@ -37,9 +35,10 @@ No speed, memory or frame measurements have been taken: there is no device here.
 | 1.49 | Next 3 episodes downloaded ahead while watching | Built (v78), 69 tests; not yet tried on the TV |
 | 1.50 | Highest quality the screen shows (4K only on a 4K TV); one step down by itself on slow internet, that title only; Movies/Series grids move one line a press and make the next screen ahead | Built (v79), 71 tests; not yet tried on the TV |
 | 1.51 | Releases only from `main`; Home's rows made a screen ahead; no quality step-down when the TV has no internet at all | Built (v80): 71 tests passed on GitHub; not yet tried on the TV |
-| 1.52 (dev) | Playback details panel: video, screen mode, dropped frames, loaded ahead, on the TV, download speed, time to picture, stops, the TV's Android version | Built on `dev` (runs 81–83): real compile, tests passed; not on the TV |
-| 1.52 (dev) | Self-review of the panel: values kept left to right in Arabic; moves below the title while the controls show; no cache lookups of its own | Arabic order checked with Java's Unicode bidi (below); not seen on the TV |
-| 1.52 (dev) | Times and speeds written with 0–9 on every TV (they followed the TV's language) | Shown with Java's language data (below); new test under ar-IQ, fa-IR, de-DE fails on the old code (both formats, mutation-checked) |
+| 1.52 | Playback details panel: video, screen mode, dropped frames, loaded ahead, on the TV, download speed, time to picture, stops, the TV's Android version | Built on `dev` (runs 81–83): real compile, tests passed; not on the TV |
+| 1.52 | Self-review of the panel: values kept left to right in Arabic; moves below the title while the controls show; no cache lookups of its own | Arabic order checked with Java's Unicode bidi (below); not seen on the TV |
+| 1.53 | Signing-key switch: the new key for Android 9 and newer, the old key can't update a TV that has 1.53 | Rehearsed (builds 86–87), key made and checked (build 88), files checked here without the password; not yet installed on the TV |
+| 1.52 | Times and speeds written with 0–9 on every TV (they followed the TV's language) | Shown with Java's language data (below); new test under ar-IQ, fa-IR, de-DE fails on the old code (both formats, mutation-checked) |
 
 ### Found in 1.52's self-review (how each was checked)
 
@@ -68,9 +67,9 @@ No speed, memory or frame measurements have been taken: there is no device here.
 
 ## Remaining weaknesses
 
-1. **Security: the signing key is public.** The repository is public and holds `app/cinematv.keystore` with its
-   password in `app/build.gradle.kts`. Anyone can sign an APK that Android accepts as an update to the installed
-   app. Fix needs the owner (see "Needs the owner").
+1. **Security: the original signing key is public** (`app/cinematv.keystore`, its password in `app/build.gradle.kts`).
+   Since 1.53 it no longer opens the door on Android 9+: a TV there that has 1.53 accepts updates signed with the new
+   key only. On Android 8.1 and older it still does, and nothing can change that short of a reinstall.
 2. **The TMDB key is inside every public APK** (it has to be, for the app to use it). Low risk (free key, can be
    regenerated on TMDB at any time).
 3. **Startup reads two settings files on the main thread** (`Stores.cachedSession`, `MainActivity` settings).
@@ -98,11 +97,13 @@ No speed, memory or frame measurements have been taken: there is no device here.
 - 1.50: a title starts at its highest quality; with slow internet the note "Slow connection: switched to …"; Movies and
   Series move one line a press, smoothly, also holding ▼.
 - 1.51: Home moving down quickly (holding ▼) stays smooth; nothing else on Home changed.
+- 1.53: installs over 1.52 like any update; settings, progress and sign-in still there. The update after it is the
+  first one Android checks against the new key only.
 - 1.52: Playback → Playback details: the panel shows and updates each second; with the controls up it sits below
   the title; in Arabic its values read left to right; the timeline's times show 0–9 (worth a look with the TV's own
   language set to Arabic, if it ever is).
 
-## Decision: the signing key stays as it is (owner: "do what you think is better", 23 Dec 09:33)
+## Decision: the signing key stays as it is (23 Dec 09:33; replaced at 11:27 by the owner's go-ahead for the switch)
 
 The key can't be made secret again: it has been public in the repository's history. What it allows is signing an
 APK that Android accepts as an update; to do harm, that APK would still have to reach this TV. The TV gets updates
@@ -114,7 +115,10 @@ repository gets other writers. Then: a new key in GitHub's secrets, with a one-t
 
 ## Needs the owner
 
-- The checks on the TV (above).
+- Keep the `SIGNING_PASSWORD` password saved: if the GitHub secret were lost with no copy, a TV on Android 9+ with
+  1.53 would need a reinstall.
+- Install 1.53 (it should install like any update and keep everything); tell me if Android refuses it.
+- The checks on the TV (above), planned for tonight; Playback details → This TV gives the TV's Android version.
 
 ## Approaches considered and rejected
 
@@ -134,20 +138,46 @@ Nothing measured yet. With the panel on, a film and an episode on the owner's TV
 dropped frames over 10 minutes, time to picture (first start, and the next episode when it was downloaded ahead),
 stops to load, and whether the screen mode followed the frame rate. Later changes are judged against these.
 
-## Signing key: plan for a switch without a reinstall (needs the owner)
+## Signing key switch (1.53; owner's go-ahead 23 Dec 11:27, secret added 11:49)
 
-Android 9+ accepts an update signed with a new key when the APK carries a rotation record signed by the old key
-(APK Signature Scheme v3). With the old key's "rollback" capability turned off in that record, an APK signed with
-the old key alone can no longer update the app. Older Android keeps checking the old key (no change there).
-- The owner adds one GitHub secret, `SIGNING_PASSWORD` (a long password they make up; never shared here: this
-  session can't read or write GitHub's secrets, checked: HTTP 403).
-- A manual workflow on `dev` makes the new key protected by that password, commits the encrypted key file (safe to
-  keep in a public repository only because the password is long and secret), and makes the rotation record from
-  the old and new keys (`apksigner rotate --set-rollback false`).
-- Builds then sign with `apksigner --lineage`, checked in the workflow with `apksigner verify --print-certs -v`.
-- On the TV: the next update installs as usual (Android 9+), and from then on only the new key can update it.
-Not started: it changes how every future update is signed, so it waits for the owner's go-ahead. The TV's Android
-version (Playback details → This TV) says whether the TV gets the benefit.
+Android 9+ accepts an update signed with a new key when the APK carries a record in which the old key vouches for
+the new one (APK Signature Scheme v3 key rotation). With the old key's "rollback" capability off in that record, an
+APK signed with the old key alone can no longer update a TV that has the new-key version. Android 8.1 and older only
+know the old key: nothing changes there (and nothing can, short of a reinstall).
+- **The owner's part:** one GitHub secret, `SIGNING_PASSWORD`: a long password (24+ characters, enforced) that only
+  the owner and GitHub know. This session can't read or write secrets (checked: HTTP 403).
+- **`.github/signing/make-key.sh`:** makes the new key (RSA 4096, 10,000 days), locked with that password at
+  1,000,000 rounds per guess (key and integrity check; checked with openssl), and the record
+  (`apksigner rotate --set-installed-data true --set-rollback false`).
+- **`.github/signing/sign-apk.sh`:** signs with both keys (`--lineage`, `--rotation-min-sdk-version 28`: without it,
+  apksigner targets the new key at Android 13+ only) and checks the result: Android 8.1 and older must see the
+  original certificate (SHA-256 1c9ff4f6…), Android 9+ the record's second certificate, the record inside the APK
+  must say rollback false and installed data true, and the native libraries must keep 16 KB alignment. Any
+  difference stops the build: nothing published. Tested here against the rehearsal's real output (passes; stops on
+  rollback on, a wrong key, no password; make-key refuses a short password); shellcheck and actionlint clean.
+- **In the build (`build.yml`):** on `dev`, once the secret exists, "Make the new signing key (once)" makes the key
+  and record and saves them in `app/signing` (committed by the build); from then on every build signs with
+  `sign-apk.sh`. Until then, `dev` builds rehearse both scripts with a throwaway key.
+- **Rehearsed on GitHub** (runs 86, 87; build-tools 37.0.0, apksigner 0.9): as built, v1+v2 with the original key;
+  re-signed: Android 8.1 and older → original key (v1, v2); Android 9+ → new key (v3) with the record inside;
+  rollback false; 16 KB alignment kept; "Signed and checked".
+- **Why the locked key is saved in the (public) repository:** builds need it every time, and GitHub's secrets can only
+  be set by the owner by hand (a key file is much harder to paste than a password). Locked with a 24+ character
+  password at 1,000,000 rounds per guess, it is useless without the password. Rejected: a key derived from the
+  password at each build (home-made crypto), build caches and artifacts (readable by others in a public repository).
+- **Afterwards:** the old key stays in the repository (it signs for Android 8.1 and older and vouches for the new
+  key). If the secret is ever lost, the owner's saved copy of the password restores it; if both are lost, a TV on
+  Android 9+ would need a reinstall (the same as a plain key change).
+- **Made** by build 88 (run by hand on `dev` after the owner's secret): new certificate SHA-256 71545bc3…8060
+  ("CN=Cinemana TV 2026"); record: original 1c9ff4f6… → new 71545bc3…, original key rollback false, installed data
+  true; the build's APK "Signed and checked". The one-time step then left the build (if the record were ever deleted
+  it would have made a second key, which TVs with the first couldn't accept); the new key is pinned in
+  `sign-apk.sh`, so a replaced key stops the build (tested here both ways).
+- **Checked here without the password:** the record holds exactly the two certificates (original, new); the key
+  file's protection reads MAC 1,000,000 rounds, key PBES2 AES-256 with 1,000,000 rounds; a wrong password opens
+  nothing.
+- **Not verified:** the switch on a real TV (1.53 installed over 1.52, keeping the app's data), and the next update
+  after it (the first one checked against the new key only).
 
 ## Next highest-value improvements
 

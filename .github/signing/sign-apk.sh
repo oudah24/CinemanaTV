@@ -6,6 +6,7 @@
 set -euo pipefail
 IN=$1; OUT=$2; KS=$3; RECORD=$4
 ORIGINAL=1c9ff4f63e92caa765e00e107aa1fa6e7ebba8521df376329dc21b4fac603f87   # app/cinematv.keystore's certificate (SHA-256)
+NEW=71545bc339323c09ca8fa929c384291ac19a686d5af515ddc43f1361706d8060        # app/signing/cinematv-2.p12's (made 23 Dec 2026)
 if [ -z "${NEW_KEY_PASSWORD:-}" ]; then echo "::error::The SIGNING_PASSWORD secret is missing: the app can't be signed with its new key."; exit 1; fi
 BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 OLD_PW=$(sed -n 's/.*storePassword = "\(.*\)".*/\1/p' app/build.gradle.kts | head -1); export OLD_PW
@@ -26,6 +27,10 @@ DATA=$(printf '%s\n' "$REC" | first "Has installed data capability")
 echo "Android 8.1 and older: $OLDER"
 echo "Android 9 and newer:   $NEWER"
 echo "Record: $R1 -> $R2 (original key: rollback $ROLLBACK, installed data $DATA)"
+# (a rehearsal with a throwaway key passes NEW_KEY_EXPECTED=any; real builds accept only the app's new key)
+if [ "${NEW_KEY_EXPECTED:-$NEW}" != "any" ] && [ "$NEWER" != "${NEW_KEY_EXPECTED:-$NEW}" ]; then
+  echo "::error::Android 9 and newer would see an unexpected key ($NEWER): stopped, nothing published."; exit 1
+fi
 if [ "$OLDER" != "$ORIGINAL" ] || [ "$R1" != "$ORIGINAL" ] || [ -z "$NEWER" ] || [ "$NEWER" = "$ORIGINAL" ] \
    || [ "$NEWER" != "$R2" ] || [ "$ROLLBACK" != "false" ] || [ "$DATA" != "true" ]; then
   echo "::error::The signed app isn't as expected: stopped, nothing published."; exit 1
