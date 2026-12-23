@@ -2,7 +2,12 @@
 
 Kept so any session can pick up where the last one stopped. Facts here were checked; anything not checked says so.
 
-## Current state (23 Dec 2026, 12:10)
+## Current state (23 Dec 2026, evening)
+
+- **On `dev`, not published: 1.54, the new design** (see "Next-generation design"): built and tested on GitHub (build 103:
+  78 tests, signed and checked), 13 render scenes pass. Needs the owner's go-ahead to publish.
+
+## State at 12:10
 
 - **Published:** 1.52 (build 85, release v85, approved 23 Dec 11:27; tests passed on GitHub, version checked in the
   APK). **1.53** (the signing-key switch, owner's go-ahead 23 Dec 11:27) is published with this version of the log.
@@ -46,7 +51,7 @@ Work on the `dev` branch only; nothing published. Verified = seen in a render or
 | Stories and names in their own direction (`Labels.own`: first-strong isolate), the page keeping its alignment | Arabic stories in an English page, English titles ending in "?" in an Arabic page | Renders (06, 07); Java's Unicode bidi; a unit test |
 
 | A title's page (seen for the first time: the real page, data seeded): a poster alone stands above the episodes, unshaded, and steps back while browsing; tiles without a picture made of the room's light | The poster sat behind the episodes, murky under the shading | Renders 10–12 |
-| Motion that follows the pace: Home's top fades through after a pause (out 90 ms, in 220 ms from 3 % below), swaps at once within 220 ms of the last card; a poster alone fades through (160 + 300 ms), a wide picture dissolves (450 ms) | Frames showed two titles over each other ("Roots Silence") on every step, and two posters over each other | Motion frames (one press 0–900 ms, five presses 110 ms apart): row slide ~120 ms, no overshoot, nothing queued; instant swaps clean; fade-through checked; the final no-overlap delays (90 / 160 ms) by construction, frames in the last run |
+| Motion that follows the pace: Home's top fades through after a pause (out 90 ms, in 220 ms from 3 % below), swaps at once within 220 ms of the last card; a poster alone fades through (160 + 300 ms), a wide picture dissolves (450 ms) | Frames showed two titles over each other ("Roots Silence") on every step, and two posters over each other | Motion frames (one press 0–900 ms, five presses 110 ms apart): row slide ~120 ms, no overshoot, nothing queued; instant swaps clean; fade-through checked; strict fade-throughs (90 / 160 ms) checked in frames (run 14: header and poster never overlap); the poster's choice made by the picture leaving (a slip found in frames) |
 
 ### Rejected (and why)
 - A full-screen hero picture: the picture carried between Home and a title's page (PageMove) depends on today's
