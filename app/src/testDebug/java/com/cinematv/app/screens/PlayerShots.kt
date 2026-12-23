@@ -107,7 +107,7 @@ class PlayerShots {
                         if (upNext) Box(Modifier.align(Alignment.BottomEnd).padding(end = Ui.Edge, bottom = if (controls) CONTROLS_CLEAR else 48.dp)) {
                             UpNextCard(
                                 episode = Labels.episode(1, 4), name = if (arabic) "غرفة الفانوس" else "The Lantern Room",
-                                picture = nextPicture, number = 4, button = t("Next episode in") + " 14s", counting = 0.45f,
+                                picture = nextPicture, number = 4, button = t("Next episode in") + " " + Labels.seconds(14), counting = 0.45f,
                                 focus = nextButton, onPlay = {},
                             )
                         }

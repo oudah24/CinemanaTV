@@ -444,7 +444,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                 name = ui.extras.names[next.id],
                 picture = com.cinematv.app.data.repo.episodePicture(next, ui.extras.images[next.id], sharedPictures),
                 number = next.episodeNo,
-                button = if (counts) t("Next episode in") + " ${secs}s" else t("Play next episode"),
+                button = if (counts) t("Next episode in") + " " + com.cinematv.app.ui.Labels.seconds(secs) else t("Play next episode"),
                 counting = if (counts) (1f - remainingMs.toFloat() / upNextFrom).coerceIn(0f, 1f) else null,
                 focus = nextFocus, onPlay = { vm.playNext() },
             )

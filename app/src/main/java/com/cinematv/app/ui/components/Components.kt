@@ -557,7 +557,10 @@ fun TvButton(
                     val r = androidx.compose.ui.geometry.CornerRadius(h / 2, h / 2)
                     drawRoundRect(if (focused) Color.Black.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.25f),
                         topLeft = androidx.compose.ui.geometry.Offset(inset, y), size = androidx.compose.ui.geometry.Size(w, h), cornerRadius = r)
-                    drawRoundRect(C.Accent, topLeft = androidx.compose.ui.geometry.Offset(inset, y), size = androidx.compose.ui.geometry.Size(w * progress.coerceIn(0f, 1f), h), cornerRadius = r)
+                    // filled from the button's start: the right in Arabic, as the lines on the cards
+                    val fill = w * progress.coerceIn(0f, 1f)
+                    val x0 = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) inset + w - fill else inset
+                    drawRoundRect(C.Accent, topLeft = androidx.compose.ui.geometry.Offset(x0, y), size = androidx.compose.ui.geometry.Size(fill, h), cornerRadius = r)
                 }
             )
             .pageSpot().clickable(interactionSource = source, indication = null, onClick = onClick)

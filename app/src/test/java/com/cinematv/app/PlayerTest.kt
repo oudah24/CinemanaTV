@@ -208,4 +208,12 @@ class PlayerTest {
             assertEquals(900, rippleSide(1).align(ripple, screen, dir).x)
         }
     }
+
+    @Test fun `a few seconds - 14s, in Arabic with the Arabic unit`() {
+        try {
+            assertEquals("14s", com.cinematv.app.ui.Labels.seconds(14))
+            com.cinematv.app.ui.Strings.arabic = true
+            assertEquals("\u206614\u2069 ث", com.cinematv.app.ui.Labels.seconds(14))
+        } finally { com.cinematv.app.ui.Strings.arabic = false }
+    }
 }

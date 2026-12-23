@@ -21,6 +21,9 @@ object Labels {
     fun episode(season: Int, episode: Int, withSeason: Boolean = true): String =
         "\u2066" + (if (withSeason) (if (season == 0) "SP" else "S$season") + " · " else "") + "E$episode\u2069"
 
+    /** A few seconds: "14s" (Arabic "14 ث", the number kept left to right). */
+    fun seconds(n: Long): String = if (Strings.arabic) "\u2066$n\u2069 ث" else "${n}s"
+
     /** "Season 2" ("Specials" for season 0). */
     fun season(n: Int): String = if (n == 0) t("Specials") else t("Season") + " \u2066$n\u2069"
 
