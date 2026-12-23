@@ -72,3 +72,25 @@ internal class SavedStore(private val file: File?) {
         }.getOrDefault(false)
     }
 }
+
+/**
+ * A small file of what the app has learnt ([name]: Home's last rows, the cards' pictures and the text reader's
+ * answers), kept in the app's own files: Android never clears those to make room, while it may clear the cache
+ * whenever the TV runs short of space (the videos kept there can take much of it), and then Home starts from
+ * nothing and every card looks its pictures up again. One kept in the cache before 1.58 is moved over, once (with
+ * a database's own side files). Without [keepDir] (tests), the cache as before.
+ */
+internal fun keptFile(cacheDir: File?, keepDir: File?, name: String): File? {
+    if (keepDir == null) return cacheDir?.resolve(name)
+    val kept = keepDir.resolve(name)
+    val old = cacheDir?.resolve(name) ?: return kept
+    if (!kept.exists() && old.exists()) runCatching {
+        // a database's side files first, then the file itself (a start that stops halfway finds the old one)
+        for (side in listOf("-wal", "-shm", "-journal")) {
+            val f = File(old.path + side)
+            if (f.exists()) f.renameTo(File(kept.path + side))
+        }
+        if (!old.renameTo(kept)) { old.copyTo(kept, overwrite = true); old.delete() }
+    }
+    return kept
+}

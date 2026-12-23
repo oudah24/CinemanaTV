@@ -1,3 +1,4 @@
-- Subtitles: choose the font. Settings → Subtitles → Font, or Subtitle style while watching: "New" (the app's) or "Classic" (the TV's own, as before)
-- Each title's colour in the background is stronger, so titles no longer all look the same grey on the TV
-- Home no longer waits for a slow account server before showing your rows, and "Reconnecting…" now only appears when Cinemana itself can't be reached
+- Each title now fades to its own colour. The background had kept the first title's colour for every title after it. A title without a colour of its own keeps the plain dark, and the colours are a little darker than in 1.57
+- Continue watching shows its episodes' names and pictures as soon as the app opens (they're kept from last time)
+- Playback details: the download speed is now what the TV is actually downloading, including the rest of the episode in the background. It says "nothing downloading" once the whole episode is on the TV
+- Home's last rows and the cards' picture choices are now kept where Android never clears them to make space

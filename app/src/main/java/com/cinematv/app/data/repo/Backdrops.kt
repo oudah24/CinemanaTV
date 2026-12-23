@@ -51,6 +51,8 @@ class Backdrops(
     private val http: OkHttpClient,
     cacheDir: File?,
     private val tvmaze: EpisodeTitles,
+    /** The app's own files: the small database is kept there (see [keptFile]). */
+    keepDir: File? = null,
 ) {
     // "backdrops3": pictures without writing first (behind the title's logo); older copies are dropped
     private val dir = cacheDir?.resolve("backdrops3")?.apply { mkdirs() }
@@ -755,7 +757,7 @@ class Backdrops(
 
     // ------------------------------------------------------------ kept on the TV (a small database)
 
-    private val store = SavedStore(cacheDir?.resolve("saved.db"))
+    private val store = SavedStore(keptFile(cacheDir, keepDir, "saved.db"))
     /** What changed since the last save: store -> keys. */
     private val dirty = ConcurrentHashMap<String, MutableSet<String>>()
     private val saveLock = Any()

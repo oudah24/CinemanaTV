@@ -61,7 +61,7 @@ class CinemanaRepository(
     /** Episode names and stills from TVmaze (see [EpisodeTitles]). */
     val episodeInfo by lazy { EpisodeTitles(lookupHttp, cacheDir) }
     /** Sharp background pictures for movies and shows (TMDB + TVmaze, see [Backdrops]). */
-    val backdrops by lazy { Backdrops(lookupHttp, cacheDir, episodeInfo).also { b -> b.details = { id -> info(id) } } }
+    val backdrops by lazy { Backdrops(lookupHttp, cacheDir, episodeInfo, keepDir).also { b -> b.details = { id -> info(id) } } }
     /** Trailers: Cinemana's own, else YouTube's (found through TMDB, see [Trailers]). */
     val trailers by lazy { Trailers(backdrops, cacheDir) }
 
@@ -299,7 +299,8 @@ class CinemanaRepository(
 
     // ---------------- saved copy of Home: shown instantly on the next launch ----------------
     private val rowListType = object : com.google.gson.reflect.TypeToken<List<Row>>() {}.type
-    private fun homeFile(key: String) = cacheDir?.resolve("home_$key.json")
+    // (in the app's own files since 1.58: Android may clear the cache whenever the TV runs short of space)
+    private fun homeFile(key: String) = keptFile(cacheDir, keepDir, "home_$key.json")
 
     private fun saveHomeCache(key: String, rows: List<Row>) {
         runCatching { homeFile(key)?.writeText(gson.toJson(rows)) }
