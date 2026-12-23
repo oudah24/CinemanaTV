@@ -2,15 +2,14 @@
 
 Kept so any session can pick up where the last one stopped. Facts here were checked; anything not checked says so.
 
-## Current state (24 Dec 2026, 00:10; publishing)
+## Current state (24 Dec 2026, 00:20)
 
-- **Being published: 1.61** (owner's go-ahead 24 Dec 00:09): a card's colour is its main colour (README
-  "New in 1.61"), after the owner's photos on 1.60 (23:36–23:40: Cyberpunk greenish, Geocentric Crisis orange, Ray
-  Gunn maroon, each "mostly blue"). Cause from the code: averaged vivid parts. Checked on stand-ins (unit tests),
-  not on the cards themselves (their pictures can't be fetched here; the photos are tinted blue by the camera, so on
-  them even the 1.60 way looks blue).
-
-- **Published: 1.60, the room's colour from the highlighted card** (owner's go-ahead 23 Dec 23:18; README "New in
+- **Published: 1.61, a card's main colour** (owner's go-ahead 24 Dec 00:09; README "New in 1.61"): release v157
+  (1.61.157, main 0b7da45), built and tested on GitHub (106 tests; 39 render tests on dev), checked here: version
+  1.61.157; the original key for Android 8.1 and older, the new key with its record for Android 9+; 5 fonts, the
+  licence and the text reader inside. 24,123,173 bytes (a different file from 1.60: classes.dex 7,272,516 →
+  7,273,140). Checked on stand-ins for the owner's cards, not on the cards themselves; not yet seen on a TV.
+- **Before that: 1.60, the room's colour from the highlighted card** (owner's go-ahead 23 Dec 23:18; README "New in
   1.60"): release v152 (1.60.152, main 30ae6a2), built and tested on GitHub (102 tests; 39 render tests on dev, the
   new `roomFollowsTheCards` among them), checked here: version 1.60.152; the original key for Android 8.1 and older,
   the new key with its record for Android 9+; 5 fonts, the licence and the text reader inside. 24,123,173 bytes (a
