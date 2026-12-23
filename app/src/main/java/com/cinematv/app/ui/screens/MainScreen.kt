@@ -715,7 +715,9 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
         AnimatedContent(
             target,
             transitionSpec = {
-                if (bare) fadeIn(tween(POSTER_IN_MS, delayMillis = POSTER_OUT_MS, easing = LinearOutSlowInEasing))
+                // (the picture leaving decides: the one coming in hasn't said yet what it is)
+                val leavingBare = look.second && look.first == initialState?.second
+                if (leavingBare) fadeIn(tween(POSTER_IN_MS, delayMillis = POSTER_OUT_MS, easing = LinearOutSlowInEasing))
                     .togetherWith(fadeOut(tween(POSTER_OUT_MS, easing = FastOutLinearInEasing)))
                 else fadeIn(tween(HERO_FADE_MS)).togetherWith(fadeOut(tween(HERO_FADE_MS)))
             },
