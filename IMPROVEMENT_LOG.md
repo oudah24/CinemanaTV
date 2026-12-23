@@ -2,16 +2,16 @@
 
 Kept so any session can pick up where the last one stopped. Facts here were checked; anything not checked says so.
 
-## Current state (23 Dec 2026, 23:20; publishing)
+## Current state (23 Dec 2026, 23:30)
 
-- **Being published: 1.60** (owner's go-ahead 23 Dec 23:18): the room's colour from the highlighted
-  card's own picture (owner, 22:53–22:56 on 1.59, photos: colours that don't fit the cover, e.g. Drummer Boy's blue
-  card with a purple room; the colour stopping while moving along a row). See README "New in 1.60". Cause of the
-  mismatch, from the code: the colour came from Cinemana's poster, which Home doesn't show. The stopping: not seen
-  on the TV; the poster was downloaded for each title, and a slow or failed download left the room as it was; the
-  new colour needs no download (the card's picture is already on the TV).
-
-- **Published: 1.59, the room deep and dark** (owner's go-ahead 23 Dec 22:17): each title's room its cover's hue at
+- **Published: 1.60, the room's colour from the highlighted card** (owner's go-ahead 23 Dec 23:18; README "New in
+  1.60"): release v152 (1.60.152, main 30ae6a2), built and tested on GitHub (102 tests; 39 render tests on dev, the
+  new `roomFollowsTheCards` among them), checked here: version 1.60.152; the original key for Android 8.1 and older,
+  the new key with its record for Android 9+; 5 fonts, the licence and the text reader inside. 24,123,173 bytes (a
+  different file from 1.59: classes.dex 7,268,944 → 7,272,516). Not yet seen on a TV: whether the colour still
+  stops while moving along a row is for the owner to see (its cause on the TV wasn't seen; the release notes say
+  it no longer does, which is expected, not checked).
+- **Before that: 1.59, the room deep and dark** (owner's go-ahead 23 Dec 22:17): each title's room its cover's hue at
   one deep lightness (Oklab 0.19), richer colour (README "New in 1.59"). Release v148 (1.59.148, main 7bb5edb), built
   and tested on GitHub (101 tests; 39 render tests on dev), checked here: version 1.59.148; the original key for
   Android 8.1 and older, the new key with its record for Android 9+; 5 fonts, the licence and the text reader inside.
