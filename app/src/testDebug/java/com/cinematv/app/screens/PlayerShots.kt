@@ -10,6 +10,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -58,7 +59,7 @@ class PlayerShots {
         )
     }
 
-    private fun controls(arabic: Boolean, name: String) {
+    private fun controls(arabic: Boolean, name: String, keys: List<Key> = emptyList()) {
         Strings.arabic = arabic
         val play = FocusRequester()
         val focus = ControlsFocus(play, FocusRequester(), FocusRequester(), FocusRequester(), FocusRequester()) { Modifier }
@@ -82,10 +83,21 @@ class PlayerShots {
         compose.settle(1_500)
         compose.runOnUiThread { play.requestFocus() }
         compose.settle(1_200)
+        for (k in keys) compose.press(k)
+        compose.settle(900)
         compose.activity.window.decorView.captureRoboImage("build/screens/$name.png")
     }
 
     @Test fun controlsEnglish() = controls(false, "20-player")
 
     @Test fun controlsArabic() = controls(true, "21-player-ar")
+
+    /** Up from Play: the timeline has the highlight (its dot grows, the time above it). */
+    @Test fun timeline() = controls(false, "22-player-timeline", listOf(Key.DirectionUp))
+
+    /** The last button at the end, in Arabic (the left): its name ends on the margin. */
+    @Test fun lastButtonArabic() = controls(true, "23-player-ar-next", List(3) { Key.DirectionLeft })
+
+    /** The first button at the start: its name starts on the margin, with the subtitles in use. */
+    @Test fun firstButton() = controls(false, "24-player-subtitles", List(4) { Key.DirectionLeft })
 }

@@ -93,7 +93,7 @@ object Strings {
         "Quality" to "الجودة", "Playback" to "التشغيل", "Speed" to "السرعة", "Audio" to "الصوت", "Normal" to "عادية",
         "Resume from" to "استئناف من", "Start from the beginning" to "البدء من البداية",
         "Are you still watching?" to "هل ما زلت تشاهد؟", "Stop" to "إيقاف",
-        "Pause" to "إيقاف مؤقت", "Back 10s" to "رجوع 10ث", "Forward 10s" to "تقديم 10ث", "More" to "المزيد",
+        "Pause" to "إيقاف مؤقت", "Back 10s" to "رجوع 10ث", "Forward 10s" to "تقديم 10ث", "More" to "المزيد", "Ends at" to "ينتهي الساعة",
         "Retry" to "إعادة المحاولة", "Back" to "رجوع", "Text size" to "حجم النص", "Background" to "الخلفية",
         "Line spacing" to "تباعد الأسطر", "Position" to "الموضع", "Colour" to "اللون", "White" to "أبيض",
         "Yellow" to "أصفر", "Cyan" to "سماوي",

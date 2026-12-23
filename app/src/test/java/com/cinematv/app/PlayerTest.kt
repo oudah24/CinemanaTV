@@ -13,6 +13,9 @@ import com.cinematv.app.player.fpsText
 import com.cinematv.app.player.videoText
 import com.cinematv.app.player.episodesAfter
 import com.cinematv.app.player.clockText
+import com.cinematv.app.player.clockOfDay
+import com.cinematv.app.player.endsAtMs
+import com.cinematv.app.player.rippleSide
 import com.cinematv.app.player.speedText
 import com.cinematv.app.player.pickStream
 import com.cinematv.app.player.resumeStepBackMs
@@ -20,7 +23,10 @@ import com.cinematv.app.player.roomForNext
 import com.cinematv.app.player.startHeightFor
 import com.cinematv.app.player.stepDown
 import com.cinematv.app.player.usualRate
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import java.util.Locale
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -173,6 +179,33 @@ class PlayerTest {
             }
         } finally {
             Locale.setDefault(before)
+        }
+    }
+
+    @Test fun `when a title ends - what is left at the speed chosen, nothing while its length isn't known`() {
+        val now = 1_000_000L
+        assertNull(endsAtMs(now, 0, 0, 1f))
+        assertEquals(now + 30 * minute, endsAtMs(now, 10 * minute, 40 * minute, 1f))
+        assertEquals(now + 20 * minute, endsAtMs(now, 10 * minute, 40 * minute, 1.5f))
+        assertEquals(now, endsAtMs(now, 41 * minute, 40 * minute, 1f))   // past its end: now
+    }
+
+    @Test fun `a time of day as the TV shows it - 24 hours, or 12 with AM PM (Arabic marks), digits kept together`() {
+        val utc = TimeZone.getTimeZone("UTC")
+        val at = (22 * 60 + 41) * minute                  // 22:41 on 1 January 1970
+        assertEquals("\u206622:41\u2069", clockOfDay(at, is24h = true, arabic = false, zone = utc))
+        assertEquals("\u206610:41\u2069 PM", clockOfDay(at, is24h = false, arabic = false, zone = utc))
+        assertEquals("\u206610:41\u2069 م", clockOfDay(at, is24h = false, arabic = true, zone = utc))
+        assertEquals("\u206612:05\u2069 AM", clockOfDay(5 * minute, is24h = false, arabic = false, zone = utc))
+        assertEquals("\u206612:00\u2069 PM", clockOfDay(12 * 60 * minute, is24h = false, arabic = false, zone = utc))
+        assertEquals("\u206609:05\u2069", clockOfDay((9 * 60 + 5) * minute, is24h = true, arabic = false, zone = utc))
+    }
+
+    @Test fun `the skip ripple shows on the side of the arrow pressed - the left for back, in Arabic too`() {
+        val ripple = IntSize(100, 100); val screen = IntSize(1000, 500)
+        for (dir in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
+            assertEquals(0, rippleSide(-1).align(ripple, screen, dir).x)
+            assertEquals(900, rippleSide(1).align(ripple, screen, dir).x)
         }
     }
 }

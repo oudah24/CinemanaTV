@@ -78,6 +78,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import com.cinematv.app.ui.theme.Plex
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.material.icons.outlined.ClosedCaption
+import androidx.compose.material.icons.outlined.ClosedCaptionDisabled
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.ui.layout.layout
 
 internal enum class Menu { SUBTITLES, SUB_STYLE, QUALITY, MORE, SPEED, AUDIO, SLEEP, EPISODES }
 
@@ -363,7 +367,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
 
         // ±10s ripple on the side you skipped to (controls hidden)
         seekFlash?.let { (dir, at) ->
-            SeekRipple(dir, at, Modifier.align(if (dir < 0) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 90.dp))
+            SeekRipple(dir, at, Modifier.align(rippleSide(dir)).padding(horizontal = 90.dp))
         }
 
         ui.error?.let { err ->
@@ -403,11 +407,15 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
             )
         }
 
+        // (a slide is measured on the screen, never mirrored: the end is the right, the left in Arabic)
+        val endSign = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) -1 else 1
+
         // ---------- skip intro ----------
+        // (it and Up next come in from the edge of the screen they sit at: the right, the left in Arabic)
         AnimatedVisibility(
             showSkip,
-            enter = slideInHorizontally(tween(Motion.IN_MS)) { it } + fadeIn(tween(Motion.IN_MS)),
-            exit = slideOutHorizontally(tween(Motion.OUT_MS)) { it } + fadeOut(tween(Motion.OUT_MS)),
+            enter = slideInHorizontally(tween(Motion.IN_MS)) { endSign * it } + fadeIn(tween(Motion.IN_MS)),
+            exit = slideOutHorizontally(tween(Motion.OUT_MS)) { endSign * it } + fadeOut(tween(Motion.OUT_MS)),
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = Ui.Edge, bottom = if (controls) 150.dp else 48.dp),
         ) {
             TvButton(t("Skip intro"), Icons.Default.FastForward, Modifier.focusRequester(skipFocus), primary = true) { vm.skipIntro() }
@@ -416,8 +424,8 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
         // ---------- next episode ----------
         AnimatedVisibility(
             showNext,
-            enter = slideInHorizontally(tween(Motion.IN_MS)) { it } + fadeIn(tween(Motion.IN_MS)),
-            exit = slideOutHorizontally(tween(Motion.OUT_MS)) { it } + fadeOut(tween(Motion.OUT_MS)),
+            enter = slideInHorizontally(tween(Motion.IN_MS)) { endSign * it } + fadeIn(tween(Motion.IN_MS)),
+            exit = slideOutHorizontally(tween(Motion.OUT_MS)) { endSign * it } + fadeOut(tween(Motion.OUT_MS)),
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = Ui.Edge, bottom = if (controls) 150.dp else 48.dp),
         ) {
             val secs = (remainingMs / 1000).coerceAtLeast(0)
@@ -545,8 +553,6 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                 null -> Unit
             }
         }
-        // (a slide is measured on the screen, never mirrored: the end is the right, the left in Arabic)
-        val endSign = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) -1 else 1
         for (atStart in listOf(true, false)) key(atStart) {
             val sign = if (atStart) -endSign else endSign
             AnimatedVisibility(
@@ -606,22 +612,33 @@ internal class ControlsActions(
     val open: (Menu, String) -> Unit, val next: () -> Unit,
 )
 
+/** A shade that eases in and out (smoothstep), so no line shows where it starts or ends. */
+private fun easedShade(from: Float, to: Float, steps: Int = 8): Array<Pair<Float, Color>> = Array(steps + 1) { i ->
+    val x = i / steps.toFloat()
+    x to Color.Black.copy(alpha = from + (to - from) * x * x * (3 - 2 * x))
+}
+private val TOP_SHADE = easedShade(0.72f, 0f)
+private val BOTTOM_SHADE = easedShade(0f, 0.88f)
+/** Between the circles of a group of buttons. */
+private val BUTTON_GAP = 20.dp
+
 /**
- * The player's controls, drawn from [ui] alone: the title and its line at the top, the timeline and three groups of
- * buttons at the bottom (settings, playback, what's next). [onPoke]: something was done (the controls stay a while).
+ * The player's controls, drawn from [ui] alone: the title and its line at the top (when the title will end at its other
+ * end), the timeline and three groups of buttons at the bottom (settings, playback, what's next), the first and last
+ * buttons on the page's margins as the times are. [onPoke]: something was done (the controls stay a while).
  */
 @Composable
 internal fun AnimatedVisibilityScope.PlayerControls(ui: PlayerUi, focus: ControlsFocus, act: ControlsActions, onPoke: () -> Unit) {
     Box(Modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) onPoke() }) {
-        Box(Modifier.fillMaxWidth().height(130.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent))))
-        Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(210.dp)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))))
-        )
+        // Eased shades: a light one for the title, a deeper one under the timeline and the buttons (the picture's
+        // lights don't show through them).
+        Box(Modifier.fillMaxWidth().height(150.dp).background(Brush.verticalGradient(*TOP_SHADE)))
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(260.dp).background(Brush.verticalGradient(*BOTTOM_SHADE)))
         Column(
             Modifier
                 .animateEnterExit(enter = slideInVertically(tween(260)) { -it / 2 }, exit = slideOutVertically(tween(200)) { -it / 2 })
                 .padding(start = Ui.Edge, end = Ui.Edge, top = Ui.EdgeTop)
+                .fillMaxWidth(0.68f)   // the rest of the line is the corner's (when it ends)
         ) {
             // one line: a long name slides along until its end shows, as card names do
             com.cinematv.app.ui.components.CardTitleText(
@@ -632,18 +649,29 @@ internal fun AnimatedVisibilityScope.PlayerControls(ui: PlayerUi, focus: Control
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        // a sleep timer that is on, in the top corner
-        sleepLabel(ui)?.let { label ->
-            Row(
-                Modifier.align(Alignment.TopEnd)
-                    .animateEnterExit(enter = slideInVertically(tween(260)) { -it / 2 }, exit = slideOutVertically(tween(200)) { -it / 2 })
-                    .padding(end = Ui.Edge, top = Ui.EdgeTop + 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        // In the top corner: a sleep timer that is on, and when the title ends if it plays on now (at its speed). The
+        // clock moves on while it's paused: the time follows it.
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val is24h = remember(context) { android.text.format.DateFormat.is24HourFormat(context) }
+        val tick by produceState(0) { while (true) { delay(20_000); value++ } }
+        val endsAt = tick.let { endsAtMs(System.currentTimeMillis(), ui.positionMs, ui.durationMs, ui.speed) }
+        val sleep = sleepLabel(ui)
+        if (sleep != null || endsAt != null) Row(
+            Modifier.align(Alignment.TopEnd)
+                .animateEnterExit(enter = slideInVertically(tween(260)) { -it / 2 }, exit = slideOutVertically(tween(200)) { -it / 2 })
+                .padding(end = Ui.Edge, top = Ui.EdgeTop + 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (sleep != null) {
                 Icon(Icons.Default.Bedtime, null, tint = Palette.TextDim, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(label, style = MaterialTheme.typography.bodyMedium, color = Palette.TextDim)
+                Text(sleep, style = MaterialTheme.typography.bodyMedium, color = Palette.TextDim)
             }
+            if (sleep != null && endsAt != null) Text(com.cinematv.app.ui.Labels.SEP, style = MaterialTheme.typography.bodyMedium, color = Palette.TextFaint)
+            if (endsAt != null) Text(
+                t("Ends at") + " " + clockOfDay(endsAt, is24h, com.cinematv.app.ui.Strings.arabic),
+                style = MaterialTheme.typography.bodyMedium, color = Palette.TextDim,
+            )
         }
         // bottom: timeline with the times beside it, then three groups of buttons
         Column(
@@ -657,46 +685,53 @@ internal fun AnimatedVisibilityScope.PlayerControls(ui: PlayerUi, focus: Control
                 onClick = { act.toggle(); onPoke() },
                 onUp = { act.hide() },
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             Box(Modifier.fillMaxWidth()) {
-                // settings on the left (lined up with the start of the timeline)
-                Row(Modifier.align(Alignment.TopStart), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (ui.subtitles.isNotEmpty())
+                // settings at the start, the first circle on the margin under the time; the quality in use shown as it is
+                val subs = ui.subtitles.isNotEmpty()
+                val quality = ui.streams.size > 1
+                Row(Modifier.align(Alignment.TopStart), horizontalArrangement = Arrangement.spacedBy(BUTTON_GAP)) {
+                    if (subs)
                         ControlButton(
-                            if (ui.subtitleIndex >= 0) Icons.Default.ClosedCaption else Icons.Default.ClosedCaptionDisabled, t("Subtitles"),
-                            Modifier.focusRequester(focus.subs).then(focus.track("subs")),
+                            if (ui.subtitleIndex >= 0) Icons.Outlined.ClosedCaption else Icons.Outlined.ClosedCaptionDisabled, subtitlesLabel(ui),
+                            Modifier.focusRequester(focus.subs).then(focus.track("subs")), labelAt = LabelAt.Start,
                         ) { act.open(Menu.SUBTITLES, "subs") }
-                    if (ui.streams.size > 1)
+                    if (quality)
                         ControlButton(
-                            Icons.Default.HighQuality, t("Quality") + com.cinematv.app.ui.Labels.SEP + ui.streams.getOrNull(ui.streamIndex)?.label.orEmpty(),
-                            Modifier.focusRequester(focus.quality).then(focus.track("quality")),
+                            null, t("Quality"), Modifier.focusRequester(focus.quality).then(focus.track("quality")),
+                            text = ui.streams.getOrNull(ui.streamIndex)?.label.orEmpty(), labelAt = if (subs) LabelAt.Center else LabelAt.Start,
                         ) { act.open(Menu.QUALITY, "quality") }
                     ControlButton(
-                        Icons.Default.Tune, t("More"),
-                        Modifier.focusRequester(focus.more).then(focus.track("more")),
+                        Icons.Default.Tune, t("More"), Modifier.focusRequester(focus.more).then(focus.track("more")),
+                        labelAt = if (subs || quality) LabelAt.Center else LabelAt.Start,
                     ) { act.open(Menu.MORE, "more") }
                 }
-                // playback in the middle
-                Row(Modifier.align(Alignment.TopCenter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ControlButton(Icons.Default.Replay10, t("Back 10s")) { act.seekBy(-10_000); onPoke() }
-                    // The icon shows what you asked for; a ring around it while it loads after Play.
-                    ControlButton(
-                        if (ui.wantPlay) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        if (ui.wantPlay) t("Pause") else t("Play"),
-                        Modifier.focusRequester(focus.play).then(focus.track("play")),
-                        busy = (ui.wantPlay && !ui.isPlaying && !ui.ended) || ui.buffering, big = true,
-                    ) { act.toggle(); onPoke() }
-                    ControlButton(Icons.Default.Forward10, t("Forward 10s")) { act.seekBy(10_000); onPoke() }
+                // Playback in the middle, back on the left and forward on the right in Arabic too: the timeline above
+                // runs left to right, and ◀ ▶ move along it.
+                CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                    Row(Modifier.align(Alignment.TopCenter), horizontalArrangement = Arrangement.spacedBy(BUTTON_GAP)) {
+                        ControlButton(Icons.Default.Replay10, t("Back 10s")) { act.seekBy(-10_000); onPoke() }
+                        // The icon shows what you asked for; a ring around it while it loads after Play.
+                        ControlButton(
+                            if (ui.wantPlay) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            if (ui.wantPlay) t("Pause") else t("Play"),
+                            Modifier.focusRequester(focus.play).then(focus.track("play")),
+                            busy = (ui.wantPlay && !ui.isPlaying && !ui.ended) || ui.buffering, big = true,
+                        ) { act.toggle(); onPoke() }
+                        ControlButton(Icons.Default.Forward10, t("Forward 10s")) { act.seekBy(10_000); onPoke() }
+                    }
                 }
-                // what to watch next on the right (lined up with the end of the timeline)
-                Row(Modifier.align(Alignment.TopEnd), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                // what to watch next at the end, the last circle on the margin under the time left
+                val next = ui.next != null
+                Row(Modifier.align(Alignment.TopEnd), horizontalArrangement = Arrangement.spacedBy(BUTTON_GAP)) {
                     if (ui.episodes.size > 1)
                         ControlButton(
-                            Icons.Default.VideoLibrary, t("Episodes"),
+                            Icons.Outlined.VideoLibrary, t("Episodes"),
                             Modifier.focusRequester(focus.episodes).then(focus.track("episodes")),
+                            labelAt = if (next) LabelAt.Center else LabelAt.End,
                         ) { act.open(Menu.EPISODES, "episodes") }
-                    if (ui.next != null)
-                        ControlButton(Icons.Default.SkipNext, t("Next episode")) { act.next() }
+                    if (next)
+                        ControlButton(Icons.Default.SkipNext, t("Next episode"), labelAt = LabelAt.End) { act.next() }
                 }
             }
         }
@@ -727,6 +762,7 @@ internal fun SeekBar(
     val frac = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val buf = if (durationMs > 0) (bufferedMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val h by androidx.compose.animation.core.animateDpAsState(if (focused) 7.dp else 4.dp, tween(160), label = "seekH")
+    val dot by androidx.compose.animation.core.animateDpAsState(if (focused) 16.dp else 10.dp, tween(160), label = "seekDot")
     // elapsed ━━━━━━ -remaining, on one line (times stay left-to-right in Arabic too)
     CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -749,11 +785,12 @@ internal fun SeekBar(
                 Box(Modifier.fillMaxWidth().height(h).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.22f)))
                 Box(Modifier.fillMaxWidth(buf).height(h).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.38f)))
                 Box(Modifier.fillMaxWidth(frac).height(h).clip(RoundedCornerShape(4.dp)).background(Palette.Accent))
+                // where the film is, always: a dot; larger and ringed in red, its time above it, while the timeline has the highlight
+                Box(
+                    Modifier.offset(x = (maxWidth * frac) - dot / 2).size(dot).background(Color.White, CircleShape)
+                        .then(if (focused) Modifier.border(2.dp, Palette.Accent, CircleShape) else Modifier)
+                )
                 if (focused) {
-                    Box(
-                        Modifier.offset(x = (maxWidth * frac) - 8.dp).size(16.dp)
-                            .background(Color.White, CircleShape).border(2.dp, Palette.Accent, CircleShape)
-                    )
                     // time bubble above the thumb while seeking. Its own size (never squeezed by the timeline's
                     // 26 dp strip) and its own line height (not the theme's 24 sp, taller than the bubble): the time
                     // inside was clipped away, leaving an empty white box (#260).
@@ -774,16 +811,40 @@ internal fun SeekBar(
             }
             Spacer(Modifier.width(12.dp))
             Text(
-                "-" + clockText((durationMs - positionMs).coerceAtLeast(0)), color = Palette.TextDim, fontSize = 14.sp,
+                "\u2212" + clockText((durationMs - positionMs).coerceAtLeast(0)), color = Palette.TextDim, fontSize = 14.sp,
                 textAlign = TextAlign.End, modifier = Modifier.widthIn(min = 58.dp),
             )
         }
     }
 }
 
-/** Round icon button; its name appears under it only while it is highlighted (takes no extra room). */
+/** The name under the Subtitles button: the subtitles on now, or Off. */
+private fun subtitlesLabel(ui: PlayerUi): String {
+    val name = if (ui.subtitleIndex >= 0) ui.subtitles.getOrNull(ui.subtitleIndex)?.name?.trim().orEmpty() else t("Off")
+    return if (name.isBlank()) t("Subtitles") else t("Subtitles") + com.cinematv.app.ui.Labels.SEP + com.cinematv.app.ui.Labels.own(name)
+}
+
+/** Where a button's name goes under it: centred, or (the first / last button of the row) from its start / to its end. */
+internal enum class LabelAt(val anchor: Float, val align: Alignment) {
+    Start(0f, Alignment.BottomStart), Center(0.5f, Alignment.BottomCenter), End(1f, Alignment.BottomEnd)
+}
+
+/** Drawn at its full width but taking none ([anchor]: 0 from its start, ½ centred, 1 to its end). */
+private fun Modifier.noWidth(anchor: Float) = layout { m, c ->
+    val p = m.measure(c.copy(minWidth = 0, maxWidth = androidx.compose.ui.unit.Constraints.Infinity))
+    layout(0, p.height) { p.placeRelative(kotlin.math.round(-p.width * anchor).toInt(), 0) }
+}
+
+/**
+ * Round icon button, or with [text] a pill showing it (the quality in use). Its name appears under it only while it is
+ * highlighted, taking no room: the buttons never move, and the names of the row's first and last buttons ([labelAt])
+ * stay inside the page's margins.
+ */
 @Composable
-internal fun ControlButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, busy: Boolean = false, big: Boolean = false, onClick: () -> Unit) {
+internal fun ControlButton(
+    icon: ImageVector?, label: String, modifier: Modifier = Modifier, busy: Boolean = false, big: Boolean = false,
+    text: String? = null, labelAt: LabelAt = LabelAt.Center, onClick: () -> Unit,
+) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     // lights up and grows like every other round button in the app
@@ -791,30 +852,38 @@ internal fun ControlButton(icon: ImageVector, label: String, modifier: Modifier 
     val bg by androidx.compose.animation.animateColorAsState(
         if (focused) Color.White else Color.White.copy(alpha = 0.12f), tween(Motion.HIGHLIGHT_MS), label = "cbBg",
     )
+    val fg = if (focused) Color.Black else Color.White
     val size = if (big) 48.dp else 40.dp
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(size + 16.dp)) {
-        // Same height for every button, so all circles sit on one line; the loading ring goes
-        // around the circle (never clipped by it).
-        Box(Modifier.height(58.dp).width(size + 10.dp), contentAlignment = Alignment.Center) {
+    // Room for the whole line (letters like p, y, g hang below it), sized with the TV's text size, kept even when empty.
+    val labelH = with(androidx.compose.ui.platform.LocalDensity.current) { (13.sp * 1.7f).toDp() }
+    Box(Modifier.height(60.dp + labelH)) {
+        // The same height for every button, so all sit on one line; the loading ring goes around the circle, with
+        // room kept for it whether it shows or not (nothing moves when it does).
+        Box(
+            Modifier.align(Alignment.TopCenter).height(58.dp).then(if (big) Modifier.width(size + 10.dp) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
             if (busy) CircularProgressIndicator(color = Palette.Accent, strokeWidth = 2.5.dp, modifier = Modifier.size(size + 10.dp))
             Box(
                 modifier
-                    .size(size)
+                    .height(size)
+                    .widthIn(min = size)
                     .graphicsLayer { scaleX = scale; scaleY = scale }
                     .clip(CircleShape)
                     .drawBehind { drawRect(bg) }
-                    .clickable(interactionSource = source, indication = null, onClick = onClick),
+                    .clickable(interactionSource = source, indication = null, onClick = onClick)
+                    .padding(horizontal = if (text != null) 14.dp else 0.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, label, tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(if (big) 28.dp else 22.dp))
+                if (text != null) Text(
+                    text, color = fg, fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
+                )
+                else if (icon != null) Icon(icon, label, tint = fg, modifier = Modifier.size(if (big) 28.dp else 22.dp))
             }
         }
-        // Room for the whole line (letters like p, y, g hang below it), sized with the TV's text size,
-        // reserved even when empty so the buttons never move.
-        val labelH = with(androidx.compose.ui.platform.LocalDensity.current) { (13.sp * 1.7f).toDp() }
         Text(
             if (focused) label else "", color = Color.White, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, softWrap = false,
-            modifier = Modifier.wrapContentWidth(unbounded = true).padding(top = 2.dp).height(labelH),
+            modifier = Modifier.align(labelAt.align).noWidth(labelAt.anchor).height(labelH),
         )
     }
 }
