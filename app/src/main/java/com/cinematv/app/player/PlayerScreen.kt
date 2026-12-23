@@ -474,51 +474,52 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                         vm.switchStream(v.toInt()); menu = null; poke()
                     })
                 }
-                Menu.MORE -> SidePanel(t("Playback"), onDismiss = { menu = null }) {
+                Menu.MORE -> {
                     val first = remember { FocusRequester() }
-                    LaunchedEffect(Unit) { delay(60); runCatching { first.requestFocus() } }
-                    val hasAudio = ui.audioTracks.isNotEmpty()
-                    Column {
-                        val skipRow = ui.canAutoSkip
-                        val scenesRow = ui.hasMarkedScenes
-                        // the highlight stays inside the panel: no row lets it out sideways, the last one not down
-                        fun keep(last: Boolean, top: Boolean = false) = Modifier.focusProperties {
-                            left = FocusRequester.Cancel; right = FocusRequester.Cancel
-                            if (top) up = FocusRequester.Cancel
-                            if (last) down = FocusRequester.Cancel
-                        }
-                        OptionRow(
-                            t("Speed"), Modifier.focusRequester(first).then(keep(false, top = true)),
-                            value = speedLabel(ui.speed), chevron = true, icon = Icons.Default.Speed,
-                        ) { menu = Menu.SPEED }
-                        OptionRow(
-                            t("Sleep timer"), keep(false),
-                            value = sleepLabel(ui) ?: t("Off"), chevron = true, icon = Icons.Default.Bedtime,
-                        ) { menu = Menu.SLEEP }
-                        if (hasAudio) OptionRow(
-                            t("Audio"), keep(false),
-                            value = ui.audioTracks.getOrNull(ui.audioIndex).orEmpty(), chevron = true, icon = Icons.Default.Audiotrack,
-                        ) { menu = Menu.AUDIO }
-                        // Chosen per show: it never quietly applies to everything you watch.
-                        if (skipRow) OptionRow(
-                            t("Skip this show's intros"), keep(false),
-                            sub = ui.title, switch = ui.autoSkip, icon = Icons.Default.FastForward,
-                        ) { vm.setAutoSkip(!ui.autoSkip) }   // stays open so you see it flip
-                        // Only offered on titles where Cinemana marks such scenes (as in the official app).
-                        if (scenesRow) OptionRow(
-                            t("Skip inappropriate scenes"), keep(false),
-                            sub = t("Scenes Cinemana marks as unsuitable for families"), switch = settings.skipMarkedScenes,
-                            icon = Icons.Default.FamilyRestroom,
-                        ) {
-                            CinemaApp.instance.appScope.launch { CinemaApp.instance.stores.updateSettings { it.copy(skipMarkedScenes = !it.skipMarkedScenes) } }
-                        }
-                        // the player's own numbers on screen, to see how a title really plays on this TV
-                        OptionRow(
-                            t("Playback details"), keep(true),
-                            sub = t("Picture, frame rate, dropped frames and loading, on screen"), switch = settings.playbackDetails,
-                            icon = Icons.Default.Insights, divider = false,
-                        ) {
-                            CinemaApp.instance.appScope.launch { CinemaApp.instance.stores.updateSettings { it.copy(playbackDetails = !it.playbackDetails) } }
+                    SidePanel(t("Playback"), onDismiss = { menu = null }, first = first) {
+                        val hasAudio = ui.audioTracks.isNotEmpty()
+                        Column {
+                            val skipRow = ui.canAutoSkip
+                            val scenesRow = ui.hasMarkedScenes
+                            // the highlight stays inside the panel: no row lets it out sideways, the last one not down
+                            fun keep(last: Boolean, top: Boolean = false) = Modifier.focusProperties {
+                                left = FocusRequester.Cancel; right = FocusRequester.Cancel
+                                if (top) up = FocusRequester.Cancel
+                                if (last) down = FocusRequester.Cancel
+                            }
+                            OptionRow(
+                                t("Speed"), Modifier.focusRequester(first).then(keep(false, top = true)),
+                                value = speedLabel(ui.speed), chevron = true, icon = Icons.Default.Speed,
+                            ) { menu = Menu.SPEED }
+                            OptionRow(
+                                t("Sleep timer"), keep(false),
+                                value = sleepLabel(ui) ?: t("Off"), chevron = true, icon = Icons.Default.Bedtime,
+                            ) { menu = Menu.SLEEP }
+                            if (hasAudio) OptionRow(
+                                t("Audio"), keep(false),
+                                value = ui.audioTracks.getOrNull(ui.audioIndex).orEmpty(), chevron = true, icon = Icons.Default.Audiotrack,
+                            ) { menu = Menu.AUDIO }
+                            // Chosen per show: it never quietly applies to everything you watch.
+                            if (skipRow) OptionRow(
+                                t("Skip this show's intros"), keep(false),
+                                sub = ui.title, switch = ui.autoSkip, icon = Icons.Default.FastForward,
+                            ) { vm.setAutoSkip(!ui.autoSkip) }   // stays open so you see it flip
+                            // Only offered on titles where Cinemana marks such scenes (as in the official app).
+                            if (scenesRow) OptionRow(
+                                t("Skip inappropriate scenes"), keep(false),
+                                sub = t("Scenes Cinemana marks as unsuitable for families"), switch = settings.skipMarkedScenes,
+                                icon = Icons.Default.FamilyRestroom,
+                            ) {
+                                CinemaApp.instance.appScope.launch { CinemaApp.instance.stores.updateSettings { it.copy(skipMarkedScenes = !it.skipMarkedScenes) } }
+                            }
+                            // the player's own numbers on screen, to see how a title really plays on this TV
+                            OptionRow(
+                                t("Playback details"), keep(true),
+                                sub = t("Picture, frame rate, dropped frames and loading, on screen"), switch = settings.playbackDetails,
+                                icon = Icons.Default.Insights, divider = false,
+                            ) {
+                                CinemaApp.instance.appScope.launch { CinemaApp.instance.stores.updateSettings { it.copy(playbackDetails = !it.playbackDetails) } }
+                            }
                         }
                     }
                 }
@@ -980,13 +981,12 @@ private fun step(v: Float, delta: Float, min: Float, max: Float): Float =
 @Composable
 private fun SubtitleStylePanel(s: AppSettings, delayMs: Long?, onTiming: (Int) -> Unit, update: ((AppSettings) -> AppSettings) -> Unit) {
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(80); runCatching { first.requestFocus() } }
     val ch = SubtitleChoices
     fun trap(firstRow: Boolean = false, lastRow: Boolean = false) = Modifier.focusProperties {
         if (firstRow) up = FocusRequester.Cancel
         if (lastRow) down = FocusRequester.Cancel
     }
-    SidePanel(t("Subtitle style"), subtitle = t("◀ ▶ to change")) {
+    SidePanel(t("Subtitle style"), subtitle = t("◀ ▶ to change"), first = first) {
         // for this title only: subtitles that come too early or too late, half a second at a time
         if (delayMs != null) OptionRow(
             t("Timing"), Modifier.focusRequester(first).then(trap(firstRow = true)), icon = Icons.Default.Schedule,

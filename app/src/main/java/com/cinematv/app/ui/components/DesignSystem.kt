@@ -254,10 +254,24 @@ class Picker(
 val LocalPanelAtStart = staticCompositionLocalOf { false }
 
 /**
+ * Gives [target] the highlight once it can take it: asked again every few frames until [has] says it is there, for about
+ * a second. A single early try could come before the panel's list was laid out (a slow TV, a busy moment) and leave a
+ * panel open with nothing highlighted. Once the highlight is inside ([has]: anywhere in the panel), it's never moved.
+ */
+suspend fun giveHighlight(target: FocusRequester, has: () -> Boolean) {
+    repeat(14) { i ->
+        delay(if (i == 0) 50L else 70L)
+        if (has()) return
+        runCatching { target.requestFocus() }
+    }
+}
+
+/**
  * Side panel shell: slides in from the screen's edge (the end, or the start: [LocalPanelAtStart]),
  * solid dark, its title on top (and a grey line under it when it helps). Every panel has the same width
  * ([Ui.Panel]). Its ‹ value › lines line up (see [PickerColumn]).
  * [onDismiss]: the arrow pointing away from the panel (into the screen) closes it like Back.
+ * [first]: the line that gets the highlight when the panel opens (see [giveHighlight]).
  */
 @Composable
 fun SidePanel(
@@ -265,8 +279,11 @@ fun SidePanel(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     onDismiss: (() -> Unit)? = null,
+    first: FocusRequester? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    var inside by remember { mutableStateOf(false) }
+    if (first != null) LaunchedEffect(first) { giveHighlight(first) { inside } }
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     // a panel at the screen's right: ◀ leads away from it; at its left: ▶
     val onRight = rtl == LocalPanelAtStart.current
@@ -281,6 +298,7 @@ fun SidePanel(
                     true
                 } else false
             }
+            .onFocusChanged { inside = it.hasFocus }
             .width(Ui.Panel).fillMaxHeight().background(Ui.PanelBg).padding(horizontal = 16.dp, vertical = 36.dp)
     ) {
         Text(title, style = Txt.panelTitle, modifier = Modifier.padding(horizontal = 16.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -358,7 +376,8 @@ fun ChoiceList(
     val total = options.size + extra.size
     val start = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
     val state = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (start - 3).coerceAtLeast(0))
-    LaunchedEffect(options, selected) { delay(50); runCatching { first.requestFocus() } }
+    var inside by remember { mutableStateOf(false) }
+    LaunchedEffect(options, selected) { giveHighlight(first) { inside } }
     fun trap(i: Int) = Modifier.focusProperties {
         left = FocusRequester.Cancel; right = FocusRequester.Cancel
         if (i == 0) up = FocusRequester.Cancel
@@ -370,7 +389,7 @@ fun ChoiceList(
     CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides CenterPivot, LocalGlide provides glide) {
         androidx.compose.foundation.lazy.LazyColumn(
             state = state,
-            modifier = Modifier.fadeEdges().clipToBounds().glideGroup(glide),
+            modifier = Modifier.fadeEdges().clipToBounds().glideGroup(glide).onFocusChanged { inside = it.hasFocus },
             contentPadding = PaddingValues(vertical = 18.dp),
         ) {
             items(options.size, key = { "o" + options[it].first }) { i ->

@@ -330,9 +330,8 @@ fun BoxScope.OverlayHost() {
         lastAbout?.let { v -> AboutContent(v, AboutPanel.arabic) { AboutPanel.close() } }
         last?.let { r ->
             val first = remember(r) { FocusRequester() }
-            LaunchedEffect(r) { delay(60); runCatching { first.requestFocus() } }
             SidePanel(
-                r.title, subtitle = r.subtitle,
+                r.title, subtitle = r.subtitle, first = first,
                 onDismiss = { QuickOptions.request = null },
                 modifier = Modifier.onPreviewKeyEvent { e ->
                     val code = e.nativeKeyEvent.keyCode
