@@ -553,17 +553,19 @@ internal fun HomeHeader(info: HeaderInfo?, ar: Boolean, modifier: Modifier) {
     // Motion that follows the pace: a card reached after a pause gets a clean fade-through (the old words leave
     // first, the new ones settle in from a few dp below: never two titles over each other); while the highlight
     // runs along a row (a new card within HEADER_QUICK_MS of the last), the words swap at once, crisp under it.
-    // (a plain flag, read only when the card changes: nothing is redrawn when it flips)
-    val quick = remember { BooleanArray(1) }
-    LaunchedEffect(info?.key) { delay(HEADER_QUICK_MS); quick[0] = false }
+    // (decided once per card, here: the animation may ask for its transition more than once; plain flags, nothing is
+    // redrawn when they flip)
+    val recent = remember { BooleanArray(1) }      // a card came within the last HEADER_QUICK_MS
+    val fast = remember { BooleanArray(1) }
+    val shownKey = remember { arrayOfNulls<String>(1) }
+    if (info?.key != shownKey[0]) { fast[0] = recent[0]; shownKey[0] = info?.key }
+    LaunchedEffect(info?.key) { recent[0] = true; delay(HEADER_QUICK_MS); recent[0] = false }
     Box(modifier.padding(start = Ui.Edge, end = Ui.Edge, top = 24.dp, bottom = 22.dp)) {
         if (info == null) return@Box
         AnimatedContent(
             info.key,
             transitionSpec = {
-                val fast = quick[0]
-                quick[0] = true
-                if (fast) EnterTransition.None togetherWith ExitTransition.None
+                if (fast[0]) EnterTransition.None togetherWith ExitTransition.None
                 else (fadeIn(tween(220, delayMillis = 70, easing = LinearOutSlowInEasing)) +
                     slideInVertically(tween(320, delayMillis = 70, easing = FastOutSlowInEasing)) { it / 30 })
                     .togetherWith(fadeOut(tween(90, easing = FastOutLinearInEasing)))
@@ -710,8 +712,14 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
     val bare = target != null && look.first == target.second && look.second
     val shading by animateFloatAsState(if (bare) 0f else 1f, tween(HERO_FADE_MS), label = "shading")
     Box(modifier.fillMaxSize()) {
-        Crossfade(
-            target, animationSpec = tween(HERO_FADE_MS), label = "hero",
+        AnimatedContent(
+            target,
+            transitionSpec = {
+                if (bare) fadeIn(tween(POSTER_IN_MS, delayMillis = POSTER_OUT_MS / 2, easing = LinearOutSlowInEasing))
+                    .togetherWith(fadeOut(tween(POSTER_OUT_MS, easing = FastOutLinearInEasing)))
+                else fadeIn(tween(HERO_FADE_MS)).togetherWith(fadeOut(tween(HERO_FADE_MS)))
+            },
+            label = "hero",
             modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.72f)
                 // (where the picture is, for the one carried to a title's page and back; hidden while it's carried back)
                 .onPlaced { PageMove.homePicture.placed(it) }
@@ -758,6 +766,10 @@ internal fun homeHeaderHeight(): Dp = (LocalConfiguration.current.screenHeightDp
 
 /** A card reached within this long of the last one (ms) is part of a run along the row: Home's top swaps at once. */
 private const val HEADER_QUICK_MS = 220L
+
+/** A poster alone leaving (ms), and the next picture coming in after it (ms): a fade-through, no double exposure. */
+private const val POSTER_OUT_MS = 160
+private const val POSTER_IN_MS = 300
 
 /** Home's picture: a new title's fades in over the last one's (ms). */
 private const val HERO_FADE_MS = 450
