@@ -2,9 +2,13 @@
 
 Kept so any session can pick up where the last one stopped. Facts here were checked; anything not checked says so.
 
-## Current state (23 Dec 2026, evening)
+## Current state (23 Dec 2026, 17:50)
 
-- **Published: 1.54, the new design** (owner's go-ahead 23 Dec 15:44; see "Next-generation design"): built and tested
+- **Published: 1.55, the player** (owner's go-ahead 23 Dec 17:32; see "The player"): release v122 (1.55.122), built and
+  tested on GitHub (84 tests), checked here: version 1.55.122; the original key for Android 8.1 and older, the new key
+  with its record for Android 9+; the fonts and their licence inside. 24,123,274 bytes, the same as 1.54 to the byte by
+  the native libraries' 16 KB alignment (a different file: classes.dex 7,244,076 → 7,253,712 bytes). Not yet seen on a TV.
+- **Before that: 1.54, the new design** (owner's go-ahead 23 Dec 15:44; see "Next-generation design"): built and tested
   on GitHub (78 tests, signed and checked), 13 render scenes pass. Release v107 (1.54.107): checked here — version, the
   original key for Android 8.1 and older and the new key with its record for Android 9+, the four fonts and their licence
   inside. Not yet seen on the owner's TV.
