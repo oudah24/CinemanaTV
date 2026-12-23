@@ -2,8 +2,11 @@
 
 Kept so any session can pick up where the last one stopped. Facts here were checked; anything not checked says so.
 
-## Current state (23 Dec 2026, 21:25)
+## Current state (23 Dec 2026, 22:30)
 
+- **On dev, not published (would be 1.59; needs the owner's go-ahead):** the room's colour deep and dark for every
+  title, its hue the cover's (owner, 22:07, on 1.58: "The fade worked, but … lighter shades doesn't look good on
+  TV"). See README "New in 1.59".
 - **Published: 1.58, the owner's TV reports after 1.57** (owner's go-ahead 23 Dec 21:14; see "After 1.57"): release
   v144 (1.58.144, main 3617fb4), built and tested on GitHub (98 tests; 39 render tests on dev, the room's new one shown
   to fail on the old code), checked here: version 1.58.144; the original key for Android 8.1 and older, the new key

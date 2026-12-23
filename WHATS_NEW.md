@@ -1,4 +1,1 @@
-- Each title now fades to its own colour. The background had kept the first title's colour for every title after it. A title without a colour of its own keeps the plain dark, and the colours are a little darker than in 1.57
-- Continue watching shows its episodes' names and pictures as soon as the app opens (they're kept from last time)
-- Playback details: the download speed is now what the TV is actually downloading, including the rest of the episode in the background. It says "nothing downloading" once the whole episode is on the TV
-- Home's last rows and the cards' picture choices are now kept where Android never clears them to make space
+- The background's colour is now deep and dark for every title. It keeps each title's own hue and is richer in colour, never a light or greyish shade

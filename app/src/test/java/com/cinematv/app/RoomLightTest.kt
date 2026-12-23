@@ -20,6 +20,36 @@ class RoomLightTest {
         return if (max == 0) 0.0 else (max - min).toDouble() / max
     }
     private fun brightness(c: Int) = channels(c).let { (r, g, b) -> maxOf(r, g, b) / 255.0 }
+    private fun lab(c: Int) = ArtTone.oklab(c)
+    private fun chroma(c: Int) = lab(c).let { kotlin.math.hypot(it[1], it[2]) }
+    private fun hueDegrees(c: Int) = lab(c).let { Math.toDegrees(kotlin.math.atan2(it[2], it[1])) }
+    private fun roomOf(vararg parts: Pair<Int, Int>) = ArtTone.room(ArtTone.tone(picture(*parts))!!)
+
+    @Test
+    fun `every room is as deep as the others - whatever its hue`() {
+        for (c in listOf(argb(230, 20, 30), argb(20, 200, 60), argb(30, 60, 230), argb(240, 220, 30), argb(200, 60, 220))) {
+            val room = roomOf(c to 100)
+            assertEquals(ArtTone.ROOM_LIGHTNESS, lab(room)[0], 0.01)
+            val (r, g, b) = channels(room)
+            assertTrue("dark: $r $g $b", maxOf(r, g, b) < 80)
+        }
+    }
+
+    @Test
+    fun `a room keeps its cover's hue - a red cover a deep red room, a blue one a deep blue`() {
+        val red = roomOf(argb(230, 20, 30) to 100)
+        channels(red).let { (r, g, b) -> assertTrue("red: $r $g $b", r > g + 15 && r > b + 15) }
+        val blue = roomOf(argb(30, 60, 230) to 100)
+        channels(blue).let { (r, g, b) -> assertTrue("blue: $r $g $b", b > r + 15 && b > g) }
+        assertEquals(hueDegrees(ArtTone.tone(picture(argb(230, 20, 30) to 100))!!), hueDegrees(red), 6.0)
+    }
+
+    @Test
+    fun `a pale cover gives a quieter room than a vivid one of the same hue`() {
+        val vivid = roomOf(argb(230, 30, 30) to 100)
+        val pale = roomOf(argb(200, 170, 170) to 100)
+        assertTrue("vivid ${chroma(vivid)}, pale ${chroma(pale)}", chroma(vivid) > chroma(pale) + 0.01)
+    }
 
     @Test
     fun `a red picture lights the room red - at the room's own brightness, never neon`() {

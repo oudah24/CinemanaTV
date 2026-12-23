@@ -13,19 +13,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.ui.theme.C
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /**
  * The room's light. As in a cinema, the room takes the colour of what's on the screen: Home's top and a title's
- * page are lit by the title on show (a deep shade of its poster's own colour), and the light changes slowly as the
- * title does. Other pages keep the plain dark ([C.Bg]), and so does a title whose poster has no colour of its own
- * (a grey light only greyed the room: the owner's TV, 23 Dec).
+ * page are lit by the title on show (a deep shade of its poster's own colour: always dark, the hue its own, see
+ * [ArtTone.room]), and the light changes slowly as the title does. Other pages keep the plain dark ([C.Bg]), and so
+ * does a title whose poster has no colour of its own (a grey light only greyed the room: the owner's TV, 23 Dec).
  *
  * One colour for the whole page, read where it's drawn (a change only redraws): everything that fades into the
  * page (a picture's shading, a picture carried between pages) fades into this same colour, so nothing shows a
@@ -45,17 +45,14 @@ object RoomLight {
     /** The plain dark at once (the screens' pictures start from it). */
     suspend fun reset() = light.snapTo(C.Bg)
 
-    /** The colour the room takes for [tone]: the plain dark with a little of the title's colour (none: the plain dark). */
-    fun lit(tone: Color?): Color = if (tone == null || !ArtTone.casts(tone.toArgb())) C.Bg else lerp(C.Bg, tone, STRENGTH)
+    /** The colour the room takes for [tone]: the title's hue, deep (see [ArtTone.room]); none: the plain dark. */
+    fun lit(tone: Color?): Color {
+        val argb = tone?.toArgb() ?: return C.Bg
+        return if (ArtTone.casts(argb)) Color(ArtTone.room(argb)) else C.Bg
+    }
 
     /** A new title's light takes this long to fill the room (ms): slower than a card's highlight, like light. */
     const val LIGHT_MS = 700
-
-    /**
-     * How much of the title's colour (see [ArtTone.tone]: a fixed brightness) is in the room. (0.15 in 1.54–1.56,
-     * 0.30 in 1.57; 1.58 a little darker than 1.57, as the owner asked, now that each title really has its own.)
-     */
-    const val STRENGTH = 0.24f
 }
 
 /**
@@ -113,6 +110,77 @@ object ArtTone {
         var s = if (max <= 0.0) 0.0 else (max - min) / max
         s = if (s < GREY) 0.0 else s.coerceAtMost(MAX_SATURATION.toDouble())
         return hsv(hue(r, g, b, max, min), s, BRIGHTNESS.toDouble())
+    }
+
+    /**
+     * How light every room is, whatever its colour (Oklab lightness, which follows the eye: the plain dark is 0.15).
+     * 1.54–1.58 mixed a little of the light into the plain dark instead, about 0.25: greyish, and too light on the
+     * owner's TV ("lighter shades doesn't look good on TV, so let it stay colored … but on the darker side", 23 Dec).
+     */
+    const val ROOM_LIGHTNESS = 0.19
+    /** How colourful a room may be: this much of the most colour its darkness can hold (richer, never neon). */
+    const val ROOM_COLOUR = 0.72
+
+    /**
+     * The room's colour for a light [tone]: the tone's own hue, as deep as every room ([ROOM_LIGHTNESS]), and as
+     * colourful as the tone is, up to [ROOM_COLOUR] of what that darkness can hold in the TV's colours (a vivid
+     * cover gives a rich room, a pale one a quieter room). Worked out in Oklab, where equal lightness looks equally
+     * light whatever the hue (a yellow and a blue room are as dark as each other).
+     */
+    fun room(tone: Int): Int {
+        val lab = oklab(tone)
+        val hue = kotlin.math.atan2(lab[2], lab[1])
+        val cos = kotlin.math.cos(hue); val sin = kotlin.math.sin(hue)
+        // the most colour this lightness holds at this hue (inside the TV's colours), found by halving
+        var lo = 0.0; var hi = 0.5
+        repeat(30) {
+            val mid = (lo + hi) / 2
+            if (inGamut(ROOM_LIGHTNESS, mid * cos, mid * sin)) lo = mid else hi = mid
+        }
+        val chroma = minOf(kotlin.math.hypot(lab[1], lab[2]), lo * ROOM_COLOUR)
+        return srgb(ROOM_LIGHTNESS, chroma * cos, chroma * sin)
+    }
+
+    /** A colour's Oklab lightness, a and b (Björn Ottosson's Oklab). */
+    internal fun oklab(argb: Int): DoubleArray {
+        val r = linear(argb shr 16 and 0xFF); val g = linear(argb shr 8 and 0xFF); val b = linear(argb and 0xFF)
+        val l = kotlin.math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+        val m = kotlin.math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+        val s = kotlin.math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+        return doubleArrayOf(
+            0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+            1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+        )
+    }
+
+    /** Oklab to linear red, green, blue (outside 0..1: a colour the TV can't show). */
+    private fun linearOf(lightness: Double, a: Double, b: Double): DoubleArray {
+        val l = (lightness + 0.3963377774 * a + 0.2158037573 * b).let { it * it * it }
+        val m = (lightness - 0.1055613458 * a - 0.0638541728 * b).let { it * it * it }
+        val s = (lightness - 0.0894841775 * a - 1.2914855480 * b).let { it * it * it }
+        return doubleArrayOf(
+            4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+            -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+            -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+        )
+    }
+
+    private fun inGamut(lightness: Double, a: Double, b: Double) = linearOf(lightness, a, b).all { it in -1e-4..1.0001 }
+
+    private fun srgb(lightness: Double, a: Double, b: Double): Int {
+        val c = linearOf(lightness, a, b)
+        fun ch(v: Double): Int {
+            val x = v.coerceIn(0.0, 1.0)
+            val e = if (x <= 0.0031308) 12.92 * x else 1.055 * Math.pow(x, 1 / 2.4) - 0.055
+            return (e * 255.0).roundToInt().coerceIn(0, 255)
+        }
+        return (0xFF shl 24) or (ch(c[0]) shl 16) or (ch(c[1]) shl 8) or ch(c[2])
+    }
+
+    private fun linear(c: Int): Double {
+        val x = c / 255.0
+        return if (x <= 0.04045) x / 12.92 else Math.pow((x + 0.055) / 1.055, 2.4)
     }
 
     /** Whether a light of this [tone] colours the room: a neutral (grey) one doesn't. */
