@@ -3,6 +3,20 @@ package com.cinematv.app.screens
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import com.cinematv.app.player.clockText
+import com.cinematv.app.ui.components.AppDialog
+import com.cinematv.app.ui.components.ChoiceList
+import com.cinematv.app.ui.components.DialogAction
+import com.cinematv.app.ui.components.LocalPanelAtStart
+import com.cinematv.app.ui.components.SidePanel
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -121,6 +135,65 @@ class PlayerShots {
         for (k in keys) compose.press(k)
         compose.settle(900)
         compose.activity.window.decorView.captureRoboImage("build/screens/$name.png")
+    }
+
+    /** A player moment built as PlayerScreen builds it: [still] (or black, null) under [content]. */
+    private fun moment(arabic: Boolean, name: String, still: Int?, content: @Composable BoxScope.() -> Unit) {
+        Strings.arabic = arabic
+        compose.mainClock.autoAdvance = false
+        compose.activity.setContent {
+            val input = LocalInputModeManager.current
+            SideEffect { input.requestInputMode(InputMode.Keyboard) }
+            CompositionLocalProvider(LocalLayoutDirection provides if (arabic) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                CinemaTheme {
+                    Box(Modifier.fillMaxSize().background(Color.Black)) {
+                        if (still != null) coil.compose.AsyncImage(
+                            model = Fake.backdrop(still), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                        )
+                        content()
+                    }
+                }
+            }
+        }
+        compose.settle(2_600)
+        compose.activity.window.decorView.captureRoboImage("build/screens/$name.png")
+    }
+
+    /** Opening a title begun before: "Resume or start over?" (asked before the video loads: a black screen). */
+    private fun resume(arabic: Boolean, name: String) {
+        val ui = episode(arabic)
+        moment(arabic, name, still = null) {
+            AppDialog(
+                ui.title, subtitle = ui.subtitleLine,
+                actions = listOf(
+                    DialogAction(t("Resume from") + " ${clockText(1_294_000)}", Icons.Default.PlayArrow) {},
+                    DialogAction(t("Start from the beginning"), Icons.Default.Replay) {},
+                ),
+            )
+        }
+    }
+
+    @Test fun resumeDialog() = resume(false, "30-resume")
+
+    @Test fun resumeDialogArabic() = resume(true, "31-resume-ar")
+
+    /** The Subtitles panel, from the start of the screen over the paused picture (dimmed as the player dims it). */
+    @Test fun subtitlesPanel() {
+        val ui = episode(false)
+        moment(false, "32-subtitles-panel", still = 1) {
+            Box(Modifier.fillMaxSize().background(Ui.PlayerDim))
+            CompositionLocalProvider(LocalPanelAtStart provides true) {
+                Box(Modifier.align(Alignment.CenterStart)) {
+                    SidePanel(t("Subtitles")) {
+                        ChoiceList(
+                            listOf("-1" to t("Off")) + ui.subtitles.mapIndexed { i, sub -> i.toString() to sub.label },
+                            ui.subtitleIndex.toString(), onPick = {},
+                            extra = listOf(t("Subtitle style") to {}), extraIcon = Icons.Default.Tune,
+                        )
+                    }
+                }
+            }
+        }
     }
 
     @Test fun controlsEnglish() = shot(false, "20-player")
