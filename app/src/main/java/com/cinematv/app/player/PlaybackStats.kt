@@ -68,3 +68,20 @@ internal fun videoText(width: Int, height: Int, fps: Float, codec: String, bps: 
         codec.takeIf { it != "—" },
         bitrateText(bps).takeIf { it != "—" },
     ).joinToString(" · ").ifEmpty { "—" }
+
+/*
+ * The player's own times and speeds. Written with 0–9 on every TV, as everywhere in the app: formatted in the TV's
+ * own language, a TV set to Arabic wrote the timeline as "١:٠٥:٠٩" and the speed as "٢٫٠٠×", and a German or
+ * French one "1,5×" (and "2,×").
+ */
+
+/** A time on the timeline: "4:05", "1:04:05". */
+internal fun clockText(ms: Long): String {
+    val t = (ms / 1000).coerceAtLeast(0)
+    val h = t / 3600; val m = (t % 3600) / 60; val s = t % 60
+    return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s) else String.format(Locale.US, "%d:%02d", m, s)
+}
+
+/** A playback speed: "1.25×", "0.75×", "2×"; kept left to right in Arabic text too. */
+internal fun speedText(speed: Float): String =
+    "\u2066" + String.format(Locale.US, "%.2f", speed).trimEnd('0').trimEnd('.') + "×\u2069"

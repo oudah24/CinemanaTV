@@ -9,10 +9,11 @@ Kept so any session can pick up where the last one stopped. Facts here were chec
 - **Releases:** only `main` publishes now (since 1.51); other branches are built and tested without a release.
   Checked: the `dev` branch build (run 81) compiled with the real Android toolkit, ran the tests, and skipped the
   release step (latest release stayed v80).
-- **In progress on `dev`, not published:** 1.52, the playback details panel.
+- **In progress on `dev`, not published:** 1.52: the playback details panel, and times and speeds written with 0–9
+  on every TV.
 - **Toolkit:** Kotlin 2.3.21, Compose BOM 2026.03.01 (Compose 1.10.6), Media3 1.10.1, AGP 8.13.2, compileSdk 36,
   targetSdk 34, minSdk 23.
-- **Tests:** 71 JVM unit tests (`app/src/test`), run by every GitHub build before the app is made (since 1.48).
+- **Tests:** 73 JVM unit tests on `dev` (71 in 1.51), run by every GitHub build before the app is made (since 1.48).
 
 ## How work is checked here (and what can't be)
 
@@ -36,7 +37,21 @@ No speed, memory or frame measurements have been taken: there is no device here.
 | 1.49 | Next 3 episodes downloaded ahead while watching | Built (v78), 69 tests; not yet tried on the TV |
 | 1.50 | Highest quality the screen shows (4K only on a 4K TV); one step down by itself on slow internet, that title only; Movies/Series grids move one line a press and make the next screen ahead | Built (v79), 71 tests; not yet tried on the TV |
 | 1.51 | Releases only from `main`; Home's rows made a screen ahead; no quality step-down when the TV has no internet at all | Built (v80): 71 tests passed on GitHub; not yet tried on the TV |
-| 1.52 (dev) | Playback details panel: video, screen mode, dropped frames, loaded ahead, on the TV, download speed, time to picture, stops, the TV's Android version | Built on `dev` (run 81 + the next): real compile, 72 tests; not on the TV |
+| 1.52 (dev) | Playback details panel: video, screen mode, dropped frames, loaded ahead, on the TV, download speed, time to picture, stops, the TV's Android version | Built on `dev` (runs 81–83): real compile, tests passed; not on the TV |
+| 1.52 (dev) | Self-review of the panel: values kept left to right in Arabic; moves below the title while the controls show; no cache lookups of its own | Arabic order checked with Java's Unicode bidi (below); not seen on the TV |
+| 1.52 (dev) | Times and speeds written with 0–9 on every TV (they followed the TV's language) | Shown with Java's language data (below); new test under ar-IQ, fa-IR, de-DE fails on the old code (both formats, mutation-checked) |
+
+### Found in 1.52's self-review (how each was checked)
+
+- **Arabic reorders the panel's values.** Compose lays each text out in the screen's direction unless told otherwise
+  (`resolveTextDirection`: Unspecified → Rtl in an Arabic layout; androidx source). Java's Unicode bidi gives, for an
+  RTL line: "12 / 35212 (0.03 %)" → "(% 0.03) 35212 / 12", and "1920×1080 · 23.976 fps · H.264 · 4.8 Mbps" →
+  "fps · H.264 · 4.8 Mbps 23.976 · 1080×1920". With the isolate marks (U+2066…U+2069): in order. Android uses the
+  same Unicode algorithm (ICU); not seen on the TV.
+- **Numbers followed the TV's language in two places** (`"%d:%02d".format`, `"%.2f".format` with no language given):
+  with JDK 21's language data, ar-IQ → "١:٠٥:٠٩" and "٢٫٠٠×", fa-IR → "۱:۰۵:۰۹", de-DE and fr-FR → "1,5×", "2,×".
+  The rest of the app already used 0–9 everywhere (`Labels.airDate` converts Arabic-Indic digits back). Only
+  these two formats in the app had no language given (searched all `.format(` calls).
 
 ## 1.51 decisions and why
 
@@ -64,7 +79,10 @@ No speed, memory or frame measurements have been taken: there is no device here.
    very long session. Not worth the risk of changing now.
 5. **The downloading of next episodes (1.49) has no automated test**: Media3's real cache classes aren't available
    here. Covered by the TV check below.
-6. **The 4K start (1.50)** relies on the TV decoding 4K well; a box that decodes it but drops frames isn't detected
+6. **Text direction in Arabic is handled place by place** (isolate marks in `Labels`, `SubtitleChoices`,
+   `AboutPanel`, the details panel). A new line of numbers and Latin units shown without them comes out reordered
+   in Arabic; nothing checks this automatically.
+7. **The 4K start (1.50)** relies on the TV decoding 4K well; a box that decodes it but drops frames isn't detected
    (only a decode failure falls back to the next quality).
 
 ## Unverified assumptions
@@ -80,6 +98,9 @@ No speed, memory or frame measurements have been taken: there is no device here.
 - 1.50: a title starts at its highest quality; with slow internet the note "Slow connection: switched to …"; Movies and
   Series move one line a press, smoothly, also holding ▼.
 - 1.51: Home moving down quickly (holding ▼) stays smooth; nothing else on Home changed.
+- 1.52: Playback → Playback details: the panel shows and updates each second; with the controls up it sits below
+  the title; in Arabic its values read left to right; the timeline's times show 0–9 (worth a look with the TV's own
+  language set to Arabic, if it ever is).
 
 ## Decision: the signing key stays as it is (owner: "do what you think is better", 23 Dec 09:33)
 

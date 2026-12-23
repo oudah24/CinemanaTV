@@ -12,12 +12,15 @@ import com.cinematv.app.player.durationText
 import com.cinematv.app.player.fpsText
 import com.cinematv.app.player.videoText
 import com.cinematv.app.player.episodesAfter
+import com.cinematv.app.player.clockText
+import com.cinematv.app.player.speedText
 import com.cinematv.app.player.pickStream
 import com.cinematv.app.player.resumeStepBackMs
 import com.cinematv.app.player.roomForNext
 import com.cinematv.app.player.startHeightFor
 import com.cinematv.app.player.stepDown
 import com.cinematv.app.player.usualRate
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -151,5 +154,25 @@ class PlayerTest {
         assertEquals(arabicLine, SubtitleFiles.decode(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + arabicLine.toByteArray(Charsets.UTF_8)))
         assertEquals(arabicLine, SubtitleFiles.decode(byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + arabicLine.toByteArray(Charsets.UTF_16LE)))
         assertEquals(arabicLine, SubtitleFiles.decode(byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + arabicLine.toByteArray(Charsets.UTF_16BE)))
+    }
+
+    @Test
+    fun `times and speeds are written with 0-9 on every TV - whatever language the TV is set to`() {
+        val before = Locale.getDefault()
+        try {
+            for (tag in listOf("en-US", "ar-IQ", "fa-IR", "de-DE")) {
+                Locale.setDefault(Locale.forLanguageTag(tag))
+                assertEquals(tag, "0:00", clockText(0))
+                assertEquals(tag, "0:00", clockText(-5_000))
+                assertEquals(tag, "4:05", clockText(245_900))
+                assertEquals(tag, "1:04:05", clockText(3_845_000))
+                assertEquals(tag, "\u20661.25×\u2069", speedText(1.25f))
+                assertEquals(tag, "\u20660.75×\u2069", speedText(0.75f))
+                assertEquals(tag, "\u20661.5×\u2069", speedText(1.5f))
+                assertEquals(tag, "\u20662×\u2069", speedText(2f))
+            }
+        } finally {
+            Locale.setDefault(before)
+        }
     }
 }

@@ -91,7 +91,7 @@ private fun sleepLabel(ui: PlayerUi): String? = when {
     ui.sleepAt > 0 -> "\u2066${((ui.sleepAt - System.currentTimeMillis()) / 60_000 + 1).coerceAtLeast(1)}\u2069 " + t("min left")
     else -> null
 }
-private fun speedLabel(s: Float) = if (s == 1f) t("Normal") else "${"%.2f".format(s).trimEnd('0').trimEnd('.')}×"
+private fun speedLabel(s: Float) = if (s == 1f) t("Normal") else speedText(s)
 
 @Composable
 fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
@@ -646,7 +646,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
             AppDialog(
                 ui.title, subtitle = ui.subtitleLine.takeIf { it.isNotBlank() },
                 actions = listOf(
-                    DialogAction(t("Resume from") + " ${fmt(at)}", Icons.Default.PlayArrow) { vm.chooseStart(true) },
+                    DialogAction(t("Resume from") + " ${clockText(at)}", Icons.Default.PlayArrow) { vm.chooseStart(true) },
                     DialogAction(t("Start from the beginning"), Icons.Default.Replay) { vm.chooseStart(false) },
                 ),
             )
@@ -680,12 +680,6 @@ internal fun seekStep(repeat: Int): Long = when {
     else -> 10_000
 }
 
-private fun fmt(ms: Long): String {
-    val t = (ms / 1000).coerceAtLeast(0)
-    val h = t / 3600; val m = (t % 3600) / 60; val s = t % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
-}
-
 @Composable
 internal fun SeekBar(
     positionMs: Long,
@@ -706,7 +700,7 @@ internal fun SeekBar(
     // elapsed ━━━━━━ -remaining, on one line (times stay left-to-right in Arabic too)
     CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(fmt(positionMs), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.widthIn(min = 52.dp))
+            Text(clockText(positionMs), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.widthIn(min = 52.dp))
             Spacer(Modifier.width(12.dp))
             var m = Modifier.weight(1f).height(26.dp)
             if (focusable) m = m
@@ -741,7 +735,7 @@ internal fun SeekBar(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            fmt(positionMs), color = Color.Black, fontSize = 13.sp, lineHeight = 16.sp,
+                            clockText(positionMs), color = Color.Black, fontSize = 13.sp, lineHeight = 16.sp,
                             fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
                             modifier = Modifier.wrapContentSize(unbounded = true),
                         )
@@ -750,7 +744,7 @@ internal fun SeekBar(
             }
             Spacer(Modifier.width(12.dp))
             Text(
-                "-" + fmt((durationMs - positionMs).coerceAtLeast(0)), color = Palette.TextDim, fontSize = 14.sp,
+                "-" + clockText((durationMs - positionMs).coerceAtLeast(0)), color = Palette.TextDim, fontSize = 14.sp,
                 textAlign = TextAlign.End, modifier = Modifier.widthIn(min = 58.dp),
             )
         }
