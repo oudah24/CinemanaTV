@@ -48,9 +48,9 @@ object AboutPanel {
 internal fun AboutContent(start: Video, ar: Boolean, onClose: () -> Unit) {
     val repo = CinemaApp.instance.repo
     val id = start.showId.ifBlank { start.id }
-    val v by produceState(repo.cachedInfo(id) ?: start, id) { runCatching { repo.info(id) }.getOrNull()?.let { value = it } }
+    val v by produceKeyedState(repo.cachedInfo(id) ?: start, id) { runCatching { repo.info(id) }.getOrNull()?.let { value = it } }
     val isShow = v.isSeries || v.isEpisode
-    val episodes by produceState(if (isShow) repo.cachedEpisodes(id) else null, id) {
+    val episodes by produceKeyedState(if (isShow) repo.cachedEpisodes(id) else null, id) {
         if (isShow && value == null) value = runCatching { repo.episodes(id) }.getOrNull()
     }
     val story = storyOf(v, isShow, ar)

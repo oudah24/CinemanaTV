@@ -85,3 +85,27 @@ internal fun clockText(ms: Long): String {
 /** A playback speed: "1.25×", "0.75×", "2×"; kept left to right in Arabic text too. */
 internal fun speedText(speed: Float): String =
     "\u2066" + String.format(Locale.US, "%.2f", speed).trimEnd('0').trimEnd('.') + "×\u2069"
+
+/**
+ * The download speed from what the videos' downloads have brought in so far ([bytes], read about once a second at
+ * [nowMs]): over about the last [windowMs]. -1 until there are two readings; 0 when nothing came in meanwhile.
+ */
+internal class SpeedMeter(private val windowMs: Long = 3_000) {
+    private val readings = ArrayDeque<LongArray>()
+
+    fun read(nowMs: Long, bytes: Long): Long {
+        readings.addLast(longArrayOf(nowMs, bytes))
+        // the oldest reading kept is the latest one at least [windowMs] old
+        while (readings.size > 2 && nowMs - readings[1][0] >= windowMs) readings.removeFirst()
+        val first = readings.first()
+        val ms = nowMs - first[0]
+        return if (ms <= 0) -1 else (bytes - first[1]).coerceAtLeast(0) * 8_000 / ms
+    }
+}
+
+/** The download speed as Playback details says it: "—" not known yet, "nothing downloading", "1.6 Mbps". */
+internal fun downloadText(bps: Long): String = when {
+    bps < 0 -> "—"
+    bps == 0L -> com.cinematv.app.ui.t("nothing downloading")
+    else -> bitrateText(bps)
+}

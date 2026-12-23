@@ -9,6 +9,7 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import okhttp3.Route
+import okio.buffer
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
@@ -51,6 +52,38 @@ object Connection {
     fun failingLately(): Boolean = System.currentTimeMillis() - lastFailure < 20_000
     /** Nothing failed for a while: a later failure counts as new trouble. */
     fun settle(since: Long) { troubleSince.compareAndSet(since, 0L) }
+}
+
+/**
+ * What the videos' downloads bring in, byte by byte: the player's own reads and the background download of the
+ * rest of a title (everything through [Network.videoHttp]). Playback details shows the speed from it. (Before 1.58
+ * it showed Media3's own estimate, which sees only the player's reads: once the rest of a title was on the TV it
+ * kept its last reading, or its first guess, whatever came in.)
+ */
+object VideoTraffic {
+    private val total = java.util.concurrent.atomic.AtomicLong()
+    fun add(bytes: Long) { total.addAndGet(bytes) }
+    /** All bytes so far. */
+    fun bytes(): Long = total.get()
+
+    /** Counts what a video download's answer brings in, as it's read. */
+    internal val counter = Interceptor { chain ->
+        val response = chain.proceed(chain.request())
+        val body = response.body ?: return@Interceptor response
+        response.newBuilder().body(Counted(body)).build()
+    }
+
+    private class Counted(private val body: okhttp3.ResponseBody) : okhttp3.ResponseBody() {
+        private val counted by lazy {
+            object : okio.ForwardingSource(body.source()) {
+                override fun read(sink: okio.Buffer, byteCount: Long): Long =
+                    super.read(sink, byteCount).also { if (it > 0) add(it) }
+            }.buffer()
+        }
+        override fun contentType() = body.contentType()
+        override fun contentLength() = body.contentLength()
+        override fun source(): okio.BufferedSource = counted
+    }
 }
 
 data class OAuthClient(val id: String, val secret: String = "secret") {
@@ -158,7 +191,9 @@ class Network(private val stores: Stores, private val refresher: suspend (failed
      */
     val videoHttp: OkHttpClient by lazy {
         mediaHttp.newBuilder().dispatcher(okhttp3.Dispatcher())
-            .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
+            .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
+            .addInterceptor(VideoTraffic.counter)       // Playback details' download speed
+            .build()
     }
 
     /**

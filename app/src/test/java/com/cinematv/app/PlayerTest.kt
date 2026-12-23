@@ -19,6 +19,8 @@ import com.cinematv.app.player.clockOfDay
 import com.cinematv.app.player.endsAtMs
 import com.cinematv.app.player.rippleSide
 import com.cinematv.app.player.speedText
+import com.cinematv.app.player.SpeedMeter
+import com.cinematv.app.player.downloadText
 import com.cinematv.app.player.pickStream
 import com.cinematv.app.player.resumeStepBackMs
 import com.cinematv.app.player.roomForNext
@@ -235,5 +237,19 @@ class PlayerTest {
         assertNull(skipButtonRange(138, listOf(intro), emptySet()))
         assertNull(skipButtonRange(59, listOf(intro), emptySet()))
         assertNull(skipButtonRange(100, listOf(intro), setOf(intro)))
+    }
+
+    @Test
+    fun `download speed - over the last 3 seconds, and nothing downloading once nothing comes in`() {
+        val m = SpeedMeter()
+        assertEquals("one reading: not known yet", -1L, m.read(0, 0))
+        assertEquals(1_000_000L, m.read(1_000, 125_000))          // 125 KB in a second
+        assertEquals(1_000_000L, m.read(2_000, 250_000))
+        m.read(3_000, 250_000)
+        assertEquals("the last 3 seconds: 125 KB", 333_333L, m.read(4_000, 250_000))
+        assertEquals("nothing in the last 3 seconds", 0L, m.read(5_000, 250_000))
+        assertEquals("—", downloadText(-1))
+        assertEquals("1.0 Mbps", downloadText(1_000_000))
+        assertEquals("nothing downloading", downloadText(0))
     }
 }

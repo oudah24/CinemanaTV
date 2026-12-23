@@ -169,7 +169,7 @@ fun DetailsScreen(
             LaunchedEffect(Unit) { if (!FocusRestore.pendingFor(screen)) { delay(80); runCatching { playFocus.requestFocus() } } }
 
             // the room keeps the title's colour from Home (the same title), or takes it (see RoomLight)
-            RoomLit(v.poster)
+            RoomLit(com.cinematv.app.ui.components.tonePicture(v))
             // A title shown as its poster alone (no wide picture) stands in the lit room above the episodes, unshaded,
             // and steps back while you browse below (the rows rise to where it stands): see HeroBackdrop
             var look by remember(v.id) { mutableStateOf<Pair<String?, Boolean>>(null to false) }

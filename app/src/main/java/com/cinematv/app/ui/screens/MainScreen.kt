@@ -622,7 +622,7 @@ internal fun HomeHeader(info: HeaderInfo?, ar: Boolean, modifier: Modifier) {
 fun storyOf(video: Video?, isShow: Boolean, ar: Boolean, ready: Boolean = true): String {
     val own = video?.description(ar).orEmpty()
     val backdrops = CinemaApp.instance.repo.backdrops
-    val story by produceState(own.ifBlank { video?.let { backdrops.cachedStory(it, ar) }.orEmpty() }, video?.id, own, ready, ar) {
+    val story by com.cinematv.app.ui.components.produceKeyedState(own.ifBlank { video?.let { backdrops.cachedStory(it, ar) }.orEmpty() }, video?.id, own, ready, ar) {
         if (value.isBlank() && ready && video != null) value = backdrops.story(video, isShow, ar).orEmpty()
     }
     return com.cinematv.app.ui.Labels.own(own.ifBlank { story })
@@ -816,12 +816,12 @@ fun ShowBackdrop(
     // false while it's being checked whether this title's pictures were saved on the TV before
     var checked by remember(titleId) { mutableStateOf(inMemory != null || titleId == null) }
     var knownBefore by remember(titleId) { mutableStateOf(inMemory != null) }
-    val pics by produceState(inMemory, titleId, isShow) {
-        if (titleId == null || value != null) return@produceState
+    val pics by com.cinematv.app.ui.components.produceKeyedState(inMemory, titleId, isShow) {
+        if (titleId == null || value != null) return@produceKeyedState
         val saved = runCatching { repo.backdrops.saved(titleId) }.getOrNull()
-        if (!saved.isNullOrEmpty()) { knownBefore = true; value = saved; checked = true; return@produceState }
+        if (!saved.isNullOrEmpty()) { knownBefore = true; value = saved; checked = true; return@produceKeyedState }
         checked = true
-        val video = runCatching { repo.cachedInfo(titleId) ?: repo.info(titleId) }.getOrNull() ?: return@produceState
+        val video = runCatching { repo.cachedInfo(titleId) ?: repo.info(titleId) }.getOrNull() ?: return@produceKeyedState
         value = runCatching { repo.backdrops.forTitle(video, isShow) }.getOrNull()?.takeIf { it.isNotEmpty() }
     }
     Box(modifier) {
@@ -1026,8 +1026,11 @@ fun ContinueRow(
             // (lookedUp: whether its picture is known by now; until then the card waits for it rather than
             // showing the show's card and swapping it)
             var lookedUp by remember(e.videoId) { mutableStateOf(e.seriesId == null || app.repo.stillKnown(e.videoId)) }
-            val look by produceState(app.repo.cachedEpisodeLook(e.videoId, ar), e.videoId, ar) {
-                if (e.seriesId != null && (value.still == null || value.name == null || value.seconds == null)) {
+            val look by com.cinematv.app.ui.components.produceKeyedState(app.repo.cachedEpisodeLook(e.videoId, ar), e.videoId, ar) {
+                if (e.seriesId != null && !app.repo.episodeLookChecked(e.videoId, ar)) {
+                    // a look kept from the last start shows at once, and is checked again a moment later, once
+                    // Home's own pictures have had their turn
+                    if (value.name != null && app.repo.stillKnown(e.videoId)) delay(4_000)
                     runCatching { app.repo.episodeLook(e.seriesId, e.videoId, ar) }.getOrNull()?.let { value = it }
                 }
                 lookedUp = true

@@ -9,12 +9,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.ui.theme.C
@@ -24,7 +24,8 @@ import kotlinx.coroutines.withContext
 /**
  * The room's light. As in a cinema, the room takes the colour of what's on the screen: Home's top and a title's
  * page are lit by the title on show (a deep shade of its poster's own colour), and the light changes slowly as the
- * title does. Other pages keep the plain dark ([C.Bg]).
+ * title does. Other pages keep the plain dark ([C.Bg]), and so does a title whose poster has no colour of its own
+ * (a grey light only greyed the room: the owner's TV, 23 Dec).
  *
  * One colour for the whole page, read where it's drawn (a change only redraws): everything that fades into the
  * page (a picture's shading, a picture carried between pages) fades into this same colour, so nothing shows a
@@ -44,14 +45,17 @@ object RoomLight {
     /** The plain dark at once (the screens' pictures start from it). */
     suspend fun reset() = light.snapTo(C.Bg)
 
-    /** The colour the room takes for [tone]: the plain dark with a little of the title's colour. */
-    fun lit(tone: Color?): Color = if (tone == null) C.Bg else lerp(C.Bg, tone, STRENGTH)
+    /** The colour the room takes for [tone]: the plain dark with a little of the title's colour (none: the plain dark). */
+    fun lit(tone: Color?): Color = if (tone == null || !ArtTone.casts(tone.toArgb())) C.Bg else lerp(C.Bg, tone, STRENGTH)
 
     /** A new title's light takes this long to fill the room (ms): slower than a card's highlight, like light. */
     const val LIGHT_MS = 700
 
-    /** How much of the title's colour (see [ArtTone.tone]: a fixed brightness) is in the room. */
-    const val STRENGTH = 0.30f
+    /**
+     * How much of the title's colour (see [ArtTone.tone]: a fixed brightness) is in the room. (0.15 in 1.54–1.56,
+     * 0.30 in 1.57; 1.58 a little darker than 1.57, as the owner asked, now that each title really has its own.)
+     */
+    const val STRENGTH = 0.24f
 }
 
 /**
@@ -79,7 +83,7 @@ object ArtTone {
 
     /** The highest saturation a room's light can have: no neon rooms. */
     const val MAX_SATURATION = 0.62f
-    /** Below this, a picture counts as grey: a neutral light. */
+    /** Below this, a picture counts as grey: a neutral light, which leaves the room dark (see [casts]). */
     const val GREY = 0.10f
     /** Every light has this brightness (the room's shade doesn't depend on how bright the picture is). */
     const val BRIGHTNESS = 0.60f
@@ -111,6 +115,12 @@ object ArtTone {
         return hsv(hue(r, g, b, max, min), s, BRIGHTNESS.toDouble())
     }
 
+    /** Whether a light of this [tone] colours the room: a neutral (grey) one doesn't. */
+    fun casts(tone: Int): Boolean {
+        val r = tone shr 16 and 0xFF; val g = tone shr 8 and 0xFF; val b = tone and 0xFF
+        return !(r == g && g == b)
+    }
+
     private fun hue(r: Double, g: Double, b: Double, max: Double, min: Double): Double {
         val d = max - min
         if (d <= 0.0) return 0.0
@@ -139,12 +149,16 @@ object ArtTone {
     }
 }
 
-/** A picture's colour ([ArtTone]), once it's known (null meanwhile, or for no picture). */
+/**
+ * A picture's colour ([ArtTone]), once it's known (null meanwhile, or for no picture). A new [url] starts again
+ * from what's known of it (with `produceState` the last picture's colour stayed: every title on Home lit the room
+ * with the first one's).
+ */
 @Composable
 fun rememberArtTone(url: String?): Color? {
     val context = LocalContext.current
-    val tone by produceState(url?.let { ArtTone.cached(it) }, url) {
-        if (url == null || value != null) return@produceState
+    val tone by produceKeyedState(url?.let { ArtTone.cached(it) }, url) {
+        if (url == null || value != null) return@produceKeyedState
         value = withContext(Dispatchers.IO) { runCatching { ArtTone.of(context, url) }.getOrNull() }
     }
     return tone
@@ -164,7 +178,13 @@ fun RoomLit(url: String?) {
 
 /** The same for the title in [title] (read here only: a new title redraws nothing else). */
 @Composable
-fun RoomFollows(title: State<Video?>) = RoomLit(title.value?.poster)
+fun RoomFollows(title: State<Video?>) = RoomLit(title.value?.let { tonePicture(it) })
+
+/**
+ * The picture a title's light comes from: Cinemana's poster in its smaller size (the same picture: a few KB to
+ * download for a 24×36 colour, not the full poster), the same on Home and on the title's page.
+ */
+fun tonePicture(v: Video): String? = v.thumb
 
 /** The room's colour behind this (a new light redraws it; nothing is recomposed). */
 fun Modifier.roomBackground(): Modifier = drawBehind { drawRect(RoomLight.color) }

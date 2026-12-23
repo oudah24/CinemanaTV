@@ -2,6 +2,7 @@ package com.cinematv.app
 
 import com.cinematv.app.ui.components.ArtTone
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,10 +31,12 @@ class RoomLightTest {
     }
 
     @Test
-    fun `a grey picture gives a neutral light`() {
+    fun `a grey picture gives a neutral light - which leaves the room dark`() {
         val tone = ArtTone.tone(picture(argb(40, 40, 42) to 50, argb(200, 200, 205) to 50))!!
         val (r, g, b) = channels(tone)
         assertEquals(r, g); assertEquals(g, b)
+        assertFalse("a grey light doesn't colour the room", ArtTone.casts(tone))
+        assertTrue("a red one does", ArtTone.casts(ArtTone.tone(picture(argb(230, 20, 30) to 100))!!))
     }
 
     @Test

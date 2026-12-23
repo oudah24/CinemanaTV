@@ -273,6 +273,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     // new quality), how long its picture took, and how often this title stopped to load
     private var preparedAt = 0L
     private var pictureInMs = -1L
+    /** Playback details' download speed (see VideoTraffic). */
+    private val speedMeter = SpeedMeter()
     private var stopsThisTitle = 0
     private var stallSince = 0L
     private var lastSeekAt = 0L
@@ -897,7 +899,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 pos + kept >= dur - 1_000 -> t("all of the rest")
                 else -> durationText(kept)
             },
-            speed = bitrateText(runCatching { androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(app).bitrateEstimate }.getOrDefault(0L)),
+            // what the videos' downloads bring in now: the player's own and the background's (the rest of the title)
+            speed = downloadText(speedMeter.read(android.os.SystemClock.elapsedRealtime(), com.cinematv.app.data.repo.VideoTraffic.bytes())),
             pictureIn = durationText(pictureInMs),
             stops = stopsThisTitle.toString(),
         )

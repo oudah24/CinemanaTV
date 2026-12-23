@@ -153,7 +153,7 @@ internal fun EpisodesPanel(
     // loaded here if it isn't yet (e.g. after opening the app straight into an episode).
     val server by app.repo.watchedList.collectAsStateWithLifecycle()
     // and exactly which of this show's episodes Cinemana counts as watched
-    val inShow by produceState(app.repo.cachedWatchedInShow(showId), showId) { value = app.repo.watchedInShow(showId) }
+    val inShow by com.cinematv.app.ui.components.produceKeyedState(app.repo.cachedWatchedInShow(showId), showId) { value = app.repo.watchedInShow(showId) }
     LaunchedEffect(Unit) { runCatching { app.repo.watchedServer() } }
     val watched = remember(episodes, progress, server, inShow) {
         val showTitle = current?.title(false).orEmpty()

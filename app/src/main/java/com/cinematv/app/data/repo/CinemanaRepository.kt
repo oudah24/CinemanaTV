@@ -47,6 +47,8 @@ class CinemanaRepository(
     private val stores: Stores,
     private val auth: AuthRepository,
     private val cacheDir: java.io.File? = null,
+    /** The app's own files (kept: Android never clears them to make room, as it may the cache). */
+    private val keepDir: java.io.File? = null,
 ) {
     private val gson = com.google.gson.Gson()
     private val api get() = net.cinemana
@@ -65,18 +67,18 @@ class CinemanaRepository(
 
     /** Episode id -> its TVmaze still ("" = none), for Continue watching on Home. */
     private val stills = java.util.concurrent.ConcurrentHashMap<String, String>()
-    fun cachedStill(videoId: String): String? = stills[videoId]?.takeIf { it.isNotEmpty() }
-    /** Whether the episode's still has been looked up this session (found or not). */
-    fun stillKnown(videoId: String): Boolean = stills.containsKey(videoId)
+    fun cachedStill(videoId: String): String? { readKeptLooks(); return stills[videoId]?.takeIf { it.isNotEmpty() } }
+    /** Whether the episode's still is known (found or not): looked up this session, or kept from an earlier one. */
+    fun stillKnown(videoId: String): Boolean { readKeptLooks(); return stills.containsKey(videoId) }
 
     /** Episode id -> its name for Continue watching ("" = none), per title language ("a:"/"e:" first). */
     private val episodeNames = java.util.concurrent.ConcurrentHashMap<String, String>()
     private fun nameKey(videoId: String, ar: Boolean) = (if (ar) "a:" else "e:") + videoId
-    fun cachedEpisodeName(videoId: String, ar: Boolean): String? = episodeNames[nameKey(videoId, ar)]?.takeIf { it.isNotEmpty() }
+    fun cachedEpisodeName(videoId: String, ar: Boolean): String? { readKeptLooks(); return episodeNames[nameKey(videoId, ar)]?.takeIf { it.isNotEmpty() } }
 
     /** Episode id -> its length in seconds for Continue watching (0 = not known). */
     private val episodeLengths = java.util.concurrent.ConcurrentHashMap<String, Long>()
-    fun cachedEpisodeLength(videoId: String): Long? = episodeLengths[videoId]?.takeIf { it > 0 }
+    fun cachedEpisodeLength(videoId: String): Long? { readKeptLooks(); return episodeLengths[videoId]?.takeIf { it > 0 } }
 
     /** What a Continue watching card shows of an episode: its still, name and length (null = not known). */
     data class EpisodeLook(val still: String?, val name: String?, val seconds: Long?)
@@ -88,8 +90,9 @@ class CinemanaRepository(
      * Cinemana gives it, else TVmaze's; its length Cinemana's, else TMDB's — as on the show's page.
      */
     suspend fun episodeLook(showId: String, videoId: String, ar: Boolean): EpisodeLook {
+        readKeptLooks()
         val key = nameKey(videoId, ar)
-        if (stills.containsKey(videoId) && episodeNames.containsKey(key) && episodeLengths.containsKey(videoId)) return cachedEpisodeLook(videoId, ar)
+        if (key in looksChecked && stills.containsKey(videoId) && episodeNames.containsKey(key) && episodeLengths.containsKey(videoId)) return cachedEpisodeLook(videoId, ar)
         val show = runCatching { info(showId) }.getOrNull() ?: return cachedEpisodeLook(videoId, ar)
         episodeInfo.warm(show)
         val eps = runCatching { episodes(showId) }.getOrNull().orEmpty()
@@ -107,13 +110,90 @@ class CinemanaRepository(
         val found = runCatching { episodeExtras(show, eps) }.getOrNull()
         val showTitle = show.title(ar)
         val names = eps.associate { e -> e.id to episodeName(e.title(ar).takeIf { it != showTitle }, found?.names?.get(e.id), ar).orEmpty() }
-        if (found == null || (found.names.isEmpty() && found.images.isEmpty()))
+        if (found == null || (found.names.isEmpty() && found.images.isEmpty())) {
+            // (Cinemana's own name is kept for the next start too: the card has a name at once; TVmaze's or
+            // TMDB's take its place once they answer)
+            names[videoId]?.takeIf { it.isNotEmpty() }?.let { episodeNames[key] = it; keepLook(videoId) }
             return EpisodeLook(cachedStill(videoId), names[videoId]?.ifEmpty { null }, cachedEpisodeLength(videoId))
+        }
         found.images.forEach { (id, url) -> stills[id] = url }
         if (found.images.isNotEmpty() && videoId !in found.images) stills[videoId] = ""
         names.forEach { (id, name) -> episodeNames[nameKey(id, ar)] = name }
         if (videoId !in names) episodeNames[key] = ""
+        eps.forEach { looksChecked.add(nameKey(it.id, ar)) }
+        looksChecked.add(key)
+        keepLook(videoId)
         return cachedEpisodeLook(videoId, ar)
+    }
+
+    /** Whether [videoId]'s look was checked this run (a look kept from an earlier start is checked once more). */
+    fun episodeLookChecked(videoId: String, ar: Boolean): Boolean = nameKey(videoId, ar) in looksChecked
+
+    // ---------------- Continue watching's episode looks, kept between starts ----------------
+    // Before 1.58 they were remembered only while the app ran: every start asked Cinemana for each show and all its
+    // episodes (and TVmaze) before Continue watching's cards had their names and pictures. Now the looks asked for
+    // are kept in the app's own files (Android never clears those to make room): the cards show them at once, and
+    // each is checked again once a start, a moment later.
+
+    private val looksFile: java.io.File? = keepDir?.resolve("episode_looks.json")
+    /** videoId -> its kept look (s: still, e / a: English / Arabic name, l: seconds), the latest last. */
+    private val keptLooks = LinkedHashMap<String, org.json.JSONObject>()
+    @Volatile private var looksRead = false
+    /** The looks checked this run, by [nameKey]. */
+    private val looksChecked: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private var looksWrite: kotlinx.coroutines.Job? = null
+
+    /** Reads the kept looks, once (in the background at start, see CinemaApp; else at their first use). */
+    fun readKeptLooks() {
+        if (looksRead) return
+        synchronized(keptLooks) {
+            if (looksRead) return
+            runCatching {
+                val f = looksFile?.takeIf { it.exists() } ?: return@runCatching
+                val o = org.json.JSONObject(f.readText())
+                for (id in o.keys()) {
+                    val j = o.optJSONObject(id) ?: continue
+                    keptLooks[id] = j
+                    if (j.has("s")) stills.putIfAbsent(id, j.optString("s"))
+                    if (j.has("e")) episodeNames.putIfAbsent(nameKey(id, false), j.optString("e"))
+                    if (j.has("a")) episodeNames.putIfAbsent(nameKey(id, true), j.optString("a"))
+                    if (j.has("l")) episodeLengths.putIfAbsent(id, j.optLong("l"))
+                }
+            }
+            looksRead = true
+        }
+    }
+
+    /** Keeps [videoId]'s look as it's known now (the latest last; past [KEPT_LOOKS], the oldest go). */
+    private fun keepLook(videoId: String) {
+        val j = org.json.JSONObject()
+        stills[videoId]?.let { j.put("s", it) }
+        episodeNames[nameKey(videoId, false)]?.let { j.put("e", it) }
+        episodeNames[nameKey(videoId, true)]?.let { j.put("a", it) }
+        episodeLengths[videoId]?.let { j.put("l", it) }
+        if (j.length() == 0 || looksFile == null) return
+        synchronized(keptLooks) {
+            keptLooks.remove(videoId)
+            keptLooks[videoId] = j
+            while (keptLooks.size > KEPT_LOOKS) keptLooks.remove(keptLooks.keys.first())
+            // (several looks arriving together are written once)
+            looksWrite?.cancel()
+            looksWrite = com.cinematv.app.CinemaApp.instance.appScope.launch {
+                kotlinx.coroutines.delay(1_500)
+                writeKeptLooks()
+            }
+        }
+    }
+
+    private fun writeKeptLooks() {
+        val f = looksFile ?: return
+        val text = synchronized(keptLooks) { org.json.JSONObject().also { o -> keptLooks.forEach { (k, v) -> o.put(k, v) } }.toString() }
+        runCatching {
+            // written whole, then put in place (a start never finds a half-written file)
+            val next = java.io.File(f.parentFile, f.name + ".new")
+            next.writeText(text)
+            if (!next.renameTo(f)) { f.writeText(text); next.delete() }
+        }
     }
 
     /**
@@ -1232,3 +1312,6 @@ class CinemanaRepository(
         stores.seriesWatch.first().values.filter { it.newEpisodeId == videoId }.forEach { stores.updateSeriesWatch(it.seriesId) { null } }
     }
 }
+
+/** How many episode looks are kept between starts (see CinemanaRepository.readKeptLooks): Continue watching and more. */
+private const val KEPT_LOOKS = 300

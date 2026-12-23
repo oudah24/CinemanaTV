@@ -31,7 +31,7 @@ class CinemaApp : Application(), ImageLoaderFactory {
         auth = AuthRepository(stores)
         network = Network(stores) { failed -> auth.refresh(failed) }
         auth.network = network
-        repo = CinemanaRepository(network, stores, auth, cacheDir)
+        repo = CinemanaRepository(network, stores, auth, cacheDir, filesDir)
         warmUp()
     }
 
@@ -55,6 +55,8 @@ class CinemaApp : Application(), ImageLoaderFactory {
         // Settings → Pictures follow the saved settings; the cards' saved pictures are ready for the first cards
         appScope.launch { stores.settings.collect { com.cinematv.app.ui.components.PictureSettings.apply(it) } }
         appScope.launch { runCatching { repo.backdrops.loadSaved() } }
+        // Continue watching's episode names and pictures from the last time: its cards have them at once
+        appScope.launch { runCatching { repo.readKeptLooks() } }
         // (once: the qualities kept for shows from before 1.50 are cleared: titles start at their highest)
         appScope.launch { runCatching { stores.clearShowQualitiesOnce() } }
         // the videos kept on the TV: opened now, so the first video doesn't wait for it

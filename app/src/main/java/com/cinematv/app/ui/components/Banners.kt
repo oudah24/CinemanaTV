@@ -57,16 +57,16 @@ fun rememberCardArt(video: Video?): CardArt? {
     val repo = CinemaApp.instance.repo
     val id = video?.showId.orEmpty()
     val known = remember(id, on) { if (!on || video == null || id.isBlank()) NO_ART else repo.backdrops.cachedArt(video) }
-    val art by produceState(known, id, on) {
-        if (value != null || video == null) return@produceState
-        repo.backdrops.cachedArt(video)?.let { value = it; return@produceState }
+    val art by produceKeyedState(known, id, on) {
+        if (value != null || video == null) return@produceKeyedState
+        repo.backdrops.cachedArt(video)?.let { value = it; return@produceKeyedState }
         delay(200)
         repeat(ART_TRIES) { n ->
             val found = runCatching { repo.backdrops.cardArt(video) { repo.cachedInfo(id) ?: repo.info(id) } }.getOrNull()
-            if (found != null) { value = found; return@produceState }
+            if (found != null) { value = found; return@produceKeyedState }
             if (value == null) value = NO_ART
             // (not a failed lookup: none to be had, nothing to wait for)
-            val wait = repo.backdrops.artRetryIn(id) ?: return@produceState
+            val wait = repo.backdrops.artRetryIn(id) ?: return@produceKeyedState
             if (n < ART_TRIES - 1) delay(wait + 500)
         }
     }

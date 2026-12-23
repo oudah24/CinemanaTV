@@ -100,7 +100,7 @@ class HomeShots {
         Strings.arabic = arabic
         compose.setContent {
             Page(arabic, room = true) {
-                RoomLit(hero.poster)
+                RoomLit(com.cinematv.app.ui.components.tonePicture(hero))
                 HeroBackdrop(hero)
                 Column {
                     HomeHeader(
@@ -167,6 +167,27 @@ class HomeShots {
             }
         }
         compose.shoot("00-tokens", 600)
+    }
+
+    /**
+     * The room follows the title on show on one Home (the title changing, nothing else): it takes each title's own
+     * light. (Until 1.58 it kept the first title's for every one: produceState keeps the last value, see
+     * produceKeyedState.) Two titles of different colours, red then blue.
+     */
+    @Test fun roomFollowsTheTitle() {
+        val shown = androidx.compose.runtime.mutableStateOf(Fake.video(4))
+        compose.setContent { Page(false, room = true) { com.cinematv.app.ui.components.RoomFollows(shown) } }
+        compose.settle(4_000)
+        fun lightOf(i: Int) = RoomLight.lit(com.cinematv.app.ui.components.ArtTone.cached(com.cinematv.app.ui.components.tonePicture(Fake.video(i))!!))
+        val first = RoomLight.color
+        org.junit.Assert.assertNotEquals("lit by the first title", com.cinematv.app.ui.theme.C.Bg, first)
+        org.junit.Assert.assertEquals("the first title's own light", lightOf(4), first)
+        compose.runOnUiThread { shown.value = Fake.video(7) }
+        compose.settle(4_000)
+        val second = RoomLight.color
+        org.junit.Assert.assertEquals("the second title's own light", lightOf(7), second)
+        org.junit.Assert.assertNotEquals("not the first title's", first, second)
+        compose.shoot("08-room-follows-the-title", 200)
     }
 
     /** Subtitles at the default settings (24 sp, semi-bold, lines 1.25 apart, a soft shadow): now and in Plex. */
