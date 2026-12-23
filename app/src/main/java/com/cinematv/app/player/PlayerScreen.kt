@@ -1023,7 +1023,7 @@ private fun SubtitleStylePanel(s: AppSettings, delayMs: Long?, onTiming: (Int) -
 /** Seasons on top, then every episode of that season; the highlight starts on the one playing. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun EpisodesPanel(
+internal fun EpisodesPanel(
     episodes: List<com.cinematv.app.data.model.Video>,
     currentId: String,
     progress: Map<String, com.cinematv.app.data.repo.ProgressEntry>,

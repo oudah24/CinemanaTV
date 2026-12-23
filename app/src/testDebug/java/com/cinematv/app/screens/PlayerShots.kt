@@ -39,6 +39,7 @@ import com.cinematv.app.data.model.TranscodedFile
 import com.cinematv.app.player.CONTROLS_CLEAR
 import com.cinematv.app.player.ControlsActions
 import com.cinematv.app.player.ControlsFocus
+import com.cinematv.app.player.EpisodesPanel
 import com.cinematv.app.player.PlayerControls
 import com.cinematv.app.player.PlayerUi
 import com.cinematv.app.player.UpNextCard
@@ -195,6 +196,38 @@ class PlayerShots {
             }
         }
     }
+
+    /**
+     * The Episodes panel, from the end of the screen (as the player opens it): the episodes' stills and names, the one
+     * playing, two watched, one begun.
+     */
+    private fun episodesPanel(arabic: Boolean, name: String) {
+        val ui = episode(arabic)
+        val names = listOf("Pilot", "Low Water", "Glass Harbour", "The Lantern Room", "Salt", "Undertow", "Night Ferry", "High Tide")
+        val namesAr = listOf("البداية", "جزر", "ميناء الزجاج", "غرفة الفانوس", "ملح", "تيار خفي", "عبّارة الليل", "المدّ العالي")
+        val extras = com.cinematv.app.data.repo.EpisodeExtras(
+            names = ui.episodes.mapIndexed { i, e -> e.id to (if (arabic) namesAr else names)[i] }.toMap(),
+            images = ui.episodes.mapIndexed { i, e -> e.id to Fake.backdrop(i + 3) }.toMap(),
+        )
+        val minute = 60_000L
+        val progress = mapOf(
+            ui.episodes[0].id to com.cinematv.app.data.repo.ProgressEntry(ui.episodes[0].id, 44 * minute, 44 * minute, 1L),
+            ui.episodes[1].id to com.cinematv.app.data.repo.ProgressEntry(ui.episodes[1].id, 44 * minute, 44 * minute, 2L),
+            ui.episodes[2].id to com.cinematv.app.data.repo.ProgressEntry(ui.episodes[2].id, 21 * minute, 44 * minute, 3L),
+        )
+        moment(arabic, name, still = 1) {
+            Box(Modifier.fillMaxSize().background(Ui.PlayerDim))
+            CompositionLocalProvider(LocalPanelAtStart provides false) {
+                Box(Modifier.align(Alignment.CenterEnd)) {
+                    EpisodesPanel(ui.episodes, ui.currentId, progress, arabic, ui.title, Fake.video(1).id, extras) {}
+                }
+            }
+        }
+    }
+
+    @Test fun episodes() = episodesPanel(false, "33-episodes-panel")
+
+    @Test fun episodesArabic() = episodesPanel(true, "34-episodes-panel-ar")
 
     @Test fun controlsEnglish() = shot(false, "20-player")
 
