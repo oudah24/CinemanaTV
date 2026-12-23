@@ -58,6 +58,22 @@ private val NO_SCENES = Scenes(emptyList(), 0L)
 /** How many seconds before an intro's end (as Cinemana gives it) Skip intro lands. */
 private const val SKIP_EARLY_S = 3L
 
+/** The intro whose Skip intro button shows at [secs]: inside it, not in its last [SKIP_EARLY_S] seconds, not passed. */
+internal fun skipButtonRange(secs: Long, intros: List<LongRange>, passed: Set<LongRange>): LongRange? =
+    intros.firstOrNull { secs >= it.first && secs < it.last - SKIP_EARLY_S && it !in passed }
+
+/**
+ * The intro skipped by itself at [secs] (for shows where that's on), only when playback runs into its start (its first
+ * 3 seconds): never when a seek, a resume or another skip lands in its middle, never one over 3 minutes long or starting
+ * after the first quarter of the [durMs] (the Skip intro button is there for those), each once ([done]: skipped or
+ * passed), so seeking back into it works; a message says so, and ◀ undoes it.
+ */
+internal fun autoSkipRange(secs: Long, durMs: Long, intros: List<LongRange>, done: Set<LongRange>): LongRange? =
+    intros.firstOrNull {
+        secs >= it.first && secs <= it.first + 3 && secs < it.last - SKIP_EARLY_S && it.last - it.first <= 180 &&
+            it.first * 1000 <= durMs / 4 && it !in done
+    }
+
 /**
  * How far back a title goes on after a break, as YouTube does: nothing after a short pause, about 5
  * seconds after several minutes, about 10 after an hour or more (the next day…). Used when a saved
@@ -998,16 +1014,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         // from a stale 0:00), and only for ranges that can be an intro.
         val sc = if (current && dur > 0) scenes(video, dur) else NO_SCENES
         val intros = sc.intros
-        val range = intros.firstOrNull { secs >= it.first && secs < it.last - SKIP_EARLY_S && it !in passedRanges }
-        // Auto-skip intro, only for shows where you turned it on, and only when playback runs into the
-        // intro's start: never when a seek, a resume or another skip lands in its middle, never a range
-        // over 3 minutes or one starting after the first quarter (the Skip intro button is there for
-        // those). Each range is skipped once, so seeking back into it works; a message says so, and ◀
-        // undoes it.
-        val autoRange = if (!_ui.value.autoSkip) null else intros.firstOrNull {
-            secs >= it.first && secs <= it.first + 3 && secs < it.last - SKIP_EARLY_S && it.last - it.first <= 180 &&
-                it.first * 1000 <= dur / 4 && it !in skippedRanges && it !in passedRanges
-        }
+        val range = skipButtonRange(secs, intros, passedRanges)
+        val autoRange = if (!_ui.value.autoSkip) null else autoSkipRange(secs, dur, intros, skippedRanges + passedRanges)
         val scrubbing = _ui.value.scrubMs != null
         _ui.value = _ui.value.copy(
             positionMs = _ui.value.scrubMs ?: pos, durationMs = dur,

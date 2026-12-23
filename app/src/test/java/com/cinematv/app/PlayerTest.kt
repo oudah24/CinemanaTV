@@ -13,6 +13,8 @@ import com.cinematv.app.player.fpsText
 import com.cinematv.app.player.videoText
 import com.cinematv.app.player.episodesAfter
 import com.cinematv.app.player.clockText
+import com.cinematv.app.player.autoSkipRange
+import com.cinematv.app.player.skipButtonRange
 import com.cinematv.app.player.clockOfDay
 import com.cinematv.app.player.endsAtMs
 import com.cinematv.app.player.rippleSide
@@ -215,5 +217,23 @@ class PlayerTest {
             com.cinematv.app.ui.Strings.arabic = true
             assertEquals("\u206614\u2069 ث", com.cinematv.app.ui.Labels.seconds(14))
         } finally { com.cinematv.app.ui.Strings.arabic = false }
+    }
+
+    @Test fun `an intro skips itself only when playback runs into its start`() {
+        val intro = 60L..140L                       // seconds
+        val dur = 44 * minute
+        assertEquals(intro, autoSkipRange(61, dur, listOf(intro), emptySet()))
+        assertNull(autoSkipRange(75, dur, listOf(intro), emptySet()))           // a resume or a seek landed in its middle
+        assertNull(autoSkipRange(61, dur, listOf(intro), setOf(intro)))         // skipped once already (◀ undid it, or seeking back)
+        assertNull(autoSkipRange(61, dur, listOf(60L..300L), emptySet()))       // over 3 minutes: the button's job
+        assertNull(autoSkipRange(15 * 60L + 1, dur, listOf(15 * 60L..15 * 60L + 80), emptySet()))   // after the first quarter
+    }
+
+    @Test fun `the Skip intro button shows inside the intro, not in its last seconds, not once passed`() {
+        val intro = 60L..140L
+        assertEquals(intro, skipButtonRange(100, listOf(intro), emptySet()))
+        assertNull(skipButtonRange(138, listOf(intro), emptySet()))
+        assertNull(skipButtonRange(59, listOf(intro), emptySet()))
+        assertNull(skipButtonRange(100, listOf(intro), setOf(intro)))
     }
 }

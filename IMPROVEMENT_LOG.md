@@ -128,6 +128,8 @@ Done:
 | Regular expressions compiled once (24 were built on every call: search suggestions for every title at every key, every card's name comparison) | Measured on the JVM here, 80 titles per key: suggestions' words 178–207 → 52–87 µs, spaces 70–99 → 40–53 µs (small in absolute terms; less garbage on a TV); 86 tests (names, card art) unchanged |
 | CI: Google's copy of Maven Central asked first (`settings.gradle.kts`): Maven Central refused builds 120 and 126 (429) even with three tries | Build 127 first time, no refused download |
 | The rules that merge saved positions (Continue watching, finished episodes, "up next") taken out of the storage code into a pure function (`mergeProgress`, `ProgressRules.kt`) and tested: they guard against past bugs (a late save undoing "finished", a placeholder replacing a real position) but nothing checked them | 4 tests; removing any one of the five rules fails a test (the "finished stays finished" test first passed without its rule: fixed to use a position that isn't itself "finished") |
+| Mark as watched / not watched (one episode, a season, a show): the two copies of the rules merged into one pure function (`markProgress`) and tested | 5 tests; removing any of its four rules fails a test |
+| Skip intro: the button's and the automatic skip's conditions as pure functions (`skipButtonRange`, `autoSkipRange`) and tested (only when playback runs into the intro, never over 3 minutes or after the first quarter, each once) | 2 tests; dropping "its first 3 seconds" fails one |
 
 ### Rejected (and why)
 - A full-screen hero picture: the picture carried between Home and a title's page (PageMove) depends on today's
