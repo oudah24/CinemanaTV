@@ -136,7 +136,6 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
     }
     val skipFocus = remember { FocusRequester() }
     val nextFocus = remember { FocusRequester() }
-    val slowFocus = remember { FocusRequester() }
 
     fun poke() { controls = true; lastPoke = System.currentTimeMillis() }
     fun toggle() {
@@ -152,11 +151,6 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
     // Also with auto-skip on: it only acts as playback reaches an intro, so a resume or a seek into the
     // middle of one gets the button (where auto-skip acts, the intro is gone before the button shows).
     val showSkip = ui.skipRange != null && menu == null && !showNext && ui.error == null && !ui.loading && !dialog
-    // playback keeps stopping to load: a lower quality, one press away. It goes once the video is moving
-    // again (a moment later, so it never flickers), else after a while.
-    val showSlow = ui.slowOffer >= 0 && menu == null && !showNext && !showSkip && ui.error == null && !dialog
-    val moving = ui.isPlaying && !ui.buffering
-    LaunchedEffect(ui.slowOffer, moving) { if (ui.slowOffer >= 0) { delay(if (moving) 2_500 else 15_000); vm.dismissSlowOffer() } }
 
     LaunchedEffect(ui.exit) { if (ui.exit) exit() }
 
@@ -207,19 +201,22 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
     LaunchedEffect(ui.introSkippedAt) {
         if (ui.introSkippedAt > 0) com.cinematv.app.ui.components.Toaster.show(t("Intro skipped · press ◀ to undo"), 5_000)
     }
+    // Playback kept stopping to load: it went one quality lower by itself, for this title only (say which).
+    LaunchedEffect(ui.steppedDownAt) {
+        if (ui.steppedDownAt > 0) com.cinematv.app.ui.components.Toaster.show(t("Slow connection: switched to") + " " + ui.steppedDownTo, 4_000)
+    }
     // A scene marked as unsuitable for families was skipped ("Skip inappropriate scenes" is on).
     LaunchedEffect(ui.sceneSkippedAt) {
         if (ui.sceneSkippedAt > 0) com.cinematv.app.ui.components.Toaster.show(t("Scene skipped"), 2_500)
     }
     // With the controls hidden, Skip intro / Next episode take focus so OK presses them.
-    LaunchedEffect(controls, showSkip, showNext, showSlow, menu, dialog) {
+    LaunchedEffect(controls, showSkip, showNext, menu, dialog) {
         if (controls || menu != null || dialog) return@LaunchedEffect
         delay(50)
         runCatching {
             when {
                 showNext -> nextFocus.requestFocus()
                 showSkip -> skipFocus.requestFocus()
-                showSlow -> slowFocus.requestFocus()
                 else -> rootFocus.requestFocus()
             }
         }.onFailure { runCatching { rootFocus.requestFocus() } }
@@ -241,7 +238,6 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
             menu == Menu.SUB_STYLE -> menu = Menu.SUBTITLES
             menu == Menu.SPEED || menu == Menu.AUDIO || menu == Menu.SLEEP -> menu = Menu.MORE
             menu != null -> menu = null
-            showSlow && !controls -> vm.dismissSlowOffer()
             controls && ui.isPlaying -> controls = false
             else -> exit()
         }
@@ -482,20 +478,6 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = Ui.Edge, bottom = if (controls) 150.dp else 48.dp),
         ) {
             TvButton(t("Skip intro"), Icons.Default.FastForward, Modifier.focusRequester(skipFocus), primary = true) { vm.skipIntro() }
-        }
-
-        // ---------- slow connection: a lower quality ----------
-        AnimatedVisibility(
-            showSlow,
-            enter = slideInHorizontally(tween(Motion.IN_MS)) { it } + fadeIn(tween(Motion.IN_MS)),
-            exit = slideOutHorizontally(tween(Motion.OUT_MS)) { it } + fadeOut(tween(Motion.OUT_MS)),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = Ui.Edge, bottom = if (controls) 150.dp else 48.dp),
-        ) {
-            var shown by remember { mutableStateOf("") }
-            ui.streams.getOrNull(ui.slowOffer)?.label?.let { shown = it }       // (kept while it slides away)
-            TvButton(
-                t("Slow connection? Switch to") + " " + shown, Icons.Default.NetworkCheck, Modifier.focusRequester(slowFocus), primary = true,
-            ) { vm.acceptSlowOffer() }
         }
 
         // ---------- next episode ----------

@@ -190,6 +190,7 @@ class Stores(private val context: Context) {
         val readTitles = booleanPreferencesKey("read_titles")
         val matchFrameRate = stringPreferencesKey("match_frame_rate")
         val showPrefs = stringPreferencesKey("show_prefs")
+        val qualitiesCleared = booleanPreferencesKey("show_qualities_cleared")
         val seriesWatch = stringPreferencesKey("series_watch")
         val historyLog = stringPreferencesKey("history_log")
         val outbox = stringPreferencesKey("outbox")
@@ -421,6 +422,22 @@ class Stores(private val context: Context) {
             val kept = if (entries.size <= 200) entries
                 else entries.filter { it.value.autoSkipIntro } + entries.filterNot { it.value.autoSkipIntro }.takeLast(200)
             p[K.showPrefs] = gson.toJson(kept.associate { it.key to it.value })
+        }
+    }
+
+    /**
+     * Once (1.50): the quality kept for each show is cleared. Until then, taking the player's "slow connection"
+     * offer kept its lower quality for the whole show, the same way as a quality picked in the Quality panel, so
+     * the two can't be told apart; from 1.50 titles start at their highest and only a quality picked is kept.
+     */
+    suspend fun clearShowQualitiesOnce() {
+        context.prefs.edit { p ->
+            if (p[K.qualitiesCleared] == true) return@edit
+            p[K.qualitiesCleared] = true
+            val map = p[K.showPrefs]?.let { runCatching { gson.fromJson<Map<String, ShowPrefs>>(it, showPrefsType) }.getOrNull() }
+            if (map == null || map.values.none { it.qualityHeight > 0 }) return@edit
+            // (the order is kept: the newest show last)
+            p[K.showPrefs] = gson.toJson(map.mapValues { it.value.copy(qualityHeight = 0) })
         }
     }
 

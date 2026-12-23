@@ -48,6 +48,8 @@ class CinemaApp : Application(), ImageLoaderFactory {
         // Settings → Pictures follow the saved settings; the cards' saved pictures are ready for the first cards
         appScope.launch { stores.settings.collect { com.cinematv.app.ui.components.PictureSettings.apply(it) } }
         appScope.launch { runCatching { repo.backdrops.loadSaved() } }
+        // (once: the qualities kept for shows from before 1.50 are cleared: titles start at their highest)
+        appScope.launch { runCatching { stores.clearShowQualitiesOnce() } }
         // the videos kept on the TV: opened now, so the first video doesn't wait for it
         com.cinematv.app.player.MediaCache.warm()
         // changes made without internet (history, My List) go to Cinemana now, and whenever the

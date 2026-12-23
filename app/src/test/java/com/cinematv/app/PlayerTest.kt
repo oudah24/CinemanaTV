@@ -9,16 +9,19 @@ import com.cinematv.app.player.episodesAfter
 import com.cinematv.app.player.pickStream
 import com.cinematv.app.player.resumeStepBackMs
 import com.cinematv.app.player.roomForNext
+import com.cinematv.app.player.startHeightFor
+import com.cinematv.app.player.stepDown
 import com.cinematv.app.player.usualRate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The player's own rules: where a title goes on from, which copy it starts with, the next episodes got ready on the
- * TV, the frame rate, subtitle files.
+ * The player's own rules: where a title goes on from, which copy it starts with (and one lower when it keeps
+ * stopping to load), the next episodes got ready on the TV, the frame rate, subtitle files.
  */
 class PlayerTest {
     private val minute = 60_000L
@@ -34,14 +37,36 @@ class PlayerTest {
 
     private fun copies(vararg resolutions: String) = resolutions.map { TranscodedFile(resolution = it) }
 
-    @Test fun `the copy a title starts with - the show's last chosen quality, else 1080p or lower`() {
+    @Test fun `the copy a title starts with - the quality picked for the show, else the highest the screen shows`() {
         val streams = copies("2160p", "1080p", "720p", "480p")
-        assertEquals(2, pickStream(streams, qualityHeight = 720))
-        assertEquals(1, pickStream(streams, qualityHeight = null))
-        // the chosen quality isn't there for this title: 1080p or lower
-        assertEquals(1, pickStream(streams, qualityHeight = 360))
-        assertEquals(0, pickStream(copies("2160p", "1440p"), qualityHeight = null))
+        // a Full HD TV: 1080p, the highest it shows
+        assertEquals(1, pickStream(streams, qualityHeight = null, maxHeight = 1080))
+        // a 4K TV: 4K
+        assertEquals(0, pickStream(streams, qualityHeight = null, maxHeight = 2160))
+        // the quality picked for this show (in the Quality panel) comes first
+        assertEquals(2, pickStream(streams, qualityHeight = 720, maxHeight = 2160))
+        // the picked quality isn't there for this title: the highest the screen shows
+        assertEquals(0, pickStream(streams, qualityHeight = 360, maxHeight = 2160))
+        assertEquals(1, pickStream(streams, qualityHeight = 360, maxHeight = 1080))
+        assertEquals(0, pickStream(copies("2160p", "1440p"), qualityHeight = null, maxHeight = 1080))
         assertEquals(0, pickStream(emptyList(), qualityHeight = 720))
+    }
+
+    @Test fun `4K only on a 4K TV - a title starts no higher than the screen, never below 1080p`() {
+        assertEquals(1080, startHeightFor(0))       // (the screen couldn't be read)
+        assertEquals(1080, startHeightFor(720))
+        assertEquals(1080, startHeightFor(1080))
+        assertEquals(2160, startHeightFor(2160))
+    }
+
+    @Test fun `when playback keeps stopping to load - one quality lower, none below the lowest`() {
+        val streams = copies("2160p", "1080p", "720p", "480p")
+        assertEquals(2, stepDown(streams, 1))
+        assertEquals(1, stepDown(streams, 0))
+        assertNull(stepDown(streams, 3))
+        assertNull(stepDown(emptyList(), 0))
+        // whatever order the files come in
+        assertEquals(0, stepDown(copies("480p", "1080p", "720p"), 2))
     }
 
     @Test fun `the next episodes got ready on the TV - the next one first, three at most, none after the last`() {

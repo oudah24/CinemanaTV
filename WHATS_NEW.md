@@ -1,1 +1,4 @@
-- Next episodes ready ahead: while you watch, the next episodes (up to 3) download in the background as storage allows, so the next one starts at once and keeps playing through internet drops
+- Always the best picture: every title starts at its highest quality (4K only on a 4K TV)
+- When the internet is too slow for it, the player steps down one quality by itself for that title and says so; the next title starts at the highest again
+- A quality you pick in the Quality panel still stays for that show (qualities kept from before are cleared once)
+- Smoother scrolling in Movies, Series and the other grids: the page moves one line per press, as Home does, and the next lines are ready before they come into view

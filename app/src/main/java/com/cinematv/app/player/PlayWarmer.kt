@@ -30,7 +30,7 @@ object PlayWarmer {
                 if (streams.isEmpty()) return@runCatching
                 val video = app.repo.info(videoId)
                 val prefs = if (video.isSeries || video.isEpisode) app.stores.showPrefs(video.showId) else null
-                val stream = streams.getOrNull(pickStream(streams, prefs?.qualityHeight)) ?: return@runCatching
+                val stream = streams.getOrNull(pickStream(streams, prefs?.qualityHeight, maxStartHeight)) ?: return@runCatching
                 val url = cleanUrl(stream.videoUrl.orEmpty())
                 val key = MediaCache.key(videoId, stream)
                 // one byte of the file: the connection is opened (the player reuses it) and its size noted

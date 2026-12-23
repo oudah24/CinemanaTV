@@ -64,21 +64,20 @@ import androidx.compose.ui.layout.onPlaced
 // ------------------------------------------------------------------ shared grid
 
 /**
- * How a grid follows the highlight: it scrolls only when the highlighted card isn't fully on screen,
- * then parks it near the top (no bobbing). "Fully on screen" counts the room the card needs above its
- * picture (it grows when highlighted, with the ring around it, and TVs often hide a sliver of the
- * screen's edges) and below it (its title and episode line): it's the picture that asks to be brought
- * into view, so without that room a card on the top row lost the top of its ring, and one on the
- * bottom row its title.
+ * How a grid follows the highlight: every line comes to rest at the same place ([gridPark]: 12 % down, at least
+ * the room a card needs above its picture: it grows when highlighted, with the ring around it, and TVs often
+ * hide a sliver of the screen's edges), so each press up or down moves the page by one line, as Home's rows move
+ * (#262). Until 1.50 the page stood still while the highlight went down the lines on screen, then jumped most of
+ * a screen at once: two or three lines of cards had to be made in the middle of that glide, and it stuttered.
+ * The first line and the header bring the page back to its very top ([FromPageTop]); at the end, where the grid
+ * can't go further, the last lines stay as they are, whole (the grid's bottom padding).
  */
-private class GridPivot(private val roomAbove: Float, private val roomBelow: Float) : androidx.compose.foundation.gestures.BringIntoViewSpec {
+private class GridPivot(private val roomAbove: Float) : androidx.compose.foundation.gestures.BringIntoViewSpec {
     // the same glide as Home's rows (the toolkit's own was a quicker, stiffer one)
     @Suppress("DEPRECATION")
     override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> get() = Motion.Glide
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-        val fullyVisible = offset >= roomAbove && offset + size + roomBelow <= containerSize
-        return if (fullyVisible) 0f else offset - gridPark(containerSize, roomAbove)
-    }
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        offset - gridPark(containerSize, roomAbove)
 }
 
 /** Where a grid parks what it brings into view: 12 % down from its top, at least the room above a card. */
@@ -87,13 +86,23 @@ private fun gridPark(containerSize: Float, roomAbove: Float) = maxOf(containerSi
 @Composable
 private fun rememberGridPivot(): androidx.compose.foundation.gestures.BringIntoViewSpec {
     val density = androidx.compose.ui.platform.LocalDensity.current
-    return remember(density) { with(density) { GridPivot(GRID_ROOM_ABOVE.toPx(), GRID_ROOM_BELOW.toPx()) } }
+    return remember(density) { with(density) { GridPivot(GRID_ROOM_ABOVE.toPx()) } }
+}
+
+/**
+ * A grid's scroll state that makes the lines ahead (a screen's worth) in the quiet moments between presses,
+ * their pictures included, and keeps the ones just passed (half a screen): a line arriving on screen is ready,
+ * so the glide doesn't stall while it's being made (#262).
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun rememberGridState(): androidx.compose.foundation.lazy.grid.LazyGridState {
+    val window = remember { androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 0.5f) }
+    return rememberLazyGridState(cacheWindow = window)
 }
 
 /** Room a highlighted grid card needs above its picture: its growth, the ring, and a margin for the TV's edge. */
 private val GRID_ROOM_ABOVE = 24.dp
-/** Room it needs below its picture: its growth, the ring, and the same margin (nothing is written under a card). */
-private val GRID_ROOM_BELOW = 28.dp
 /** A grid page's top padding above its header. */
 private val GRID_PAD_TOP = 12.dp
 
@@ -187,7 +196,7 @@ fun VideoGrid(
     signsOf: ((Video) -> CardSigns)? = null,
     replaced: Int = 0,                       // changes when a new order / filter replaced the list
 ) {
-    val state = rememberLazyGridState()
+    val state = rememberGridState()
     // the page's posters are got ready in the background (the ones further down before you get there)
     LaunchedEffect(items) { PosterWarmer.warm(items, cardLogos = signsOf != null) }
     var seenReplaced by remember { mutableIntStateOf(replaced) }
@@ -613,7 +622,7 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     androidx.activity.compose.BackHandler(enabled = resultsFocused) {
         if (!kbMemory.requestLast()) runCatching { firstKey.requestFocus() }
     }
-    val gridState = rememberLazyGridState()
+    val gridState = rememberGridState()
     LaunchedEffect(tab, typed) { runCatching { gridState.scrollToItem(0) } }
     // Before anything is typed: what's popular on Cinemana now (its Featured titles, then its first row)
     val home: HomeViewModel = viewModel()

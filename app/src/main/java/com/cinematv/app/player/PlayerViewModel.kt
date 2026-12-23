@@ -70,10 +70,34 @@ internal fun resumeStepBackMs(breakMs: Long): Long = when {
     else -> 0L
 }
 
-/** The file the player starts with: the show's last chosen quality, else 1080p or lower (smoother on most TV boxes). */
-internal fun pickStream(streams: List<com.cinematv.app.data.model.TranscodedFile>, qualityHeight: Int?): Int =
+/**
+ * The file the player starts with: the quality picked for this show in the player's Quality panel, else the
+ * highest the TV's screen shows ([maxHeight]: 1080 on a Full HD TV, 2160 on a 4K one: [maxStartHeight]).
+ */
+internal fun pickStream(streams: List<com.cinematv.app.data.model.TranscodedFile>, qualityHeight: Int?, maxHeight: Int = 1080): Int =
     qualityHeight?.takeIf { it > 0 }?.let { h -> streams.indexOfFirst { it.height == h }.takeIf { it >= 0 } }
-        ?: streams.indexOfFirst { it.height in 1..1080 }.takeIf { it >= 0 } ?: 0
+        ?: streams.indexOfFirst { it.height in 1..maxHeight }.takeIf { it >= 0 } ?: 0
+
+/** The highest quality a title starts in on a screen [screenHeight] tall: the screen's own, never below 1080p. */
+internal fun startHeightFor(screenHeight: Int): Int = maxOf(1080, screenHeight)
+
+/**
+ * The highest quality a title starts in on this TV ([startHeightFor] its screen: the tallest of its modes, their
+ * shorter side): 4K files only on a 4K TV; 1080p on a Full HD TV, or when the screen can't be read.
+ */
+internal val maxStartHeight: Int by lazy {
+    startHeightFor(runCatching {
+        val d = CinemaApp.instance.getSystemService(android.hardware.display.DisplayManager::class.java)
+            .getDisplay(android.view.Display.DEFAULT_DISPLAY)
+        (d.supportedModes.toList() + d.mode).maxOf { minOf(it.physicalWidth, it.physicalHeight) }
+    }.getOrDefault(0))
+}
+
+/** One quality lower than [current] among [streams] (the highest below it); null when it's the lowest already. */
+internal fun stepDown(streams: List<com.cinematv.app.data.model.TranscodedFile>, current: Int): Int? {
+    val cur = streams.getOrNull(current) ?: return null
+    return streams.indices.filter { streams[it].height in 1 until cur.height }.maxByOrNull { streams[it].height }
+}
 
 object Start {
     const val RESUME = -1L   // resume silently (Continue watching, History)
@@ -119,7 +143,8 @@ data class PlayerUi(
     val sleepAt: Long = 0L,                // sleep timer: when playback stops (clock time; 0 = off)
     val sleepAtEnd: Boolean = false,       // sleep timer: stop when this title ends
     val sleepMinutes: Int = 0,             // the sleep timer chosen: minutes, -1 = the end of this title, 0 = off
-    val slowOffer: Int = -1,               // a lower quality offered because playback keeps stopping to load (-1 = none)
+    val steppedDownAt: Long = 0L,          // when playback, stopping to load again and again, went one quality lower
+    val steppedDownTo: String = "",        // ... to which quality (its label)
 )
 
 class PlayerViewModel(initialId: String, private val initialStartMs: Long) : ViewModel() {
@@ -226,11 +251,10 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     private var timingJob: Job? = null
     // sleep timer
     private var sleepJob: Job? = null
-    // a slow connection: when playback had to stop to load (not after a seek or a start), once per title
+    // a slow connection: when playback had to stop to load (not after a seek or a start)
     private val stalls = ArrayList<Long>()
     private var stallSince = 0L
     private var lastSeekAt = 0L
-    private var slowOffered = false
 
     // "Still watching?" / sleep bookkeeping
     private var lastInteraction = System.currentTimeMillis()
@@ -272,7 +296,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                     stallSince = now
                     stalls += now
                     stalls.removeAll { now - it > 120_000 }
-                    if (stalls.size >= 3) offerLowerQuality()      // three stops within two minutes
+                    if (stalls.size >= 3) stepDownForSlowInternet()      // three stops within two minutes
                 } else if (state != Player.STATE_BUFFERING) stallSince = 0L
                 if (state == Player.STATE_READY && !started) {
                     started = true
@@ -377,7 +401,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             PlayerUi(loading = true, speed = o.speed, episodes = o.episodes, currentId = id, sleepAt = o.sleepAt, sleepMinutes = if (o.sleepAt > 0) o.sleepMinutes else 0)
         }
         timingJob?.cancel(); ownLines = null; ownLinesFor = ""
-        stalls.clear(); stallSince = 0L; slowOffered = false
+        stalls.clear(); stallSince = 0L
         // Picking episodes quickly one after another: only the last one loads (an older, slower answer
         // can never replace it).
         loadJob?.cancel()
@@ -431,8 +455,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                         ?.let { subIdx = it }
                         ?: subs.indexOfFirst { it.name == p.substringBefore(" · ") }.takeIf { it >= 0 }?.let { subIdx = it }
                 }
-                // Quality: this show's last choice, else 1080p or lower (smoother on most TV boxes).
-                val streamIdx = pickStream(streams, prefs?.qualityHeight)
+                // Quality: the one picked for this show, else the highest the screen shows.
+                val streamIdx = pickStream(streams, prefs?.qualityHeight, maxStartHeight)
 
                 val root = seriesRoot
                 fun line(x: com.cinematv.app.data.repo.EpisodeExtras) =
@@ -591,13 +615,13 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     }
 
     /**
-     * The file episode [id] will play when its turn comes, picked as [load] picks it (this show's quality, else
-     * 1080p or lower), to get it ready on the TV (#121). [fresh]: its files asked from Cinemana again.
+     * The file episode [id] will play when its turn comes, picked as [load] picks it (the quality picked for this
+     * show, else the highest the screen shows), to get it ready on the TV (#121). [fresh]: asked from Cinemana again.
      */
     private suspend fun fileToKeep(id: String, fresh: Boolean): FileToKeep? = runCatching {
         val streams = (if (fresh) null else repo.freshStreams(id)) ?: repo.streams(id)
         val prefs = seriesRoot?.let { app.stores.showPrefs(it.id) }
-        val stream = streams.getOrNull(pickStream(streams, prefs?.qualityHeight)) ?: return null
+        val stream = streams.getOrNull(pickStream(streams, prefs?.qualityHeight, maxStartHeight)) ?: return null
         val url = cleanUrl(stream.videoUrl.orEmpty())
         if (MediaCache.canKeep(url)) FileToKeep(url, MediaCache.key(id, stream)) else null
     }.getOrNull()
@@ -727,7 +751,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         val pos = player.currentPosition
         lastSeekAt = System.currentTimeMillis()
         stalls.clear(); stallSince = 0L
-        _ui.value = _ui.value.copy(streamIndex = index, error = null, slowOffer = -1)
+        _ui.value = _ui.value.copy(streamIndex = index, error = null)
         if (userChoice) {
             val h = _ui.value.streams.getOrNull(index)?.height ?: 0
             seriesRoot?.id?.let { root -> app.appScope.launch { app.stores.saveShowPrefs(root) { it.copy(qualityHeight = h) } } }
@@ -826,25 +850,17 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         saveProgress(force = true)
     }
 
-    /** Playback keeps stopping to load: offer the next lower quality, once per title. */
-    private fun offerLowerQuality() {
-        if (slowOffered) return
+    /**
+     * Playback keeps stopping to load (3 times in 2 minutes, or once for over 8 seconds): one quality lower from the
+     * same spot, said on screen. For this title only: not kept for the show (the next title starts at its highest
+     * again, as a quality picked in the Quality panel is). Again one lower if it still keeps stopping.
+     */
+    private fun stepDownForSlowInternet() {
         val s = _ui.value
-        val cur = s.streams.getOrNull(s.streamIndex) ?: return
-        val lower = s.streams.indices.filter { s.streams[it].height in 1 until cur.height }.maxByOrNull { s.streams[it].height } ?: return
-        slowOffered = true
-        _ui.value = s.copy(slowOffer = lower)
+        val lower = stepDown(s.streams, s.streamIndex) ?: return
+        switchStream(lower, userChoice = false)
+        _ui.value = _ui.value.copy(steppedDownAt = System.currentTimeMillis(), steppedDownTo = s.streams[lower].label)
     }
-
-    /** The offer taken: that quality from the same spot (kept for this show, like a quality you pick). */
-    fun acceptSlowOffer() {
-        val i = _ui.value.slowOffer
-        if (i < 0) return
-        interaction()
-        switchStream(i)
-    }
-
-    fun dismissSlowOffer() { if (_ui.value.slowOffer >= 0) _ui.value = _ui.value.copy(slowOffer = -1) }
 
     fun setSpeed(speed: Float) {
         player.setPlaybackSpeed(speed)
@@ -975,8 +991,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             val needed = if (dur > 0) minOf(120_000L, dur / 3) else 120_000L
             if (playedMs >= needed) logToHistory()
         }
-        // one long stop to load (over 8 seconds) is enough to offer a lower quality
-        if (stallSince > 0 && _ui.value.buffering && System.currentTimeMillis() - stallSince > 8_000) offerLowerQuality()
+        // one long stop to load (over 8 seconds) is enough to go one quality lower
+        if (stallSince > 0 && _ui.value.buffering && System.currentTimeMillis() - stallSince > 8_000) stepDownForSlowInternet()
         if (player.isPlaying) {
             if (netRetries > 0 && System.currentTimeMillis() - lastNetError > 30_000) netRetries = 0
             if (current && (pos - lastSaved > 10_000 || lastSaved - pos > 10_000)) saveProgress()
