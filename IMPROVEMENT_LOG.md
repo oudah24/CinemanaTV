@@ -5,7 +5,9 @@ Kept so any session can pick up where the last one stopped. Facts here were chec
 ## Current state (23 Dec 2026, evening)
 
 - **Published: 1.54, the new design** (owner's go-ahead 23 Dec 15:44; see "Next-generation design"): built and tested
-  on GitHub (78 tests, signed and checked), 13 render scenes pass. Not yet seen on the owner's TV.
+  on GitHub (78 tests, signed and checked), 13 render scenes pass. Release v107 (1.54.107): checked here — version, the
+  original key for Android 8.1 and older and the new key with its record for Android 9+, the four fonts and their licence
+  inside. Not yet seen on the owner's TV.
 
 ## State at 12:10
 
@@ -43,7 +45,7 @@ not seen on a TV.
 ### Done (dev)
 | Change | Why | Verified |
 |---|---|---|
-| IBM Plex Sans Arabic for everything, both scripts (4 weights, OFL in assets/licenses), every style with its own line height; loaded in the background at start | Latin and Arabic drawn together (mixed-language screens read as one voice); the same on every TV; distinctive without noise. Compared on a specimen sheet against Readex Pro, Alexandria, Noto Kufi, Almarai, Cairo | Renders; compiles; +0.96 MB app size (expected) |
+| IBM Plex Sans Arabic for everything, both scripts (4 weights, OFL in assets/licenses), every style with its own line height; loaded in the background at start | Latin and Arabic drawn together (mixed-language screens read as one voice); the same on every TV; distinctive without noise. Compared on a specimen sheet against Readex Pro, Alexandria, Noto Kufi, Almarai, Cairo | Renders; compiles; the published app is 442,682 bytes bigger (1.53: 23,680,592; 1.54: 24,123,274; the fonts compress to about 420 kB) |
 | The icon's red (#DC2026) as the accent, a neutral black base, warm white words | Our own red (not Netflix's #E50914); the colour of the room comes from the titles | Renders |
 | The room's light (`RoomLight`, `ArtTone`): Home's top and a title's page take a deep shade of the title's own colour (from its poster, decoded at 24×36 off the main thread, kept per picture), changing in 700 ms; everything that fades into the page reads the same colour (no seams); the title's page keeps it from Home | Each title creates its own atmosphere inside one identity | Renders: White Silence slate, Neon Tide plum, Red Season wine; 4 unit tests (a mutation of the weighting caught) |
 | Cards without the highlight sit in the dark (20%, eased); the ring 2 dp | The highlight reads at once from the sofa without a heavy frame | Renders |
