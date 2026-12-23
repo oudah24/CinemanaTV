@@ -2,7 +2,14 @@
 
 Kept so any session can pick up where the last one stopped. Facts here were checked; anything not checked says so.
 
-## Current state (23 Dec 2026, 22:25)
+## Current state (23 Dec 2026, 23:20)
+
+- **On dev, not published (would be 1.60; needs the owner's go-ahead):** the room's colour from the highlighted
+  card's own picture (owner, 22:53–22:56 on 1.59, photos: colours that don't fit the cover, e.g. Drummer Boy's blue
+  card with a purple room; the colour stopping while moving along a row). See README "New in 1.60". Cause of the
+  mismatch, from the code: the colour came from Cinemana's poster, which Home doesn't show. The stopping: not seen
+  on the TV; the poster was downloaded for each title, and a slow or failed download left the room as it was; the
+  new colour needs no download (the card's picture is already on the TV).
 
 - **Published: 1.59, the room deep and dark** (owner's go-ahead 23 Dec 22:17): each title's room its cover's hue at
   one deep lightness (Oklab 0.19), richer colour (README "New in 1.59"). Release v148 (1.59.148, main 7bb5edb), built

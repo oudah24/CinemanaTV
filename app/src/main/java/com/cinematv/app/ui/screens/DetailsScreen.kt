@@ -169,7 +169,9 @@ fun DetailsScreen(
             LaunchedEffect(Unit) { if (!FocusRestore.pendingFor(screen)) { delay(80); runCatching { playFocus.requestFocus() } } }
 
             // the room keeps the title's colour from Home (the same title), or takes it (see RoomLight)
-            RoomLit(com.cinematv.app.ui.components.tonePicture(v))
+            // the colour of the card it was opened from (the same as on Home), kept while this page's cards are browsed
+            // (read once, untracked: the page isn't redrawn when the highlight moves among its own cards)
+            RoomLit(remember(v.showId) { androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { pagePicture(v) } })
             // A title shown as its poster alone (no wide picture) stands in the lit room above the episodes, unshaded,
             // and steps back while you browse below (the rows rise to where it stands): see HeroBackdrop
             var look by remember(v.id) { mutableStateOf<Pair<String?, Boolean>>(null to false) }

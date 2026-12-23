@@ -332,14 +332,18 @@ fun BannerCard(
     onClick: () -> Unit,
 ) {
     val sign = badge ?: dubbedLabel(video)
-    WideCard(
-        title = cardName(video, ar), subtitle = line, image = null, progress = progress, modifier = modifier,
-        badge = sign, badgeIcon = if (badge != null) badgeIcon else null, note = note, time = time, label = label, focusKey = focusKey,
-        onFocus = { Prefetch.onFocus(video); onFocus() }, onMenu = onMenu ?: { QuickOptions.forVideo(video, ar) },
-        art = art ?: { BannerArt(video, ar, titleTop = titleTop) }, scrollSubtitle = line != null,
-        width = width, lines = if (line != null) 1 else 0, shade = false,
-        onClick = onClick,
-    )
+    // the picture this card draws, for the room's colour while it's highlighted (see Covers)
+    val cover = remember(video.showId) { CardCover(video.showId) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalCardCover provides cover) {
+        WideCard(
+            title = cardName(video, ar), subtitle = line, image = null, progress = progress, modifier = modifier,
+            badge = sign, badgeIcon = if (badge != null) badgeIcon else null, note = note, time = time, label = label, focusKey = focusKey,
+            onFocus = { Prefetch.onFocus(video); cover.highlighted(); onFocus() }, onMenu = onMenu ?: { QuickOptions.forVideo(video, ar) },
+            art = art ?: { BannerArt(video, ar, titleTop = titleTop) }, scrollSubtitle = line != null,
+            width = width, lines = if (line != null) 1 else 0, shade = false,
+            onClick = onClick,
+        )
+    }
 }
 
 /**
@@ -439,6 +443,7 @@ fun FallbackImage(
     modifier: Modifier,
     moreFor: String? = null,          // title id: when every picture fails, ask its details for more
     onLoaded: (() -> Unit)? = null,   // a picture is showing
+    onShown: ((String) -> Unit)? = null,   // … and which
     fallback: @Composable () -> Unit,
 ) {
     var extra by remember(urls, moreFor) { mutableStateOf(moreFor?.let { MorePictures.known(it) }.orEmpty()) }
@@ -455,7 +460,7 @@ fun FallbackImage(
     val url = list[index]
     AsyncImage(
         model = url, contentDescription = contentDescription, contentScale = ContentScale.Crop,
-        onSuccess = { onLoaded?.invoke() },
+        onSuccess = { onLoaded?.invoke(); onShown?.invoke(url) },
         onError = { r -> BrokenImages.note(url, r.result.throwable); index = firstFrom(index + 1) },
         modifier = modifier,
     )

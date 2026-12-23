@@ -1,1 +1,3 @@
-- The background's colour is now deep and dark for every title. It keeps each title's own hue and is richer in colour, never a light or greyish shade
+- The background's colour now comes from the picture on the card you're on, so a blue cover gives a blue room. Before, it came from Cinemana's own poster, which Home doesn't show, so it could clash with the cover
+- The colour no longer gets stuck while moving along a row. It's worked out from the card's picture already on the TV, with nothing extra to download
+- A title's page keeps the colour of the card you opened it from

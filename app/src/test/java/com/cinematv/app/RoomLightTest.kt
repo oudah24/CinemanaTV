@@ -26,6 +26,23 @@ class RoomLightTest {
     private fun roomOf(vararg parts: Pair<Int, Int>) = ArtTone.room(ArtTone.tone(picture(*parts))!!)
 
     @Test
+    fun `the highlighted card's picture lights the room - once drawn, and only while highlighted`() {
+        val covers = com.cinematv.app.ui.components.Covers
+        covers.reset()
+        val a = com.cinematv.app.ui.components.CardCover("A")
+        val b = com.cinematv.app.ui.components.CardCover("B")
+        a.drawn("a.jpg"); a.highlighted()
+        assertEquals(com.cinematv.app.ui.components.Cover("A", "a.jpg"), covers.focused.value)
+        b.highlighted()
+        assertEquals("B has no picture yet: A's stays meanwhile", com.cinematv.app.ui.components.Cover("A", "a.jpg"), covers.focused.value)
+        b.drawn("b.jpg")
+        assertEquals("B's once drawn", com.cinematv.app.ui.components.Cover("B", "b.jpg"), covers.focused.value)
+        a.drawn("a2.jpg")
+        assertEquals("a card no longer highlighted says nothing", com.cinematv.app.ui.components.Cover("B", "b.jpg"), covers.focused.value)
+        covers.reset()
+    }
+
+    @Test
     fun `every room is as deep as the others - whatever its hue`() {
         for (c in listOf(argb(230, 20, 30), argb(20, 200, 60), argb(30, 60, 230), argb(240, 220, 30), argb(200, 60, 220))) {
             val room = roomOf(c to 100)

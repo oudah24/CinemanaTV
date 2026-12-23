@@ -338,11 +338,12 @@ private fun WideArt(p: ArtPick, name: String, titleTop: Boolean = false, fallbac
     var loaded by remember(p.picture) { mutableStateOf(false) }
     var slow by remember(p.picture) { mutableStateOf(false) }
     LaunchedEffect(p.picture) { delay(150); slow = true }
+    val cover = LocalCardCover.current
     Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
         if (!loaded && slow) PendingArt(name, titleTop)
         AsyncImage(
             model = p.picture, contentDescription = name, contentScale = ContentScale.Crop,
-            onSuccess = { loaded = true },
+            onSuccess = { loaded = true; cover?.drawn(p.picture) },
             onError = { r -> BrokenImages.note(p.picture, r.result.throwable); failed = true },
             modifier = Modifier.fillMaxSize(),
         )
@@ -418,7 +419,8 @@ fun PosterBanner(pictures: List<String?>, name: String, moreFor: String? = null,
                 .graphicsLayer { shadowElevation = 10f; shape = RoundedCornerShape(5.dp); clip = true }
                 .background(C.Surface)
         ) {
-            FallbackImage(list, name, Modifier.fillMaxSize(), moreFor = moreFor) {}
+            val cover = LocalCardCover.current
+            FallbackImage(list, name, Modifier.fillMaxSize(), moreFor = moreFor, onShown = { url -> cover?.drawn(url) }) {}
         }
         FitName(
             name.ifBlank { "CINEMANA" }, Txt.bannerNameSmall, maxLines = 3, bottom = !titleTop,

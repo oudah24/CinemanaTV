@@ -7,6 +7,10 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -18,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.ui.theme.C
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
@@ -68,7 +73,10 @@ object ArtTone {
 
     suspend fun of(context: Context, url: String): Color? {
         cached(url)?.let { return it }
-        val request = coil.request.ImageRequest.Builder(context).data(url).size(24, 36).allowHardware(false).build()
+        // decoded tiny from the TV's copy (a card's picture is there once it shows), kept out of the picture
+        // memory: a tiny copy there under the picture's address would make the card itself load it again
+        val request = coil.request.ImageRequest.Builder(context).data(url).size(32, 32).allowHardware(false)
+            .memoryCachePolicy(coil.request.CachePolicy.DISABLED).build()
         val result = coil.Coil.imageLoader(context).execute(request) as? coil.request.SuccessResult ?: return null
         val bitmap = (result.drawable as? BitmapDrawable)?.bitmap ?: return null
         val pixels = IntArray(bitmap.width * bitmap.height)
@@ -244,15 +252,77 @@ fun RoomLit(url: String?) {
     }
 }
 
-/** The same for the title in [title] (read here only: a new title redraws nothing else). */
+/**
+ * Home's room follows the title on show in [title]: lit by its card's own picture (its "cover", see [Covers]) once
+ * that card, highlighted, has drawn it. Until then the room keeps its colour; a title whose card has drawn no
+ * picture [NO_COVER_MS] after it came to the top (a card with only its name): the plain dark. (Read here only: a
+ * new title redraws nothing else.)
+ *
+ * Before 1.60 the colour came from Cinemana's poster, which Home doesn't show ("this is a very blue colored cover,
+ * the background color that was selected is purple", 23 Dec), and was downloaded for each title: a slow or failed
+ * download left the room as it was ("after scrolling sideways for a while the color stopped").
+ */
 @Composable
-fun RoomFollows(title: State<Video?>) = RoomLit(title.value?.let { tonePicture(it) })
+fun RoomFollows(title: State<Video?>) {
+    val id = title.value?.showId
+    val latest = Covers.focused.value?.takeIf { id != null && it.showId == id }?.picture
+    // the title's cover, kept once seen: the highlight moving on (to another page's cards) doesn't change it
+    val kept = remember(id) { mutableStateOf<String?>(null) }
+    if (latest != null) SideEffect { kept.value = latest }
+    var none by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(id) {
+        if (id == null) return@LaunchedEffect
+        delay(NO_COVER_MS)
+        if (kept.value == null && Covers.focused.value?.showId != id) none = true
+    }
+    val url = latest ?: kept.value
+    if (url != null) RoomLit(url) else if (id == null || none) RoomLit(null)
+}
+
+/** How long Home's room waits for the title's card to draw its picture before taking the plain dark (ms). */
+const val NO_COVER_MS = 2_000L
 
 /**
- * The picture a title's light comes from: Cinemana's poster in its smaller size (the same picture: a few KB to
- * download for a 24×36 colour, not the full poster), the same on Home and on the title's page.
+ * The picture a title's page is lit by: the card it was opened from (the same colour as on Home), else (a page
+ * opened from elsewhere: the TV's home screen…) Cinemana's poster in its smaller size.
  */
-fun tonePicture(v: Video): String? = v.thumb
+fun pagePicture(v: Video): String? = Covers.focused.value?.takeIf { it.showId == v.showId }?.picture ?: v.thumb
+
+/** A card's drawn picture: title [showId]'s [picture] (what the owner calls its cover). */
+data class Cover(val showId: String, val picture: String)
+
+/**
+ * The highlighted card's picture, for the room's colour. Each card reports the picture it has drawn (see
+ * [CardCover]); [focused] is the highlighted card's, once it has one (a card highlighted before its picture shows
+ * reports it when it does; one no longer highlighted then says nothing).
+ */
+object Covers {
+    val focused = androidx.compose.runtime.mutableStateOf<Cover?>(null)
+    internal var highlighted: CardCover? = null
+
+    /** Nothing highlighted yet (tests). */
+    fun reset() { focused.value = null; highlighted = null }
+}
+
+/** One card's picture, as it reports it (see [Covers]); given to the card's pictures by [LocalCardCover]. */
+class CardCover(private val showId: String) {
+    private var picture: String? = null
+
+    /** The card has drawn [url]. */
+    fun drawn(url: String) {
+        picture = url
+        if (Covers.highlighted === this && Covers.focused.value?.picture != url) Covers.focused.value = Cover(showId, url)
+    }
+
+    /** The card is highlighted. */
+    fun highlighted() {
+        Covers.highlighted = this
+        picture?.let { if (Covers.focused.value?.let { c -> c.showId == showId && c.picture == it } != true) Covers.focused.value = Cover(showId, it) }
+    }
+}
+
+/** The card a picture belongs to (null: a picture that isn't a card's: it reports nothing). */
+val LocalCardCover = androidx.compose.runtime.staticCompositionLocalOf<CardCover?> { null }
 
 /** The room's colour behind this (a new light redraws it; nothing is recomposed). */
 fun Modifier.roomBackground(): Modifier = drawBehind { drawRect(RoomLight.color) }
