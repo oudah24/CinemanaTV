@@ -19,6 +19,22 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      # The new signing key, made once, on the test branch, as soon as the owner has added the SIGNING_PASSWORD secret
+      # (the new key is locked with it; see .github/signing). Saved with the project: app/signing.
+      - name: Make the new signing key (once)
+        if: github.ref == 'refs/heads/dev' && hashFiles('app/signing/lineage.bin') == ''
+        env:
+          NEW_KEY_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NEW_KEY_PASSWORD:-}" ]; then echo "::notice::Waiting for the SIGNING_PASSWORD secret: no new key yet."; exit 0; fi
+          mkdir -p app/signing
+          bash .github/signing/make-key.sh app/signing/cinematv-2.p12 app/signing/lineage.bin
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/signing/cinematv-2.p12 app/signing/lineage.bin
+          git commit -q -m "New signing key (locked with the SIGNING_PASSWORD secret) and its rotation record"
+          git push -q origin HEAD:dev
       # (v5: v6 moved its caching to separate terms of use)
       - uses: gradle/actions/setup-gradle@v5
       # The tests (app/src/test) run first: if one fails, the app isn't made and no release is published.
@@ -26,43 +42,25 @@ jobs:
         env:
           # movie / show background pictures (Settings → Secrets and variables → Actions)
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
-      # Rehearsal of the signing-key switch (test branch only, until the new key exists): a throwaway new key signs
-      # this build the way the real switch will, the result is checked, and nothing is kept or published.
+      # Rehearsal of the key switch (test branch, until the new key exists): the same two scripts with a throwaway key;
+      # nothing is kept or published.
       - name: Rehearse the key switch (throwaway key, nothing kept)
         if: github.ref != 'refs/heads/main' && hashFiles('app/signing/lineage.bin') == ''
         run: |
           set -euo pipefail
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1); echo "build-tools: $BT"; "$BT/apksigner" version
-          echo "--- rotate options"; "$BT/apksigner" rotate --help 2>&1 | grep -i -A3 "set-" || true
-          echo "--- sign options"; "$BT/apksigner" sign --help 2>&1 | grep -i -A3 "alignment\|rotation-min\|lineage" || true
-          export OLD_PW=$(sed -n 's/.*storePassword = "\(.*\)".*/\1/p' app/build.gradle.kts | head -1)
-          export TRY_PW=$(openssl rand -hex 24)
-          T=$(mktemp -d); IN=app/build/outputs/apk/release/app-release.apk
-          keytool -genkeypair -keystore "$T/new.p12" -storetype PKCS12 -storepass:env TRY_PW -alias cinematv2 \
-            -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Rehearsal" \
-            -J-Dkeystore.pkcs12.keyPbeIterationCount=1000000 -J-Dkeystore.pkcs12.macIterationCount=1000000
-          echo "--- the new key's protection"; openssl pkcs12 -info -noout -in "$T/new.p12" -passin env:TRY_PW 2>&1 | grep -i "iteration" || true
-          "$BT/apksigner" rotate --out "$T/lineage.bin" \
-            --old-signer --ks app/cinematv.keystore --ks-key-alias cinematv --ks-pass env:OLD_PW --key-pass env:OLD_PW --set-rollback false \
-            --new-signer --ks "$T/new.p12" --ks-key-alias cinematv2 --ks-pass env:TRY_PW
-          echo "--- the record"; "$BT/apksigner" lineage --in "$T/lineage.bin" --print-certs -v
-          "$BT/apksigner" sign --out "$T/rotated.apk" \
-            --ks app/cinematv.keystore --ks-key-alias cinematv --ks-pass env:OLD_PW --key-pass env:OLD_PW \
-            --next-signer --ks "$T/new.p12" --ks-key-alias cinematv2 --ks-pass env:TRY_PW \
-            --lineage "$T/lineage.bin" --rotation-min-sdk-version 28 "$IN"
-          echo "--- alignment (as built, then re-signed)"
-          for f in "$IN" "$T/rotated.apk"; do
-            "$BT/zipalign" -c -P 16 4 "$f" >/dev/null 2>&1 && echo "16 KB pages ok: $f" || echo "16 KB pages NOT ok: $f"
-            "$BT/zipalign" -c -p 4 "$f" >/dev/null 2>&1 && echo "4 KB pages ok: $f" || echo "4 KB pages NOT ok: $f"
-          done
-          unzip -l "$IN" | grep -c '\.so$' | sed 's/^/native libraries: /'
-          echo "--- as built"; "$BT/apksigner" verify -v --print-certs "$IN" | grep -v "WARNING" | head -30
-          echo "--- re-signed: all Android versions"; "$BT/apksigner" verify -v --print-certs "$T/rotated.apk" | grep -v "WARNING" | head -40
-          echo "--- re-signed: Android 8.1 and older"; "$BT/apksigner" verify -v --print-certs --max-sdk-version 27 "$T/rotated.apk" | grep -v "WARNING" | head -20
-          echo "--- re-signed: Android 9 and newer"; "$BT/apksigner" verify -v --print-certs --min-sdk-version 28 "$T/rotated.apk" | grep -v "WARNING" | head -20
-          echo "--- record inside the re-signed APK"; "$BT/apksigner" lineage --in "$T/rotated.apk" --print-certs -v || true
-          ls -l "$IN" "$T/rotated.apk"; rm -rf "$T"
-      - run: cp app/build/outputs/apk/release/app-release.apk CinemanaTV.apk
+          T=$(mktemp -d); NEW_KEY_PASSWORD=$(openssl rand -hex 24); export NEW_KEY_PASSWORD
+          bash .github/signing/make-key.sh "$T/new.p12" "$T/lineage.bin"
+          bash .github/signing/sign-apk.sh app/build/outputs/apk/release/app-release.apk "$T/rotated.apk" "$T/new.p12" "$T/lineage.bin"
+          rm -rf "$T"
+      # Once the new key exists: the original key signs for Android 8.1 and older, the new key for Android 9 and newer,
+      # and the result is checked (any surprise stops the build: nothing is published).
+      - name: Sign with the new key
+        if: hashFiles('app/signing/lineage.bin') != ''
+        env:
+          NEW_KEY_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: bash .github/signing/sign-apk.sh app/build/outputs/apk/release/app-release.apk CinemanaTV.apk app/signing/cinematv-2.p12 app/signing/lineage.bin
+      - if: hashFiles('app/signing/lineage.bin') == ''
+        run: cp app/build/outputs/apk/release/app-release.apk CinemanaTV.apk
       - uses: actions/upload-artifact@v6
         with:
           name: CinemanaTV-apk
