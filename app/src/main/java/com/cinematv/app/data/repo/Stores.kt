@@ -315,26 +315,7 @@ class Stores(private val context: Context) {
      */
     suspend fun saveProgress(vararg entries: ProgressEntry) {
         context.prefs.edit { p ->
-            val map = parseProgress(p[K.progress])?.toMutableMap() ?: mutableMapOf()
-            for (e in entries) {
-                var entry = e
-                val old = map[entry.videoId]
-                if (old != null) {
-                    if (old.updatedAt > entry.updatedAt) continue
-                    if (old.isFinished && !entry.isFinished && !entry.upNext && old.session != 0L && old.session == entry.session) continue
-                    // an "up next" placeholder never replaces a real position
-                    if (entry.upNext && old.inContinue) continue
-                    // … and a few seconds of an "up next" episode (opened and closed again) never replace
-                    // the placeholder, so the show stays in Continue watching
-                    if (old.upNext && !entry.upNext && !entry.isInProgress && !entry.isFinished) continue
-                    // under way before and now back near its start (rewound, started over): it stays in
-                    // Continue watching, from where it was left
-                    if (old.inContinue && !entry.upNext && !entry.isInProgress && !entry.isFinished && entry.durationMs > 0)
-                        entry = entry.copy(kept = true)
-                }
-                map[entry.videoId] = entry
-            }
-            putProgress(p, map)
+            putProgress(p, mergeProgress(parseProgress(p[K.progress]).orEmpty(), entries.asList()))
         }
     }
 

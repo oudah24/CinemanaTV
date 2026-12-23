@@ -127,6 +127,7 @@ Done:
 | Searches typed on a Kurdish or Persian keyboard (ی ێ ک ە ھ, ۰–۹: common in Iraq) find the titles written with Arabic letters: `normalizeForSearch` maps them, so the search also asks Cinemana for the Arabic spelling | 4 unit tests (Arabic forms, Kurdish/Persian); the Kurdish mapping removed: caught |
 | Regular expressions compiled once (24 were built on every call: search suggestions for every title at every key, every card's name comparison) | Measured on the JVM here, 80 titles per key: suggestions' words 178–207 → 52–87 µs, spaces 70–99 → 40–53 µs (small in absolute terms; less garbage on a TV); 86 tests (names, card art) unchanged |
 | CI: Google's copy of Maven Central asked first (`settings.gradle.kts`): Maven Central refused builds 120 and 126 (429) even with three tries | Build 127 first time, no refused download |
+| The rules that merge saved positions (Continue watching, finished episodes, "up next") taken out of the storage code into a pure function (`mergeProgress`, `ProgressRules.kt`) and tested: they guard against past bugs (a late save undoing "finished", a placeholder replacing a real position) but nothing checked them | 4 tests; removing any one of the five rules fails a test (the "finished stays finished" test first passed without its rule: fixed to use a position that isn't itself "finished") |
 
 ### Rejected (and why)
 - A full-screen hero picture: the picture carried between Home and a title's page (PageMove) depends on today's
