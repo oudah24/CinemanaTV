@@ -167,6 +167,12 @@ fun DetailsScreen(
 
             // the room keeps the title's colour from Home (the same title), or takes it (see RoomLight)
             RoomLit(v.poster)
+            // A title shown as its poster alone (no wide picture) stands in the lit room above the episodes, unshaded,
+            // and steps back while you browse below (the rows rise to where it stands): see HeroBackdrop
+            var look by remember(v.id) { mutableStateOf<Pair<String?, Boolean>>(null to false) }
+            val bare = look.first == v.id && look.second
+            val shading by animateFloatAsState(if (bare) 0f else 1f, tween(450), label = "shading")
+            val posterShown by animateFloatAsState(if (bare && lower) 0f else 1f, tween(Motion.IN_MS), label = "poster")
             // (the background and the pictures aren't part of the fade from the placeholders: a picture carried here
             // goes on as it is, and the page's own fades in by itself as it loads)
             Box(Modifier.fillMaxSize().roomBackground()) {
@@ -176,16 +182,17 @@ fun DetailsScreen(
                     v.poster, v.id, v.isSeries || d.episodes.isNotEmpty(),
                     Modifier.align(Alignment.TopEnd).fillMaxWidth(PageMove.PAGE_PICTURE_WIDTH).fillMaxHeight(PageMove.PAGE_PICTURE_HEIGHT)
                         .onPlaced { PageMove.pagePicture.placed(it) }
-                        .graphicsLayer { alpha = PageMove.pictureAlpha(PageMove.pagePicture) },
+                        .graphicsLayer { alpha = PageMove.pictureAlpha(PageMove.pagePicture) * posterShown },
                     spot = PageMove.pagePicture,
+                    posterRoom = DETAILS_POSTER_ROOM, onLook = { b -> look = v.id to b },
                 )
                 // (Home's picture on its way here, under the page's words; it brings its own shading until it lands)
                 PageMove.PictureSlot(PageMove.pagePicture)
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = fadeIn.value }) {
                 Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(PageMove.PAGE_PICTURE_WIDTH).fillMaxHeight(PageMove.PAGE_PICTURE_HEIGHT)
-                    .graphicsLayer { alpha = PageMove.shadingAlpha(PageMove.pagePicture) }
+                    .graphicsLayer { alpha = PageMove.shadingAlpha(PageMove.pagePicture) * shading }
                     .roomFadeStartToEnd(LocalLayoutDirection.current == LayoutDirection.Rtl, 0.5f))
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = PageMove.shadingAlpha(PageMove.pagePicture) }
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = PageMove.shadingAlpha(PageMove.pagePicture) * shading }
                     .roomFadeDown(0.40f, 0.80f))
 
                 // (the page's content starts where every page's does, past where the side menu's strip would be;
@@ -744,3 +751,6 @@ fun nextUp(
     if (lastWatchedIndex >= 0) return episodes.getOrNull(lastWatchedIndex + 1) ?: episodes[lastWatchedIndex]
     return episodes.first()
 }
+
+/** A poster standing alone on a title's page: its height at most, from the safe area's top to above the episodes. */
+private val DETAILS_POSTER_ROOM = 214.dp

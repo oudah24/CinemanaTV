@@ -473,7 +473,7 @@ object MorePictures {
 @Composable
 fun EpisodeTile(number: Int, modifier: Modifier = Modifier, dimmed: Boolean = false, big: Boolean = false) {
     Box(
-        modifier.fillMaxSize().background(Brush.linearGradient(listOf(C.SurfaceHi, C.Surface))),
+        modifier.fillMaxSize().roomTile(),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -488,9 +488,7 @@ fun EpisodeTile(number: Int, modifier: Modifier = Modifier, dimmed: Boolean = fa
 @Composable
 fun TitleArt(title: String) {
     Box(
-        Modifier.fillMaxSize().background(
-            Brush.linearGradient(listOf(C.SurfaceHi, C.Surface))
-        ).padding(12.dp),
+        Modifier.fillMaxSize().roomTile().padding(12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -1045,3 +1043,11 @@ fun PersonCard(
     }
 }
 
+/**
+ * A tile with no picture (a numbered episode, a title whose poster is missing): made of the room's own light, a little
+ * brighter than the room (a neutral grey in a plain room, the title's colour on its page).
+ */
+private fun Modifier.roomTile(): Modifier = drawBehind {
+    val room = RoomLight.color
+    drawRect(Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(room, Color.White, 0.085f), androidx.compose.ui.graphics.lerp(room, Color.White, 0.035f))))
+}
