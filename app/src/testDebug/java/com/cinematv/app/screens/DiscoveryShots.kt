@@ -1,0 +1,129 @@
+package com.cinematv.app.screens
+
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.cinematv.app.CinemaApp
+import com.cinematv.app.ui.Strings
+import com.cinematv.app.ui.components.RAIL_COLLAPSED
+import com.cinematv.app.ui.components.RoomLight
+import com.cinematv.app.ui.components.SideRail
+import com.cinematv.app.ui.components.roomBackground
+import com.cinematv.app.ui.screens.AppStateViewModel
+import com.cinematv.app.ui.screens.BrowseSection
+import com.cinematv.app.ui.screens.BrowseViewModel
+import com.cinematv.app.ui.screens.SearchSection
+import com.cinematv.app.ui.screens.SearchViewModel
+import com.cinematv.app.ui.screens.railItems
+import com.cinematv.app.ui.t
+import com.cinematv.app.ui.theme.CinemaTheme
+import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Discovery: the Search page (keyboard, suggestions, results) and a Movies page (its filters and grid), laid out as
+ * MainScreen lays a page out beside the closed side menu; their data seeded in memory (what Cinemana would answer).
+ */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+class DiscoveryShots {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun darkRoom() = runBlocking { RoomLight.reset() }
+
+    @After fun english() {
+        Strings.arabic = false
+        runBlocking { CinemaApp.instance.stores.updateSettings { it.copy(arabicUi = false) } }
+    }
+
+    /** [section]'s page beside the closed side menu; the highlight on the card or key showing [focusText], if given. */
+    private fun page(arabic: Boolean, section: String, name: String, focusText: String? = null, content: @Composable (AppStateViewModel) -> Unit) {
+        Strings.arabic = arabic
+        // the app's language as the TV's settings keep it (the search keyboard's letters follow it)
+        runBlocking { CinemaApp.instance.stores.updateSettings { it.copy(arabicUi = arabic) } }
+        compose.mainClock.autoAdvance = false
+        compose.activity.setContent {
+            val input = LocalInputModeManager.current
+            SideEffect { input.requestInputMode(InputMode.Keyboard) }
+            CompositionLocalProvider(LocalLayoutDirection provides if (arabic) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                CinemaTheme {
+                    val appState: AppStateViewModel = viewModel()
+                    Box(Modifier.fillMaxSize().roomBackground()) {
+                        Box(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED)) { content(appState) }
+                        SideRail(railItems, section, onSelect = {})
+                    }
+                }
+            }
+        }
+        compose.settle(2_400)
+        if (focusText != null) {
+            compose.onAllNodes(hasText(focusText, substring = true) and hasClickAction())[0].performSemanticsAction(SemanticsActions.RequestFocus)
+        }
+        compose.settle(1_600)
+        compose.activity.window.decorView.captureRoboImage("build/screens/$name.png")
+    }
+
+    /** "the" typed: what Cinemana finds for it, seeded. */
+    private fun searched(query: String) {
+        val vm = ViewModelProvider(compose.activity)[SearchViewModel::class.java]
+        vm.seedForTests(query, Fake.videos(0, 10))
+        vm.onQuery(query)
+    }
+
+    private fun movies() {
+        val vm = ViewModelProvider(compose.activity, viewModelFactory { initializer { BrowseViewModel("1") } })["browse_1", BrowseViewModel::class.java]
+        vm.paged.seedForTests(Fake.videos(0, 20))
+    }
+
+    /** Search, "the" typed: the keyboard has the highlight. */
+    @Test fun search() {
+        searched("the")
+        page(false, "search", "40-search") { SearchSection(it) {} }
+    }
+
+    /** The same in Arabic, the highlight on a result. */
+    @Test fun searchArabic() {
+        searched("the")
+        page(true, "search", "41-search-ar", focusText = "Neon Tide") { SearchSection(it) {} }
+    }
+
+    /** Movies: its filters and grid, the highlight on the first card. */
+    @Test fun moviesPage() {
+        movies()
+        page(false, "movies", "42-movies", focusText = "The Long Horizon") { BrowseSection("1", t("Movies"), it) {} }
+    }
+
+    /** The same in Arabic. */
+    @Test fun moviesPageArabic() {
+        movies()
+        page(true, "movies", "43-movies-ar", focusText = "The Long Horizon") { BrowseSection("1", t("Movies"), it) {} }
+    }
+}

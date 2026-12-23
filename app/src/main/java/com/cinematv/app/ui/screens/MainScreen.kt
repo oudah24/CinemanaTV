@@ -68,7 +68,7 @@ import kotlinx.coroutines.launch
 
 // Closed, the menu is a slim strip of Search, Home, Movies and Series (and the page you're on); open, all of
 // them. Search keeps its own place at the top, open or closed.
-private val railItems = listOf(
+internal val railItems = listOf(
     // filled icons, as on the title pages and in Settings
     RailItem("search", "Search", Icons.Default.Search, strip = true),
     RailItem("home", "Home", Icons.Default.Home, strip = true),

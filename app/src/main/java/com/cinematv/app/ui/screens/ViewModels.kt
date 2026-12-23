@@ -321,6 +321,12 @@ class PagedViewModel(private val loader: suspend (page: Int) -> List<Video>, pri
 
     init { loadMore() }
 
+    /** Tests only (the screens' pictures): [items] as if loaded, nothing more to load. */
+    internal fun seedForTests(items: List<Video>) {
+        generation++; job?.cancel(); job = null; end = true
+        _items.value = items; _state.value = Load.Ok(Unit)
+    }
+
     fun loadMore() {
         if (end || job?.isActive == true) return
         if (reloadFailed) { reload(); return }
@@ -451,6 +457,9 @@ class SearchViewModel : ViewModel() {
 
     /** Search right away (keyboard's Search key, a recent search). */
     fun submit() = run(debounce = false)
+
+    /** Tests only (the screens' pictures): what Cinemana finds for [query], as if it had been searched. */
+    internal fun seedForTests(query: String, found: List<Video>) { cache[com.cinematv.app.ui.components.normalizeForSearch(query)] = found }
 
     /** Shorter searches found for a search with no results (kept like the results). */
     private val shorterFound = HashMap<String, List<String>>()

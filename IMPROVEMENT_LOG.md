@@ -56,6 +56,29 @@ not seen on a TV.
 | A title's page (seen for the first time: the real page, data seeded): a poster alone stands above the episodes, unshaded, and steps back while browsing; tiles without a picture made of the room's light | The poster sat behind the episodes, murky under the shading | Renders 10–12 |
 | Motion that follows the pace: Home's top fades through after a pause (out 90 ms, in 220 ms from 3 % below), swaps at once within 220 ms of the last card; a poster alone fades through (160 + 300 ms), a wide picture dissolves (450 ms) | Frames showed two titles over each other ("Roots Silence") on every step, and two posters over each other | Motion frames (one press 0–900 ms, five presses 110 ms apart): row slide ~120 ms, no overshoot, nothing queued; instant swaps clean; fade-through checked; strict fade-throughs (90 / 160 ms) checked in frames (run 14: header and poster never overlap); the poster's choice made by the picture leaving (a slip found in frames) |
 
+### The player (dev, after 1.54; not published)
+The controls were made drawable from the player's state alone (`PlayerControls`, `ControlsFocus`, `ControlsActions`;
+the screen passes its focus requesters and actions, the same code as before) and rendered for the first time: 10 scenes
+(`PlayerShots`: series episode and film, English and Arabic, the highlight on Play / the timeline / the first and last
+buttons, a bright snowy picture, Up next alone and over the controls).
+
+What the first renders showed (before), and what was done:
+| Found | Done | Verified |
+|---|---|---|
+| Arabic: ⏩ +10 s sat on the left and ⏪ −10 s on the right, under a timeline running left to right (◀ ▶ move along it) | The three playback buttons keep left-to-right order in Arabic, as the timeline | Render 21, before/after |
+| Arabic: skipping back with the controls hidden showed the ⏪ ripple on the right (the "start" side) | The ripple on the side of the arrow pressed, the screen's left or right (`rippleSide`) | Unit test in both directions; mutation to the old placement caught |
+| Arabic: Skip intro and Up next (bottom-left in Arabic) slid in from the right, across the picture | From the edge they sit at | Code (motion not rendered) |
+| The first and last buttons sat 8 dp inside the margin the times and the title start on | Circles exactly on the margins; a button's name, under it while highlighted, runs inward at the ends | Renders 20, 23–25 (an Arabic slip found in render 23: a name ran off the screen; fixed: a box with no width isn't mirrored) |
+| "HQ" said nothing about the quality | The quality in use as the button ("1080p"); "Quality" under it when highlighted | Renders |
+| The timeline had no "now" until highlighted | A dot always; larger, ringed, its time above it when highlighted | Renders 20, 22 |
+| Over snow the time left read 2.43:1 (WCAG asks 4.5:1) | A deeper eased shade (full from ¾ of 320 dp; no visible edge) and a soft shadow under the times | Measured on the render: 5.70:1 (elapsed 16.6:1) |
+| — | "Ends at 22:41" in the top corner (the TV's 12/24-hour clock, Arabic ص/م, at the speed chosen; follows the clock while paused) | Unit tests (speed, midnight/noon, Arabic); renders |
+| Up next: words only | The next episode's still (else its number on a tile, as the Episodes panel), its number and name; the button's line fills as the countdown runs | Renders 27–29; with the controls open it clears the highlighted timeline's time (`CONTROLS_CLEAR`, also used by Skip intro and the subtitles) |
+| A button's line (Up next, a film's Resume) filled from the left in Arabic | From its start, as the cards' lines | Render 28 |
+| "Next episode in 14s" in Arabic | "… 14 ث" (`Labels.seconds`) | Unit test, render 28 |
+
+Not verified: anything in motion in the player; the TV's 12/24-hour setting; how the deeper shade feels on a panel.
+
 ### Rejected (and why)
 - A full-screen hero picture: the picture carried between Home and a title's page (PageMove) depends on today's
   geometry; a change can't be seen in motion here. Revisit with frame renders.
