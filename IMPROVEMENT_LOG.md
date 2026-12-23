@@ -4,8 +4,8 @@ Kept so any session can pick up where the last one stopped. Facts here were chec
 
 ## Current state (23 Dec 2026, evening)
 
-- **On `dev`, not published: 1.54, the new design** (see "Next-generation design"): built and tested on GitHub (build 103:
-  78 tests, signed and checked), 13 render scenes pass. Needs the owner's go-ahead to publish.
+- **Published: 1.54, the new design** (owner's go-ahead 23 Dec 15:44; see "Next-generation design"): built and tested
+  on GitHub (78 tests, signed and checked), 13 render scenes pass. Not yet seen on the owner's TV.
 
 ## State at 12:10
 
@@ -20,7 +20,8 @@ Kept so any session can pick up where the last one stopped. Facts here were chec
 
 ## Next-generation design (from 23 Dec 2026, 14:11; owner's brief: art direction, motion, performance)
 
-Work on the `dev` branch only; nothing published. Verified = seen in a render or a test; expected = not seen on a TV.
+Worked on the `dev` branch; published as 1.54 on the owner's go-ahead. Verified = seen in a render or a test; expected =
+not seen on a TV.
 
 ### The tool: pictures of the real screens (Screens workflow)
 - `app/src/testDebug/.../screens`: Robolectric's native graphics (Android's own Skia and text engine) draw the app's real

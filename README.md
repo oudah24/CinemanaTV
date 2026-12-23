@@ -28,7 +28,7 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
 - **Continue watching on the TV's home screen** (Android TV / Google TV "Play Next").
 - Content filter (Default / All / Family / Kids), Arabic/English titles.
 
-## New in 1.54 (on the dev branch: not published)
+## New in 1.54
 - A design language of its own. IBM Plex Sans Arabic for everything (its Latin and Arabic drawn together: one voice for mixed screens, the same on every TV; OFL, `assets/licenses`; loaded in the background at start), each style with its own line height; the icon's red as the accent; a neutral black base and warm white words.
 - The room's light (`RoomLight`, `ArtTone`): Home's top and a title's page take a deep shade of the title's own colour (from its poster, decoded at 24×36 off the main thread), changing in 700 ms; everything that fades into the page reads the same colour, and a title's page keeps it from Home. Tiles without a picture are made of the same light.
 - The highlight: the other cards sit 20% in the dark, the ring is 2 dp.
