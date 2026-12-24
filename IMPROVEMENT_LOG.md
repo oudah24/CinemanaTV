@@ -457,7 +457,9 @@ He installed 1.63 and reported ten things, with photos. Each, its cause and what
   One progress value drives all of it, 340 ms with a long soft landing (`MenuEase`, 0.2, 0, 0, 1); closing runs it
   back into the strip in 260 ms. Everything inside is clipped to the growing panel while it moves. The highlight
   follows its entry as it travels (it reads the entries' live places: `GlideHighlight.follow`). One set of entries
-  (no copy), `RailItem.strip` back. Motion frames `motion/c-*` (opening) and `motion/d-*` (Back): renders.
+  (no copy), `RailItem.strip` back. Motion frames `motion/c-*` (opening) and `motion/d-*` (Back), every 32 ms:
+  renders. Checked (21:50): build 192 (1.64-dev.192, both keys; `releases/latest` still v183); Screens 70: every
+  still identical to Screens 66 (the strip and the open menu as before; only the motion changed).
 - **Back with the menu open scrolled Home to its top** (source): the app sends Back to the newest handler, and Home's
   "back to the top" (enabled when a row below the first has the highlight) was added after the app's own, which closed
   the menu. Now the menu adds its own handler as it opens (`SideRail`), so it answers first; when it closes, Back is
