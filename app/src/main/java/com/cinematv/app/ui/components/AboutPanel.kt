@@ -1,5 +1,6 @@
 package com.cinematv.app.ui.components
 
+import com.cinematv.app.ui.theme.linesFor
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.*
@@ -111,12 +112,12 @@ internal fun AboutContent(start: Video, ar: Boolean, onClose: () -> Unit) {
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
             if (story.isNotBlank()) {
-                Text(story, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 24.sp, color = C.Text))
+                Text(story, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 24.sp, color = C.Text).linesFor(story))
                 Spacer(Modifier.height(20.dp))
             }
             details.forEach { (label, value) ->
                 Text(label, style = Txt.listNote)
-                Text(value, style = Txt.listLine, modifier = Modifier.padding(bottom = 12.dp))
+                Text(value, style = Txt.listLine.linesFor(value), modifier = Modifier.padding(bottom = 12.dp))
             }
             if (people.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))

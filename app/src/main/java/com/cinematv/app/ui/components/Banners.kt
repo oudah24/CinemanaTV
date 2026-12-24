@@ -1,5 +1,6 @@
 package com.cinematv.app.ui.components
 
+import com.cinematv.app.ui.theme.linesFor
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -285,8 +286,10 @@ private fun TextStyle.scaled(f: Float): TextStyle {
 }
 
 private fun planName(
-    m: androidx.compose.ui.text.TextMeasurer, name: String, style: TextStyle, w: Int, h: Int, maxLines: Int, minScale: Float,
+    m: androidx.compose.ui.text.TextMeasurer, name: String, baseStyle: TextStyle, w: Int, h: Int, maxLines: Int, minScale: Float,
 ): NamePlan {
+    // (an Arabic name's lines get the room Arabic letters need: see linesFor)
+    val style = baseStyle.linesFor(name)
     if (w <= 0 || name.isBlank()) return NamePlan(name, style, maxLines, null, style)
     val box = androidx.compose.ui.unit.Constraints(maxWidth = w)
     fun measure(text: String, st: TextStyle, lines: Int) =

@@ -2,6 +2,7 @@
 
 package com.cinematv.app.ui.screens
 
+import com.cinematv.app.ui.theme.linesFor
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -127,15 +128,16 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
             ) {
                 // its title and what it's for, in line with the list's words
                 Text(t(shown.label), style = Txt.panelTitle, modifier = Modifier.padding(start = 16.dp, top = 4.dp))
+                val about = t(shown.about) + when (cat) {
+                    "subscriptions" -> com.cinematv.app.ui.Labels.SEP + t("OK: on / off")
+                    // ▶ (◀ in Arabic) picks a line up to move it
+                    "home" -> com.cinematv.app.ui.Labels.SEP + t("OK: show / hide") + com.cinematv.app.ui.Labels.SEP +
+                        (if (rtl) "◀: " else "▶: ") + t("move")
+                    else -> ""
+                }
                 Text(
-                    t(shown.about) + when (cat) {
-                        "subscriptions" -> com.cinematv.app.ui.Labels.SEP + t("OK: on / off")
-                        // ▶ (◀ in Arabic) picks a line up to move it
-                        "home" -> com.cinematv.app.ui.Labels.SEP + t("OK: show / hide") + com.cinematv.app.ui.Labels.SEP +
-                            (if (rtl) "◀: " else "▶: ") + t("move")
-                        else -> ""
-                    },
-                    style = Txt.listNote, color = C.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    about,
+                    style = Txt.listNote.linesFor(about), color = C.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 16.dp, top = 2.dp, bottom = 14.dp),
                 )
                 // the subtitle preview stays in view while the options below it scroll
@@ -420,7 +422,7 @@ private fun SubtitlePreview(s: AppSettings) {
                 // dark at the top, lighter where the subtitles sit (shows why the background box helps)
                 .background(Brush.verticalGradient(listOf(Color(0xFF1B2230), Color(0xFF3B4658), Color(0xFF8C8478)))),
         ) {
-            val textH = 24f * s.subtitleScale * SubtitleChoices.sizeFactor(s.subFont) * k * s.subLineSpacing * 2f + 12f * k
+            val textH = 24f * s.subtitleScale * SubtitleChoices.sizeFactor(s.subFont) * k * s.subLineSpacing * SubtitleChoices.arabicSpacing(s.subFont) * 2f + 12f * k
             // a very high position is shown at the top of this strip
             val bottom = ((40f + screen.screenHeightDp * s.subLift) * k).coerceAtMost(h.value - textH - 6f).coerceAtLeast(2f).dp
             Box(Modifier.fillMaxSize().padding(bottom = bottom, start = 12.dp, end = 12.dp), contentAlignment = Alignment.BottomCenter) {

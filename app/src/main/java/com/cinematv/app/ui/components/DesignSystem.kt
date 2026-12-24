@@ -2,6 +2,7 @@
 
 package com.cinematv.app.ui.components
 
+import com.cinematv.app.ui.theme.linesFor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
@@ -201,7 +202,7 @@ fun OptionRow(
         }
         Column(Modifier.weight(1f)) {
             Text(label, color = fg, style = Txt.listLine, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            sub?.let { Text(it, color = dim, style = Txt.listNote, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            sub?.let { Text(it, color = dim, style = Txt.listNote.linesFor(it), maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
         if (onAdjust != null) {
             // ‹ value › always reads left-to-right, matching the ◀ ▶ keys (also in Arabic); the value has the
@@ -326,7 +327,7 @@ fun SidePanel(
     ) {
         Text(title, style = Txt.panelTitle, modifier = Modifier.padding(horizontal = 16.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         subtitle?.let {
-            Text(it, style = Txt.listNote, color = C.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp))
+            Text(it, style = Txt.listNote.linesFor(it), color = C.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp))
         }
         Spacer(Modifier.height(16.dp))
         // (one white highlight slides from line to line: GlideHighlight; a list inside with its own takes over)
@@ -632,10 +633,10 @@ fun AppDialog(
                     .focusGroup()
                     .background(Ui.PanelBg, Ui.ShapeL).padding(horizontal = 16.dp, vertical = 26.dp),
             ) {
-                Text(title, style = Txt.panelTitle, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp))
+                Text(title, style = Txt.panelTitle.linesFor(title), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp))
                 subtitle?.let {
                     Spacer(Modifier.height(4.dp))
-                    Text(it, style = Txt.listNote, color = C.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp))
+                    Text(it, style = Txt.listNote.linesFor(it), color = C.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp))
                 }
                 body?.let { content ->
                     Spacer(Modifier.height(12.dp))

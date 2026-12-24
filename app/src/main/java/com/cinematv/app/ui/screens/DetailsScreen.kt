@@ -2,6 +2,7 @@
 
 package com.cinematv.app.ui.screens
 
+import com.cinematv.app.ui.theme.linesFor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.animateFloatAsState
@@ -629,7 +630,7 @@ private val LOGO_SMALL = 44.dp
  */
 @Composable
 private fun StoryLines(story: String, onMore: () -> Unit) {
-    val style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp)
+    val style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp).linesFor(story)
     var cut by remember(story) { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val self = remember { FocusRequester() }

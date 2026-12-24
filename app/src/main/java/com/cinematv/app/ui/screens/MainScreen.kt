@@ -2,6 +2,7 @@
 
 package com.cinematv.app.ui.screens
 
+import com.cinematv.app.ui.theme.linesFor
 import com.cinematv.app.CinemaApp
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.AnimatedContent
@@ -604,8 +605,9 @@ internal fun HomeHeader(info: HeaderInfo?, ar: Boolean, modifier: Modifier) {
                     }
                     h.video?.let { MetaLine(it, year = h.year, kind = true) }
                     Spacer(Modifier.height(8.dp))
+                    val story = storyOf(h.video, h.isShow, ar, ready = h.resolved)
                     Text(
-                        storyOf(h.video, h.isShow, ar, ready = h.resolved), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp),
+                        story, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp).linesFor(story),
                         minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.52f),
                     )
                 }

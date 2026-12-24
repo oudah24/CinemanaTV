@@ -32,6 +32,27 @@ val AppFont: FontFamily = if (android.os.Build.VERSION.SDK_INT >= 26) FontFamily
 private fun googleSans(w: FontWeight) =
     Font(R.font.google_sans, w, variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(w.weight)))
 
+/** Text with Arabic letters (Arabic, Persian, Kurdish, Urdu: the Arabic blocks). */
+fun hasArabic(text: CharSequence): Boolean = text.any { c ->
+    c in '\u0600'..'\u06FF' || c in '\u0750'..'\u077F' || c in '\u08A0'..'\u08FF' || c in '\uFB50'..'\uFDFF' || c in '\uFE70'..'\uFEFF'
+}
+
+/**
+ * Arabic letters reach higher and lower than Latin ones: in Google Sans from the top of an alef to the bottom of a
+ * yeh is about 1.5 times the size (1.56 semi-bold), against 1.13 for English (measured from the font: HarfBuzz,
+ * real sentences). Line spacing set for English lets two lines of Arabic touch (the owner, 24 Dec 09:43, on the
+ * story and the subtitles). Lines with Arabic get at least this much of the size from one to the next (a fifth of the
+ * size clear between regular lines, an eighth between semi-bold ones, at their tallest and deepest letters).
+ */
+const val ARABIC_LINE = 1.7f
+
+/** This style, with room between its lines for [text] when it has Arabic ([ARABIC_LINE]); English keeps its own. */
+fun TextStyle.linesFor(text: CharSequence): TextStyle {
+    if (!fontSize.isSp || !hasArabic(text)) return this
+    val need = fontSize.value * ARABIC_LINE
+    return if (lineHeight.isSp && lineHeight.value >= need) this else copy(lineHeight = need.sp)
+}
+
 object C {
     // A neutral black: the colour in the room comes from the titles themselves (see the pages' light).
     val Bg = Color(0xFF0B0B0D)

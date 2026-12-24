@@ -4,6 +4,8 @@ Kept so any session can pick up where the last one stopped. Facts here were chec
 
 ## Current state (24 Dec 2026, 07:34)
 
+- **09:43, the owner on the renders:** Arabic lines too close (Google Sans's Arabic is taller than Plex's). Done on
+  dev: lines with Arabic 1.7 times the size apart (subtitles by each font's own Arabic); 114 unit tests here.
 - **09:20–09:24, the owner:** Google Sans as the app's font; five subtitle fonts; subtitle edges (outline, sharp
   shadow…); the subtitles' background per line. Done on dev (05597fd; README "New in 1.62"); 111 unit tests here; build
   168 green, 47 render tests green (Screens 52), looked at here: the whole app in Google Sans, English and Arabic

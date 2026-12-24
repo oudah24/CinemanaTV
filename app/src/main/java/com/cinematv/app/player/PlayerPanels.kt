@@ -3,6 +3,7 @@
 
 package com.cinematv.app.player
 
+import com.cinematv.app.ui.theme.linesFor
 import com.cinematv.app.ui.t
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.background
@@ -244,7 +245,7 @@ internal fun EpisodesPanel(
                             // row); the number and length go on the small line under it.
                             if (own != null) {
                                 Text(
-                                    own, color = fg, style = MaterialTheme.typography.titleMedium,
+                                    own, color = fg, style = MaterialTheme.typography.titleMedium.linesFor(own),
                                     maxLines = if (focused) 4 else 2, overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(

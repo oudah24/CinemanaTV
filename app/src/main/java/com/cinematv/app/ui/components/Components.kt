@@ -502,7 +502,7 @@ fun TitleArt(title: String) {
         Text(
             title.ifBlank { "CINEMANA" }, color = C.Text, fontWeight = FontWeight.Bold, fontSize = 17.sp,
             maxLines = 4, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            lineHeight = 21.sp,
+            lineHeight = if (com.cinematv.app.ui.theme.hasArabic(title)) (17 * com.cinematv.app.ui.theme.ARABIC_LINE).sp else 21.sp,
         )
     }
 }

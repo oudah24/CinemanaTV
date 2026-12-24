@@ -1,5 +1,6 @@
 package com.cinematv.app.ui.screens
 
+import com.cinematv.app.ui.theme.linesFor
 import android.content.Context
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -88,7 +89,7 @@ fun CrashNotice() {
         body = {
             Column(Modifier.fillMaxWidth()) {
                 lines.forEach {
-                    Text(it, color = C.TextDim, fontSize = 13.sp, maxLines = 3, style = MaterialTheme.typography.bodySmall)
+                    Text(it, color = C.TextDim, maxLines = 3, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp).linesFor(it))
                 }
             }
         },

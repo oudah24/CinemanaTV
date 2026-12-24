@@ -228,6 +228,17 @@ class PanelShots {
         AboutPanel.close()
     }
 
+    /** About in Arabic: a long Arabic story, its lines as far apart as Arabic letters need. */
+    @Test fun aboutArabic() {
+        Strings.arabic = true
+        val v = Fake.video(4)
+        compose.setContent { Page(true) { HomeBehind(4, true); OverlayHost() } }
+        compose.settle(600)
+        AboutPanel.show(v, true)
+        compose.shoot("20-about-ar", 1_400)
+        AboutPanel.close()
+    }
+
     /** A short list of choices: the panel only as wide as it needs (no wide empty band beside them). */
     @Test fun picker() {
         val picker = Picker(t("Quality"), listOf("auto" to t("Automatic"), "1080" to "1080p", "720" to "720p", "480" to "480p"), "auto") {}

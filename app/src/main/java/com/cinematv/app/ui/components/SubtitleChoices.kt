@@ -76,6 +76,20 @@ object SubtitleChoices {
      * are drawn small in their em (its Arabic letters about 3/4 of Google Sans's, its Latin 2/3), the rest alike.
      */
     fun sizeFactor(key: String) = if (key == "lateef") 1.3f else 1f
+
+    /**
+     * How much further apart lines with Arabic are set than the Line spacing says, so that at its usual ×1.25 two
+     * Arabic lines never touch: each typeface's Arabic reaches from the top of an alef to the bottom of a yeh about
+     * (semi-bold, in its own size) Google Sans 1.57, Cascadia Code 1.36, Alyamama 1.28, Lateef 1.18 (measured with
+     * HarfBuzz on real sentences), plus a tenth of the size between them. The TV's own is drawn for it already.
+     */
+    fun arabicSpacing(key: String) = when (key) {
+        "tv" -> 1f
+        "lateef" -> 1.04f
+        "alyamama" -> 1.11f
+        "cascadia" -> 1.17f
+        else -> 1.34f
+    }
     // (one weight each: subtitles are semi-bold)
     private val lateef by lazy { FontFamily(Font(com.cinematv.app.R.font.lateef_semibold, FontWeight.SemiBold)) }
     private val alyamama by lazy { FontFamily(semiBold(com.cinematv.app.R.font.alyamama)) }
@@ -141,7 +155,7 @@ fun SubtitleText(text: String, s: com.cinematv.app.data.repo.AppSettings, modifi
         text,
         color = subtitleColour(s.subColor),
         fontSize = size,
-        lineHeight = size * s.subLineSpacing,
+        lineHeight = size * s.subLineSpacing * (if (com.cinematv.app.ui.theme.hasArabic(text)) SubtitleChoices.arabicSpacing(s.subFont) else 1f),
         fontWeight = FontWeight.SemiBold,
         textAlign = TextAlign.Center,
         onTextLayout = { layout.value = it },
