@@ -442,10 +442,16 @@ He installed 1.63 and reported ten things, with photos. Each, its cause and what
 
 - **The side menu's opening** ("a lot is going on"): the icons glided from the middle of the screen to their places,
   the panel slid in from the edge with a fade, the names came one after another sliding 14 dp, and everything moved
-  16 dp along (source). Now the closed strip stays where it is and fades out over the first 40 % of the opening, and
-  the open menu (panel, icons, names) comes in as one piece, like every side panel: half its width and a fade, in
-  `Motion.IN_MS`/`OUT_MS`. Nothing inside it moves. The entries keep the closed strip's width while it's closed, so ◀
-  from the page still finds the menu. Motion frames `motion/c-*` (opening) and `motion/d-*` (Back): renders.
+  16 dp along (source). The cause: closed, four icons (and the page you're on) sat centred on the screen (#176);
+  open, eight entries sat higher up and 16 dp further in, so something had to travel. The first try (test build
+  189) faded the strip where it was and brought the open menu in as one piece, like a side panel; the owner (20:45):
+  it "just slides another copy of the icons over the current ones". Now there's one set of entries: closed, the strip
+  shows every entry's icon exactly where it is in the open menu (the main ones still centred on the screen's height,
+  Settings at the bottom, as on Prime Video and Netflix); opening fades in the panel, the names and the highlight
+  around them in `Motion.IN_MS` (closing in `OUT_MS`), and no icon moves. Simpler: the strip's own column, its
+  centring and the lift of the page you're on (#261) are gone, and so is `RailItem.strip`. The closed menu is
+  64 dp wide (an icon where it sits in the panel), so ◀ from the page still finds it. Motion frames `motion/c-*`
+  (opening) and `motion/d-*` (Back): renders.
 - **Back with the menu open scrolled Home to its top** (source): the app sends Back to the newest handler, and Home's
   "back to the top" (enabled when a row below the first has the highlight) was added after the app's own, which closed
   the menu. Now the menu adds its own handler as it opens (`SideRail`), so it answers first; when it closes, Back is

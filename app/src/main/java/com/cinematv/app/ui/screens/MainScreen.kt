@@ -71,10 +71,10 @@ import kotlinx.coroutines.launch
 // them. Search keeps its own place at the top, open or closed.
 internal val railItems = listOf(
     // filled icons, as on the title pages and in Settings
-    RailItem("search", "Search", Icons.Default.Search, strip = true),
-    RailItem("home", "Home", Icons.Default.Home, strip = true),
-    RailItem("movies", "Movies", Icons.Default.Movie, strip = true),
-    RailItem("series", "Series", Icons.Default.Tv, strip = true),
+    RailItem("search", "Search", Icons.Default.Search),
+    RailItem("home", "Home", Icons.Default.Home),
+    RailItem("movies", "Movies", Icons.Default.Movie),
+    RailItem("series", "Series", Icons.Default.Tv),
     RailItem("mylist", "My List", Icons.Default.Bookmark),
     RailItem("favorites", "Favourites", Icons.Default.Favorite),
     RailItem("history", "History", Icons.Default.History),

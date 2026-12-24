@@ -727,11 +727,8 @@ fun ErrorState(message: String, onRetry: () -> Unit) {
     }
 }
 
-/**
- * One entry of the side menu. [strip]: shown while the menu is closed too (the slim strip of icons:
- * Search, Home, Movies, Series; the page you're on also shows there). [bottom]: at the menu's bottom (Settings).
- */
-data class RailItem(val key: String, val label: String, val icon: ImageVector, val strip: Boolean = false, val bottom: Boolean = false)
+/** One entry of the side menu. [bottom]: at the menu's bottom (Settings). */
+data class RailItem(val key: String, val label: String, val icon: ImageVector, val bottom: Boolean = false)
 
 /** How far the pages start from the screen's edge (with their own margin, [Ui.PageStart]): the closed menu's strip fits there. */
 val RAIL_COLLAPSED = Ui.PageStart - Ui.Edge
@@ -742,13 +739,14 @@ val RAIL_COLLAPSED = Ui.PageStart - Ui.Edge
 private val MENU_MIN = 168.dp
 private val MENU_MAX = 280.dp
 private val MENU_NAME_GAP = 16.dp    // between an entry's icon and its name
-private val MENU_CLOSED = 60.dp      // the closed menu: just its strip of icons
+private val MENU_ICON = 20.dp
+private val MENU_PILL_START = 8.dp   // the highlight from the panel's edge …
+private val MENU_PILL_PAD = 12.dp    // … and the icon inside it
+// the closed menu: just its icons, each where it is in the open menu (the panel floats 16 dp from the screen's edge)
+private val MENU_CLOSED = Ui.PanelInset + MENU_PILL_START + MENU_PILL_PAD + MENU_ICON + MENU_PILL_START
 private val MENU_ITEM = 36.dp        // one entry's height (and the highlight's)
 private val MENU_PITCH = 6.dp        // between entries
-private val MENU_ICON = 20.dp
 private val MENU_MARGIN = Ui.PanelInset + 20.dp   // above the first entry and below Settings (inside the open menu's panel)
-private val MENU_PILL_START = 8.dp   // the highlight from the screen's edge …
-private val MENU_PILL_PAD = 12.dp    // … and the icon inside it (the icons' middle stays 30 dp from the edge)
 private val MENU_PILL_END = 18.dp    // after the name
 private val MENU_CORNER = 10.dp
 
@@ -764,16 +762,15 @@ class RailController {
 }
 
 /**
- * The side menu, as on Prime Video. Closed: a slim strip of small icons at the screen's edge, centred on
- * its height, no panel behind them (Search, Home, Movies, Series, and the page you're on).
- * Open (◀, ▶ in Arabic): it doesn't push the page; the open menu (its panel, every entry with its name,
- * Settings at the bottom) comes in from the edge as one piece, as every side panel does, with the same even
- * dim over the rest of the page, while the closed strip fades where it is. Nothing moves inside it: 1.63 had
- * the icons glide from the middle, the panel slide, then the names follow one after another, and it felt like
- * too much going on (the owner, 24 Dec). The page you're on, when it isn't one of the strip's, sits right
- * under them while the menu is closed. Back closes it, whatever page is behind.
- * One white highlight slides from entry to entry, the same width on every one, as in Settings (it used to
- * stretch to each name), the words dark on it; the page you're on has a white icon and name, the others grey.
+ * The side menu, as on Prime Video and Netflix. Closed: a slim strip of small icons at the screen's edge, every
+ * entry's, the main ones centred on the screen's height (#176) and Settings at the bottom, no panel behind them; the
+ * page you're on has a white icon, the others grey.
+ * Open (◀, ▶ in Arabic): it doesn't push the page. The icons stay exactly where they are; the panel, the names beside
+ * them and the highlight fade in around them, with the same even dim over the rest of the page as behind every side
+ * panel. Nothing moves: 1.63's icons rose from the middle while the panel slid in and the names followed ("a lot is
+ * going on"), and the first 1.64 test build brought a second set of icons in over the strip's (the owner, 24 Dec).
+ * Back closes it, whatever page is behind.
+ * One white highlight slides from entry to entry, the same width on every one, as in Settings, the words dark on it.
  */
 @Composable
 fun SideRail(
@@ -880,35 +877,9 @@ fun SideRail(
     LaunchedEffect(hasFocus) {
         if (hasFocus) runCatching { requesters[currentSelected]?.requestFocus() }
     }
-    // where each entry is placed in the menu (the page you're on moves up under the strip while it's closed)
-    val placedAt = remember { mutableStateMapOf<String, Float>() }
-    val lastStrip = remember(items) { items.lastOrNull { it.strip }?.key }
-    val firstStrip = remember(items) { items.firstOrNull { it.strip }?.key }
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val pitchPx = with(density) { (MENU_ITEM + MENU_PITCH).toPx() }
-    val itemPx = with(density) { MENU_ITEM.toPx() }
-    var menuHeight by remember { mutableIntStateOf(0) }
-    // Closed, what shows (the strip, and the page you're on under it when it isn't one of them) is centred on the screen's
-    // height: the hidden entries below it would otherwise push it up.
-    val selectedOwn = items.firstOrNull { it.key == selected }?.let { !it.strip && !it.bottom } == true
-    val stripTop = firstStrip?.let { placedAt[it] }
-    val stripBottom = lastStrip?.let { placedAt[it] }?.plus(itemPx + if (selectedOwn) pitchPx else 0f)
-    // (the entries' places are counted from the top of the list, inside the menu's margin)
-    val marginPx = with(density) { MENU_MARGIN.toPx() }
-    val centring = if (stripTop == null || stripBottom == null || menuHeight == 0) 0f
-        else menuHeight / 2f - marginPx - (stripTop + stripBottom) / 2f
-    // The page you're on joining the strip (History…) or leaving it (Back to Home): the strip glides to its new
-    // centre instead of jumping (#261). Any other change (the menu first measured…) is taken at once.
-    val centred = remember { androidx.compose.animation.core.Animatable(0f) }
-    val centredYet = remember { BooleanArray(1) }
-    val centredFor = remember { arrayOf<String?>(selected) }
-    LaunchedEffect(centring) {
-        val bySelection = centredFor[0] != selected
-        centredFor[0] = selected
-        if (!centredYet[0] || !bySelection) { centred.snapTo(centring); centredYet[0] = centring != 0f }
-        else centred.animateTo(centring, Motion.Glide)
-    }
-    // the entries' order in the menu: the main ones in the middle, Settings at the bottom
+    // the highlight comes and goes with the open menu, as one with its panel (it's on the entries, which stay)
+    SideEffect { glide.groupAlpha = { openState.value } }
+    // the entries' order in the menu: the main ones in the middle of the screen's height, Settings at the bottom
     @Composable
     fun ColumnScope.inOrder(entry: @Composable (RailItem) -> Unit) {
         Spacer(Modifier.weight(1f))
@@ -922,9 +893,7 @@ fun SideRail(
 
     Box(
         Modifier.fillMaxHeight()
-            .onSizeChanged { menuHeight = it.height }
-            // Open: the whole page dims evenly (as behind every side panel), under the panel too, so the
-            // place the panel slides into is never lighter while it comes in
+            // Open: the whole page dims evenly (as behind every side panel), under the panel too
             .drawBehind {
                 if (open > 0.01f) {
                     val far = 20_000f
@@ -936,129 +905,83 @@ fun SideRail(
                 }
             }
     ) {
-        // Closed: the strip of icons (and the page you're on under it), as it has always been. It makes way for the
-        // open menu (gone before the panel reaches it) and comes back as the menu leaves; it never moves with it.
+        // the panel, floating clear of the screen's edges with rounded corners (as Fire TV's own menu): it fades in
+        // behind the icons, which are already where they belong in it
+        if (showing) Box(
+            Modifier.fillMaxHeight().padding(start = Ui.PanelInset, top = Ui.PanelInset, bottom = Ui.PanelInset).width(openWidth)
+                .graphicsLayer { alpha = open }
+                .background(Ui.PanelBg, Ui.PanelShape).panelEdge(Ui.PanelShape)
+        )
+        // One set of entries, open or closed: each icon stays where it is (closed, the icons alone are the strip)
         Column(
-            Modifier.fillMaxHeight().width(MENU_CLOSED)
-                .graphicsLayer { alpha = 1f - (open / 0.4f).coerceIn(0f, 1f) }
+            Modifier
+                .fillMaxHeight()
+                .layout { m, c ->
+                    val w = (if (wide) Ui.PanelInset + openWidth else MENU_CLOSED).roundToPx().coerceIn(c.minWidth, c.maxWidth)
+                    val p = m.measure(c.copy(minWidth = w, maxWidth = w))
+                    layout(w, p.height) { p.place(0, 0) }
+                }
+                .onFocusChanged { railFocus = it.hasFocus }
+                // Entering the menu with the arrows lands straight on the section you're in (no other item
+                // lights up first); a request made by the app itself goes exactly where it was asked to.
+                .focusProperties {
+                    enter = { if (it == androidx.compose.ui.focus.FocusDirection.Enter) FocusRequester.Default else requesters[currentSelected] ?: FocusRequester.Default }
+                    // ▲ on the first entry and ▼ on Settings stay there (never into the page beside the menu)
+                    exit = {
+                        if (it == androidx.compose.ui.focus.FocusDirection.Up || it == androidx.compose.ui.focus.FocusDirection.Down) FocusRequester.Cancel
+                        else FocusRequester.Default
+                    }
+                }
+                .focusGroup()
+                // If the highlight is stuck on the closed menu (the page had nothing to take it back),
+                // any press other than "toward the page" opens the menu instead of moving an invisible highlight.
+                .onPreviewKeyEvent { e ->
+                    if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown || !railFocus) return@onPreviewKeyEvent false
+                    val code = e.nativeKeyEvent.keyCode
+                    val towardPage = if (rtl) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+                    when {
+                        // ▶ out of the menu (open or not): back to the item you were on, else the page's top
+                        code == towardPage -> { userOpened = false; backToPage() || focusManager.moveFocus(toPage); true }
+                        // The highlight is stuck on the closed menu: any other press opens the menu instead
+                        // of moving an invisible highlight.
+                        !userOpened && code != android.view.KeyEvent.KEYCODE_BACK -> { userOpened = true; false }
+                        else -> false
+                    }
+                }
+                .glideGroup(glide)
                 .padding(vertical = MENU_MARGIN),
         ) {
             inOrder { item ->
                 val isSel = item.key == selected
-                // closed, only the strip's icons show (and the page you're on). The page you're on fades in as it joins
-                // the strip and out as it leaves (#261), rather than popping.
-                val closedAlpha by androidx.compose.animation.core.animateFloatAsState(
-                    if (item.strip || isSel) 1f else 0f,
-                    androidx.compose.animation.core.tween(if (item.strip || isSel) Motion.IN_MS else Motion.OUT_MS), label = "railShown",
-                )
-                // the page you're on (when it isn't one of the strip's) sits right under the strip's last icon, no gap
-                val own = placedAt[item.key]
-                val anchor = lastStrip?.let { placedAt[it] }
-                val liftNow = if (!item.strip && isSel && own != null && anchor != null) anchor + pitchPx - own else 0f
-                // (a page that was just left stays where it was under the strip while it fades out)
-                val heldLift = remember { FloatArray(1) }
-                if (isSel) heldLift[0] = liftNow
+                // the page you're on: a white icon and name; the others grey (dark on the highlight)
+                val tint = if (isSel) Color.White else C.TextDim
                 Row(
-                    Modifier.fillMaxWidth().height(MENU_ITEM)
-                        .graphicsLayer {
-                            alpha = closedAlpha
-                            val lift = if (isSel) liftNow else if (!item.strip && closedAlpha > 0f) heldLift[0] else 0f
-                            translationY = if (item.bottom) 0f else lift + centred.value
-                        }
-                        .padding(start = MENU_PILL_START + MENU_PILL_PAD),
+                    Modifier
+                        .fillMaxWidth()
+                        .height(MENU_ITEM)
+                        .padding(start = Ui.PanelInset + MENU_PILL_START, end = MENU_PILL_START),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(item.icon, null, tint = if (isSel) Color.White else C.TextDim, modifier = Modifier.size(MENU_ICON))
-                }
-            }
-        }
-        // Open: the panel with every entry in it comes in as one, as every side panel does (half its width and a fade):
-        // nothing in it moves on its own (until 1.64 the icons rose from the middle, the names came one after another
-        // and everything slid along, all at once: "a lot is going on", the owner, 24 Dec)
-        Box(
-            Modifier.fillMaxHeight()
-                .graphicsLayer {
-                    alpha = open
-                    translationX = (if (rtl) 1f else -1f) * (1f - open) * (openWidth.toPx() + Ui.PanelInset.toPx()) / 2f
-                }
-        ) {
-            // floating clear of the screen's edges with rounded corners (as Fire TV's own menu)
-            if (showing) Box(
-                Modifier.fillMaxHeight().padding(start = Ui.PanelInset, top = Ui.PanelInset, bottom = Ui.PanelInset).width(openWidth)
-                    .background(Ui.PanelBg, Ui.PanelShape).panelEdge(Ui.PanelShape)
-            )
-            Column(
-                Modifier
-                    .fillMaxHeight()
-                    // (in the panel)
-                    .graphicsLayer { translationX = (if (rtl) -1f else 1f) * Ui.PanelInset.toPx() }
-                    .layout { m, c ->
-                        val w = (if (wide) openWidth else MENU_CLOSED).roundToPx().coerceIn(c.minWidth, c.maxWidth)
-                        val p = m.measure(c.copy(minWidth = w, maxWidth = w))
-                        layout(w, p.height) { p.place(0, 0) }
-                    }
-                    .onFocusChanged { railFocus = it.hasFocus }
-                    // Entering the menu with the arrows lands straight on the section you're in (no other item
-                    // lights up first); a request made by the app itself goes exactly where it was asked to.
-                    .focusProperties {
-                        enter = { if (it == androidx.compose.ui.focus.FocusDirection.Enter) FocusRequester.Default else requesters[currentSelected] ?: FocusRequester.Default }
-                        // ▲ on the first entry and ▼ on Settings stay there (never into the page beside the menu)
-                        exit = {
-                            if (it == androidx.compose.ui.focus.FocusDirection.Up || it == androidx.compose.ui.focus.FocusDirection.Down) FocusRequester.Cancel
-                            else FocusRequester.Default
-                        }
-                    }
-                    .focusGroup()
-                    // If the highlight is stuck on the closed menu (the page had nothing to take it back),
-                    // any press other than "toward the page" opens the menu instead of moving an invisible highlight.
-                    .onPreviewKeyEvent { e ->
-                        if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown || !railFocus) return@onPreviewKeyEvent false
-                        val code = e.nativeKeyEvent.keyCode
-                        val towardPage = if (rtl) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
-                        when {
-                            // ▶ out of the menu (open or not): back to the item you were on, else the page's top
-                            code == towardPage -> { userOpened = false; backToPage() || focusManager.moveFocus(toPage); true }
-                            // The highlight is stuck on the closed menu: any other press opens the menu instead
-                            // of moving an invisible highlight.
-                            !userOpened && code != android.view.KeyEvent.KEYCODE_BACK -> { userOpened = true; false }
-                            else -> false
-                        }
-                    }
-                    .glideGroup(glide)
-                    .padding(vertical = MENU_MARGIN),
-            ) {
-                inOrder { item ->
-                    val isSel = item.key == selected
-                    // the page you're on: a white icon and name; the others grey (dark on the highlight)
-                    val tint = if (isSel) Color.White else C.TextDim
+                    // the entry itself, what the highlight wraps: as wide as the menu, whatever its name (one width
+                    // for every entry, as in Settings: the owner, 24 Dec)
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .height(MENU_ITEM)
-                            .onGloballyPositioned { val y = it.positionInParent().y; if (placedAt[item.key] != y) placedAt[item.key] = y }
-                            .padding(horizontal = MENU_PILL_START),
+                            .fillMaxHeight()
+                            .focusRequester(requesters.getValue(item.key))
+                            .glideItem(glide, item.key)
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { choose(item.key) }
+                            .padding(start = MENU_PILL_PAD, end = if (wide) MENU_PILL_END else 0.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // the entry itself, what the highlight wraps: as wide as the menu, whatever its name (one width
-                        // for every entry, as in Settings: the owner, 24 Dec)
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .fillMaxHeight()
-                                .focusRequester(requesters.getValue(item.key))
-                                .glideItem(glide, item.key)
-                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { choose(item.key) }
-                                .padding(start = MENU_PILL_PAD, end = MENU_PILL_END),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(item.icon, t(item.label), tint = tint, modifier = Modifier.size(MENU_ICON))
-                            if (showing) Text(
-                                t(item.label), color = tint,
-                                fontSize = 17.sp, fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Medium,
-                                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(start = MENU_NAME_GAP),
-                            )
-                        }
+                        Icon(item.icon, t(item.label), tint = tint, modifier = Modifier.size(MENU_ICON))
+                        // the name comes and goes with the panel, beside its icon
+                        if (showing) Text(
+                            t(item.label), color = tint,
+                            fontSize = 17.sp, fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = MENU_NAME_GAP).graphicsLayer { alpha = open },
+                        )
                     }
                 }
             }
