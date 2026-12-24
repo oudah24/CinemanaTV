@@ -4,8 +4,13 @@ Kept so any session can pick up where the last one stopped. Facts here were chec
 
 ## Current state (24 Dec 2026, 10:25)
 
-- **Being published: 1.62** (owner's go-ahead 24 Dec 10:24; README "New in 1.62"): everything in the entries below,
-  done on dev since 1.61.
+- **Published: 1.62** (owner's go-ahead 24 Dec 10:24; README "New in 1.62"): everything in the entries below, done on
+  dev since 1.61. Release v175 (1.62.175, main bb483ae), built and tested on GitHub (116 tests; 49 render tests on
+  dev), checked here: version 1.62.175; the original key for Android 8.1 and older, the new key with its record for
+  Android 9+; the four fonts stored uncompressed, byte-identical to Google Fonts' files (Google Sans 4,974,940,
+  Cascadia Code 727,940, Lateef semi-bold 242,260, Alyamama 220,572), their five licence files, IBM Plex gone; the text
+  reader inside (21 model files). 29,894,752 bytes (1.61: 24,123,173; classes.dex 7,273,140 → 7,292,716). Not yet
+  seen on a TV.
 - **09:58, the owner:** uses the app in English with Arabic subtitles: "make sure it always looks good". Done on dev:
   subtitle lines by each font's measured reach (Arabic, Arabic with marks, Latin), never touching at any Line spacing;
   background boxes fitted to each line's letters (joined when close, separate when far apart); 116 unit tests here
@@ -42,7 +47,7 @@ Kept so any session can pick up where the last one stopped. Facts here were chec
   watching's names at once: yes. The room follows the cards: yes, "good now most of the time". Download speed:
   changes every second, "nothing downloading" when idle (36.9 Mbps measured on House).
 
-- **Published: 1.61, a card's main colour** (owner's go-ahead 24 Dec 00:09; README "New in 1.61"): release v157
+- **Before that: 1.61, a card's main colour** (owner's go-ahead 24 Dec 00:09; README "New in 1.61"): release v157
   (1.61.157, main 0b7da45), built and tested on GitHub (106 tests; 39 render tests on dev), checked here: version
   1.61.157; the original key for Android 8.1 and older, the new key with its record for Android 9+; 5 fonts, the
   licence and the text reader inside. 24,123,173 bytes (a different file from 1.60: classes.dex 7,272,516 →
