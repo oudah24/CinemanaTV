@@ -4,8 +4,11 @@ Kept so any session can pick up where the last one stopped. Facts here were chec
 
 ## Current state (24 Dec 2026, 07:34)
 
-- **08:53, the owner on the renders:** panels too wide for their content. Being done on dev: the side menu as wide as
-  its longest name (168–280 dp), every side panel as wide as its lines (260–400 dp, stretching when they change).
+- **08:53, the owner on the renders:** panels too wide for their content. Done on dev (d355c4c): the side menu as
+  wide as its longest name (168–280 dp), every side panel as wide as its lines (260–400 dp, stretching when they
+  change). Build 166 green, 46 render tests green (Screens 51), looked at here: the side menu 168 dp in English
+  (its minimum; the names need a little less) and about 190 dp in Arabic; a short list of choices 260 dp; a series'
+  card menu fits "Mark the whole series as watched" in full (about 362 dp); About 400 dp; the episodes 360 dp.
 - **On dev, not published (would be 1.62; needs the owner's go-ahead):** the room about 10 % darker (Oklab lightness
   0.19 → 0.17), as the owner asked after checking 1.61 (07:12); one room colour per title (Continue watching's cards
   give their title's own picture, 07:14); Picture ‹ › and Episode names ‹ › in the card menus (07:18); the side menu and
