@@ -105,8 +105,8 @@ upgrade from 1.x checked, release notes, the stable release for the owner's appr
 - **Waiting on the owner's TV** (latest first): the 1.63 dev build (dev-build 182: the phase 1 checklist: cards beside
   posters and badges, Test builds, the app's name); 1.62's looks (fonts, subtitle edges and backgrounds, floating
   panels, the side menu, one colour per title).
-- **1.62's TV can't turn on Test builds** (the switch arrives with 1.63): the first test build goes on by hand
-  (Downloader and the dev APK's address) or comes with the 1.63 release.
+- **1.62's TV can't turn on Test builds** (the switch arrives with 1.63). The owner prefers no installing by hand:
+  1.63 comes as a normal release once he says yes; from then on every version reaches his TV as a test build first.
 - **Owed measurements** (PERFORMANCE.md): time to picture, dropped frames, stalls, startup, memory.
 - **Earlier TV checks never reported** (low priority, likely fine from daily use): next episode from the TV's copy
   with Wi-Fi off (1.49); 4K start and "Slow connection" step-down (1.50); holding ▼ on Home and the grids (1.50–1.51).

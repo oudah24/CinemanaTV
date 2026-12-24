@@ -51,6 +51,10 @@ Each fact lives in one document:
   version codes); the next release installs over it. Say so when handing the owner a dev build.
 - The dev APK: `https://github.com/oudah24/CinemanaTV/releases/download/dev-build/CinemanaTV-dev.apk`. On the TV:
   Settings → About → Test builds on, then Check for updates (the updater then offers the newer of release and test).
+- **Every new version reaches the owner's TV as a test build first** (the owner, 24 Dec 12:13): Settings → About →
+  Test builds on, then Check for updates offers it like any update. It's released (pushed to `main`) only after he
+  has tried it and said yes. Not by hand (no Downloader): 1.62 can't see test builds, so 1.63 itself, the version
+  that brings the switch, comes as a normal release once he says yes.
 - Keep a recovery point before a large change: the last release is on `main`; before structural work, tag `dev`.
 - Leftover branches `build-node24`, `check-room`: this session can't delete branches (403); the owner can.
 
