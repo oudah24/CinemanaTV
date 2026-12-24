@@ -129,6 +129,15 @@ class CinemanaRepository(
     /** Whether [videoId]'s look was checked this run (a look kept from an earlier start is checked once more). */
     fun episodeLookChecked(videoId: String, ar: Boolean): Boolean = nameKey(videoId, ar) in looksChecked
 
+    /** Tests only (the screens' pictures): an episode's look on Continue watching as if TVmaze had just answered. */
+    internal fun seedLookForTests(videoId: String, ar: Boolean, still: String?, name: String?, seconds: Long? = null) {
+        readKeptLooks()
+        stills[videoId] = still.orEmpty()
+        episodeNames[nameKey(videoId, ar)] = name.orEmpty()
+        episodeLengths[videoId] = seconds ?: 0L
+        looksChecked.add(nameKey(videoId, ar))
+    }
+
     // ---------------- Continue watching's episode looks, kept between starts ----------------
     // Before 1.58 they were remembered only while the app ran: every start asked Cinemana for each show and all its
     // episodes (and TVmaze) before Continue watching's cards had their names and pictures. Now the looks asked for

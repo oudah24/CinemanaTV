@@ -148,4 +148,14 @@ class DiscoveryShots {
 
     /** History, nothing watched yet. */
     @Test fun historyEmpty() = page(false, "history", "47-history-empty") { HistorySection(it) {} }
+
+    /** About & updates: the version, Check for updates, Test builds (development builds on this TV), the credits. */
+    @Test fun settingsAbout() = page(false, "settings", "58-settings-about", focusText = "About & updates") {
+        SettingsSection(it, signIn = {}, signedOut = {})
+    }
+
+    /** Subtitles in Arabic: the preview (two lines, one Arabic) and every line, Edge and Font among them. */
+    @Test fun settingsSubtitlesArabic() = page(true, "settings", "59-settings-subtitles-ar", focusText = "الترجمة") {
+        SettingsSection(it, signIn = {}, signedOut = {})
+    }
 }

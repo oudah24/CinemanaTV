@@ -14,6 +14,13 @@ object Labels {
      */
     fun own(s: String): String = if (s.isBlank()) s else "\u2068$s\u2069"
 
+    /**
+     * Words the person typed, quoted the way the page's language quotes: “horizon” in English, «الأفق» in Arabic
+     * (its own quotation marks, which turn with the reading direction; English ones stood back to front there).
+     * Inside, the words keep their own direction ([own]).
+     */
+    fun quoted(s: String): String = if (Strings.arabic) "«${own(s)}»" else "“${own(s)}”"
+
     /** Between the facts on one line ("2024  ·  Movie  ·  1h 52m", "S1 · E3  ·  18m left"). */
     const val SEP = "  ·  "
 

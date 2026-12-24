@@ -25,7 +25,7 @@ object Strings {
             "تعذّر تحميل سينمانا. تحقّق من الاتصال (الخدمة متاحة من بعض الشبكات فقط).",
         "Wrong email/username or password." to "البريد/اسم المستخدم أو كلمة المرور غير صحيحة.",
         "An account made with Google has no password yet: set one with “Forgot password” on account.shabakaty.cc." to
-            "الحساب الذي أُنشئ عبر Google ليست له كلمة مرور بعد: أنشئ واحدة عبر “نسيت كلمة المرور” في account.shabakaty.cc.",
+            "الحساب الذي أُنشئ عبر Google ليست له كلمة مرور بعد: أنشئ واحدة عبر «نسيت كلمة المرور» في account.shabakaty.cc.",
         "Enter your Shabakaty username and password" to "أدخل اسم المستخدم وكلمة المرور لحساب شبكتي",
         "Subscribe" to "اشتراك", "Subscribed" to "مشترك", "Subscribed to new episodes" to "تم الاشتراك بالحلقات الجديدة",
         "Subscription cancelled" to "تم إلغاء الاشتراك", "Couldn't change the subscription. Try again." to "تعذّر تغيير الاشتراك. حاول مجدداً.",

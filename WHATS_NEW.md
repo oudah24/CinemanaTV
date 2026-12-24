@@ -1,1 +1,3 @@
 - Settings → About → Test builds: lets this TV try new versions before they're released
+- Continue watching and History: the time left sits beside a title's poster, never written over it
+- Arabic: searched words are quoted with Arabic quotation marks «…»

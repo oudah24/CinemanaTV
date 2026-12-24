@@ -98,11 +98,7 @@ fun UpdatePrompt() {
         onPauseOrDispose { }
     }
 
-    // "What's new": the release notes, one short line per change.
-    val notes = remember(info) {
-        info.notes.lines().map { it.trim().removePrefix("-").removePrefix("*").removePrefix("•").trim() }
-            .filter { it.isNotBlank() && !it.startsWith("#") }.take(20)
-    }
+    val notes = remember(info) { releaseNotes(info.notes) }
     val actions = when {
         // while it downloads the pop-up keeps a button, so the highlight stays in it (never on the page behind)
         progress != null -> listOf(DialogAction(t("Stop download"), Icons.Default.Close) { stop() })
@@ -119,19 +115,11 @@ fun UpdatePrompt() {
     key(needsPermission, progress == null) {
         AppDialog(
             if (info.testBuild) t("Test build available") else t("Update available"),
-            subtitle = "${BuildConfig.VERSION_NAME}  →  build ${info.build}" + (if (info.testBuild) Labels.SEP + t("not a release") else ""),
+            subtitle = updateSubtitle(BuildConfig.VERSION_NAME, info),
             actions = actions,
             body = {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (notes.isNotEmpty() && progress == null && !needsPermission) {
-                        Text(t("What's new"), style = MaterialTheme.typography.titleMedium)
-                        notes.forEach { n ->
-                            Row {
-                                Text("•  ", color = C.TextDim, style = MaterialTheme.typography.bodyMedium)
-                                Text(n, style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    }
+                    if (notes.isNotEmpty() && progress == null && !needsPermission) WhatsNew(notes)
                     if (needsPermission) Text(
                         t("First allow Cinemana TV to install updates: on the next screen turn it on, press Back, then choose Install again."),
                         style = MaterialTheme.typography.bodyMedium,
@@ -144,5 +132,26 @@ fun UpdatePrompt() {
                 }
             },
         )
+    }
+}
+
+/** "What's new": a release's notes, one short line per change (the list's dashes, headings and blank lines left out). */
+fun releaseNotes(text: String): List<String> =
+    text.lines().map { it.trim().removePrefix("-").removePrefix("*").removePrefix("•").trim() }
+        .filter { it.isNotBlank() && !it.startsWith("#") }.take(20)
+
+/** The line under the pop-up's title: this version → the build offered (a test build: "not a release"). */
+fun updateSubtitle(current: String, info: UpdateInfo): String =
+    "$current  →  build ${info.build}" + (if (info.testBuild) Labels.SEP + t("not a release") else "")
+
+/** The notes as a list: each change after a dot, a long one wrapping under its own words. */
+@Composable
+fun WhatsNew(notes: List<String>) {
+    Text(t("What's new"), style = MaterialTheme.typography.titleMedium)
+    notes.forEach { n ->
+        Row {
+            Text("•  ", color = C.TextDim, style = MaterialTheme.typography.bodyMedium)
+            Text(n, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }

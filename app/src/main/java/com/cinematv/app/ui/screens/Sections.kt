@@ -750,14 +750,14 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
                         val shorter = results.shorter.firstOrNull()
                         EmptyState(
                             Icons.Default.SearchOff,
-                            t("Nothing found for") + " “$typed”" +
+                            t("Nothing found for") + " " + com.cinematv.app.ui.Labels.quoted(typed) +
                                 (if (!results.findingShorter && shorter == null) "\n" + t("Try fewer words, or check the spelling.") else ""),
-                            actionLabel = shorter?.let { t("Search") + " “$it”" },
+                            actionLabel = shorter?.let { t("Search") + " " + com.cinematv.app.ui.Labels.quoted(it) },
                             onAction = shorter?.let { sh -> { vm.onQuery(sh); vm.submit() } },
                         )
                     }
                     // the chosen tab has nothing while the others do: say so (the heading shows the counts)
-                    shown.isEmpty() -> EmptyState(Icons.Default.SearchOff, (if (tab == "movies") t("No movies for") else t("No series for")) + " “$typed”")
+                    shown.isEmpty() -> EmptyState(Icons.Default.SearchOff, (if (tab == "movies") t("No movies for") else t("No series for")) + " " + com.cinematv.app.ui.Labels.quoted(typed))
                     else -> SearchGrid(shown, gridState, ar, sameNames, "search|grid") { open(it) }
                 }
             }

@@ -65,6 +65,8 @@ jobs:
       # The development build (dev only): one pre-release, "dev-build", replaced by each push to dev. Never "latest", so
       # the TVs' updater never offers it, unless Settings → About → Test builds is on; its APK is always at
       # https://github.com/oudah24/CinemanaTV/releases/download/dev-build/CinemanaTV-dev.apk
+      # Its notes are WHATS_NEW.md alone, as a release's are: the TV's pop-up lists them under "What's new" (the commit
+      # it was built from is the release's target).
       - name: Development build (pre-release "dev-build")
         if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
         env:
@@ -72,9 +74,6 @@ jobs:
         run: |
           set -euo pipefail
           cp CinemanaTV.apk CinemanaTV-dev.apk
-          printf 'Development build %s from dev (%s): for testing on the TV, not a release.\n\nOn the TV: Settings → About → Test builds, then Check for updates.\n\n' \
-            "${{ github.run_number }}" "${GITHUB_SHA::7}" > dev-notes.md
-          cat WHATS_NEW.md >> dev-notes.md
           gh release delete dev-build --yes --cleanup-tag 2>/dev/null || true
           gh release create dev-build CinemanaTV-dev.apk --prerelease --latest=false --target "$GITHUB_SHA" \
-            --title "Development build ${{ github.run_number }} (not a release)" --notes-file dev-notes.md
+            --title "Development build ${{ github.run_number }} (not a release)" --notes-file WHATS_NEW.md

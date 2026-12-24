@@ -407,6 +407,16 @@ private fun WideArt(p: ArtPick, name: String, titleTop: Boolean = false, fallbac
     }
 }
 
+/** How far a card's poster ([PosterBanner]) is from the card's edges (it's as tall as that leaves, and 2:3). */
+internal val POSTER_INSET = 7.dp
+
+/** How much of a 16:9 card's end its poster takes ([PosterBanner]), in px, for a card [cardWidth] px wide. */
+internal fun androidx.compose.ui.unit.Density.posterRoom(cardWidth: Int): Int {
+    val inset = POSTER_INSET.toPx()
+    val posterHeight = (cardWidth * 9f / 16f - inset * 2).coerceAtLeast(0f)
+    return kotlin.math.ceil(posterHeight * 2f / 3f + inset).toInt()
+}
+
 /**
  * A wide card built from a poster (a title with no wide pictures, a collection): the poster's own
  * colours softly blurred behind (the poster decoded tiny and stretched: a real blur needs Android 12),
@@ -419,6 +429,13 @@ private fun WideArt(p: ArtPick, name: String, titleTop: Boolean = false, fallbac
 fun PosterBanner(pictures: List<String?>, name: String, moreFor: String? = null, titleTop: Boolean = false) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val list = remember(pictures) { pictures.mapNotNull { it?.takeIf { u -> u.isNotBlank() } }.distinct() }
+    // the card's bottom (its bar and time: CardProgress) keeps clear of the poster; said while the card is drawn up,
+    // before its bottom is, so it's in place from the first frame
+    val place = LocalBadgePlace.current
+    if (place != null && list.isNotEmpty()) {
+        place.poster = true
+        DisposableEffect(place) { onDispose { place.poster = false } }
+    }
     val first = list.firstOrNull { it !in BrokenImages }
     BoxWithConstraints(
         Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.background(C.Surface)
@@ -434,7 +451,7 @@ fun PosterBanner(pictures: List<String?>, name: String, moreFor: String? = null,
                 startToEndGradient(listOf(Color.Black.copy(alpha = 0.86f), Color.Black.copy(alpha = 0.72f), Color.Black.copy(alpha = 0.42f)))
             )
         )
-        val inset = 7.dp
+        val inset = POSTER_INSET
         val posterH = (maxHeight - inset * 2).coerceAtLeast(0.dp)
         val posterW = posterH * (2f / 3f)
         if (list.isNotEmpty()) Box(

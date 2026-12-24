@@ -163,4 +163,19 @@ class OwnDirectionTest {
         assertEquals("", com.cinematv.app.ui.Labels.own(""))
         assertEquals("  ", com.cinematv.app.ui.Labels.own("  "))
     }
+
+    @Test
+    fun `typed words are quoted the page's way - Arabic quotation marks in Arabic`() {
+        val L = com.cinematv.app.ui.Labels
+        try {
+            com.cinematv.app.ui.Strings.arabic = false
+            assertEquals("\u201C\u2068horizon\u2069\u201D", L.quoted("horizon"))
+            assertEquals("\u201C\u2068الأفق\u2069\u201D", L.quoted("الأفق"))
+            com.cinematv.app.ui.Strings.arabic = true
+            assertEquals("\u00AB\u2068الأفق\u2069\u00BB", L.quoted("الأفق"))
+            assertEquals("an English word in an Arabic page keeps its own direction", "\u00AB\u2068batman\u2069\u00BB", L.quoted("batman"))
+        } finally {
+            com.cinematv.app.ui.Strings.arabic = false
+        }
+    }
 }

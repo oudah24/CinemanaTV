@@ -239,7 +239,7 @@ fun WideCard(
                 note?.let { CardNote(it) }
                 badge?.let { CardBadge(it, icon = badgeIcon) }
             }
-            if (bottomLine) CardProgress(progress, time, Modifier.align(Alignment.BottomStart), label)
+            if (bottomLine) CardProgress(progress, time, Modifier.align(Alignment.BottomStart), label, poster = { badgePlace.poster })
             // the cards without the highlight sit a little in the dark; the highlighted one comes into the light at
             // once and the one it left fades back gently (read when drawn: nothing else is redrawn)
             val dim by animateFloatAsState(
@@ -264,9 +264,11 @@ enum class BadgeAt { TOP_END, TOP_START, BOTTOM_END }
  * A card's badge place, set by its picture ([BannerArt]): the top corner opposite the title, unless the text
  * reader found writing there (a title written at the top of the picture); then the other top corner, else the
  * bottom one when the card's bottom is free. [wanted]: the card has a badge (only then is the picture read for it).
+ * [poster]: the card shows its title's poster at its end ([PosterBanner]); its bottom keeps clear of it.
  */
 class BadgePlace {
     var at by mutableStateOf(BadgeAt.TOP_END)
+    var poster by mutableStateOf(false)
     internal var wanted = false
     internal var bottomFree = true
 }
@@ -279,11 +281,22 @@ val LocalBadgePlace = staticCompositionLocalOf<BadgePlace?> { null }
  * (History: the episode, "S2 · E4") comes first, at the start. The bar is a dim see-through track with
  * round ends; what was watched is a red segment, never shorter than a short dash (a title barely started
  * never shows a dot). Mirrored in Arabic.
+ *
+ * [poster]: whether the card shows its title's poster at its end (a title with no wide picture: [PosterBanner]).
+ * Then all of this stays beside the poster, as the title's name does (1.62 and before: the time was written over
+ * the poster's bottom), and with the episode at the start there's no room for the time too: the bar says how far.
  */
 @Composable
-fun CardProgress(progress: Float, time: String?, modifier: Modifier = Modifier, label: String? = null) {
+fun CardProgress(progress: Float, time: String?, modifier: Modifier = Modifier, label: String? = null, poster: () -> Boolean = { false }) {
+    val besidePoster = poster()
+    val shownTime = if (besidePoster && label != null && progress > 0f) null else time
     Row(
-        modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+        modifier.fillMaxWidth()
+            .then(if (besidePoster) Modifier.layout { m, c ->
+                val p = m.measure(c.copy(minWidth = 0, maxWidth = (c.maxWidth - posterRoom(c.maxWidth)).coerceAtLeast(0)))
+                layout(c.maxWidth, p.height) { p.placeRelative(0, 0) }
+            } else Modifier)
+            .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (label != null) {
@@ -295,9 +308,9 @@ fun CardProgress(progress: Float, time: String?, modifier: Modifier = Modifier, 
                 val done = (maxWidth * progress.coerceIn(0f, 1f)).coerceIn(CARD_BAR_MIN.coerceAtMost(maxWidth), maxWidth)
                 Box(Modifier.width(done).fillMaxHeight().clip(Ui.Pill).background(C.Accent))
             }
-            if (time != null) Spacer(Modifier.width(10.dp))
+            if (shownTime != null) Spacer(Modifier.width(10.dp))
         } else Spacer(Modifier.weight(1f))
-        if (time != null) Text(time, style = Txt.cardTime, maxLines = 1, softWrap = false)
+        if (shownTime != null) Text(shownTime, style = Txt.cardTime, maxLines = 1, softWrap = false)
     }
 }
 

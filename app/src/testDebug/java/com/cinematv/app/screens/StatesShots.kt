@@ -1,38 +1,50 @@
 package com.cinematv.app.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.cinematv.app.CinemaApp
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.data.repo.ProgressEntry
+import com.cinematv.app.ui.Labels
 import com.cinematv.app.ui.Strings
+import com.cinematv.app.ui.components.BannerCard
+import com.cinematv.app.ui.components.CardProgress
+import com.cinematv.app.ui.components.PosterBanner
+import com.cinematv.app.ui.components.RowTitle
+import com.cinematv.app.ui.components.cardName
 import com.cinematv.app.ui.components.Covers
 import com.cinematv.app.ui.components.DialogAction
 import com.cinematv.app.ui.components.EmptyState
@@ -48,11 +60,18 @@ import com.cinematv.app.ui.screens.HeaderInfo
 import com.cinematv.app.ui.screens.HeroBackdrop
 import com.cinematv.app.ui.screens.HomeHeader
 import com.cinematv.app.ui.screens.homeHeaderHeight
+import com.cinematv.app.ui.screens.releaseNotes
+import com.cinematv.app.ui.screens.updateSubtitle
+import com.cinematv.app.ui.screens.WhatsNew
 import com.cinematv.app.ui.t
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.CinemaTheme
+import com.cinematv.app.ui.theme.Ui
+import com.cinematv.app.update.UpdateInfo
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -86,29 +105,96 @@ class StatesShots {
 
     // ---------------------------------------------------------------- Continue watching
 
+    /**
+     * Continue watching: episodes with their own pictures and names (as TVmaze gives them), one with no picture of
+     * its own (its show's card), a film with only its poster, Up next; under it History's cards (as its grid draws
+     * them, a cell wide) for titles with only a poster: a film part-watched, a show at an episode part-watched, Up
+     * next, watched. Checks that no time is written over a poster (1.62 wrote it over the poster's bottom).
+     */
     private fun continueWatching(arabic: Boolean, name: String) {
         Strings.arabic = arabic
         val now = 1_798_142_400_000L
-        fun ep(i: Int, s: Int, e: Int, at: Float, upNext: Boolean = false) = Fake.video(i).let { v ->
+        val repo = CinemaApp.instance.repo
+        fun ep(i: Int, s: Int, e: Int, at: Float, upNext: Boolean = false, still: String? = null, en: String? = null, ar: String? = null) = Fake.video(i).let { v ->
+            val id = "ep${i}x$e"
+            repo.seedForTests(v)        // the show, as Home has it by then
+            repo.seedLookForTests(id, arabic, still, if (arabic) ar else en, 2_700)
             ProgressEntry(
-                videoId = "ep${i}x$e", positionMs = (at * 2_700_000).toLong(), durationMs = 2_700_000, updatedAt = now - i * 60_000,
+                videoId = id, positionMs = (at * 2_700_000).toLong(), durationMs = 2_700_000, updatedAt = now - i * 60_000,
                 title = if (arabic) v.arTitle!! else v.enTitle!!, image = Fake.poster(i), seriesId = v.id, season = s, episode = e, upNext = upNext,
             )
         }
-        val film = Fake.video(4).let { v ->
-            ProgressEntry(videoId = v.id, positionMs = 3_100_000, durationMs = 6_840_000, updatedAt = now - 30 * 60_000,
-                title = if (arabic) v.arTitle!! else v.enTitle!!, image = Fake.poster(4))
-        }
-        val items = listOf(ep(1, 1, 3, 0.4f), film, ep(3, 2, 1, 0f, upNext = true), ep(6, 1, 8, 0.85f), ep(8, 3, 12, 0.1f))
+        val filmVideo = Fake.video(4).also { repo.seedForTests(it) }
+        val film = ProgressEntry(videoId = filmVideo.id, positionMs = 3_100_000, durationMs = 6_840_000, updatedAt = now - 30 * 60_000,
+            title = if (arabic) filmVideo.arTitle!! else filmVideo.enTitle!!, image = Fake.poster(4))
+        val items = listOf(
+            ep(1, 1, 3, 0.4f, still = Fake.backdrop(1), en = "Glass Harbour", ar = "ميناء الزجاج"),
+            film,
+            ep(3, 2, 1, 0f, upNext = true, still = Fake.backdrop(3), en = "First Light", ar = "الضوء الأول"),
+            ep(6, 1, 8, 0.85f),
+            ep(8, 3, 12, 0.1f, still = Fake.backdrop(8), en = "Ashes", ar = "رماد"),
+        )
+        val L = Labels
+        val show = Fake.video(1)
         compose.setContent {
             Page(arabic) {
-                Column(Modifier.padding(top = 140.dp)) {
+                Column(Modifier.padding(top = 120.dp)) {
                     ContinueRow(items, ar = arabic, onClick = {})
-                    MediaRow(t("Recently added"), Fake.videos(2, 8), arabic, onFocus = {}, onClick = {})
+                    RowTitle(t("History"))
+                    Row(Modifier.padding(start = Ui.Edge), horizontalArrangement = Arrangement.spacedBy(Ui.Gap)) {
+                        val cell = 201.dp   // History's grid: four cards to a line
+                        BannerCard(filmVideo, arabic, width = cell, time = L.minutesLeft(film), progress = film.fraction, titleTop = true) {}
+                        BannerCard(show, arabic, width = cell, label = L.episode(2, 4), time = "18" + t("m left"), progress = 0.6f, titleTop = true) {}
+                        BannerCard(Fake.video(5), arabic, width = cell, badge = t("UP NEXT"), label = L.episode(1, 6), titleTop = true) {}
+                        BannerCard(Fake.video(7), arabic, width = cell, badge = t("WATCHED"), badgeIcon = Icons.Default.CheckCircle, titleTop = true) {}
+                    }
                 }
             }
         }
         compose.shoot(name, 2_400)
+        // the film's time (Continue watching, History) stays beside its poster, never on it
+        assertEquals("both of the film's times are beside its posters", 2 to 0, overlaps(L.minutesLeft(film), cardName(filmVideo, arabic)))
+        // History's show at an episode: beside its poster there's room for the episode and the bar, not the time
+        assertTrue("no time beside the episode and the poster", compose.onAllNodes(hasText("18" + t("m left")), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        assertTrue("the episode shows", compose.onAllNodes(hasText(L.episode(2, 4)), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    /**
+     * (time on a card, poster of the same card) pairs: how many, and how many of them overlap. Every card showing
+     * [time] whose poster is described as [poster] (the cards' own pieces, not the card as a whole).
+     */
+    private fun overlaps(time: String, poster: String): Pair<Int, Int> {
+        val posters = compose.onAllNodes(hasContentDescription(poster), useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
+        val times = compose.onAllNodes(hasText(time), useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
+        var pairs = 0
+        var over = 0
+        for (a in times) for (b in posters) if (a.top < b.bottom && b.top < a.bottom) {
+            pairs++
+            if (a.left < b.right && b.left < a.right) over++
+        }
+        return pairs to over
+    }
+
+    /**
+     * The check above can tell: the same card drawn as 1.62 drew it (the bar and time across the whole card) has its
+     * time on the poster; drawn now, beside it.
+     */
+    @Test fun timeBesidePoster() {
+        compose.setContent {
+            Page(false) {
+                Column(Modifier.padding(Ui.PageStart), verticalArrangement = Arrangement.spacedBy(Ui.Gap)) {
+                    for ((time, beside) in listOf("62m left" to false, "61m left" to true)) {
+                        Box(Modifier.width(Ui.Wide).aspectRatio(16f / 9f)) {
+                            PosterBanner(listOf(Fake.poster(4)), "Red Season $time", titleTop = true)
+                            CardProgress(0.45f, time, Modifier.align(Alignment.BottomStart), poster = { beside })
+                        }
+                    }
+                }
+            }
+        }
+        compose.settle(1_400)
+        assertEquals("as 1.62 drew it: the time on the poster", 1 to 1, overlaps("62m left", "Red Season 62m left"))
+        assertEquals("now: beside it", 1 to 0, overlaps("61m left", "Red Season 61m left"))
     }
 
     @Test fun continueWatchingEnglish() = continueWatching(false, "50-continue-watching")
@@ -157,12 +243,13 @@ class StatesShots {
             Page(arabic) {
                 Row(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f).fillMaxHeight().padding(start = 48.dp, top = 40.dp)) { SkeletonRows(3) }
-                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                    // (the page's own margin at its end, as the search page has)
+                    Column(Modifier.weight(1f).fillMaxHeight().padding(start = 24.dp, end = Ui.Edge)) {
                         Box(Modifier.weight(1f)) {
                             ErrorState(t("Couldn't load Cinemana. Check your connection (the service is only reachable from some networks).")) {}
                         }
                         Box(Modifier.weight(1f).background(C.Surface)) {
-                            EmptyState(Icons.Default.Search, t("Nothing found for") + " \u201C${if (arabic) "الأفق" else "horizon"}\u201D", note = t("Keep typing to search"))
+                            EmptyState(Icons.Default.Search, t("Nothing found for") + " " + Labels.quoted(if (arabic) "الأفق" else "horizon"), note = t("Keep typing to search"))
                         }
                     }
                 }
@@ -177,20 +264,22 @@ class StatesShots {
 
     // ---------------------------------------------------------------- pop-ups
 
+    /**
+     * A test build offered (Settings → About → Test builds on): the pop-up as the TV draws it, its notes as the dev
+     * build's release gives them (WHATS_NEW.md), from a fixed version (the renders' own one changes with every run).
+     */
     @Test fun updateDialog() {
+        val info = UpdateInfo(versionCode = 283, build = 183, apkUrl = "", testBuild = true, notes = """
+            - Settings → About → Test builds: lets this TV try new versions before they're released
+            - Continue watching and History: the time left stays beside a poster, never written on it
+            - Arabic: searched words in Arabic quotation marks
+        """.trimIndent())
         compose.setContent {
             Page(false) {
                 AppDialog(
-                    t("Update available"), subtitle = "1.62.175  →  build 181",
+                    t("Test build available"), subtitle = updateSubtitle("1.62.175", info),
                     actions = listOf(DialogAction(t("Install"), Icons.Default.SystemUpdate) {}, DialogAction(t("Later"), Icons.Default.Schedule) {}),
-                    body = {
-                        Text(t("What's new"), style = MaterialTheme.typography.titleMedium)
-                        listOf(
-                            "The app's font is now Google Sans, in English and in Arabic",
-                            "Subtitles: five fonts to choose from (TV default, Google Sans, Lateef, Alyamama, Cascadia Code)",
-                            "Arabic text and Arabic subtitles have more room between lines, so they never touch",
-                        ).forEach { Text("•  $it", style = MaterialTheme.typography.bodyMedium) }
-                    },
+                    body = { Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) { WhatsNew(releaseNotes(info.notes)) } },
                 )
             }
         }
