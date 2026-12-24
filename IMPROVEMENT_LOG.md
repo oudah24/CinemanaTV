@@ -8,7 +8,10 @@ Kept so any session can pick up where the last one stopped. Facts here were chec
   0.19 → 0.17), as the owner asked after checking 1.61 (07:12); one room colour per title (Continue watching's cards
   give their title's own picture, 07:14); Picture ‹ › and Episode names ‹ › in the card menus (07:18); the side menu and
   side panels floating with rounded corners, a step lighter (07:23). README "New in 1.62". 107 unit tests here;
-  renders and the build on GitHub to be checked.
+  on GitHub (dev 5cff844): build 164 green, 44 render tests green (Screens 50), looked at here: the card menu and the
+  side menu float with rounded corners in English and Arabic, as do the player's panels and the Subtitle style panel;
+  a Continue watching card with a blue episode picture lights the room purple, its title's own colour. Renders use
+  made-up pictures, not the TV.
 - **The owner's checks (07:12):** Fire TV Cube (AFTGAZL), 3.47 GB free of 12.83 GB inside: not short of space, so
   the cache being cleared (the last suspicion for slower pictures) is unlikely; speed left as it is. Continue
   watching's names at once: yes. The room follows the cards: yes, "good now most of the time". Download speed:
