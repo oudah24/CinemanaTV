@@ -1,0 +1,6 @@
+- Each account keeps its own places, Continue watching, history, new-episode alerts and searches: signing in with another account no longer shows or changes yours
+- A watched episode opened by mistake for a few seconds stays watched
+- "Mark as not watched" stays until you watch it again, and places to resume are kept much longer
+- New-episode alerts check every finished show in turn (with many finished shows, most were never checked again)
+- When the TV sets its clock after starting, the place you just watched to is no longer lost
+- A Wi-Fi sign-in page (hotel, café) no longer signs you out of Cinemana, and signing out never waits on a bad connection

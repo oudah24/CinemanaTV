@@ -62,6 +62,11 @@ object Strings {
         "Couldn't load this page" to "تعذّر تحميل هذه الصفحة",
         // settings
         "Account" to "الحساب", "Signed in as" to "مسجّل باسم", "Not signed in" to "غير مسجّل الدخول",
+        // v1.64: each account's own things
+        "Earlier viewing on this TV" to "مشاهدات سابقة على هذا التلفاز",
+        "titles watched here before each account kept its own" to "عناوين شوهدت هنا قبل أن يحتفظ كل حساب بسجله الخاص",
+        "OK: add them to this account" to "OK: أضفها إلى هذا الحساب",
+        "Added to this account" to "أُضيفت إلى هذا الحساب",
         "Content filter" to "تصفية المحتوى", "Default" to "افتراضي", "Family" to "العائلة", "Kids" to "الأطفال",
         "Home rows language" to "لغة صفوف الرئيسية", "Titles" to "العناوين", "English titles" to "عناوين إنجليزية",
         "Arabic titles" to "عناوين عربية", "Subtitles" to "الترجمة", "On by default" to "مفعّلة افتراضياً",

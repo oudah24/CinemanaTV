@@ -4,7 +4,8 @@ package com.cinematv.app.data.repo
  * Saved positions after saving [entries] over [saved] (see [Stores.saveProgress]): an older save never replaces a newer
  * one; an episode finished in a playback session stays finished for the rest of it (a late background save can't undo
  * it); an "up next" placeholder never replaces a real position, and a few seconds of the episode it points at never
- * replace it; a title under way and then back near its start stays in Continue watching ([ProgressEntry.kept]).
+ * replace it; a title under way and then back near its start stays in Continue watching ([ProgressEntry.kept]); a
+ * finished title only glanced at again stays finished, and a "not watched" mark stays until it's watched again.
  */
 internal fun mergeProgress(saved: Map<String, ProgressEntry>, entries: List<ProgressEntry>): Map<String, ProgressEntry> {
     val map = saved.toMutableMap()
@@ -12,16 +13,33 @@ internal fun mergeProgress(saved: Map<String, ProgressEntry>, entries: List<Prog
         var entry = e
         val old = map[entry.videoId]
         if (old != null) {
-            if (old.updatedAt > entry.updatedAt) continue
+            if (isOlder(entry, old)) continue
             if (old.isFinished && !entry.isFinished && !entry.upNext && old.session != 0L && old.session == entry.session) continue
             if (entry.upNext && old.inContinue) continue
             if (old.upNext && !entry.upNext && !entry.isInProgress && !entry.isFinished) continue
+            // a finished title opened again for a moment (by mistake, or to look at its start) is still watched
+            if (old.isFinished && entry.isGlance) continue
             if (old.inContinue && !entry.upNext && !entry.isInProgress && !entry.isFinished && entry.durationMs > 0)
                 entry = entry.copy(kept = true)
+            // "not watched" stays chosen while it's only glanced at (its place still saved)
+            if (old.unwatched && entry.isGlance) entry = entry.copy(unwatched = true)
         }
         map[entry.videoId] = entry
     }
     return map
+}
+
+/**
+ * Whether [entry], being saved now, was made before [old]: two saves of the same run of the app by the order they
+ * were made in ([ProgressEntry.seq]). The TV's clock no longer decides: it can jump back after the TV starts (it
+ * sets its time from the internet), and until 1.64 every save "older" by the clock was thrown away until the clock
+ * caught up. A save from another run (or from before 1.64) is older than one being made now. (Two unstamped saves,
+ * as only tests make, by their clock.)
+ */
+internal fun isOlder(entry: ProgressEntry, old: ProgressEntry): Boolean = when {
+    entry.run != 0L -> entry.run == old.run && entry.seq < old.seq
+    old.run != 0L -> false
+    else -> old.updatedAt > entry.updatedAt
 }
 
 /**
@@ -39,7 +57,7 @@ internal fun markProgress(
     val ids = entries.map { it.videoId }.toSet()
     if (watched) {
         val wasCurrent = entries.any { e -> map[e.videoId]?.let { it.upNext || it.inContinue } == true }
-        entries.forEach { e -> map[e.videoId] = e.copy(positionMs = e.durationMs, upNext = false) }
+        entries.forEach { e -> map[e.videoId] = e.copy(positionMs = e.durationMs, upNext = false, unwatched = false, kept = false) }
         if (wasCurrent && next != null && next.videoId !in ids && map[next.videoId]?.let { it.inContinue || it.isFinished } != true) {
             map[next.videoId] = next
         }
@@ -51,7 +69,7 @@ internal fun markProgress(
                 (it.season > first.season || (it.season == first.season && it.episode > first.episode))
         }
         later.forEach { map.remove(it.videoId) }
-        entries.forEach { e -> map[e.videoId] = e.copy(positionMs = 0, upNext = e.videoId == first.videoId && later.isNotEmpty()) }
+        entries.forEach { e -> map[e.videoId] = e.copy(positionMs = 0, upNext = e.videoId == first.videoId && later.isNotEmpty(), unwatched = true, kept = false) }
     }
     return map
 }

@@ -758,9 +758,10 @@ class CinemanaRepository(
             userList(kind, maxPages).also {
                 listCache[key] = Cached(it, System.currentTimeMillis(), maxPages)
                 // A short copy (a show page only reads the first pages) never replaces a longer one
-                // the My List page is showing; the full list does.
+                // the My List page is showing; the full list does. (Into this account's own copy: an answer that
+                // lands after another account signed in never shows as theirs.)
                 if (kind != UserListKind.WATCHED) {
-                    val cur = live(kind)
+                    val cur = live(kind, uid)
                     if (maxPages >= (livePages[key] ?: 0) || it.size >= (cur.value?.size ?: 0)) {
                         cur.value = it
                         livePages[key] = maxPages
@@ -773,7 +774,7 @@ class CinemanaRepository(
     // ---------------- My List / Favourites: one live copy every screen reads ----------------
     private val liveLists = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.flow.MutableStateFlow<List<Video>?>>()
     private val livePages = java.util.concurrent.ConcurrentHashMap<String, Int>()
-    private fun live(kind: UserListKind) = liveLists.getOrPut((userId() ?: "-") + ":" + kind.code) { kotlinx.coroutines.flow.MutableStateFlow(null) }
+    private fun live(kind: UserListKind, uid: String? = userId()) = liveLists.getOrPut((uid ?: "-") + ":" + kind.code) { kotlinx.coroutines.flow.MutableStateFlow(null) }
 
     /** My List / Favourites as currently known (null = not loaded yet). Changes show up everywhere at once. */
     fun listFlow(kind: UserListKind): kotlinx.coroutines.flow.StateFlow<List<Video>?> = live(kind)
@@ -789,7 +790,7 @@ class CinemanaRepository(
     suspend fun setInList(kind: UserListKind, video: Video, add: Boolean): Boolean {
         val uid = userId() ?: return false
         val id = video.showId
-        val flow = live(kind)
+        val flow = live(kind, uid)
         val before = flow.value
         // the list holds shows, not episodes: an episode is stored as its show until the list reloads
         val entry = if (video.id == id) video
@@ -816,13 +817,14 @@ class CinemanaRepository(
     }
 
     // ---------------- changes waiting for the internet ----------------
-    private enum class Sent { OK, DROP, LATER, OFFLINE }
+    private enum class Sent { OK, DROP, LATER, OFFLINE, NOT_NOW }
 
     /**
-     * Sends one kept change: OK; refused for good (DROP); Cinemana had trouble with it (LATER); or no
-     * internet (OFFLINE).
+     * Sends one kept change: OK; refused for good (DROP); Cinemana had trouble with it (LATER); no internet
+     * (OFFLINE); or another account is signed in now (NOT_NOW: it waits for its own account, never sent with
+     * another's sign-in; see [AccountChanged]).
      */
-    private suspend fun send(c: PendingChange): Sent = try {
+    private suspend fun send(c: PendingChange): Sent = if (userId() != c.user) Sent.NOT_NOW else try {
         when (c.what) {
             PendingChange.WATCHED -> api.addToList(c.user, c.videoId, UserListKind.WATCHED.code)
             PendingChange.LIST -> if (c.add) api.addToList(c.user, c.videoId, c.list) else api.removeFromList(c.user, c.videoId, c.list)
@@ -830,6 +832,7 @@ class CinemanaRepository(
         }
         Sent.OK
     } catch (e: kotlinx.coroutines.CancellationException) { throw e
+    } catch (e: AccountChanged) { Sent.NOT_NOW
     } catch (e: retrofit2.HttpException) {
         val code = e.code()
         if (code in 400..499 && code != 401 && code != 408 && code != 429) Sent.DROP else Sent.LATER
@@ -853,15 +856,17 @@ class CinemanaRepository(
             do {
                 flushAgain = false
                 val uid = userId() ?: return
+                val owner = Owner.of(uid)
                 var later = false
-                for (c in stores.outbox().filter { it.user == uid }) {
-                    if (stores.outbox().none { it == c }) continue          // replaced by a newer change meanwhile
+                for (c in stores.outbox(owner).filter { it.user == uid }) {
+                    if (stores.outbox(owner).none { it == c }) continue          // replaced by a newer change meanwhile
                     if (System.currentTimeMillis() - c.at > 30L * 24 * 3600_000) { stores.outboxDone(c); continue }
                     when (send(c)) {
                         Sent.OK -> { stores.outboxDone(c); if (c.what == PendingChange.WATCHED) history = true }
                         Sent.DROP -> stores.outboxDone(c)
                         Sent.LATER -> later = true
                         Sent.OFFLINE -> { retryLater(); return }
+                        Sent.NOT_NOW -> return          // signed out or another account meanwhile: theirs go when they're back
                     }
                 }
                 if (later) retryLater() else retryWait = 20_000L
@@ -883,10 +888,9 @@ class CinemanaRepository(
     }
 
     /** My List / Favourites as Cinemana sent them, with the changes not sent yet applied on top. */
-    private suspend fun withPending(kind: UserListKind, list: List<Video>): List<Video> {
+    private suspend fun withPending(kind: UserListKind, list: List<Video>, uid: String): List<Video> {
         if (kind == UserListKind.WATCHED) return list
-        val uid = userId() ?: return list
-        val pending = runCatching { stores.outbox() }.getOrDefault(emptyList())
+        val pending = runCatching { stores.outbox(Owner.of(uid)) }.getOrDefault(emptyList())
             .filter { it.user == uid && it.what == PendingChange.LIST && it.list == kind.code }
         if (pending.isEmpty()) return list
         var out = list
@@ -915,9 +919,11 @@ class CinemanaRepository(
         subscriptionsOf(userId() ?: return null)
         val now = System.currentTimeMillis()
         subscribedShows.value?.let { if (now - subscribedAt < 3 * 60_000L) return it }
+        val uid = subscribedFor
         return try {
             api.subscriptions().mapNotNull { it.showId.takeIf { id -> id.isNotBlank() } }.toSet()
-                .also { subscribedShows.value = it; subscribedAt = now }
+                .also { if (subscribedFor == uid && userId() == uid) { subscribedShows.value = it; subscribedAt = now } }
+                .takeIf { subscribedFor == uid && userId() == uid } ?: subscribedShows.value
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { subscribedShows.value }
     }
 
@@ -926,8 +932,10 @@ class CinemanaRepository(
      * Settings → Subscriptions. Also refreshes [subscribedShows]. Throws when Cinemana can't be asked.
      */
     suspend fun subscriptionList(): List<Video> {
-        subscriptionsOf(userId() ?: return emptyList())
+        val uid = userId() ?: return emptyList()
+        subscriptionsOf(uid)
         val list = api.subscriptions().filter { it.showId.isNotBlank() }.distinctBy { it.showId }
+        if (userId() != uid) throw AccountChanged()      // (signed out or another account meanwhile)
         subscribedShows.value = list.map { it.showId }.toSet()
         subscribedAt = System.currentTimeMillis()
         lastSubscriptions = list
@@ -948,7 +956,7 @@ class CinemanaRepository(
         val ok = try {
             if (on) api.subscribe(uid, showId) else api.unsubscribe(uid, showId); true
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }
-        if (!ok) subscribedShows.value = before
+        if (!ok && subscribedFor == uid) subscribedShows.value = before
         return ok
     }
 
@@ -978,12 +986,12 @@ class CinemanaRepository(
         }.getOrNull()
         if (!disk.isNullOrEmpty()) {
             listCache[key] = Cached(disk, 0L, 25)
-            watchedList.value = disk
+            if (userId() == uid) watchedList.value = disk
             refreshWatched(uid)
             return disk
         }
         return userListCached(UserListKind.WATCHED, 25).also { list ->
-            watchedList.value = list
+            if (userId() == uid) watchedList.value = list
             runCatching { watchedFile(uid)?.writeText(gson.toJson(list)) }
         }
     }
@@ -1005,8 +1013,11 @@ class CinemanaRepository(
                 if (fresh.isNotEmpty()) {
                     listCache[uid + ":" + UserListKind.WATCHED.code] = Cached(fresh, System.currentTimeMillis(), 25)
                     runCatching { watchedFile(uid)?.writeText(gson.toJson(fresh)) }
-                    watchedList.value = fresh
-                    historyVersion.value = System.currentTimeMillis()
+                    // (an answer for the account before, when another signed in meanwhile, is only kept for it)
+                    if (userId() == uid) {
+                        watchedList.value = fresh
+                        historyVersion.value = System.currentTimeMillis()
+                    }
                 }
             } catch (_: Exception) {
             } finally { watchedRefreshing = false }
@@ -1022,7 +1033,9 @@ class CinemanaRepository(
     }
 
     // ---------------- one show's watched episodes, straight from Cinemana ----------------
+    /** (account + show) -> when asked, the episodes watched: each account's apart. */
     private val showWatched = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Set<String>>>()
+    private fun showKey(showId: String) = (userId() ?: "-") + "|" + showId
 
     /**
      * The episodes of [showId] this account watched, as Cinemana knows them (the official app's
@@ -1030,9 +1043,11 @@ class CinemanaRepository(
      * Kept for 2 minutes; the last known answer when Cinemana can't be asked; empty when signed out.
      */
     suspend fun watchedInShow(showId: String): Set<String> {
-        if (userId() == null || showId.isBlank()) return emptySet()
+        val uid = userId()
+        if (uid == null || showId.isBlank()) return emptySet()
+        val key = showKey(showId)
         val now = System.currentTimeMillis()
-        val before = showWatched[showId]
+        val before = showWatched[key]
         before?.let { (at, ids) -> if (now - at < 2 * 60_000L) return ids }
         suspend fun ask(): Set<String>? = try {
             api.watchedEpisodes(showId).filter { it.isNotBlank() }.toSet()
@@ -1044,12 +1059,13 @@ class CinemanaRepository(
             kotlinx.coroutines.delay(3_000)
             ids = ask() ?: (before.second + ids)
         }
-        showWatched[showId] = System.currentTimeMillis() to ids
+        if (userId() != uid) return emptySet()          // signed out or another account meanwhile: not theirs
+        showWatched[key] = System.currentTimeMillis() to ids
         return ids
     }
 
     /** [watchedInShow] as last fetched (empty when not asked yet). */
-    fun cachedWatchedInShow(showId: String): Set<String> = showWatched[showId]?.second.orEmpty()
+    fun cachedWatchedInShow(showId: String): Set<String> = showWatched[showKey(showId)]?.second.orEmpty()
 
     /** After this TV logs an episode as watched: the show's list is asked again next time. */
     private fun forgetShowWatched() = showWatched.clear()
@@ -1080,7 +1096,7 @@ class CinemanaRepository(
             if (done) break
             page += batch
         }
-        return withPending(kind, out.values.toList())
+        return withPending(kind, out.values.toList(), uid)
     }
 
 
@@ -1120,16 +1136,17 @@ class CinemanaRepository(
      * Logs a play to the Cinemana history. Kept on the TV first, so it reaches Cinemana even if the
      * internet is down now (sent when it's back, also after the app was closed).
      */
-    suspend fun logWatched(videoId: String) = logWatchedAll(listOf(videoId))
+    suspend fun logWatched(videoId: String, owner: String = stores.ownerNow()) = logWatchedAll(listOf(videoId), owner)
 
     /**
      * A season or a whole show marked as watched: every episode into the Cinemana history, one after
      * another, then one refresh. (This TV's own History lists the show once, at its last episode.)
      */
-    suspend fun logWatchedAll(videoIds: List<String>) {
+    suspend fun logWatchedAll(videoIds: List<String>, owner: String = stores.ownerNow()) {
         if (videoIds.isEmpty()) return
-        stores.logWatched(videoIds.last())
-        val uid = userId() ?: return
+        stores.logWatched(videoIds.last(), owner)
+        // into the Cinemana history of the account that watched (kept for it if it signed out meanwhile)
+        val uid = Owner.userOf(owner) ?: return
         val now = System.currentTimeMillis()
         stores.outboxPut(*videoIds.mapIndexed { i, id -> PendingChange(PendingChange.WATCHED, id, user = uid, at = now + i) }.toTypedArray())
         flushOutbox()
@@ -1256,24 +1273,26 @@ class CinemanaRepository(
 
     // ---------------- new season / new episode alerts ----------------
     /** Called when the last available episode of a show has been watched. */
-    suspend fun rememberFinishedShow(showId: String, title: String, image: String?, lastEpisodeId: String, count: Int) {
-        stores.updateSeriesWatch(showId) { SeriesWatch(showId, title, image, lastEpisodeId, count, checkedAt = System.currentTimeMillis()) }
+    suspend fun rememberFinishedShow(showId: String, title: String, image: String?, lastEpisodeId: String, count: Int, owner: String = stores.ownerNow()) {
+        stores.updateSeriesWatch(showId, owner) { SeriesWatch(showId, title, image, lastEpisodeId, count, checkedAt = System.currentTimeMillis()) }
     }
 
     /** Checks finished shows (at most every 6 hours each) for episodes added since. */
     suspend fun checkNewEpisodes() {
         val now = System.currentTimeMillis()
-        runCatching { watchFollowedAndRecent(now) }
-        val due = stores.seriesWatch.first().values
-            .filter { it.newEpisodeId == null && now - it.checkedAt > 6 * 3600_000L }
-            .sortedByDescending { it.checkedAt }.take(12)
+        // for the account signed in now: what it finds is its own, also if another signs in meanwhile
+        val owner = stores.ownerNow()
+        runCatching { watchFollowedAndRecent(now, owner) }
+        // the 12 checked longest ago first (until 1.64 the 12 checked most lately: with more than 12 finished shows,
+        // the same 12 were checked every time and the others never again)
+        val due = dueForCheck(stores.seriesWatchOf(owner).values, now)
         for (w in due) {
             val eps = safe { episodes(w.seriesId, force = true) }
             if (eps.isEmpty()) continue
             val idx = eps.indexOfFirst { it.id == w.lastEpisodeId }
             val next = if (idx >= 0) eps.getOrNull(idx + 1) else null
             val last = eps.getOrNull(idx)
-            stores.updateSeriesWatch(w.seriesId) { cur ->
+            stores.updateSeriesWatch(w.seriesId, owner) { cur ->
                 val c = cur ?: return@updateSeriesWatch null
                 if (next != null && eps.size > c.episodeCount) c.copy(
                     newEpisodeId = next.id, newSeason = next.seasonNo > (last?.seasonNo ?: 0),
@@ -1288,11 +1307,12 @@ class CinemanaRepository(
      * (their episodes now are the starting point); dropped when no longer followed, or not watched for 2 months
      * (unless a new episode is waiting).
      */
-    private suspend fun watchFollowedAndRecent(now: Long) {
+    private suspend fun watchFollowedAndRecent(now: Long, owner: String) {
         val DAY = 24 * 3600_000L
-        val watch = stores.seriesWatch.first()
-        val followed = subscribedShows.value
-        val lately = stores.progressNow().values.mapNotNull { p -> p.seriesId?.let { it to p.updatedAt } }
+        val watch = stores.seriesWatchOf(owner)
+        // (the bells are the account signed in now's: another one's, or none, aren't asked of this one's alerts)
+        val followed = subscribedShows.value.takeIf { owner != Owner.GUEST && subscribedFor == Owner.userOf(owner) }
+        val lately = stores.progressOf(owner).values.mapNotNull { p -> p.seriesId?.let { it to p.updatedAt } }
             .groupBy({ it.first }, { it.second }).mapValues { (_, at) -> at.max() }
         // no longer followed / watched: let go
         for (w in watch.values) {
@@ -1302,7 +1322,7 @@ class CinemanaRepository(
                 "recent" -> now - (lately[w.seriesId] ?: 0L) > 60 * DAY && followed?.contains(w.seriesId) != true
                 else -> false
             }
-            if (drop) stores.updateSeriesWatch(w.seriesId) { null }
+            if (drop) stores.updateSeriesWatch(w.seriesId, owner) { null }
         }
         val wanted = (followed.orEmpty().map { it to "followed" } +
             lately.filter { now - it.value < 21 * DAY }.keys.map { it to "recent" })
@@ -1311,15 +1331,35 @@ class CinemanaRepository(
             val eps = safe { episodes(id) }
             if (eps.isEmpty()) continue
             val show = runCatching { info(id) }.getOrNull() ?: continue
-            stores.updateSeriesWatch(id) { cur ->
+            stores.updateSeriesWatch(id, owner) { cur ->
                 cur ?: SeriesWatch(id, show.enTitle ?: show.title(false), show.thumb, eps.last().id, eps.size, checkedAt = now, reason = reason)
             }
         }
     }
 
     /** Once the new episode is played, the alert is cleared. */
-    suspend fun clearNewEpisode(videoId: String) {
-        stores.seriesWatch.first().values.filter { it.newEpisodeId == videoId }.forEach { stores.updateSeriesWatch(it.seriesId) { null } }
+    suspend fun clearNewEpisode(videoId: String, owner: String = stores.ownerNow()) {
+        stores.seriesWatchOf(owner).values.filter { it.newEpisodeId == videoId }.forEach { stores.updateSeriesWatch(it.seriesId, owner) { null } }
+    }
+
+    // ---------------- another account signed in (or none) ----------------
+    @Volatile private var shownFor: String? = null
+
+    /**
+     * Whose things are on show changed (see [Stores.accounts]): what the app held in memory of the account before
+     * (its Cinemana history, its bells) goes, and the new one's is fetched; Home and History read the new one's.
+     */
+    fun accountChanged(owner: String) {
+        val before = shownFor
+        shownFor = owner
+        if (before == null || before == owner) return
+        watchedList.value = null
+        subscribedFor = null; subscribedAt = 0L; lastSubscriptions = null; subscribedShows.value = null
+        historyVersion.value = System.currentTimeMillis()
+        com.cinematv.app.CinemaApp.instance.appScope.launch {
+            if (userId() != null) runCatching { watchedServer() }
+            runCatching { flushOutbox() }
+        }
     }
 }
 

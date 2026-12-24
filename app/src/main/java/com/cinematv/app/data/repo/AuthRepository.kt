@@ -8,6 +8,9 @@ import kotlinx.coroutines.sync.withLock
 
 private val SUB_CLAIM = Regex("\"sub\"\\s*:\\s*\"([^\"]+)\"")
 
+/** Shabakaty's own answers that a sign-in is over (its refresh token revoked or expired, or this app refused). */
+internal val SIGN_IN_OVER = setOf("invalid_grant", "invalid_client", "unauthorized_client")
+
 class AuthRepository(private val stores: Stores) {
     lateinit var network: Network
     private val mutex = Mutex()
@@ -76,24 +79,38 @@ class AuthRepository(private val stores: Stores) {
         val client = OAuthClient(s.clientId)
         // Sign-in may have succeeded with a narrower scope than the default one, and asking for more
         // than was granted is refused ("invalid_scope"), so the second try leaves the scope out.
-        var lastCode = 0
+        var refused: String? = null
         for (scope in listOf(Endpoints.SCOPE, null)) {
             val resp = runCatching {
                 network.account.refreshToken(client.basic, s.refreshToken, scope)
             }.getOrNull() ?: return false            // no connection: keep the session, try again later
             val body = resp.body()
             if (resp.isSuccessful && body?.accessToken != null) {
-                persist(body, fallbackName = s.displayName, keepUserId = s.userId, clientId = s.clientId)
-                return true
+                return persistRefreshed(body, s)
             }
-            lastCode = resp.code()
             val error = runCatching {
                 Gson().fromJson(resp.errorBody()?.string().orEmpty(), TokenResponse::class.java)?.error
             }.getOrNull()
+            refused = error
             if (error == "invalid_grant") break      // the refresh token itself was revoked
         }
-        if (lastCode == 400 || lastCode == 401) stores.saveSession(null)
+        // Signed out only when Shabakaty itself says the sign-in is over (its own answer, naming why): anything
+        // else (a hotel Wi-Fi's page, a proxy, a server having trouble) keeps the session to try again later.
+        // Until 1.64 any 400 or 401 ended it. And only the session that was refreshed: if another account signed in
+        // meanwhile, theirs stays.
+        if (refused in SIGN_IN_OVER && stores.cachedSession?.refreshToken == s.refreshToken) stores.saveSession(null)
         return false
+    }
+
+    /**
+     * A refreshed sign-in, kept only if it's still the session that was refreshed: signing out, or another account
+     * signing in, while the refresh was on its way isn't undone by it.
+     */
+    private suspend fun persistRefreshed(t: TokenResponse, s: Session): Boolean {
+        val now = stores.cachedSession
+        if (now == null || now.userId != s.userId || now.refreshToken != s.refreshToken) return now != null && now.userId == s.userId
+        persist(t, fallbackName = s.displayName, keepUserId = s.userId, clientId = s.clientId, onlyIf = s)
+        return stores.cachedSession?.userId == s.userId
     }
 
     suspend fun ensureFresh() {
@@ -102,7 +119,8 @@ class AuthRepository(private val stores: Stores) {
     }
 
     suspend fun logout() {
-        runCatching { network.cinemana.unregisterDevice(stores.deviceId()) }
+        // (told to Cinemana if it answers quickly: signing out never waits on a bad connection)
+        runCatching { kotlinx.coroutines.withTimeoutOrNull(4_000) { network.cinemana.unregisterDevice(stores.deviceId()) } }
         stores.saveSession(null)
     }
 
@@ -112,11 +130,14 @@ class AuthRepository(private val stores: Stores) {
         }
     }
 
-    private suspend fun persist(t: TokenResponse, fallbackName: String, clientId: String, keepUserId: String? = null) {
+    private suspend fun persist(t: TokenResponse, fallbackName: String, clientId: String, keepUserId: String? = null, onlyIf: Session? = null) {
         val access = t.accessToken!!
         val info = runCatching { network.account.userInfo("Bearer $access") }.getOrNull()
-        val userId = info?.sub ?: keepUserId ?: jwtSub(access).orEmpty()
+        // a refresh keeps its account (the name asked for may only fill in what it lacked)
+        val userId = keepUserId ?: info?.sub ?: jwtSub(access).orEmpty()
         val name = nameOf(info) ?: fallbackName.trim()
+        // (a refresh is kept only if its session is still the one signed in: see persistRefreshed)
+        if (onlyIf != null && stores.cachedSession?.refreshToken != onlyIf.refreshToken) return
         stores.saveSession(
             Session(
                 accessToken = access,
@@ -143,7 +164,8 @@ class AuthRepository(private val stores: Stores) {
         ensureFresh()
         val token = stores.cachedSession?.accessToken ?: return null
         val name = nameOf(runCatching { network.account.userInfo("Bearer $token") }.getOrNull()) ?: return null
-        stores.cachedSession?.let { now -> stores.saveSession(now.copy(displayName = name)) }
+        // (only the same account's: another one signed in meanwhile keeps its own name)
+        stores.cachedSession?.takeIf { it.userId == s.userId }?.let { now -> stores.saveSession(now.copy(displayName = name)) }
         return name
     }
 

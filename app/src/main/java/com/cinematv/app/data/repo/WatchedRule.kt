@@ -5,16 +5,17 @@ import com.cinematv.app.data.model.Video
 /**
  * The one rule for "watched", used by the show page, the Episodes panel, History and Home:
  *
- * 1. If this TV has its own record of the episode, that record decides: finished (93%+) = watched,
- *    anything less (even 10 seconds) = not watched. ("Mark as not watched" leaves such a record too,
- *    also when it makes the episode "up next" again.)
+ * 1. If this TV has its own record of the episode, that record decides: finished (93%+) = watched; under
+ *    way (more than half a minute), or "Mark as not watched" chosen = not watched. A title only glanced at
+ *    (opened and left within half a minute) says nothing: until 1.64 those few seconds made an episode
+ *    watched on the phone "not watched" here.
  * 2. Otherwise the Cinemana history decides (episodes watched on the phone or the website). History
  *    entries can be different copies of the same episode, so they also match by season + episode.
  */
 object WatchedRule {
     fun isWatched(local: ProgressEntry?, onServer: Boolean): Boolean {
-        // a plain "up next" note (no length known) says nothing about this episode itself
-        val own = local?.takeIf { it.durationMs > 0 }
+        // a plain "up next" note (no length known) says nothing about this episode itself, nor does a glance
+        val own = local?.takeIf { it.durationMs > 0 && !it.isGlance }
         return own?.isFinished ?: onServer
     }
 

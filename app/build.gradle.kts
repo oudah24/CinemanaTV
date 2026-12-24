@@ -17,11 +17,11 @@ android {
         targetSdk = 34
         // GitHub builds pass -PbuildNumber=<run number>; every build gets a higher version (needed for updates).
         // A build of any branch but main (-PbuildChannel=dev) is a development build, never mistaken for a release:
-        // "1.63-dev.180", named "Cinemana TV dev" on the TV. versionName's number is the release being worked on.
+        // "1.64-dev.184", named "Cinemana TV dev" on the TV. versionName's number is the release being worked on.
         val build = (project.findProperty("buildNumber") as String?)?.toIntOrNull()
         val dev = project.findProperty("buildChannel") == "dev"
         versionCode = build?.plus(100) ?: 3
-        versionName = "1.63" + (if (dev) "-dev" else "") + (build?.let { ".$it" } ?: "")
+        versionName = "1.64" + (if (dev) "-dev" else "") + (build?.let { ".$it" } ?: "")
         buildConfigField("boolean", "DEV_BUILD", dev.toString())
         resValue("string", "app_name", if (dev) "Cinemana TV dev" else "Cinemana TV")
         // The text reader's parts (Settings → Pictures → Check titles on pictures) for the chips TVs use:

@@ -24,6 +24,11 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.cinematv.app.CinemaApp
+import com.cinematv.app.data.repo.AccountData
+import com.cinematv.app.data.repo.Owner
+import com.cinematv.app.data.repo.ProgressEntry
+import com.cinematv.app.data.repo.Session
+import com.cinematv.app.data.repo.Unclaimed
 import com.cinematv.app.ui.Strings
 import com.cinematv.app.ui.components.RAIL_COLLAPSED
 import com.cinematv.app.ui.components.RoomLight
@@ -166,6 +171,31 @@ class DiscoveryShots {
     /** About & updates: the version, Check for updates, Test builds (development builds on this TV), the credits. */
     @Test fun settingsAbout() = page(false, "settings", "58-settings-about", focusText = "About & updates") {
         SettingsSection(it, signIn = {}, signedOut = {})
+    }
+
+    /**
+     * Settings → Account, signed in, on a TV several accounts used before 1.64: this TV's earlier viewing (whose it
+     * was can't be told) is offered to this account, never given to it unasked.
+     */
+    @Test fun settingsAccountEarlier() {
+        val stores = CinemaApp.instance.stores
+        runBlocking {
+            stores.saveSession(Session("token", "refresh", Long.MAX_VALUE, "user-a", "Mohammed"))
+            stores.accounts.replace(
+                Owner.GUEST,
+                AccountData(
+                    progress = mapOf("v1" to ProgressEntry(videoId = "v1", positionMs = 600_000, durationMs = 6_000_000, title = "Red Season")),
+                    historyLog = mapOf("v1" to 1L, "v2" to 2L, "v3" to 3L),
+                    unclaimed = Unclaimed(progress = setOf("v1"), historyLog = setOf("v1", "v2", "v3")),
+                ),
+            )
+        }
+        try {
+            page(false, "settings", "62-settings-account-earlier", shows = "\u20663\u2069 " + t("titles watched here before each account kept its own") +
+                com.cinematv.app.ui.Labels.SEP + t("OK: add them to this account")) { SettingsSection(it, signIn = {}, signedOut = {}) }
+        } finally {
+            runBlocking { stores.saveSession(null); stores.accounts.replace(Owner.GUEST, AccountData()) }
+        }
     }
 
     /** Subtitles in Arabic: the preview (two lines, one Arabic) and every line, Edge and Font among them. */

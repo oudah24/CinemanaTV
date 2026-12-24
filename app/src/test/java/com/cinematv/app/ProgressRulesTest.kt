@@ -1,6 +1,7 @@
 package com.cinematv.app
 
 import com.cinematv.app.data.repo.ProgressEntry
+import com.cinematv.app.data.repo.ProgressOrder
 import com.cinematv.app.data.repo.markProgress
 import com.cinematv.app.data.repo.mergeProgress
 import org.junit.Assert.assertEquals
@@ -88,5 +89,48 @@ class ProgressRulesTest {
         assertTrue(out.getValue("s1e1").upNext)
         assertTrue((2..5).none { out.getValue("s1e$it").upNext })
         assertFalse("s1e6" in out)
+    }
+
+    // ------------------------------------------------------------------ 1.64
+
+    @Test fun `a finished title opened again for a few seconds stays finished`() {
+        val done = at("e1", 44 * min, updated = 100, session = 7)
+        val glance = at("e1", 6_000, updated = 200, session = 8)        // opened by mistake, Back
+        assertTrue(glance.isGlance)
+        val out = mergeProgress(saved(done), listOf(glance))
+        assertTrue(out.getValue("e1").isFinished)
+        // watched again for real (a new session, past half a minute): its new place is kept
+        val again = mergeProgress(saved(done), listOf(at("e1", 3 * min, updated = 300, session = 9)))
+        assertEquals(3 * min, again.getValue("e1").positionMs)
+    }
+
+    @Test fun `Mark as not watched stays chosen while the episode is only glanced at`() {
+        val marked = markProgress(saved(at("e1", 44 * min, updated = 1)), listOf(at("e1", 44 * min, updated = 2)), watched = false, next = null)
+        assertTrue(marked.getValue("e1").unwatched)
+        val glanced = mergeProgress(marked, listOf(at("e1", 8_000, updated = 3)))
+        assertTrue(glanced.getValue("e1").unwatched)
+        assertEquals(8_000L, glanced.getValue("e1").positionMs)
+        val watchedAgain = markProgress(glanced, listOf(at("e1", 0, updated = 4)), watched = true, next = null)
+        assertFalse(watchedAgain.getValue("e1").unwatched)
+        assertTrue(watchedAgain.getValue("e1").isFinished)
+    }
+
+    /** The TV sets its clock from the internet a while after it starts: until 1.64 a save "older" by it was lost. */
+    @Test fun `saves of one run go by the order they were made, whatever the clock says`() {
+        val first = ProgressOrder.stamp(at("e1", 10 * min, updated = 5_000))       // clock ahead
+        val second = ProgressOrder.stamp(at("e1", 11 * min, updated = 1_000))      // clock set back since
+        assertEquals(11 * min, mergeProgress(saved(first), listOf(second)).getValue("e1").positionMs)
+        // and one made earlier that lands later never undoes the later one
+        assertEquals(11 * min, mergeProgress(saved(second), listOf(first)).getValue("e1").positionMs)
+    }
+
+    @Test fun `a save of this run is newer than one from an earlier run or from before 1_64, whatever their clocks`() {
+        val earlierRun = at("e1", 30 * min, updated = 9_000).copy(run = 1, seq = 99)
+        val before164 = at("e2", 30 * min, updated = 9_000)
+        val now1 = ProgressOrder.stamp(at("e1", 31 * min, updated = 10))
+        val now2 = ProgressOrder.stamp(at("e2", 31 * min, updated = 10))
+        val out = mergeProgress(saved(earlierRun, before164), listOf(now1, now2))
+        assertEquals(31 * min, out.getValue("e1").positionMs)
+        assertEquals(31 * min, out.getValue("e2").positionMs)
     }
 }

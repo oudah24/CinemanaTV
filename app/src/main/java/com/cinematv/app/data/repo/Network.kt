@@ -91,27 +91,52 @@ data class OAuthClient(val id: String, val secret: String = "secret") {
         get() = "Basic " + android.util.Base64.encodeToString("$id:$secret".toByteArray(), android.util.Base64.NO_WRAP)
 }
 
+/**
+ * A request about one account while another is signed in (or none): not sent, so it can't change or read the other
+ * account's things; it waits for its own account (a change for Cinemana stays kept for it).
+ */
+class AccountChanged : java.io.IOException("another account is signed in")
+
+/** Which account a request went out for (the one signed in when it was sent). */
+private class SentFor(val userId: String)
+
+/** The account a request names itself (Cinemana's lists, history and subscriptions name it as "user_id"). */
+internal fun accountNamed(req: okhttp3.Request): String? = (req.body as? okhttp3.FormBody)?.let { f ->
+    (0 until f.size).firstOrNull { f.name(it) == "user_id" }?.let { f.value(it) }
+}
+
 class Network(private val stores: Stores, private val refresher: suspend (failedToken: String?) -> Boolean) {
 
     private val headers = Interceptor { chain ->
-        val b = chain.request().newBuilder().header("User-Agent", Endpoints.USER_AGENT)
-        val host = chain.request().url.host
+        val req = chain.request()
+        val b = req.newBuilder().header("User-Agent", Endpoints.USER_AGENT)
+        val host = req.url.host
         if (host.startsWith("cinemana.") || host.startsWith("recommend.")) {
+            val s = stores.cachedSession
+            // a request for one account never goes out with another one's sign-in (one made before signing out)
+            val named = accountNamed(req)
+            if (named != null && named != s?.userId) throw AccountChanged()
             // The official app sends the raw access token in "authorization" (no "Bearer").
-            stores.cachedSession?.let { b.header("authorization", it.accessToken) }
+            s?.let { b.header("authorization", it.accessToken).tag(SentFor::class.java, SentFor(it.userId)) }
         }
         chain.proceed(b.build())
     }
 
-    /** Retries once with a refreshed token when the Cinemana API answers 401. */
+    /**
+     * Retries once with a refreshed token when the Cinemana API answers 401: only for the account it went out for
+     * (another account signed in meanwhile gets nothing of a request made for the one before).
+     */
     private val authenticator = Authenticator { _: Route?, response: Response ->
         if (!response.request.url.host.let { it.startsWith("cinemana.") || it.startsWith("recommend.") }) return@Authenticator null
         if (response.priorResponse != null) return@Authenticator null
+        val sentFor = response.request.tag(SentFor::class.java)?.userId
+        if (sentFor != null && sentFor != stores.cachedSession?.userId) return@Authenticator null
         // the token this request actually went out with (another request may have refreshed since)
         val before = response.request.header("authorization") ?: stores.cachedSession?.accessToken ?: return@Authenticator null
         val ok = runBlocking { refresher(before) }
-        val after = stores.cachedSession?.accessToken
-        if (!ok || after == null || after == before) null
+        val now = stores.cachedSession
+        val after = now?.accessToken
+        if (!ok || after == null || after == before || (sentFor != null && now.userId != sentFor)) null
         else response.request.newBuilder().header("authorization", after).build()
     }
 
@@ -125,7 +150,7 @@ class Network(private val stores: Stores, private val refresher: suspend (failed
         try {
             chain.proceed(chain.request()).also { if (cinemana) Connection.answered() }
         } catch (e: java.io.IOException) {
-            if (cinemana && !chain.call().isCanceled()) Connection.failed()
+            if (cinemana && !chain.call().isCanceled() && e !is AccountChanged) Connection.failed()
             throw e
         }
     }
@@ -142,7 +167,7 @@ class Network(private val stores: Stores, private val refresher: suspend (failed
             try {
                 return@Interceptor chain.proceed(req)
             } catch (e: java.io.IOException) {
-                if (!safeToRepeat || attempt >= 2 || chain.call().isCanceled()) throw e
+                if (!safeToRepeat || attempt >= 2 || chain.call().isCanceled() || e is AccountChanged) throw e
                 try { Thread.sleep(if (attempt == 0) 600L else 1_600L) } catch (_: InterruptedException) { throw e }
                 attempt++
             }

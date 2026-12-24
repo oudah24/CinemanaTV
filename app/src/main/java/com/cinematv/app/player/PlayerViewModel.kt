@@ -22,6 +22,7 @@ import com.cinematv.app.data.model.TranscodedFile
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.data.repo.AppSettings
 import com.cinematv.app.data.repo.ProgressEntry
+import com.cinematv.app.data.repo.ProgressOrder
 import com.cinematv.app.ui.t
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -166,6 +167,11 @@ data class PlayerUi(
 class PlayerViewModel(initialId: String, private val initialStartMs: Long) : ViewModel() {
     private val app = CinemaApp.instance
     private val repo = app.repo
+    /**
+     * Whose watching this is: the account signed in when the player opened (or the guest). Its places, its history
+     * and its alerts are saved to it, also those saved after it signs out (the player closing, a save that lands late).
+     */
+    private val owner = app.stores.ownerNow()
 
     val player: ExoPlayer = ExoPlayer.Builder(app)
         .setMediaSourceFactory(
@@ -507,7 +513,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                     if (found != null && !found.isEmpty() && currentId == id) _ui.value = _ui.value.copy(extras = found, subtitleLine = line(found))
                 }
                 // after a long break it starts a few seconds earlier, to pick up the thread (as YouTube does)
-                val own = app.stores.progressFor(id)
+                val own = app.stores.progressOf(owner)[id]
                 val saved = own?.takeIf { it.isInProgress }?.let { e ->
                     (e.positionMs - resumeStepBackMs(System.currentTimeMillis() - e.updatedAt)).coerceAtLeast(0L)
                 }
@@ -1074,7 +1080,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         logged = true
         val id = currentId
         // appScope: the retries keep going even if the player is closed.
-        app.appScope.launch { repo.logWatched(id); repo.clearNewEpisode(id) }
+        app.appScope.launch { repo.logWatched(id, owner); repo.clearNewEpisode(id, owner) }
     }
 
     /** Last available episode watched → remember it, to flag a new season/episode later. */
@@ -1086,7 +1092,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         if (_ui.value.next != null || episodes.isEmpty()) return
         val title = _ui.value.title
         val count = episodes.size
-        app.appScope.launch { repo.rememberFinishedShow(root.id, title, root.thumb ?: v.thumb, v.id, count) }
+        app.appScope.launch { repo.rememberFinishedShow(root.id, title, root.thumb ?: v.thumb, v.id, count, owner) }
     }
 
 
@@ -1097,20 +1103,20 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         finishSaved = true
         val next = upNextEntry()
         app.appScope.launch {
-            val existing = next?.let { app.stores.progressFor(it.videoId) }
-            if (next != null && existing?.isInProgress != true) app.stores.saveProgress(done, next)
-            else app.stores.saveProgress(done)
+            val existing = next?.let { app.stores.progressOf(owner)[it.videoId] }
+            if (next != null && existing?.isInProgress != true) app.stores.saveProgressFor(owner, done, next)
+            else app.stores.saveProgressFor(owner, done)
         }
     }
 
     private fun upNextEntry(): ProgressEntry? {
         val next = _ui.value.next ?: return null
-        return ProgressEntry(
+        return ProgressOrder.stamp(ProgressEntry(
             videoId = next.id, positionMs = 0, durationMs = 0,
             updatedAt = System.currentTimeMillis() + 1,
             title = _ui.value.title, image = seriesRoot?.thumb ?: next.thumb ?: _ui.value.video?.thumb,
             seriesId = seriesRoot?.id, season = next.seasonNo, episode = next.episodeNo, upNext = true,
-        )
+        ))
     }
 
     /** Where the current title is (or "finished"), as it's saved; null when nothing of it can count yet. */
@@ -1118,14 +1124,15 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         if (!playingCurrent()) return null
         val video = _ui.value.video ?: return null
         val dur = player.duration.takeIf { it > 0 } ?: return null
-        return ProgressEntry(
+        // (numbered now, as it's made: a save that lands late never undoes a later one)
+        return ProgressOrder.stamp(ProgressEntry(
             videoId = video.id, positionMs = if (finished) dur else player.currentPosition, durationMs = dur,
             updatedAt = System.currentTimeMillis(),
             title = _ui.value.title.ifBlank { video.title() },
             image = seriesRoot?.thumb ?: video.thumb,
             seriesId = seriesRoot?.id, season = video.seasonNo, episode = video.episodeNo,
             session = session,
-        )
+        ))
     }
 
     private fun saveProgress(force: Boolean = false) {
@@ -1133,7 +1140,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         if (!force && entry.positionMs < 5_000) return
         lastSaved = entry.positionMs
         // appScope (not viewModelScope) so the final save in onCleared still runs.
-        app.appScope.launch { app.stores.saveProgress(entry) }
+        app.appScope.launch { app.stores.saveProgressFor(owner, entry) }
     }
 
     override fun onCleared() {

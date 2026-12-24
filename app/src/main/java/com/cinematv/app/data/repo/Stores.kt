@@ -17,10 +17,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 // A TV unplugged in the middle of a save can leave the file damaged: it then starts over empty
@@ -140,12 +144,38 @@ data class ProgressEntry(
      * in Continue watching, without a bar. (A title opened by mistake and left at once never was.)
      */
     val kept: Boolean = false,
+    /** "Mark as not watched" was chosen for it (it decides over Cinemana's history until it's watched again). */
+    val unwatched: Boolean = false,
+    /**
+     * Which run of the app made this save ([ProgressOrder.RUN]) and in what order ([seq]): saves of one run are
+     * applied in the order they were made, whatever the TV's clock says (it can jump back when the TV sets its time
+     * after starting). 0: saved before 1.64.
+     */
+    val run: Long = 0,
+    val seq: Long = 0,
 ) {
     val isFinished: Boolean get() = !upNext && durationMs > 0 && fraction >= 0.93f
     val fraction: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val isInProgress: Boolean get() = durationMs > 0 && positionMs > 30_000 && fraction < 0.93f
     /** On Continue watching: under way, or under way before and back near its start ([kept]). */
     val inContinue: Boolean get() = isInProgress || (kept && !upNext && durationMs > 0 && !isFinished)
+    /**
+     * Only glanced at: opened and left within its first half minute, nothing more (no place to resume, not finished,
+     * not marked). It says nothing about whether the title was watched, and never replaces what was known of it.
+     */
+    val isGlance: Boolean get() = !upNext && !isFinished && !unwatched && !kept && positionMs <= 30_000
+}
+
+/**
+ * Orders the saves of one run of the app ([ProgressEntry.run], [ProgressEntry.seq]): [stamp] them when they're made
+ * (before any wait), so a save that lands late never undoes a later one.
+ */
+object ProgressOrder {
+    /** This run of the app (its start): saves of another run are older or newer as a whole. */
+    val RUN: Long = System.currentTimeMillis().coerceAtLeast(1L)
+    private val counter = java.util.concurrent.atomic.AtomicLong()
+
+    fun stamp(e: ProgressEntry): ProgressEntry = e.copy(run = RUN, seq = counter.incrementAndGet())
 }
 
 class Stores(private val context: Context) {
@@ -157,6 +187,13 @@ class Stores(private val context: Context) {
      */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private fun <T> Flow<T>.shared(): kotlinx.coroutines.flow.SharedFlow<T> = distinctUntilChanged().shareIn(scope, SharingStarted.Eagerly, replay = 1)
+
+    /**
+     * Each account's own things, and the guest's (see the account's part below and [AccountStore]); made first, as
+     * the settings read the recent searches from it.
+     */
+    val accounts = AccountStore(java.io.File(context.filesDir, "accounts"))
+    private val accountsReady = kotlinx.coroutines.CompletableDeferred<Unit>()
 
     private object K {
         val access = stringPreferencesKey("access")
@@ -201,6 +238,7 @@ class Stores(private val context: Context) {
         val historyLog = stringPreferencesKey("history_log")
         val outbox = stringPreferencesKey("outbox")
         val recentHidden = stringPreferencesKey("recent_hidden")
+        val accountsMoved = booleanPreferencesKey("accounts_moved")   // 1.64: the pool above moved to each account's file
     }
 
     private val listType = object : TypeToken<List<String>>() {}.type
@@ -228,6 +266,9 @@ class Stores(private val context: Context) {
             }
         }
         cachedSession = s
+        // another account (or none): its own things show (places, history, alerts, searches…)
+        ready()
+        accounts.show(ownerNow())
     }
 
     suspend fun deviceId(): String {
@@ -239,7 +280,13 @@ class Stores(private val context: Context) {
     }
 
     // ---------- settings ----------
-    val settings: Flow<AppSettings> = context.prefs.data.map { p ->
+    /** The TV's settings, with the recent searches of whoever is on show (each account's own, since 1.64). */
+    val settings: Flow<AppSettings> = combine(
+        context.prefs.data.map { p -> settingsOf(p) }.distinctUntilChanged(),
+        accounts.data.map { it?.searches.orEmpty() }.distinctUntilChanged(),
+    ) { s, searches -> s.copy(recentSearches = searches) }.shared()
+
+    private fun settingsOf(p: Preferences): AppSettings = run {
         AppSettings(
             parentalLevel = p[K.level] ?: "0",
             contentLang = p[K.lang] ?: "en",
@@ -260,7 +307,6 @@ class Stores(private val context: Context) {
             homeHidden = strList(p[K.homeHidden]).toSet(),
             homeOrder = strList(p[K.homeOrder]),
             homeSeen = strList(p[K.homeSeen]).toSet(),
-            recentSearches = strList(p[K.recentSearches]),
             keyboardLang = p[K.keyboardLang] ?: "",
             hdBackdrops = p[K.hdBackdrops] ?: true,
             backdropTurns = p[K.backdropTurns] ?: true,
@@ -270,12 +316,18 @@ class Stores(private val context: Context) {
             matchFrameRate = p[K.matchFrameRate] ?: "tv",
             playbackDetails = p[K.playbackDetails] ?: false,
         )
-    }.shared()
+    }
 
     suspend fun currentSettings(): AppSettings = settings.first()
 
     suspend fun updateSettings(transform: (AppSettings) -> AppSettings) {
-        val n = transform(currentSettings())
+        val before = currentSettings()
+        val n = transform(before)
+        // the recent searches are the account's (or the guest's) own
+        if (n.recentSearches != before.recentSearches) {
+            ready()
+            accounts.edit(ownerNow()) { it.copy(searches = n.recentSearches) }
+        }
         context.prefs.edit { p ->
             p[K.level] = n.parentalLevel; p[K.lang] = n.contentLang
             p[K.arTitles] = n.preferArabicTitles; p[K.subs] = n.subtitlesEnabled
@@ -285,7 +337,6 @@ class Stores(private val context: Context) {
             p[K.autoSkip] = n.autoSkipIntro; p[K.arabicUi] = n.arabicUi
             p[K.homeHidden] = gson.toJson(n.homeHidden.toList()); p[K.homeOrder] = gson.toJson(n.homeOrder)
             p[K.homeSeen] = gson.toJson(n.homeSeen.toList())
-            p[K.recentSearches] = gson.toJson(n.recentSearches)
             p[K.keyboardLang] = n.keyboardLang
             p[K.hdBackdrops] = n.hdBackdrops; p[K.backdropTurns] = n.backdropTurns
             p[K.backdropSeconds] = n.backdropSeconds; p[K.hdPosters] = n.hdPosters; p[K.readTitles] = n.readTitles
@@ -294,35 +345,88 @@ class Stores(private val context: Context) {
         }
     }
 
-    // ---------- playback progress (kept on-device; the API has no resume-point endpoint) ----------
+    // ---------- the account's own things (each account's, and the guest's, apart: see AccountStore) ----------
+    /**
+     * Places, the play log, new-episode alerts, titles taken off Recently watched, recent searches and the changes
+     * waiting for Cinemana, each account's (and the guest's) in a file of its own (until 1.64 one pool in this file
+     * for the whole TV). Settings and per-show player choices stay the TV's.
+     */
+
+    /** Whose things are on show now: the account signed in, or the guest. */
+    fun ownerNow(): String = Owner.of(cachedSession?.userId)
+
+    private suspend fun ready() = accountsReady.await()
+
+    /** Which accounts are known to have used this TV: the one signed in, those named by changes waiting for Cinemana, those with a saved copy of their history. */
+    private fun accountsSeen(legacy: LegacyData): Set<String> {
+        val out = HashSet<String>()
+        cachedSession?.userId?.takeIf { it.isNotBlank() }?.let { out += it }
+        legacy.outbox.mapNotNullTo(out) { it.user.takeIf { u -> u.isNotBlank() } }
+        runCatching {
+            context.cacheDir.listFiles()?.forEach { f ->
+                val n = f.name
+                if (n.startsWith("watched_") && n.endsWith(".json")) n.removePrefix("watched_").removeSuffix(".json").takeIf { it.isNotBlank() }?.let { out += it }
+            }
+        }
+        return out
+    }
+
+    /**
+     * Once (1.64): this TV's things from before, all in one pool in this file, go to their owners' files (see
+     * [splitLegacy]). The old copy stays here, untouched, in case it's ever needed again; nothing reads it after.
+     */
+    private suspend fun moveLegacyOnce() {
+        val p = context.prefs.data.first()
+        if (p[K.accountsMoved] == true) return
+        val legacy = LegacyData(
+            progress = parseProgress(p[K.progress]).orEmpty(),
+            historyLog = p[K.historyLog]?.let { runCatching { gson.fromJson<Map<String, Long>>(it, logType) }.getOrNull() }.orEmpty(),
+            seriesWatch = p[K.seriesWatch]?.let { runCatching { gson.fromJson<Map<String, SeriesWatch>>(it, seriesWatchType) }.getOrNull() }.orEmpty(),
+            recentHidden = p[K.recentHidden]?.let { runCatching { gson.fromJson<Map<String, Long>>(it, logType) }.getOrNull() }.orEmpty(),
+            searches = strList(p[K.recentSearches]),
+            outbox = parseOutbox(p[K.outbox]),
+        )
+        if (!legacy.isEmpty) {
+            for ((owner, part) in splitLegacy(legacy, accountsSeen(legacy))) {
+                val existing = accounts.read(owner)
+                accounts.replace(owner, combineMoved(existing, part))
+            }
+        }
+        context.prefs.edit { it[K.accountsMoved] = true }
+    }
+
+    // places (kept on the TV; Cinemana has no place-to-resume of its own)
     private val progressType = object : TypeToken<Map<String, ProgressEntry>>() {}.type
 
     private fun parseProgress(json: String?): Map<String, ProgressEntry>? =
         json?.let { runCatching { gson.fromJson<Map<String, ProgressEntry>>(it, progressType) }.getOrNull() }
 
-    /** Writes the saved positions back, keeping the 300 most recent. */
-    private fun putProgress(p: androidx.datastore.preferences.core.MutablePreferences, map: Map<String, ProgressEntry>) {
-        p[K.progress] = gson.toJson(map.values.sortedByDescending { it.updatedAt }.take(300).associateBy { it.videoId })
-    }
+    private fun <T> Flow<AccountData?>.part(pick: (AccountData) -> T): kotlinx.coroutines.flow.SharedFlow<T> =
+        this.filterNotNull().map(pick).shared()
 
-    val progress: kotlinx.coroutines.flow.SharedFlow<Map<String, ProgressEntry>> = context.prefs.data.map { it[K.progress] }.distinctUntilChanged().map { json ->
-        parseProgress(json) ?: emptyMap()
-    }.shared()
+    /** The places of whoever is on show (another account's once they sign in). */
+    val progress: kotlinx.coroutines.flow.SharedFlow<Map<String, ProgressEntry>> = accounts.data.part { it.progress }
 
     /** The saved positions as last read, for a menu that must answer at once (empty until read once). */
-    fun progressNow(): Map<String, ProgressEntry> = progress.replayCache.lastOrNull() ?: emptyMap()
+    fun progressNow(): Map<String, ProgressEntry> = accounts.data.value?.progress ?: emptyMap()
 
     suspend fun progressFor(videoId: String): ProgressEntry? = progress.first()[videoId]
 
+    /** [owner]'s places (another account's too: a save of theirs that lands after they signed out). */
+    suspend fun progressOf(owner: String): Map<String, ProgressEntry> { ready(); return accounts.read(owner).progress }
+
     /**
-     * Saves playback positions (several in one step, e.g. "E19 finished" + "E20 is next").
+     * Saves playback positions (several in one step, e.g. "E19 finished" + "E20 is next") for whoever is on show,
+     * or for [owner]'s (the player saves for the account that was signed in when it started).
      * An older save never replaces a newer one, and an episode finished during a playback session
-     * stays finished for the rest of that session (a late background save can't undo it).
+     * stays finished for the rest of that session (a late background save can't undo it). See [mergeProgress].
      */
-    suspend fun saveProgress(vararg entries: ProgressEntry) {
-        context.prefs.edit { p ->
-            putProgress(p, mergeProgress(parseProgress(p[K.progress]).orEmpty(), entries.asList()))
-        }
+    suspend fun saveProgress(vararg entries: ProgressEntry) = saveProgressFor(ownerNow(), *entries)
+
+    suspend fun saveProgressFor(owner: String, vararg entries: ProgressEntry) {
+        if (entries.isEmpty()) return
+        ready()
+        accounts.edit(owner) { it.copy(progress = mergeProgress(it.progress, entries.asList())) }
     }
 
     /**
@@ -332,9 +436,7 @@ class Stores(private val context: Context) {
      * Not watched: this TV's record says so (it decides over the Cinemana history); if Continue
      * watching already points at a later episode of the show, it points back at this one.
      */
-    suspend fun markEpisode(entry: ProgressEntry, watched: Boolean, next: ProgressEntry?) {
-        context.prefs.edit { p -> putProgress(p, markProgress(parseProgress(p[K.progress]).orEmpty(), listOf(entry), watched, next)) }
-    }
+    suspend fun markEpisode(entry: ProgressEntry, watched: Boolean, next: ProgressEntry?) = markEpisodes(listOf(entry), watched, next)
 
     /**
      * [markEpisode] for many episodes of one show at once (a season, the whole show), in one change.
@@ -343,16 +445,15 @@ class Stores(private val context: Context) {
      */
     suspend fun markEpisodes(entries: List<ProgressEntry>, watched: Boolean, next: ProgressEntry?) {
         if (entries.isEmpty()) return
-        context.prefs.edit { p -> putProgress(p, markProgress(parseProgress(p[K.progress]).orEmpty(), entries, watched, next)) }
+        ready()
+        val stamped = entries.map { ProgressOrder.stamp(it) }
+        accounts.edit(ownerNow()) { it.copy(progress = markProgress(it.progress, stamped, watched, next?.let { n -> ProgressOrder.stamp(n) })) }
     }
 
     /** Removes every saved position matching [which] (used by "Remove from Continue watching"). */
     suspend fun clearProgressWhere(which: (ProgressEntry) -> Boolean) {
-        context.prefs.edit { p ->
-            val map = parseProgress(p[K.progress])?.toMutableMap() ?: return@edit
-            map.values.filter(which).forEach { map.remove(it.videoId) }
-            putProgress(p, map)
-        }
+        ready()
+        accounts.edit(ownerNow()) { d -> d.copy(progress = d.progress.filterValues { !which(it) }) }
     }
 
     // ---------- per-show player choices ----------
@@ -398,17 +499,16 @@ class Stores(private val context: Context) {
     // ---------- finished series (for "new season / new episode" alerts) ----------
     private val seriesWatchType = object : TypeToken<Map<String, SeriesWatch>>() {}.type
 
-    val seriesWatch: Flow<Map<String, SeriesWatch>> = context.prefs.data.map { it[K.seriesWatch] }.distinctUntilChanged().map { json ->
-        json?.let { runCatching { gson.fromJson<Map<String, SeriesWatch>>(it, seriesWatchType) }.getOrNull() } ?: emptyMap()
-    }.shared()
+    val seriesWatch: Flow<Map<String, SeriesWatch>> = accounts.data.part { it.seriesWatch }
 
-    suspend fun updateSeriesWatch(seriesId: String, transform: (SeriesWatch?) -> SeriesWatch?) {
-        context.prefs.edit { p ->
-            val map = p[K.seriesWatch]?.let { runCatching { gson.fromJson<Map<String, SeriesWatch>>(it, seriesWatchType) }.getOrNull() }
-                ?.toMutableMap() ?: mutableMapOf()
-            val n = transform(map[seriesId])
-            if (n == null) map.remove(seriesId) else map[seriesId] = n
-            p[K.seriesWatch] = gson.toJson(map)
+    /** [owner]'s alerts (the checks for new episodes run for the account signed in when they started). */
+    suspend fun seriesWatchOf(owner: String): Map<String, SeriesWatch> { ready(); return accounts.read(owner).seriesWatch }
+
+    suspend fun updateSeriesWatch(seriesId: String, owner: String = ownerNow(), transform: (SeriesWatch?) -> SeriesWatch?) {
+        ready()
+        accounts.edit(owner) { d ->
+            val n = transform(d.seriesWatch[seriesId])
+            d.copy(seriesWatch = if (n == null) d.seriesWatch - seriesId else d.seriesWatch + (seriesId to n))
         }
     }
 
@@ -416,23 +516,15 @@ class Stores(private val context: Context) {
     /** videoId -> last time it was played on this TV. Survives even if the server log fails. */
     private val logType = object : TypeToken<Map<String, Long>>() {}.type
 
-    val historyLog: Flow<Map<String, Long>> = context.prefs.data.map { it[K.historyLog] }.distinctUntilChanged().map { json ->
-        json?.let { runCatching { gson.fromJson<Map<String, Long>>(it, logType) }.getOrNull() } ?: emptyMap()
-    }.shared()
+    val historyLog: Flow<Map<String, Long>> = accounts.data.part { it.historyLog }
 
     // ---------- Home's Recently watched: titles taken off it ----------
     /** Show (or film) id -> when it was taken off Recently watched. It comes back once watched again. */
-    val recentHidden: Flow<Map<String, Long>> = context.prefs.data.map { it[K.recentHidden] }.distinctUntilChanged().map { json ->
-        json?.let { runCatching { gson.fromJson<Map<String, Long>>(it, logType) }.getOrNull() } ?: emptyMap()
-    }.shared()
+    val recentHidden: Flow<Map<String, Long>> = accounts.data.part { it.recentHidden }
 
     suspend fun hideFromRecent(showId: String) {
-        context.prefs.edit { p ->
-            val map = p[K.recentHidden]?.let { runCatching { gson.fromJson<Map<String, Long>>(it, logType) }.getOrNull() }
-                ?.toMutableMap() ?: mutableMapOf()
-            map[showId] = System.currentTimeMillis()
-            p[K.recentHidden] = gson.toJson(map.entries.sortedByDescending { it.value }.take(300).associate { it.key to it.value })
-        }
+        ready()
+        accounts.edit(ownerNow()) { it.copy(recentHidden = it.recentHidden + (showId to System.currentTimeMillis())) }
     }
 
     // ---------- changes waiting for the internet ----------
@@ -440,32 +532,59 @@ class Stores(private val context: Context) {
     private fun parseOutbox(json: String?): List<PendingChange> =
         json?.let { runCatching { gson.fromJson<List<PendingChange>>(it, outboxType) }.getOrNull() }.orEmpty()
 
-    /** The changes not sent to Cinemana yet, oldest first. */
-    suspend fun outbox(): List<PendingChange> = parseOutbox(context.prefs.data.first()[K.outbox]).sortedBy { it.at }
+    /** [owner]'s changes not sent to Cinemana yet, oldest first (each account keeps its own). */
+    suspend fun outbox(owner: String = ownerNow()): List<PendingChange> {
+        ready()
+        return accounts.read(owner).outbox.sortedBy { it.at }
+    }
 
-    /** Keeps [changes] to send (each replaces an older one about the same title and list). */
+    /** Keeps [changes] to send, each with its own account (each replaces an older one about the same title and list). */
     suspend fun outboxPut(vararg changes: PendingChange) {
         if (changes.isEmpty()) return
-        context.prefs.edit { p ->
-            val list = parseOutbox(p[K.outbox]).filterNot { old -> changes.any { it.sameAs(old) } } + changes
-            p[K.outbox] = gson.toJson(list.sortedBy { it.at }.takeLast(400))
+        ready()
+        for ((user, mine) in changes.groupBy { it.user }) {
+            if (user.isBlank()) continue
+            accounts.edit(Owner.of(user)) { d -> d.copy(outbox = (d.outbox.filterNot { old -> mine.any { it.sameAs(old) } } + mine).sortedBy { it.at }) }
         }
     }
 
     /** [change] reached Cinemana (or was refused for good): no longer kept. */
     suspend fun outboxDone(change: PendingChange) {
-        context.prefs.edit { p ->
-            val list = parseOutbox(p[K.outbox])
-            if (list.any { it == change }) p[K.outbox] = gson.toJson(list.filterNot { it == change })
+        if (change.user.isBlank()) return
+        ready()
+        accounts.edit(Owner.of(change.user)) { d -> if (d.outbox.none { it == change }) d else d.copy(outbox = d.outbox.filterNot { it == change }) }
+    }
+
+    /** A play on this TV, in [owner]'s own log (the account that was signed in when it played). */
+    suspend fun logWatched(videoId: String, owner: String = ownerNow()) {
+        ready()
+        accounts.edit(owner) { it.copy(historyLog = it.historyLog + (videoId to System.currentTimeMillis())) }
+    }
+
+    // ---------- the guest's things from before 1.64 ----------
+    /** How many titles the guest has from before 1.64 that no one has said are theirs (0: none). */
+    val unclaimedTitles: Flow<Int> = kotlinx.coroutines.flow.flow {
+        ready()
+        emitAll(accounts.version.map { accounts.read(Owner.GUEST).unclaimed?.titles ?: 0 }.distinctUntilChanged())
+    }
+
+    /** The guest's things from before 1.64 become the account signed in's own (asked for in Settings → Account). */
+    suspend fun claimUnclaimed() {
+        ready()
+        val owner = ownerNow().takeIf { it != Owner.GUEST } ?: return
+        accounts.editBoth(owner, Owner.GUEST) { account, guest ->
+            val (a, g) = claimUnclaimed(guest, account)
+            a to g
         }
     }
 
-    suspend fun logWatched(videoId: String) {
-        context.prefs.edit { p ->
-            val map = p[K.historyLog]?.let { runCatching { gson.fromJson<Map<String, Long>>(it, logType) }.getOrNull() }
-                ?.toMutableMap() ?: mutableMapOf()
-            map[videoId] = System.currentTimeMillis()
-            p[K.historyLog] = gson.toJson(map.entries.sortedByDescending { it.value }.take(500).associate { it.key to it.value })
+    // (last: everything above is made before this starts on its own thread)
+    init {
+        scope.launch {
+            // this TV's things from before 1.64 go to their owners first (once); then the one signed in shows
+            runCatching { moveLegacyOnce() }.onFailure { runCatching { moveLegacyOnce() } }
+            accounts.show(ownerNow())
+            accountsReady.complete(Unit)
         }
     }
 }

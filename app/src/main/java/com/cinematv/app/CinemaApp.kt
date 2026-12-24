@@ -62,6 +62,8 @@ class CinemaApp : Application(), ImageLoaderFactory {
         // changes made without internet (history, My List) go to Cinemana now, and whenever the
         // connection comes back
         appScope.launch { kotlinx.coroutines.delay(5_000); runCatching { repo.flushOutbox() } }
+        // another account signed in (or none): what's held of the one before goes (see CinemanaRepository.accountChanged)
+        appScope.launch { stores.accounts.owner.collect { o -> if (o != null) repo.accountChanged(o) } }
         runCatching {
             getSystemService(android.net.ConnectivityManager::class.java)?.registerNetworkCallback(
                 android.net.NetworkRequest.Builder().addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),

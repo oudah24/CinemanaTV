@@ -22,10 +22,25 @@ class WatchedTest {
 
     // --- WatchedRule.isWatched
 
-    @Test fun `the TV's own record decides - finished (93 percent) is watched, anything less is not`() {
+    @Test fun `the TV's own record decides - finished (93 percent) is watched, under way is not`() {
         assertTrue(WatchedRule.isWatched(seen("e", 0.95), onServer = false))
-        assertFalse("even 10 seconds in, the TV's record wins", WatchedRule.isWatched(ProgressEntry(videoId = "e", positionMs = 10_000, durationMs = hour), onServer = true))
         assertFalse(WatchedRule.isWatched(seen("e", 0.90), onServer = true))
+        assertFalse("40 seconds in: under way, the TV's record wins", WatchedRule.isWatched(ProgressEntry(videoId = "e", positionMs = 40_000, durationMs = hour), onServer = true))
+    }
+
+    /**
+     * 1.64: until then "even 10 seconds in, the TV's record wins" (this test said so), so an episode watched on the
+     * phone and opened here by mistake for a few seconds turned "not watched". A glance now says nothing; only
+     * "Mark as not watched" (its own mark) does.
+     */
+    @Test fun `a glance (under half a minute) says nothing - Cinemana's history decides - but Mark as not watched does`() {
+        val glance = ProgressEntry(videoId = "e", positionMs = 10_000, durationMs = hour)
+        assertTrue(glance.isGlance)
+        assertTrue(WatchedRule.isWatched(glance, onServer = true))
+        assertFalse(WatchedRule.isWatched(glance, onServer = false))
+        val marked = ProgressEntry(videoId = "e", positionMs = 0, durationMs = hour, unwatched = true)
+        assertFalse(marked.isGlance)
+        assertFalse(WatchedRule.isWatched(marked, onServer = true))
     }
 
     @Test fun `without a record of its own, Cinemana's history decides`() {

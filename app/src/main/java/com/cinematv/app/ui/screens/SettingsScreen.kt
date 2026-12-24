@@ -210,6 +210,21 @@ private fun AccountPane(name: String?, signedIn: Boolean, first: SafeRequester, 
     if (signedIn) {
         OptionRow(t("Signed in as"), icon = Icons.Default.Person, value = name?.takeIf { it.isNotBlank() } ?: "…")
         OptionRow(t("Sign out"), rowMod.safeRequester(first), icon = Icons.AutoMirrored.Filled.Logout, chevron = true, onClick = signOut)
+        // What this TV kept before each account had its own, when it can't be told whose it was (several accounts had
+        // used the TV): it shows while signed out, as before; added to this account only when asked here.
+        val stores = com.cinematv.app.CinemaApp.instance.stores
+        val earlier by stores.unclaimedTitles.collectAsStateWithLifecycle(0)
+        val scope = rememberCoroutineScope()
+        if (earlier > 0) OptionRow(
+            t("Earlier viewing on this TV"), rowMod, icon = Icons.Default.History, chevron = true,
+            sub = "\u2066$earlier\u2069 " + t("titles watched here before each account kept its own") + com.cinematv.app.ui.Labels.SEP +
+                t("OK: add them to this account"),
+        ) {
+            scope.launch {
+                stores.claimUnclaimed()
+                com.cinematv.app.ui.components.Toaster.show(t("Added to this account"))
+            }
+        }
     } else {
         OptionRow(t("Not signed in"), icon = Icons.Default.Person, sub = t("Sign in to sync My List, Favourites and History with the website and phone app."))
         OptionRow(t("Sign in"), rowMod.safeRequester(first), icon = Icons.AutoMirrored.Filled.Login, chevron = true, onClick = signIn)
