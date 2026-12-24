@@ -34,7 +34,8 @@ colour, one colour per title, 10 % darker; Picture and Episode names with ‹ �
   on its poster, Up next), History's cards, long titles and titles with no picture, loading, error, nothing found,
   Settings → About, the Arabic subtitle settings, the test-build pop-up; in English and Arabic.
 - Found by the new renders and fixed: a card's time written over a title's poster (Continue watching, History: now
-  beside it; a render test checks it, with a control that redraws 1.62's layout and catches the overlap); English
+  beside it); a long name running under the card's badge (now it stops before it); render tests check both, each
+  with a control that redraws 1.62's layout and catches the overlap; English
   quotation marks back to front around Arabic searches (now «…»); the render of the update pop-up wasn't the real
   one (now it is). Also the empty and error messages' Arabic line spacing, the sign-in text.
 

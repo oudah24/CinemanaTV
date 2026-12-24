@@ -61,6 +61,7 @@ import com.cinematv.app.ui.screens.ContinueRow
 import com.cinematv.app.ui.screens.HeaderInfo
 import com.cinematv.app.ui.screens.HeroBackdrop
 import com.cinematv.app.ui.screens.HomeHeader
+import com.cinematv.app.ui.screens.LoginScreen
 import com.cinematv.app.ui.screens.homeHeaderHeight
 import com.cinematv.app.ui.screens.releaseNotes
 import com.cinematv.app.ui.screens.updateSubtitle
@@ -85,7 +86,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 
 /**
  * The screens less often seen, in English and Arabic: Continue watching (episodes, a film, Up next, part-watched),
- * long titles and titles with no picture, loading, an error and nothing found, and the pop-ups (an update, leaving).
+ * long titles and titles with no picture, loading, an error and nothing found, the pop-ups (an update, leaving) and
+ * signing in.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -332,6 +334,20 @@ class StatesShots {
             }
         }
         compose.shoot("56-update-dialog", 1_400)
+    }
+
+    // ---------------------------------------------------------------- signing in
+
+    /** The sign-in screen (the first screen of a new TV): English, and Arabic with its lines spaced for Arabic. */
+    @Test fun signIn() {
+        compose.setContent { Page(false) { LoginScreen {} } }
+        compose.shoot("60-sign-in", 1_400)
+    }
+
+    @Test fun signInArabic() {
+        Strings.arabic = true
+        compose.setContent { Page(true) { LoginScreen {} } }
+        compose.shoot("61-sign-in-ar", 1_400)
     }
 
     @Test fun exitDialogArabic() {

@@ -43,6 +43,7 @@ import com.cinematv.app.ui.theme.CinemaTheme
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -67,8 +68,15 @@ class DiscoveryShots {
         runBlocking { CinemaApp.instance.stores.updateSettings { it.copy(arabicUi = false, subFont = "default") } }
     }
 
-    /** [section]'s page beside the closed side menu; the highlight on the card or key showing [focusText], if given. */
-    private fun page(arabic: Boolean, section: String, name: String, focusText: String? = null, content: @Composable (AppStateViewModel) -> Unit) {
+    /**
+     * [section]'s page beside the closed side menu; the highlight on the card or key showing [focusText], if given.
+     * [shows]: words the page must show before it's drawn (what a stored setting changes: the settings come from the
+     * TV's files a moment after the page opens, on their own thread, and a slow machine had drawn the page before).
+     */
+    private fun page(
+        arabic: Boolean, section: String, name: String, focusText: String? = null, shows: String? = null,
+        content: @Composable (AppStateViewModel) -> Unit,
+    ) {
         Strings.arabic = arabic
         // the app's language as the TV's settings keep it (the search keyboard's letters follow it)
         runBlocking { CinemaApp.instance.stores.updateSettings { it.copy(arabicUi = arabic) } }
@@ -91,6 +99,12 @@ class DiscoveryShots {
             compose.onAllNodes(hasText(focusText, substring = true) and hasClickAction())[0].performSemanticsAction(SemanticsActions.RequestFocus)
         }
         compose.settle(1_600)
+        if (shows != null) {
+            fun shown() = compose.onAllNodes(hasText(shows)).fetchSemanticsNodes().isNotEmpty()
+            var waited = 0
+            while (!shown() && waited < 8_000) { compose.settle(160); waited += 160 }
+            assertTrue("the page shows “$shows”", shown())
+        }
         compose.activity.window.decorView.captureRoboImage("build/screens/$name.png")
     }
 
@@ -135,13 +149,13 @@ class DiscoveryShots {
 
     @Test fun settingsArabic() = page(true, "settings", "45-settings-ar") { SettingsSection(it, signIn = {}, signedOut = {}) }
 
-    /** My List, signed out: what it says and offers. */
-    /** Settings → Subtitles with the TV's own font chosen: the preview draws it, the Font row says Classic. */
+    /** Settings → Subtitles with the TV's own font chosen: the preview draws it, the Font row says TV default. */
     @Test fun settingsSubtitlesClassic() {
         runBlocking { CinemaApp.instance.stores.updateSettings { it.copy(subFont = "tv") } }
-        page(false, "settings", "48-settings-subtitles-classic", focusText = "Subtitles") { SettingsSection(it, signIn = {}, signedOut = {}) }
+        page(false, "settings", "48-settings-subtitles-classic", focusText = "Subtitles", shows = t("TV default")) { SettingsSection(it, signIn = {}, signedOut = {}) }
     }
 
+    /** My List, signed out: what it says and offers. */
     @Test fun myListSignedOut() = page(false, "mylist", "46-mylist-signed-out") {
         UserListSection(com.cinematv.app.data.model.UserListKind.WATCH_LATER, t("My List"), it, openDetails = {}, signIn = {})
     }

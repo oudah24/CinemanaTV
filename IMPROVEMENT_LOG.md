@@ -30,15 +30,27 @@ known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
       "S2 · E4" 35 dp, the Arabic "62 د متبقية" 55.5 dp; beside a poster a 190 dp card leaves 97 dp, a History cell
       (201 dp) 104 dp. Test: `StatesShots.timeBesidePoster` draws the card as 1.62 did (overlap found) and as now
       (none); the Continue watching render checks both of the film's times.
+    - A long name in a card's top corner ran under the card's badge (Continue watching's UP NEXT, NEW EPISODE;
+      History's WATCHED): the name's box was three quarters of the card (or up to the poster), and a badge takes up to
+      about 105 dp of the end (the Arabic "تمت المشاهدة"). Now the name's box ends where the badge begins
+      (`badgeRoom` measures the badge as `CardBadge` draws it, from the same sizes; `clearOfBadge` for names on
+      pictures, `PosterBanner`'s end beside a poster), 10 dp before it. Test: `StatesShots.nameBesideBadge` draws
+      1.62's box (overlap found); the Continue watching render has long names with Up next and Watched (none).
     - Searched words were quoted “…” in Arabic too, where they stand back to front; Arabic quotes «…» now
       (`Labels.quoted`, as the Arabic phrases already did), the Google-account message's Arabic too.
     - The update pop-up's render was a copy, not the real body (its wrapped notes didn't hang under their words; the
       app's do): `WhatsNew`, `releaseNotes`, `updateSubtitle` now shared by the pop-up and its render (and tested).
     - The test build's notes on GitHub began with two lines meant for a person reading the page; the TV lists the
-      notes under "What's new", so they're WHATS_NEW.md alone now, as a release's are.
+      notes under "What's new", so they're WHATS_NEW.md alone now, as a release's are. Settings → About → Test
+      builds' line shortened to one line ("Updates also offer versions still being tested").
     - Checked and fine: Arabic brackets turn correctly (pixels read: the opening one faces the words it opens);
       Continue watching's Up next, progress bars right to left in Arabic, long titles (two lines, "…"), names on
       cards with no picture, loading placeholders, the exit pop-up.
+    - Screens 59 drew "48-settings-subtitles-classic" with Google Sans instead of the stored "TV default" (nothing
+      in the change touched it; 57 and 58 drew it right): the settings come from the TV's files on their own thread
+      and the page had been drawn first. The render now waits until the page shows "TV default" (`page(shows=…)`,
+      at most 8 s of the screen's clock, else it fails). TECHNICAL_DEBT.md #11.
+    - Sign-in screen rendered (60, 61) for the first time.
     - Rejected: a narrower error message for narrow places (every use is a full page; the render's half-width column
       was the test's own layout, now given the page's margin).
 

@@ -39,11 +39,19 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
 10. **The local verification tools aren't in the repository** (`/tmp/tc110`, `/tmp/ut`, `/tmp/sigcheck`: built by
     earlier sessions in this container). A new container must rely on the workflows. → Phase 3: commit the scripts
     and stand-ins with a note on fetching their libraries, or accept the workflows as the only path.
-11. **Renders wait on real picture loading** (renders): `settle()` gives pictures time to load on real threads; a slow
-    runner could catch one half-loaded. The baseline comparison would show it as a change. → Watch `CHANGES.md`.
+11. **Renders wait on real loading** (renders): `settle()` gives pictures, and the settings stored on the TV, time to
+    load on real threads; a slow runner can catch a screen before they arrive. Seen once (Screens 59): the subtitle
+    settings drawn with the default font instead of the stored "TV default"; that render now waits until the page
+    shows the setting (`page(shows = …)`). The baseline comparison shows any other case as a change. → Watch
+    `CHANGES.md`; give a render that depends on stored settings its `shows`.
 12. **The app's font is one 5 MB variable file with every script** (1.62): kept unmodified because "Google Sans" is a
     trademark that may name only the original font (a subset would need another name). Android 7.1 and older can't
     set its weights and use the TV's font. → Phase 5 decides if 5 MB matters (APK 29.9 MB).
+12a. **A card's pieces agree through one shared object** (source, 1.63): `BadgePlace` carries where the badge goes
+    (from the picture), whether a poster takes the card's end (from `PosterBanner`) and how wide the badge is (from
+    the card), so the name, the badge and the bottom line keep clear of each other. It works and is tested by the
+    renders, but its name says less than it does and the picture writes into it while being drawn up.
+    → Phase 3: one card layout that places name, badge, poster and bottom line itself.
 
 ## Low
 
