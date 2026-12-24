@@ -1,0 +1,81 @@
+# Performance record
+
+Only measured numbers go in the tables, each with how and when it was taken. Anything judged from the code is marked
+**expected**. No speed, memory or frame measurement has been taken on a TV yet: there is no device in this
+environment, and the owner's TV is the only one. Phase 5 (ROADMAP.md) works from the baselines below.
+
+## How things are measured
+
+| What | How | Where it runs |
+| --- | --- | --- |
+| APK size | the release asset's size (`gh api repos/oudah24/CinemanaTV/releases`) | GitHub |
+| What's inside the APK | `unzip -l`: `classes.dex`, fonts (stored or compressed), native libraries, models | here |
+| Build and render time | the workflow run's start and end (`gh api …/actions/runs/<id>`) | GitHub |
+| Playback on the TV | Playback → Playback details (1.52): video and screen mode, dropped frames, loaded ahead, download speed, time to picture, stops, the TV's Android version | the owner's TV |
+| Startup, memory, scrolling | nothing yet: needs an in-app measure (phase 5) since the owner has no computer tools | — |
+
+## Results
+
+### APK size (release assets, measured)
+
+| Release | Version | Bytes | Why it changed |
+| --- | --- | --- | --- |
+| v73 | 1.46 | 23,667,466 | toolkit update (Compose 1.10, Media3 1.10.1) |
+| v80 | 1.51 | 23,683,846 | |
+| v90 | 1.53 | 23,680,592 | signed with two keys |
+| v107 | 1.54 | 24,123,274 | IBM Plex Sans Arabic, four weights (≈0.96 MB of fonts, compressed) |
+| v138–v157 | 1.57–1.61 | 24,123,173 | the same size each time (16 KB alignment rounds the file) |
+| v175 | 1.62 | 29,894,752 | Google Sans and three subtitle fonts, stored uncompressed: 6,165,712 bytes of fonts |
+
+### Code size (`classes.dex` in the release APK, measured here)
+
+| 1.58 | 1.59 | 1.60 | 1.61 | 1.62 |
+| --- | --- | --- | --- | --- |
+| 7,267,760 | 7,268,944 | 7,272,516 | 7,273,140 | 7,292,716 |
+
+### Tests (measured on GitHub)
+
+| Version | Unit tests | Renders |
+| --- | --- | --- |
+| 1.48 | 66 | — |
+| 1.51 | 71 | — |
+| 1.60 | 102 | 39 |
+| 1.61 | 106 | 39 |
+| 1.62 | 116 | 49 |
+
+### Build times (GitHub runs, 24 Dec 2026)
+
+Build APK on `main` (#175, 1.62): 3.7 min. On `dev` (#172): 3.9 min. Screens (#54, 49 renders): 3.3 min.
+
+### On the TV (reported by the owner)
+
+| When | Version | What | Reading |
+| --- | --- | --- | --- |
+| 24 Dec 07:12 | 1.61 | Playback details, download speed (House) | 36.9 Mbps, changing every second |
+| 24 Dec 07:12 | 1.61 | Free storage, Fire TV Cube | 3.47 GB free of 12.83 GB (plus a 124 GB drive) |
+
+## Budgets
+
+| Budget | Limit | Now |
+| --- | --- | --- |
+| APK size | 32 MB | 29.9 MB (1.62) |
+| `classes.dex` | 8 MB | 7.29 MB |
+| Build on GitHub | 6 min | 3.7–3.9 min |
+| Startup, memory, time to picture, dropped frames | set from the first TV baseline | not measured |
+
+## Owed by the TV (the first baselines)
+
+With Playback details on, the owner's TV gives the first real numbers; later changes are judged against them:
+1. Time to picture: a film's first start; the next episode when it was downloaded ahead (1.49).
+2. Dropped frames over 10 minutes of a 4K title and of a 1080p one, and whether the screen mode followed the frame rate.
+3. Stops to load during an episode on the usual connection.
+4. Phase 5 adds an in-app measure for startup (to Home's first rows) and memory, readable on the TV.
+
+## Expected, not measured
+
+- Fonts kept uncompressed (1.62) are mapped from the APK rather than unpacked into memory, and the four weights of
+  Google Sans share one file (Compose sets each weight on the loaded font): **expected** from Android's and Compose's
+  sources, not measured on the TV.
+- Grid stutter came from 2–3 lines being made in the middle of one long glide (1.50's fix): judged from the code.
+- `LazyLayoutCacheWindow` behaves on Android 1.10.6 as on the 1.10.3 desktop build checked here (it compiled on
+  GitHub; behaviour on the TV not measured).

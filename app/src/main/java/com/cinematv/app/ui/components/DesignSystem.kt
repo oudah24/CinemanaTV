@@ -697,10 +697,10 @@ fun EmptyState(
     ) {
         Icon(icon, null, tint = C.TextDim, modifier = Modifier.size(40.dp))
         Spacer(Modifier.height(14.dp))
-        Text(message, style = Txt.listLine, color = C.Text, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 520.dp))
+        Text(message, style = Txt.listLine.linesFor(message), color = C.Text, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 520.dp))
         note?.let {
             Spacer(Modifier.height(4.dp))
-            Text(it, style = Txt.listNote, color = C.TextDim, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 520.dp))
+            Text(it, style = Txt.listNote.linesFor(it), color = C.TextDim, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 520.dp))
         }
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(18.dp))

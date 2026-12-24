@@ -1,0 +1,56 @@
+# Technical debt
+
+Weak spots, temporary solutions and known limits, most important first. Each says how it was found and which
+ROADMAP.md phase should take it. When one is resolved, delete it here and record the fix in IMPROVEMENT_LOG.md.
+Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/src/main`).
+
+## High
+
+1. **Oversized files mixing several jobs** (source). `data/repo/Backdrops.kt` 1,911 lines (TMDB lookups, card art,
+   chosen looks, episode-name modes, card pictures, caches and their files); `CinemanaRepository.kt` 1,318;
+   `player/PlayerViewModel.kt` 1,146; `ui/components/Components.kt` 1,083 (cards, the side menu, rows, states);
+   `ui/screens/MainScreen.kt` 1,072 (Home, Continue watching, the header, the exit pop-up). Hard to review and to
+   test in parts. → Phase 3: split by responsibility, renders unchanged.
+2. **Screen state in global singletons** (source). `Covers`, `QuickOptions.request`, `AboutPanel`, `PanelFocus`,
+   `UpdateUi`, `Toaster`, `RoomLight`, `KeyLog`, `WallClock`, `PictureSettings`, `Strings.arabic`. Simple and fast,
+   but any screen can change any other's state, and tests must reset them by hand (`Covers.reset()` and the like).
+   → Phase 3: give each an owner; keep the ones that are truly app-wide.
+3. **Deprecated focus and scrolling APIs** (compiler: the 17 warnings). `FocusProperties.enter/exit` (use
+   `onEnter/onExit`), `BringIntoViewResponder` (use `BringIntoViewModifierNode`), in `Components.kt`, `Helpers.kt`,
+   `DesignSystem.kt`, `TvRow.kt`, `Sections.kt`, `DetailsScreen.kt`. They work in Compose 1.10; a future Compose
+   update may remove them, and focus is the app's most delicate behaviour. → Phase 3, with the renders and the TV.
+4. **Next-episode downloads (1.49) have no automated test** (source: Media3's cache classes aren't available to the
+   JVM tests). Only daily use covers them. → Phase 4.
+
+## Medium
+
+5. **Arabic line spacing is applied text by text** (source, 1.62). Each text that can wrap calls `linesFor(text)`;
+   a new one that forgets it lets Arabic lines touch, and nothing checks automatically. Renders catch it only where a
+   screen is drawn with long Arabic text. → Phase 3: one text component for wrapping text.
+6. **In-memory lookups without a size limit** (source): `Backdrops.arts` and similar maps. Small entries, a few MB in
+   a very long session. → Phase 2/5.
+7. **Arabic text direction is handled place by place** (source): isolate marks in `Labels`, `SubtitleChoices`,
+   `AboutPanel`, the details panel. A new line of numbers and Latin units without them comes out reordered in
+   Arabic. → Phase 3 (one helper) and 8 (a test that scans for it).
+8. **Startup reads two settings files on the main thread** (source; deliberate). The first screen needs the language
+   and the account (no flash of the wrong direction). → Phase 5: measure before changing.
+9. **4K relies on the TV decoding it well** (source, 1.50): a box that decodes 4K but drops frames isn't detected;
+   only a decode failure falls back. → Phase 4, with Playback details' dropped-frame count.
+10. **The local verification tools aren't in the repository** (`/tmp/tc110`, `/tmp/ut`, `/tmp/sigcheck`: built by
+    earlier sessions in this container). A new container must rely on the workflows. → Phase 3: commit the scripts
+    and stand-ins with a note on fetching their libraries, or accept the workflows as the only path.
+11. **Renders wait on real picture loading** (renders): `settle()` gives pictures time to load on real threads; a slow
+    runner could catch one half-loaded. The baseline comparison would show it as a change. → Watch `CHANGES.md`.
+12. **The app's font is one 5 MB variable file with every script** (1.62): kept unmodified because "Google Sans" is a
+    trademark that may name only the original font (a subset would need another name). Android 7.1 and older can't
+    set its weights and use the TV's font. → Phase 5 decides if 5 MB matters (APK 29.9 MB).
+
+## Low
+
+13. **The original signing key is public** (`app/cinematv.keystore`, its password in `build.gradle.kts`). Since 1.53
+    it can't update a TV on Android 9+ that has 1.53 or later; on Android 8.1 and older it still could. Decision and
+    reasons: IMPROVEMENT_LOG.md "Decision: the signing key". Revisit if the app is given to others.
+14. **The TMDB key is inside every APK** (it has to be for the app to use it). Free key, can be regenerated on TMDB.
+15. **One version counter for all branches** (`run + 100`): a development build can't be swapped for an older release
+    without uninstalling. Accepted: the next release always installs over it.
+16. **Leftover branches** `build-node24`, `check-room` (the owner can delete them).

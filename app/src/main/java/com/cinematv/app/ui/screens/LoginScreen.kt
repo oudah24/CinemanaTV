@@ -1,5 +1,6 @@
 package com.cinematv.app.ui.screens
 
+import com.cinematv.app.ui.theme.linesFor
 import com.cinematv.app.ui.t
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -59,7 +60,7 @@ fun LoginScreen(onDone: () -> Unit) {
                 Spacer(Modifier.height(18.dp))
                 Text(
                     t("Sign in with your Shabakaty account."),
-                    style = MaterialTheme.typography.bodyLarge, modifier = Modifier.widthIn(max = 460.dp)
+                    style = MaterialTheme.typography.bodyLarge.linesFor(t("Sign in with your Shabakaty account.")), modifier = Modifier.widthIn(max = 460.dp)
                 )
                 Spacer(Modifier.height(24.dp))
                 TvButton(t("Skip for now"), onClick = onDone)

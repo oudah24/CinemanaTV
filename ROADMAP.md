@@ -1,0 +1,103 @@
+# Roadmap to Cinemana TV 2.0
+
+The owner's plan of 24 Dec 2026, matched to where the app really is. Version numbers are provisional: 1.62 was
+already released with most of the visual work, so each later phase is one number later than first written.
+Status words: **done** (released), **on dev** (built and checked, not released), **next**, **planned**.
+
+| Phase | Version | Status |
+| --- | --- | --- |
+| 1. Visual consolidation | 1.62 (released 24 Dec), 1.63 | 1.62 done; completion on dev |
+| 2. Data integrity and account reliability | 1.64 | next |
+| 3. Architecture and codebase refinement | 1.65 | planned |
+| 4. Intelligent playback | 1.66 | planned |
+| 5. Performance and resource intelligence | 1.67 | planned |
+| 6. Search and content discovery | 1.68 | planned |
+| 7. Personalization and an intelligent Home | 1.69 | planned |
+| 8. Stability and release candidate | 1.70 | planned |
+| 2.0 | 2.0 | the stable production release, for the owner's approval |
+
+Order matters: phase 3 (restructuring) waits for the approved visual baseline (phase 1), so later visual changes
+show as differences; phase 5's measurements need phase 4's playback behaviour settled first.
+
+## 1. Visual consolidation (1.62 released, completing in 1.63)
+
+**Done in 1.62:** Google Sans for both scripts; subtitle fonts (5), edges (5), a background per line, spacing by
+each font's measured reach (never touching); panels floating, sized to their content; the room as the card's main
+colour, one colour per title, 10 % darker; Picture and Episode names with ‹ ›; Arabic line spacing everywhere.
+
+**On dev for 1.63:**
+- Development builds told apart and delivered safely: "1.63-dev.N", "Cinemana TV dev", the `dev-build` pre-release,
+  Settings → About → Test builds; releases only from a push to `main`.
+- The approved visual baseline (branch `baseline` = 1.62 as released) and a comparison on every render run
+  (`CHANGES.md`, `diff/`); deterministic renders (fixed clock).
+- Render coverage for what wasn't drawn: Continue watching, long titles and titles with no picture, loading, error,
+  nothing found, pop-ups; in English and Arabic.
+- English/Arabic consistency fixes found in the review (empty and error messages' Arabic line spacing, sign-in text).
+
+**Acceptance:** every screen of the app drawn in English and Arabic, bright and dark pictures, missing pictures, long
+titles, focus, empty/loading/error states, subtitle settings; no known visual regression; the owner approves the
+look on his TV (checklist in the phase report); `baseline` updated to the approved state.
+
+## 2. Data integrity and account reliability (1.64)
+
+Goals: account separation (one account's history never shown to another, sign-out clears what it should); the
+sign-in lifecycle (renewal, expiry, a server that's down); who owns viewing progress (TV vs server); consistent sync
+(history, lists, subscriptions); offline changes queued and replayed in order (exists since 1.3x: re-verify);
+watch-history accuracy; Continue watching rules (finished, rewound, up next, removed); episode completion; data kept
+across updates (safe migrations of DataStore and files: `keptFile`, `episode_looks.json`, `saved.db`); recovery
+from interrupted writes (written to `.new` then renamed: extend where missing).
+Known inputs: TECHNICAL_DEBT.md #6 (unbounded maps), the cache-vs-files moves of 1.58.
+**Acceptance:** tests for each rule (progress ownership, completion, sync order, migration from the previous
+version's files); a forced kill during each write leaves readable data; sign-out/sign-in with two accounts on the
+TV checked by the owner.
+
+## 3. Architecture and codebase refinement (1.65)
+
+Goals: split the oversized files by responsibility (TECHNICAL_DEBT.md #1), consolidate duplicated logic, remove
+dead code, clearer state ownership (the global UI singletons, #2), concurrency review, the deprecated focus APIs
+(#3), dependency simplification. **Before starting:** tag `dev`; renders must come out unchanged (the baseline
+comparison proves a refactor changed nothing visible). **Acceptance:** no file over ~800 lines without reason; zero
+deprecation warnings; every render identical to the baseline; all tests pass.
+
+## 4. Intelligent playback (1.66)
+
+Goals: smarter quality choice, buffering ahead, faster start, adaptive network behaviour, next-episode preparation
+(1.49's downloads), cache priorities, recovery from errors and stalls, decoder compatibility (4K, frame-rate
+switching), subtitle and audio reliability. Known inputs: TECHNICAL_DEBT.md #4 (untested downloads), #9 (4K drops).
+**Acceptance:** the TV numbers in PERFORMANCE.md (time to picture, stalls, dropped frames) taken before and after.
+
+## 5. Performance and resource intelligence (1.67)
+
+Goals: startup, rendering smoothness, memory, network use, image loading, storage, adaptive prefetching, background
+work, APK size (29.9 MB in 1.62: fonts 6.2 MB). **Acceptance:** each claim measured on the TV against
+PERFORMANCE.md's baselines; budgets met.
+
+## 6. Search and content discovery (1.68)
+
+Relevance; Arabic and English matching, alternative titles, transliteration, typo tolerance; suggestions, history;
+related titles; browsing improvements. Existing pieces: Arabic-name search (1.3x), Kurdish/Persian letters (1.56).
+
+## 7. Personalization and an intelligent Home (1.69)
+
+Local recommendations, personal row order, Continue watching intelligence, new-episode discovery, preferences from
+viewing, relevant collections, less repetition, Home customization (exists: Settings → Home rows), privacy (all
+on the TV).
+
+## 8. Stability and release candidate (1.70) → 2.0
+
+Full regression tests, long sessions, edge cases, dependency review, security hygiene, accessibility, English and
+Arabic consistency, visual regression review, performance verification, cleanup. 2.0: consolidated, documented,
+upgrade from 1.x checked, release notes, the stable release for the owner's approval.
+
+## Open items
+
+- **Waiting on the owner's TV** (latest first): 1.62's looks (fonts, subtitle edges and backgrounds, floating panels,
+  the side menu, one colour per title) and the 1.63 test-build path (the phase 1 checklist).
+- **Owed measurements** (PERFORMANCE.md): time to picture, dropped frames, stalls, startup, memory.
+- **Earlier TV checks never reported** (low priority, likely fine from daily use): next episode from the TV's copy
+  with Wi-Fi off (1.49); 4K start and "Slow connection" step-down (1.50); holding ▼ on Home and the grids (1.50–1.51).
+- **Seen fine on the TV through use:** the key switch (every update since 1.53 installed), Playback details (1.52,
+  owner's photos), Continue watching names at once and the download speed (1.58, 24 Dec), the room following the
+  cards (1.60–1.61).
+- **For the owner when convenient:** delete the branches `build-node24` and `check-room`; keep the
+  `SIGNING_PASSWORD` saved somewhere safe (losing it means a reinstall on Android 9+).
