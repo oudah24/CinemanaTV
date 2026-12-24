@@ -43,7 +43,7 @@ colour, one colour per title, 10 % darker; Picture and Episode names with â€¹ â€
 titles, focus, empty/loading/error states, subtitle settings; no known visual regression; the owner approves the
 look on his TV (checklist in the phase report); `baseline` updated to the approved state.
 
-**Where it stands (24 Dec, dev 181):** 74 renders, 61 of them identical to 1.62's; the 13 new ones looked at in both
+**Where it stands (24 Dec, dev 182):** 74 renders, 61 of them identical to 1.62's; the 13 new ones looked at in both
 languages. Not drawn yet: a person's page, My List and Favourites with titles, Subscriptions, a collection, History's
 whole grid (its cards are), the player's error and loading states. Waiting: the owner's look at the renders and the
 TV checklist, then his decision on releasing 1.63.
@@ -102,7 +102,7 @@ upgrade from 1.x checked, release notes, the stable release for the owner's appr
 
 ## Open items
 
-- **Waiting on the owner's TV** (latest first): the 1.63 dev build (dev-build 181: the phase 1 checklist: cards beside
+- **Waiting on the owner's TV** (latest first): the 1.63 dev build (dev-build 182: the phase 1 checklist: cards beside
   posters and badges, Test builds, the app's name); 1.62's looks (fonts, subtitle edges and backgrounds, floating
   panels, the side menu, one colour per title).
 - **1.62's TV can't turn on Test builds** (the switch arrives with 1.63): the first test build goes on by hand

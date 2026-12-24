@@ -53,6 +53,8 @@ known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
     - Sign-in screen rendered (60, 61) for the first time.
     - A push that changes only notes (`*.md`) no longer builds (it made a new test build identical but for its
       number). A release push to main carries all of dev's changes since the last release, so it always builds.
+  - The test build for the owner: dev-build 182 (431a41a), checked here: version 1.63-dev.182, named "Cinemana TV
+    dev", signed with both keys (v2 1c9ff4f6…, v3 71545bc3… with its rotation record); `releases/latest` still v175.
     - Rejected: a narrower error message for narrow places (every use is a full page; the render's half-width column
       was the test's own layout, now given the page's margin).
 
