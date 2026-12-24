@@ -567,6 +567,9 @@ He installed 1.63 and reported ten things, with photos. Each, its cause and what
   a trailing sign to its other end. The player's line (from earlier tonight) is built the same way. Now the line is
   kept left to right as one piece (`reasonLine`: isolate marks, as the app's numbers in Arabic text have), on pages
   and in the player; `aPageSaysWhatCinemanaSent` checks it (the marks taken out: caught).
+  Checked (24 Dec, 23:40): build 196 is the test build (1.64-dev.196, "Cinemana TV dev", v2 1c9ff4f6…603f87, v3
+  71545bc3…8060 with its rotation record; `releases/latest` still v183). Screens 77 passed: against run 76 only 79
+  changed (the line now reads left to right, "$" at its end), and 50 by 2 pixels (its known noise); 78 is the same.
 
 Checked (24 Dec, 19:25): build 189 passed its tests and is the test build (1.64-dev.189, "Cinemana TV dev", v2 key
 1c9ff4f6…603f87, v3 71545bc3…8060 with its rotation record; `releases/latest` still v183, 1.63). Screens 66 passed
