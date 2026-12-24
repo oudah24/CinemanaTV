@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.withLock
 
 // A TV unplugged in the middle of a save can leave the file damaged: it then starts over empty
 // (settings and resume points are lost) instead of the app failing to open.
@@ -320,15 +321,19 @@ class Stores(private val context: Context) {
 
     suspend fun currentSettings(): AppSettings = settings.first()
 
-    suspend fun updateSettings(transform: (AppSettings) -> AppSettings) {
-        val before = currentSettings()
-        val n = transform(before)
-        // the recent searches are the account's (or the guest's) own
-        if (n.recentSearches != before.recentSearches) {
-            ready()
-            accounts.edit(ownerNow()) { it.copy(searches = n.recentSearches) }
-        }
+    private val settingsLock = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * Changes the settings: [transform] gets them as they are in the file at this moment (until 1.64 as last read,
+     * which lags a moment behind: two changes close together, the second wrote the first back; seen in the renders).
+     * One change at a time.
+     */
+    suspend fun updateSettings(transform: (AppSettings) -> AppSettings) = settingsLock.withLock {
+        ready()
+        val searchesBefore = accounts.data.value?.searches.orEmpty()
+        var n = AppSettings()
         context.prefs.edit { p ->
+            n = transform(settingsOf(p).copy(recentSearches = searchesBefore))
             p[K.level] = n.parentalLevel; p[K.lang] = n.contentLang
             p[K.arTitles] = n.preferArabicTitles; p[K.subs] = n.subtitlesEnabled
             p[K.subScale] = n.subtitleScale; p[K.autoplay] = n.autoplayNext; p[K.skipScenes] = n.skipMarkedScenes
@@ -343,6 +348,8 @@ class Stores(private val context: Context) {
             p[K.matchFrameRate] = n.matchFrameRate
             p[K.playbackDetails] = n.playbackDetails
         }
+        // the recent searches are the account's (or the guest's) own
+        if (n.recentSearches != searchesBefore) accounts.edit(ownerNow()) { it.copy(searches = n.recentSearches) }
     }
 
     // ---------- the account's own things (each account's, and the guest's, apart: see AccountStore) ----------

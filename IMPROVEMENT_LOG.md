@@ -484,6 +484,12 @@ Each finding says how it was established (source: read in the code; tests: a tes
 - **New-episode alerts stopped for most finished shows** (source, test): the shows due a check were taken newest
   check first, 12 a time, so with more than 12 finished shows the same 12 were checked each time and the rest never
   again. Now the longest unchecked first; at most 300 shows watched (those with a new episode waiting kept first).
+- **Two settings changes close together lost the first** (renders: Screens 62 drew the "TV default" font screen with
+  Google Sans again; source): a change took the settings as last read (a moment behind the file) and wrote all of
+  them back, so a second change made before the first had been read back wrote the first one's setting back as it
+  was (on the TV: two settings changed quickly, the first undone). Now each change takes the settings from the file
+  in the same step it writes them, one change at a time (`updateSettings`). The render that caught it waits for its
+  setting and now holds it.
 - **Files written safely** (`SafeFile`): written whole beside the old, synced, moved in place; the copy before kept
   (".bak"); a damaged file put aside (".bad-…") and the copy before read. Tests: cut mid-write, switched off between
   the moves.
