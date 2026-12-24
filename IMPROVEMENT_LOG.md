@@ -528,7 +528,8 @@ He installed 1.63 and reported ten things, with photos. Each, its cause and what
   that failed ("files · …" or "details · …": `asking`, `LoadFailed`), and the next episode is got ready again as Up
   next shows (`PlayWarmer.warm`; the first time, as the episode began, was too long before for its files to be used:
   they're used for 2½ minutes), so it starts from what was got then and a moment's trouble is more likely to have
-  passed. Tests: `RetryReadsTest` (189 in all; a mistake planted in `emptyAnswer` is caught).
+  passed. Tests: `RetryReadsTest` (189 in all; a mistake planted in `emptyAnswer` is caught). Checked: build 194
+  (1.64-dev.194, both keys; `releases/latest` v183); Screens 72 identical to 71.
 
 Checked (24 Dec, 19:25): build 189 passed its tests and is the test build (1.64-dev.189, "Cinemana TV dev", v2 key
 1c9ff4f6…603f87, v3 71545bc3…8060 with its rotation record; `releases/latest` still v183, 1.63). Screens 66 passed
