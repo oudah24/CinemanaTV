@@ -497,6 +497,15 @@ He installed 1.63 and reported ten things, with photos. Each, its cause and what
   network library and JSON reading get the whole answer; three cuts reach the page; a write is never repeated; the
   load's own retries). Not verified on the TV.
 
+Checked (24 Dec, 19:25): build 189 passed its tests and is the test build (1.64-dev.189, "Cinemana TV dev", v2 key
+1c9ff4f6…603f87, v3 71545bc3…8060 with its rotation record; `releases/latest` still v183, 1.63). Screens 66 passed
+(the Back, menu and Up next checks with it): 60 changed or new against 1.63's approved renders, each traced. New:
+62–66 (earlier in 1.64), 70–76 and the menu's frames. Changed: 15/16 (the menu: one highlight width), 19 (the
+Quality list: the highlight's top went from 190 rising to 253 to 255 throughout), 13/14/32 (the 2 px line on the
+highlight's top edge, 58,58,62, now the panel's own 30,30,35), 18/20 (About's fades only where it scrolls), 27–29
+(Up next's figures one width), Home, Search and the motion frames a/b (the cards' blur: the band left of Roots'
+poster gone), 58 (the version reads "1.x" in renders since earlier in 1.64). Unit tests: 187.
+
 ### 1.64's last review (24 Dec, 15:22–16:10): writes that fail, moves between two files
 
 The owner passed on an external review's findings, to be verified, not assumed. Each was checked in the code and,
