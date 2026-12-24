@@ -1013,14 +1013,13 @@ fun SideRail(
                         val k = cornerAt(e)
                         val a = ramp(0f, 0.25f, e)
                         drawRoundRect(Ui.PanelBg.copy(alpha = Ui.PanelBg.alpha * a), r.topLeft, r.size, androidx.compose.ui.geometry.CornerRadius(k, k))
-                        Ui.PanelEdge?.let { edge ->
-                            val half = 0.5.dp.toPx()
-                            drawRoundRect(
-                                edge.copy(alpha = edge.alpha * a), androidx.compose.ui.geometry.Offset(r.left + half, r.top + half),
-                                androidx.compose.ui.geometry.Size(r.width - 2 * half, r.height - 2 * half),
-                                androidx.compose.ui.geometry.CornerRadius(k, k), style = androidx.compose.ui.graphics.drawscope.Stroke(2 * half),
-                            )
-                        }
+                        // its hairline of light, as every floating panel has
+                        val half = 0.5.dp.toPx()
+                        drawRoundRect(
+                            Ui.PanelEdge.copy(alpha = Ui.PanelEdge.alpha * a), androidx.compose.ui.geometry.Offset(r.left + half, r.top + half),
+                            androidx.compose.ui.geometry.Size(r.width - 2 * half, r.height - 2 * half),
+                            androidx.compose.ui.geometry.CornerRadius(k - half, k - half), style = androidx.compose.ui.graphics.drawscope.Stroke(2 * half),
+                        )
                     }
                 }
                 .onFocusChanged { railFocus = it.hasFocus }

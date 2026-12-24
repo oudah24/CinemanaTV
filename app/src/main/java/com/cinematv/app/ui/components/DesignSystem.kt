@@ -435,9 +435,8 @@ fun Modifier.fadeEdges(scroll: androidx.compose.foundation.gestures.ScrollableSt
         )
     }
 
-/** A floating panel's thin light edge ([Ui.PanelEdge], when the panels' look has one) around [shape]. */
-fun Modifier.panelEdge(shape: androidx.compose.ui.graphics.Shape): Modifier =
-    Ui.PanelEdge?.let { this.border(1.dp, it, shape) } ?: this
+/** A floating panel's hairline of light ([Ui.PanelEdge]) around [shape]. */
+fun Modifier.panelEdge(shape: androidx.compose.ui.graphics.Shape): Modifier = this.border(1.dp, Ui.PanelEdge, shape)
 
 /**
  * Choices with a ✓ on the current one. The highlight starts on the current choice, stays near the

@@ -136,15 +136,18 @@ object Ui {
     /** The thin line between the lines of a list (Settings, panels, pop-ups). */
     val Divider = Color(0x1FFFFFFF)
     /**
-     * The panels' colour (side panels, the open side menu, pop-ups), by [PanelLook]: the 1.62 look, a dark grey a
-     * step above the dimmed page so a floating panel's rounded edge shows (1.61 and before: 0xF7121218).
+     * The panels' colour (side panels, the side menu, pop-ups, Up next, sign-in): near black, solid, with a hairline
+     * of light around them ([PanelEdge]) over the page darkened by 70 % ([PanelDim]). The owner chose it ("darker", 24
+     * Dec 22:08) from three drawn side by side; the others were tinted with the room's colour, and 1.62–1.63's dark
+     * grey (0xF71E1E23, no edge, the page darkened by 55 %: 0x8C000000), to go back to if he prefers it on the TV.
+     * (1.61 and before: 0xF7121218.) Real frosted glass (the page blurred behind) needs Android 12; the TV has 9.
      */
-    val PanelBg: Color get() = PanelLook.bg()
-    /** The thin light edge around a floating panel (null: none), by [PanelLook]. */
-    val PanelEdge: Color? get() = PanelLook.edge()
+    val PanelBg = Color(0xFF111114)
+    /** The hairline of light around a floating panel. */
+    val PanelEdge = Color(0x1AFFFFFF)
     val Scrim = Color(0xB3000000)       // behind pop-ups
-    /** Behind side panels and the open side menu (the page stays visible), by [PanelLook]. */
-    val PanelDim: Color get() = PanelLook.dim()
+    /** Behind side panels and the open side menu (the page stays visible). */
+    val PanelDim = Color(0xB3000000)
     val PlayerDim = Color(0x6B000000)   // the same in the player, a little lighter (the paused picture stays clear)
     /**
      * How far in the dark a card sits while another has the highlight: the highlighted one is lit (with its thin
@@ -262,43 +265,4 @@ fun CinemaTheme(content: @Composable () -> Unit) {
         typography = typography,
         content = content,
     )
-}
-
-/**
- * How the panels look (24 Dec, the owner: "think if there is a better way to present the panels, modernize it, maybe
- * with more opacity or darker background"): the look 1.62 brought, and two to choose from, drawn side by side in the
- * screens (70–75) before one is kept. Real frosted glass (the page blurred behind) needs Android 12; the owner's TV
- * has Android 9, so none of them blurs.
- */
-object PanelLook {
-    enum class Style {
-        /** 1.62: a dark grey (#1E1E23, 97 %) over the page darkened by 55 %. */
-        GREY,
-        /** Deep: near black, solid, a hairline of light around it, the page darkened by 70 %. */
-        DEEP,
-        /** Tinted: the page's own colour (the room's), a step lighter, a hairline of light, the page darkened by 55 %. */
-        TINTED,
-    }
-
-    private val chosen = androidx.compose.runtime.mutableStateOf(Style.GREY)
-    var style: Style
-        get() = chosen.value
-        set(v) { chosen.value = v }
-
-    fun bg(): Color = when (style) {
-        Style.GREY -> Color(0xF71E1E23)
-        Style.DEEP -> Color(0xFF111114)
-        Style.TINTED -> com.cinematv.app.ui.components.RoomLight.panel()
-    }
-
-    fun edge(): Color? = when (style) {
-        Style.GREY -> null
-        Style.DEEP -> Color(0x1AFFFFFF)
-        Style.TINTED -> Color(0x17FFFFFF)
-    }
-
-    fun dim(): Color = when (style) {
-        Style.GREY, Style.TINTED -> Color(0x8C000000)
-        Style.DEEP -> Color(0xB3000000)
-    }
 }

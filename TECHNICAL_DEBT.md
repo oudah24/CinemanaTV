@@ -28,8 +28,6 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
    were closed (an answer broken off midway is tried again; the load tries again by itself) and the message now names
    what failed, but nothing on the TV records it. If it shows again, his photo of the line under it decides. → Phase 4
    (playback), or sooner on that photo.
-4b. **Three panel looks in the code until one is chosen** (`PanelLook`, renders 70–75, 1.64): temporary. Once the owner
-   chooses, the other two and their renders go. → This phase.
 4c. **Search still lays out its results each time more arrive** (1.64): the matching left the screen's thread and the
    finds are shown at most once per screen update, but up to ~10 partial lists can still each lay the grid out again.
    Expected to be light (not measured on the TV). → Phase 6 (search), with the TV's numbers.

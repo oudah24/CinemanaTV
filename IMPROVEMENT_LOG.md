@@ -469,8 +469,12 @@ He installed 1.63 and reported ten things, with photos. Each, its cause and what
 - **The menu's highlight changed width with each name**: now one width for every entry, as in Settings (the entry is
   as wide as the open menu).
 - **Panels "more modern"**: two other looks drawn for him to choose from, beside today's grey (renders 70–75: darker,
-  near black with a faint edge and a deeper dim; tinted, the room's colour a step lighter). `PanelLook.style` switches
-  them; GREY stays until he chooses. Real blur behind panels needs Android 12 (the Cube has 9).
+  near black with a faint edge and a deeper dim; tinted, the room's colour a step lighter). Real blur behind panels
+  needs Android 12 (the Cube has 9). He chose to try the darker one (22:08, after a clearer sheet: one row per look):
+  it's now the panels' only look (`Ui.PanelBg` 0xFF111114, `Ui.PanelEdge` a 1 dp hairline 0x1AFFFFFF, `Ui.PanelDim`
+  0xB3000000), for every side panel, the side menu (its edge drawn with its growing shape), pop-ups, Up next and
+  sign-in; the switch (`PanelLook`), the tinted colour (`RoomLight.panel`) and renders 70–75 are gone. Going back to
+  the grey: 0xF71E1E23, no edge, the dim 0x8C000000.
 - **The colour difference between the menu and the options panel he saw**: the same colour in code and in the renders
   (both #1E1E23 at 97 % over the same dim; the text behind both measured 77,76,78 in renders 13 and 15). The TV's
   difference is expected to be its backlight around bright content, not the app (not verified).

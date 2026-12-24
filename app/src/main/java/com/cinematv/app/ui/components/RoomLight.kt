@@ -58,19 +58,6 @@ object RoomLight {
 
     /** A new title's light takes this long to fill the room (ms): slower than a card's highlight, like light. */
     const val LIGHT_MS = 700
-
-    /**
-     * A panel in the room's colour (the "tinted" panels, [com.cinematv.app.ui.theme.PanelLook]): the room's hue, a
-     * step lighter (Oklab lightness 0.23, the room's is 0.17) so it stands clear of the darkened page; in the plain
-     * dark, a neutral dark grey.
-     */
-    fun panel(): Color {
-        val lab = ArtTone.oklab(color.toArgb())
-        val k = PANEL_LIGHTNESS / lab[0].coerceAtLeast(0.01)
-        return Color(ArtTone.srgb(PANEL_LIGHTNESS, lab[1] * minOf(k, 1.2), lab[2] * minOf(k, 1.2))).copy(alpha = 0.98f)
-    }
-
-    const val PANEL_LIGHTNESS = 0.23
 }
 
 /**
@@ -254,7 +241,7 @@ object ArtTone {
 
     private fun inGamut(lightness: Double, a: Double, b: Double) = linearOf(lightness, a, b).all { it in -1e-4..1.0001 }
 
-    internal fun srgb(lightness: Double, a: Double, b: Double): Int {
+    private fun srgb(lightness: Double, a: Double, b: Double): Int {
         val c = linearOf(lightness, a, b)
         fun ch(v: Double): Int {
             val x = v.coerceIn(0.0, 1.0)

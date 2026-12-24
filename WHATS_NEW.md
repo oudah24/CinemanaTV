@@ -19,3 +19,4 @@
 - Cards built from a poster, and a title's page with only a poster, have a smooth blur behind them instead of blocky bands
 - Up next keeps one width as its seconds count down
 - The next episode tries again by itself if the connection drops for a moment, and Retry now retries that episode (it restarted the one you had just watched)
+- Panels, the side menu and pop-ups are darker, near black with a faint light edge, and the page behind them dims a little more
