@@ -24,10 +24,10 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
 
 ## Medium
 
-4a. **"Can't reach Cinemana" before the next episode: cause not confirmed** (the owner's TV, 24 Dec; 1.64). Two gaps
-   were closed (an answer broken off midway is tried again; the load tries again by itself) and the message now names
-   what failed, but nothing on the TV records it. If it shows again, his photo of the line under it decides. → Phase 4
-   (playback), or sooner on that photo.
+4a. **Cinemana sometimes answers with nothing** (the owner's TV and the official app, 24 Dec, Bob's Burgers): its
+   servers' trouble, which the app can't fix. It tries again (twice, after 2 and 5 s), gets the next episode ready
+   while Up next shows, and says plainly that Cinemana isn't answering, naming the request. If it keeps happening on
+   one show only, a longer wait before giving up could be weighed with his TV's numbers. → Phase 4 (playback).
 4c. **Search still lays out its results each time more arrive** (1.64): the matching left the screen's thread and the
    finds are shown at most once per screen update, but up to ~10 partial lists can still each lay the grid out again.
    Expected to be light (not measured on the TV). → Phase 6 (search), with the TV's numbers.

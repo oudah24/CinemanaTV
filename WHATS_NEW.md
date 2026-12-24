@@ -18,5 +18,5 @@
 - Search no longer freezes the keyboard while results come in, so the highlight doesn't jump when they arrive
 - Cards built from a poster, and a title's page with only a poster, have a smooth blur behind them instead of blocky bands
 - Up next keeps one width as its seconds count down
-- The next episode tries again by itself if the connection drops for a moment, and Retry now retries that episode (it restarted the one you had just watched)
+- The next episode is got ready while Up next shows and tries again by itself if Cinemana fails for a moment; when Cinemana sends nothing back, the message says so (not "check the connection"), and Retry now retries that episode (it restarted the one you had just watched)
 - Panels, the side menu and pop-ups are darker, near black with a faint light edge, and the page behind them dims a little more

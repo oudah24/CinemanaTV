@@ -2,6 +2,9 @@ package com.cinematv.app
 
 import com.cinematv.app.data.repo.AccountChanged
 import com.cinematv.app.data.repo.RetryReads
+import com.cinematv.app.player.LoadFailed
+import com.cinematv.app.player.asking
+import com.cinematv.app.player.emptyAnswer
 import com.cinematv.app.player.failureName
 import com.cinematv.app.player.triedAgain
 import kotlinx.coroutines.runBlocking
@@ -11,6 +14,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
@@ -29,7 +33,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class RetryReadsTest {
     /**
      * What the server does with each request in turn: "drop" hangs up without answering; "cut" sends half an answer
-     * and hangs up; "whole" answers.
+     * and hangs up; "empty" answers with nothing in it; "whole" answers.
      */
     private var script: List<String> = emptyList()
     private val requests = AtomicInteger()
@@ -55,7 +59,8 @@ class RetryReadsTest {
                     val n = requests.getAndIncrement()
                     // "drop": hangs up before answering at all
                     if (script.getOrElse(n) { "whole" } == "drop") return@use
-                    val body = json.toByteArray()
+                    // "empty": answers, with nothing in it
+                    val body = if (script.getOrElse(n) { "whole" } == "empty") ByteArray(0) else json.toByteArray()
                     val out = s.getOutputStream()
                     val head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
                     out.write(head.toByteArray())
@@ -148,6 +153,32 @@ class RetryReadsTest {
         } catch (e: java.net.SocketTimeoutException) {
             assertEquals("once, then after each wait", 3, calls)
         }
+    }
+
+    /**
+     * The owner's TV said "EOFException: End of input at line 1 column 1 path $" (24 Dec): that is what reading an answer
+     * with nothing in it gives, here through the same network library and JSON reading as the app's. Cinemana answered;
+     * there was nothing in it. The page says Cinemana isn't answering (not "check the connection") and which request.
+     */
+    @Test fun anEmptyAnswerIsCinemanasNotTheConnection() = runBlocking {
+        script = listOf("empty", "empty", "empty")
+        val failure = runCatching { asking("files") { files().files() } }.exceptionOrNull()
+        assertTrue("$failure", failure is LoadFailed)
+        assertTrue(emptyAnswer(failure!!))
+        assertEquals("files · EOFException: End of input at line 1 column 1 path \$", failureName(failure))
+        // a connection that failed isn't taken for an empty answer
+        assertEquals(false, emptyAnswer(LoadFailed("files", java.net.SocketTimeoutException("timeout"))))
+    }
+
+    @Test fun eachRequestOfALoadNamesItself() = runBlocking {
+        val failed = runCatching { asking<Unit>("details") { throw java.net.SocketTimeoutException("timeout") } }.exceptionOrNull()
+        assertEquals("details · SocketTimeoutException: timeout", failureName(failed!!))
+        // named once, not again by an outer step
+        val twice = runCatching { asking<Unit>("load") { asking<Unit>("files") { throw java.io.EOFException() } } }.exceptionOrNull()
+        assertEquals("files · EOFException", failureName(twice!!))
+        // a request for another account, and the app's own refusals, go through as they are
+        assertTrue(runCatching { asking<Unit>("files") { throw AccountChanged() } }.exceptionOrNull() is AccountChanged)
+        assertTrue(runCatching { asking<Unit>("files") { error("No playable files for this title") } }.exceptionOrNull() is IllegalStateException)
     }
 
     @Test fun theErrorSaysWhatFailed() {

@@ -517,6 +517,18 @@ He installed 1.63 and reported ten things, with photos. Each, its cause and what
   of it names the cause. Tests: `RetryReadsTest` (a small server here cuts answers off midway or hangs up: the real
   network library and JSON reading get the whole answer; three cuts reach the page; a write is never repeated; the
   load's own retries). Not verified on the TV.
+  **The cause, found (22:21–22:25):** the reason line on his TV (build 193) read "EOFException: End of input at line
+  1 column 1 path $": what the JSON reader says of an answer with nothing in it (`RetryReadsTest`: a local server's
+  empty answer through the same network library and reader gives exactly that line). Cinemana answered, empty, three
+  times over seven seconds. And the official Cinemana app, on his phone at the same moment, failed on Bob's Burgers
+  too ("خطأ بالاتصال"). So it's Cinemana's servers failing for that show, not the connection and not the app. A first
+  guess (a sign-in that ran out during the episode, renewed ahead and on an empty answer) was written and taken out
+  again before it shipped: the official app's failure ruled it out. What stays: an empty answer's message says
+  "Cinemana isn't answering right now. Try again in a moment." (`emptyAnswer`), the line under it names the request
+  that failed ("files · …" or "details · …": `asking`, `LoadFailed`), and the next episode is got ready again as Up
+  next shows (`PlayWarmer.warm`; the first time, as the episode began, was too long before for its files to be used:
+  they're used for 2½ minutes), so it starts from what was got then and a moment's trouble is more likely to have
+  passed. Tests: `RetryReadsTest` (189 in all; a mistake planted in `emptyAnswer` is caught).
 
 Checked (24 Dec, 19:25): build 189 passed its tests and is the test build (1.64-dev.189, "Cinemana TV dev", v2 key
 1c9ff4f6…603f87, v3 71545bc3…8060 with its rotation record; `releases/latest` still v183, 1.63). Screens 66 passed

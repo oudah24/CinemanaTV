@@ -394,6 +394,10 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
         var shownNext by remember { mutableStateOf<com.cinematv.app.data.model.Video?>(null) }
         if (ui.next != null) shownNext = ui.next
         val upNextFrom = remember(showNext) { if (showNext) remainingMs.coerceAtLeast(1_000) else 1_000L }
+        // The next episode got ready again as Up next shows: the last time was as this one began, too long ago for its
+        // files to be used (they're used for 2½ minutes), so it asked Cinemana again the moment it started. Now it starts
+        // from what was got here, and a moment's trouble at Cinemana is more likely to have passed.
+        LaunchedEffect(showNext, ui.next?.id) { if (showNext) ui.next?.id?.let { PlayWarmer.warm(it) } }
         val sharedPictures = remember(ui.episodes) {
             com.cinematv.app.data.repo.sharedPictures(CinemaApp.instance.repo.cachedInfo(ui.video?.showId.orEmpty()), ui.episodes)
         }

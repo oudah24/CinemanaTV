@@ -69,12 +69,31 @@ internal suspend fun <T> triedAgain(waits: List<Long> = LOAD_WAITS, block: suspe
     return block()
 }
 
+/**
+ * Cinemana answered, with nothing in it (the JSON reader's "End of input at line 1 column 1"): its servers failing
+ * for a title, not the connection. The owner's TV, 24 Dec, on the way to Bob's Burgers' next episode; the official
+ * app failed on the same show at the same time.
+ */
+internal fun emptyAnswer(e: Throwable): Boolean = generateSequence(e) { it.cause }.any { it is java.io.EOFException }
+
+/** A request of a title's load that failed: [what] it asked for, for the line under the error. */
+internal class LoadFailed(val what: String, cause: java.io.IOException) : java.io.IOException(cause.message, cause)
+
+/** [block], its connection failure named [what] (a request for another account goes through as it is). */
+internal suspend fun <T> asking(what: String, block: suspend () -> T): T = try {
+    block()
+} catch (e: java.io.IOException) {
+    if (e is com.cinematv.app.data.repo.AccountChanged || e is LoadFailed) throw e
+    throw LoadFailed(what, e)
+}
+
 /** How long a title's load waits before trying again (on top of the network's own quick tries). */
 internal val LOAD_WAITS = listOf(2_000L, 5_000L)
 
 /** What failed, in a few words, for the line under an error (its kind, and its own message when that's short). */
 internal fun failureName(e: Throwable): String =
-    e.javaClass.simpleName + (e.message?.trim()?.takeIf { it.isNotEmpty() && it.length <= 40 }?.let { ": $it" } ?: "")
+    if (e is LoadFailed && e.cause != null) e.what + " · " + failureName(e.cause!!)
+    else e.javaClass.simpleName + (e.message?.trim()?.takeIf { it.isNotEmpty() && it.length <= 40 }?.let { ": $it" } ?: "")
 
 /** A file's intros (seconds) and where its end credits start (ms, 0 = not known). */
 private class Scenes(val intros: List<LongRange>, val creditsAtMs: Long)
@@ -474,8 +493,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 // at night isn't stopped by a moment's trouble)
                 val (video, streams) = triedAgain {
                     kotlinx.coroutines.coroutineScope {
-                        val v = async { repo.info(id) }
-                        val f = async { repo.freshStreams(id) ?: repo.streams(id) }
+                        val v = async { asking("details") { repo.info(id) } }
+                        val f = async { asking("files") { repo.freshStreams(id) ?: repo.streams(id) } }
                         v.await() to f.await()
                     }
                 }
@@ -563,9 +582,11 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 _ui.value = _ui.value.copy(
                     loading = false,
                     // (what failed under it, as under a playback error: for reporting)
-                    error = when (it) {
-                        is java.io.IOException -> t("Can't reach Cinemana. Check the connection and try again.") + "\n" + failureName(it)
-                        is IllegalStateException -> it.message ?: t("Couldn't load this video")   // the app's own words
+                    error = when {
+                        // Cinemana answered with nothing: it's Cinemana, not the connection
+                        it is java.io.IOException && emptyAnswer(it) -> t("Cinemana isn't answering right now. Try again in a moment.") + "\n" + failureName(it)
+                        it is java.io.IOException -> t("Can't reach Cinemana. Check the connection and try again.") + "\n" + failureName(it)
+                        it is IllegalStateException -> it.message ?: t("Couldn't load this video")   // the app's own words
                         else -> t("Couldn't load this video") + "\n" + failureName(it)
                     },
                 )
