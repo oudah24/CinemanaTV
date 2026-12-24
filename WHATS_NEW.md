@@ -4,3 +4,8 @@
 - New-episode alerts check every finished show in turn (with many finished shows, most were never checked again)
 - When the TV sets its clock after starting, the place you just watched to is no longer lost
 - A Wi-Fi sign-in page (hotel, café) no longer signs you out of Cinemana, and signing out never waits on a bad connection
+- If Shabakaty ends your sign-in, the TV now says so: signing in again brings back your Continue watching and lists
+- An episode Cinemana replaced with a new copy starts where you left it, and its show's new-episode alerts keep coming
+- A new-episode alert goes once you watch the episode, even if Cinemana replaced its copy since
+- Changes made without internet (My List, Favourites, history) are no longer dropped when the TV's clock was wrong at start
+- Signing in or out reads your saved things in the background, and a change made just as you leave a page is always kept

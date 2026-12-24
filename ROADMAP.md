@@ -7,7 +7,7 @@ Status words: **done** (released), **on dev** (built and checked, not released),
 | Phase | Version | Status |
 | --- | --- | --- |
 | 1. Visual consolidation | 1.62, 1.63 (both released 24 Dec) | done; the owner's look at 1.63 on his TV pending |
-| 2. Data integrity and account reliability | 1.64 | test build 186 waits for the owner's TV |
+| 2. Data integrity and account reliability | 1.64 | reviewed twice; test build 187 waits for the owner's TV |
 | 3. Architecture and codebase refinement | 1.65 | planned |
 | 4. Intelligent playback | 1.66 | planned |
 | 5. Performance and resource intelligence | 1.67 | planned |
@@ -53,7 +53,10 @@ and loading states (→ phase 8's visual review, or sooner when a phase touches 
 **On dev (24 Dec):** each account's own things apart (and the guest's), this TV's things from before moved without a
 guess, requests and refreshes that can't cross accounts, glances that don't unmark, marks that stay, places ordered
 without the clock and kept longer, new-episode checks in turn, safe files. Details: IMPROVEMENT_LOG.md "New in 1.64".
-Left for the TV: the checklist in the phase report (two accounts on the TV).
+**Second review (24 Dec, 13:46):** account files read off the screen's thread and once; a change shown is a change
+saved; the account's views never a moment behind a switch; alerts and places follow an episode's replaced copy;
+waiting changes given up only after a month of trouble, never by the clock; the screen says when Shabakaty ends the
+sign-in. Details: "1.64's second review". Left for the TV: the checklist in the phase report (two accounts on the TV).
 
 Goals: account separation (one account's history never shown to another, sign-out clears what it should); the
 sign-in lifecycle (renewal, expiry, a server that's down; where the highlight starts on the sign-in screen: nothing

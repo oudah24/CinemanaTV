@@ -62,6 +62,19 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
 13c. **"Mark as not watched" stays on this TV** (1.64): Cinemana has a call to remove from the history, but marking
     an episode not watched doesn't use it, so the phone and website still show it watched. → Phase 7 (decide with the
     owner).
+13d. **Marking a very long show as watched** (1.64's second review): an account keeps at most 400 changes waiting for
+    Cinemana (as 1.63 did) and 1,000 places, so marking a show of over 400 episodes at once sends only its last 400 to
+    Cinemana's history, and over 1,000 lets the account's other finished places go first. → Phase 8, if it matters in
+    use (the waiting changes could be kept as one "mark these" change).
+13e. **"Earlier viewing on this TV" counts episodes** (1.64's second review): its number counts each episode as a
+    title. → With the line's next change (its look is the owner's).
+13f. **A rewatch's "up next" takes the next episode's record** (1.64's second review): finishing an episode puts the
+    next one up next even when it was watched before (right for a rewatch), and the note takes the place of its
+    record: for the guest, that episode then shows as not watched (an account keeps it in Cinemana's history). → Phase
+    4 (playback).
+13g. **The TV's clock still orders what's shown** (1.64's second review): Continue watching's order, and which places
+    go first past the limit, follow the clock of each save (saves are applied in the order they were made since
+    1.64). A save made while the clock was set back can sit lower than it should. → Phase 8.
 
 ## Low
 

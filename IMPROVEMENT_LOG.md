@@ -4,11 +4,13 @@ What was done, decided, tried and rejected, and how each was verified (newest fi
 notes. Facts here were checked; anything not checked says so. How work is done: CLAUDE.md; what's next: ROADMAP.md;
 known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
-## Current state (24 Dec 2026, 13:10)
+## Current state (24 Dec 2026, 14:40)
 
 - **1.64 on dev: data integrity, account isolation and the app's logic** (the owner's brief of 12:29, which named it
-  "version 1.63": the next version, 1.64 here). What was found and done: "New in 1.64" below. Waiting: the owner's
-  test of the test build on his TV (ROADMAP.md, phase 2).
+  "version 1.63": the next version, 1.64 here). What was found and done: "New in 1.64" below. Then a second,
+  independent review of it (the owner, 13:46: "assume that the previous implementation was created by a different
+  engineering team"): "1.64's second review" below. Waiting: the owner's test of the test build on his TV (ROADMAP.md,
+  phase 2). The owner's next prompt (13:45) is to be kept, not started, until he has tried 1.63 and 1.64.
 - **1.63 released as v183** (the owner, 12:13–12:16: "Why not do it as a normal update?", "it is actually only on my
   TV, no one else uses it": the app is on his TV alone). His 1.62 can't see test builds (the switch comes with 1.63),
   so 1.63 went out as a normal release; from 1.64 every version reaches his TV as a test build first and is released
@@ -430,6 +432,60 @@ The owner-facing list for each release is WHATS_NEW.md (the release text). These
 ## New in 1.64 (on dev, not released)
 
 Each finding says how it was established (source: read in the code; tests: a test that fails on the old code).
+
+### 1.64's second review (24 Dec, 13:46–14:40)
+
+The owner asked for 1.64 to be reviewed as another team's work. Each change below has a test that fails with the old
+way planted back (11 plants, each caught; the views' plant in 3 of 5 runs, being a race), unless it says otherwise.
+- **Account files were read on the screen's thread, and twice** (source): signing in or out (their work runs on the
+  screen's thread) and Settings → Account (its "Earlier viewing" line reads the guest's file) read and understood a
+  whole account file there the first time, each file twice (once to check it, once to use it). Now on the I/O
+  thread, once. Measured here (not the TV): a full file (1,000 places, 500 plays, 300 alerts, 300 hidden titles,
+  made-up long titles and addresses) is 480,031 bytes, read in 8.2 ms; the second reading removed took 5.5 ms. The
+  Cube is slower (expected several times; not measured).
+- **A change shown but not saved** (tests): a change made as its page closed (its work cancelled: OK, then Back at
+  once) was kept in memory, so the TV showed it, but the cancelling landed on the write: gone at the next start.
+  Now a change is made and written whole (`AccountStore.edit`, `editBoth`, `replace`).
+- **The account's views a moment behind a switch** (tests): each part on show (places, plays, alerts, hidden titles)
+  was handed on by a coroutine of its own, so a list made right after another account signed in (History, Home's
+  Recently watched after signing out) could be made from the account before's. With the old way planted, the test
+  read the account before's in 3 of 5 runs here. Now each part is read straight from the account on show
+  (`AccountStore.view`): four always-running coroutines fewer.
+- **New-episode alerts stopped for good after Cinemana replaced an episode's copy** (source, tests): a finished
+  show's last episode was looked for by its id only. Cinemana replaces copies now and then (a new id: #195, 1.38),
+  and when it was that episode, each check took the new episodes in as known: that show never announced again. Now
+  it's found by its id, else its season and number (kept from now on: `lastSeason`, `lastEpisodeNo`), else, for a
+  record from before, by how many episodes there were; the record then follows the new id (`afterCheck`). An extra
+  episode listed before it (a special) doesn't fool it. An alert is cleared by the episode's id or by its show,
+  season and number: a new episode whose copy was replaced after its alert kept the alert after it was watched.
+- **The player started a replaced episode from its beginning** (source, tests): the show page found the place kept
+  under the episode's earlier copy (`WatchedRule.withSlots`, 1.38) and showed it, but the player looked the place up
+  by the id alone, and the old copy's place stayed behind for good (a card of a copy that's gone could come back to
+  Continue watching). Now the player starts there and keeps the place under the new id (`earlierCopy`,
+  `movePlace`); never over a place of the new copy's own, never when both copies are listed.
+- **Changes waiting for Cinemana given up by the TV's clock** (source, tests): a waiting change (My List, Favourites,
+  the history) was dropped unsent once a month old by the clock, before it was even tried. A TV started without the
+  internet sets its clock later (after a power cut with the router off too), so a change made then looked years old
+  and went the moment the clock was right. Now only a change Cinemana has had trouble with for a month is given up
+  (`troubleSince`, kept the first time Cinemana answers with trouble: online, the clock set). Changes are told apart
+  by what they are and when they were made (`isThe`), whatever happened to them since.
+- **Signed out by Shabakaty without a word** (source; renders 63, 64): when Shabakaty itself ends the sign-in (an
+  expired or revoked sign-in), the TV signs out; since 1.64 the account's Continue watching, history and alerts here
+  go with it, which would look like a loss. Now the screen says why for 8 seconds, in the red message the app uses
+  for trouble: "Your Shabakaty sign-in has ended. Sign in again to see your Continue watching and lists."
+  (`AuthRepository.signInEnded`). Its Arabic is checked by a test (the phrase is kept in a constant).
+- Removed: 1.63's helpers left unused (`parseProgress`, `parseOutbox`, four type readers, `AccountStore.hasFile`);
+  the settings file's note no longer says the player saves into it.
+- Considered and left as they are (TECHNICAL_DEBT.md 13d–13g): marking a show of over 400 episodes as watched; the
+  "Earlier viewing" line counting episodes as titles; a rewatch's "up next" taking a watched next episode's record
+  (the guest's mark); the clock still ordering what's shown.
+- Tests: 155 unit tests (9 new; 11 plants), renders 63 and 64 (the message, English and Arabic).
+- Checked on GitHub: Build APK #187 and Screens #64 passed. Renders compared with 1.63's: 73 the same (40, search,
+  the same this time), 62 to 64 new, 58 the version as "1.x" (as at 186). 63 and 64 looked at: the message in one
+  line at the bottom, in the red style, clear of the side menu; in Arabic from the right, its mark on the right.
+- The test build: dev-build 187 (764ae3b), checked here: 1.64-dev.187, "Cinemana TV dev", both keys (v2 1c9ff4f6…,
+  v3 71545bc3… with its rotation record), the new parts in its code, 29,927,520 bytes (`classes.dex` 7,359,584);
+  `releases/latest` still v183. Its notes were set to WHATS_NEW.md as it is now (the notes changed after the build).
 
 - **One pool for every account** (source: 1.63's `Stores`: the places were one map by video id in the settings
   file, beside the play log, the new-episode alerts, the titles taken off Recently watched and the recent searches;

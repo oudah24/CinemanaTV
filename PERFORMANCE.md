@@ -29,6 +29,7 @@ environment, and the owner's TV is the only one. Phase 5 (ROADMAP.md) works from
 | dev-build 181 | 1.63 (dev) | 29,894,752 | unchanged to the byte: the file rounds up (its `classes.dex` grew 6,872 bytes) |
 | v183 | 1.63 | 29,894,752 | the same: the file rounds up (`classes.dex` 7,299,576) |
 | dev-build 186 | 1.64 (dev) | 29,927,520 | two 16 KB steps more: the accounts' own files, the migration, the new rules (`classes.dex` 7,350,604, +51,028) |
+| dev-build 187 | 1.64 (dev, second review) | 29,927,520 | the same: the file rounds up (`classes.dex` 7,359,584, +8,980) |
 
 ### Code size (`classes.dex` in the release APK, measured here)
 
@@ -47,12 +48,14 @@ environment, and the owner's TV is the only one. Phase 5 (ROADMAP.md) works from
 | 1.62 | 116 | 49 |
 | 1.63 (dev 181) | 121 (run here; GitHub's build ran them too) | 74 (63 render tests, with the checks they make) |
 | 1.64 (dev 186) | 146 (run here; GitHub's build ran them too) | 75 (64 render tests) |
+| 1.64 (dev 187) | 155 (run here; GitHub's build ran them too) | 77 (66 render tests) |
 
 ### Build times (GitHub runs, 24 Dec 2026)
 
 Build APK on `main` (#175, 1.62): 3.7 min; (#183, 1.63): 3.9 min. On `dev` (#172): 3.9 min; #181 (with the test build's release): 4.7 min.
 Screens (#54, 49 renders): 3.3 min; #60 (74 renders and the comparison): 3.1 min.
-1.64 on `dev`: Build APK #186 4.9 min; Screens #63 (75 renders) 3.7 min.
+1.64 on `dev`: Build APK #186 4.9 min; Screens #63 (75 renders) 3.7 min; after its second review, Build APK #187 4.9
+min, Screens #64 (77 renders) 3.7 min.
 
 ### On the TV (reported by the owner)
 
@@ -68,6 +71,12 @@ holds at most 1,000 places (≈260 KB) with its play log (500), alerts (300), hi
 waiting changes (400). During playback the player saves every 10 seconds; each save writes that account's file once
 (1.63 rewrote the whole settings file, 300 places and everything else, each time). Owed: the time to write it on the
 Cube (phase 5).
+
+Measured here (1.64's second review; this machine, not the TV): an account file with every part full (1,000 places,
+500 plays, 300 alerts, 300 hidden titles; made-up long titles and picture addresses) is 480,031 bytes; reading and
+understanding it takes 8.2 ms (mean of 50, after 30 to warm up), and the second reading 1.64 did of each file took
+5.5 ms more. Since the review a file is read once, on the I/O thread (it was on the screen's when signing in or
+out). The Cube's time is owed (phase 5).
 
 ## Budgets
 
