@@ -156,14 +156,16 @@ class DetailsShots {
             }
             val name = "build/screens/77-title-sharp-picture.png"
             compose.activity.window.decorView.captureRoboImage(name)
-            val img = javax.imageio.ImageIO.read(java.io.File(name))
+            // (the picture just saved, read back: Android's own reading, as the tests are built on Android's library)
+            val img: android.graphics.Bitmap = android.graphics.BitmapFactory.decodeFile(name)
             fun light(x0: Double, x1: Double, y0: Double, y1: Double): Double {
                 var sum = 0.0
                 var n = 0
                 for (y in (img.height * y0).toInt() until (img.height * y1).toInt() step 4)
                     for (x in (img.width * x0).toInt() until (img.width * x1).toInt() step 4) {
-                        val c = img.getRGB(x, y)
-                        sum += 0.299 * (c shr 16 and 255) + 0.587 * (c shr 8 and 255) + 0.114 * (c and 255); n++
+                        val c = img.getPixel(x, y)
+                        sum += 0.299 * android.graphics.Color.red(c) + 0.587 * android.graphics.Color.green(c) + 0.114 * android.graphics.Color.blue(c)
+                        n++
                     }
                 return sum / n
             }
