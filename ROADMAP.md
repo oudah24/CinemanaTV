@@ -6,8 +6,8 @@ Status words: **done** (released), **on dev** (built and checked, not released),
 
 | Phase | Version | Status |
 | --- | --- | --- |
-| 1. Visual consolidation | 1.62 (released 24 Dec), 1.63 | 1.62 done; 1.63 being published (24 Dec) |
-| 2. Data integrity and account reliability | 1.64 | next |
+| 1. Visual consolidation | 1.62, 1.63 (both released 24 Dec) | done; the owner's look at 1.63 on his TV pending |
+| 2. Data integrity and account reliability | 1.64 | next (test builds on the owner's TV first) |
 | 3. Architecture and codebase refinement | 1.65 | planned |
 | 4. Intelligent playback | 1.66 | planned |
 | 5. Performance and resource intelligence | 1.67 | planned |
@@ -19,13 +19,13 @@ Status words: **done** (released), **on dev** (built and checked, not released),
 Order matters: phase 3 (restructuring) waits for the approved visual baseline (phase 1), so later visual changes
 show as differences; phase 5's measurements need phase 4's playback behaviour settled first.
 
-## 1. Visual consolidation (1.62 released, completing in 1.63)
+## 1. Visual consolidation (1.62 and 1.63, released)
 
 **Done in 1.62:** Google Sans for both scripts; subtitle fonts (5), edges (5), a background per line, spacing by
 each font's measured reach (never touching); panels floating, sized to their content; the room as the card's main
 colour, one colour per title, 10 % darker; Picture and Episode names with ‹ ›; Arabic line spacing everywhere.
 
-**On dev for 1.63:**
+**Done in 1.63 (released 24 Dec as v183):**
 - Development builds told apart and delivered safely: "1.63-dev.N", "Cinemana TV dev", the `dev-build` pre-release,
   Settings → About → Test builds; releases only from a push to `main`.
 - The approved visual baseline (branch `baseline` = 1.62 as released) and a comparison on every render run
@@ -43,10 +43,10 @@ colour, one colour per title, 10 % darker; Picture and Episode names with ‹ �
 titles, focus, empty/loading/error states, subtitle settings; no known visual regression; the owner approves the
 look on his TV (checklist in the phase report); `baseline` updated to the approved state.
 
-**Where it stands (24 Dec, dev 182):** 74 renders, 62 of them identical to 1.62's; the 12 new ones looked at in both
-languages. Not drawn yet: a person's page, My List and Favourites with titles, Subscriptions, a collection, History's
-whole grid (its cards are), the player's error and loading states. Waiting: the owner's look at the renders and the
-TV checklist, then his decision on releasing 1.63.
+**Where it stands (24 Dec, v183):** 74 renders, all approved (`baseline` = 1.63). Not drawn yet: a person's page, My
+List and Favourites with titles, Subscriptions, a collection, History's whole grid (its cards are), the player's error
+and loading states (→ phase 8's visual review, or sooner when a phase touches them). Waiting: the owner's look at
+1.63 on his TV (the checklist).
 
 ## 2. Data integrity and account reliability (1.64)
 
@@ -102,11 +102,9 @@ upgrade from 1.x checked, release notes, the stable release for the owner's appr
 
 ## Open items
 
-- **Waiting on the owner's TV** (latest first): the 1.63 dev build (dev-build 182: the phase 1 checklist: cards beside
-  posters and badges, Test builds, the app's name); 1.62's looks (fonts, subtitle edges and backgrounds, floating
-  panels, the side menu, one colour per title).
-- **1.62's TV can't turn on Test builds** (the switch arrives with 1.63). The owner prefers no installing by hand:
-  1.63 comes as a normal release once he says yes; from then on every version reaches his TV as a test build first.
+- **Waiting on the owner's TV** (latest first): 1.63 (v183: the phase 1 checklist: cards beside posters and badges;
+  Settings → About → Test builds turned on, which every later version needs); 1.62's looks (fonts, subtitle edges
+  and backgrounds, floating panels, the side menu, one colour per title).
 - **Owed measurements** (PERFORMANCE.md): time to picture, dropped frames, stalls, startup, memory.
 - **Earlier TV checks never reported** (low priority, likely fine from daily use): next episode from the TV's copy
   with Wi-Fi off (1.49); 4K start and "Slow connection" step-down (1.50); holding ▼ on Home and the grids (1.50–1.51).

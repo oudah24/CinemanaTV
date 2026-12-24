@@ -46,7 +46,8 @@ Each fact lives in one document:
 - **Never push to `main`, merge into it or start a release without the owner's explicit go-ahead for that version.**
   Only a push to `main` publishes (`build.yml`: `event_name == 'push' && ref == main`); a manual run never does.
 - Version: `versionCode` = run number + 100 (one counter for all branches). `versionName` "1.NN" is the version being
-  worked on: right after a release, raise it on `dev`. A non-`main` build is "1.NN-dev.<run>", named "Cinemana TV dev".
+  worked on: raise it on `dev` with the first change after a release. A non-`main` build is "1.NN-dev.<run>", named
+  "Cinemana TV dev". A push that changes only notes (`*.md`) builds nothing.
 - A development build can't be swapped back for an *older* release without uninstalling (Android refuses lower
   version codes); the next release installs over it. Say so when handing the owner a dev build.
 - The dev APK: `https://github.com/oudah24/CinemanaTV/releases/download/dev-build/CinemanaTV-dev.apk`. On the TV:
@@ -69,9 +70,10 @@ Each fact lives in one document:
    `1c9ff4f6…603f87`, v3 `71545bc3…8060` with its rotation record; the four fonts stored and byte-identical to Google
    Fonts' files, the five licence files; the text reader (`libmlkit_google_ocr_pipeline.so`, 21 model files); size;
    differs from the previous release.
-4. Zip the source (`app README.md WHATS_NEW.md IMPROVEMENT_LOG.md .github settings.gradle.kts`, no `app/build`), send
-   it; record the release in the log and ROADMAP.md; raise `versionName` on `dev`; set `baseline` to the release's
-   renders (the owner approved them with the release).
+4. Zip the released source (`git archive --format=zip` of the release commit) and send it; record the release in the
+   log and ROADMAP.md; empty WHATS_NEW.md; set `baseline` to the release's renders (the owner approved them with the
+   release), as a commit on top of the last one. Raise `versionName` on `dev` with the next version's first change,
+   not alone: alone it would make a test build with nothing in it, which the TV (Test builds on) would offer.
 
 ## Verifying work
 

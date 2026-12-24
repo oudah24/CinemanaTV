@@ -4,12 +4,19 @@ What was done, decided, tried and rejected, and how each was verified (newest fi
 notes. Facts here were checked; anything not checked says so. How work is done: CLAUDE.md; what's next: ROADMAP.md;
 known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
-## Current state (24 Dec 2026, 12:20)
+## Current state (24 Dec 2026, 12:30)
 
-- **1.63: being published** (the owner, 12:13–12:16: "Why not do it as a normal update?", "it is actually only on my
-  TV, no one else uses it"). His 1.62 can't see test builds (the switch comes with 1.63), so 1.63 goes out as a
-  normal release; from 1.64 every version reaches his TV as a test build first and is released only on his yes
-  (CLAUDE.md). He hasn't seen 1.63 on the TV yet: the phase 1 checklist applies to the release.
+- **1.63 released as v183** (the owner, 12:13–12:16: "Why not do it as a normal update?", "it is actually only on my
+  TV, no one else uses it": the app is on his TV alone). His 1.62 can't see test builds (the switch comes with 1.63),
+  so 1.63 went out as a normal release; from 1.64 every version reaches his TV as a test build first and is released
+  only on his yes (CLAUDE.md). Checked here: `releases/latest` = v183, its text WHATS_NEW.md; the APK 1.63.183,
+  "Cinemana TV", both keys (v2 1c9ff4f6…, v3 71545bc3… with its rotation record); the four fonts stored and the same
+  files as the source's (Google Fonts'; a 3 KB font of a library's, also in 1.62, besides), the five licences; the
+  text reader for both chips and its 21 model files; 29,894,752 bytes (as 1.62: the file rounds up), `classes.dex`
+  7,299,576 (1.62: 7,292,716). Source backed up before (`/home/claude/CinemanaTV-v175-pre163`); `baseline` = 1.63's
+  74 renders (Screens 60, on top of 1.62's). versionName stays 1.63 on dev until 1.64's first change: raised alone
+  it would make a test build with nothing in it, and the TV (Test builds on) would offer it. He hasn't seen 1.63 on
+  the TV yet: the phase 1 checklist applies to the release.
 - **The owner's "Roadmap to 2.0" (24 Dec 10:43)** set the way forward (ROADMAP.md). Done on dev so far:
   - Reviewed: branches (main, dev, screens; leftovers build-node24, check-room), 65 releases (v175 = 1.62 latest),
     104 commits on main since 17 Dec, 59 Kotlin files / 21,909 lines, 117 unit tests + 49 renders, two workflows,
@@ -417,7 +424,7 @@ know the old key: nothing changes there (and nothing can, short of a reinstall).
 
 The owner-facing list for each release is WHATS_NEW.md (the release text). These are the full notes.
 
-## New in 1.63 (being published, 24 Dec)
+## New in 1.63 (released 24 Dec 2026 as v183)
 - Development builds are told apart from releases (since 24 Dec, the owner's "Roadmap to 2.0"): a build of any branch but main is "1.63-dev.N" and is named "Cinemana TV dev" on the TV. Only a push to main publishes a release (a manual run of the workflow, even on main, no longer does). Each push to dev replaces one pre-release, "dev-build" (never "latest": the TVs' updater doesn't see it), whose APK is always at https://github.com/oudah24/CinemanaTV/releases/download/dev-build/CinemanaTV-dev.apk. Settings → About → Test builds (off unless turned on) makes the updater offer it too when it's newer, titled "Test build available … not a release".
 - The screens are compared with the approved ones (branch "baseline", the last version the owner approved): each render run lists what changed in CHANGES.md on the "screens" branch, with diff pictures (the approved screen in grey, the changed pixels in magenta). The player's "Ends at" reads a fixed time in the renders (`WallClock`), so the same screen draws the same picture each run.
 - A card's time left stays beside its title's poster (a title with no wide picture shows its poster at the card's end): Continue watching and History wrote "62m left" over the poster's bottom. The bar and the time now keep to the side of the poster, as the name does (`CardProgress` leaves the poster's room, `posterRoom`, told by `PosterBanner`); beside a poster with the episode at the start ("S2 · E4", History) there's no room for the time as well, so it's left out (the bar says how far).
