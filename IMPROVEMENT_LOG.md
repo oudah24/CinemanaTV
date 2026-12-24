@@ -7,7 +7,10 @@ Kept so any session can pick up where the last one stopped. Facts here were chec
 - **09:58, the owner:** uses the app in English with Arabic subtitles: "make sure it always looks good". Done on dev:
   subtitle lines by each font's measured reach (Arabic, Arabic with marks, Latin), never touching at any Line spacing;
   background boxes fitted to each line's letters (joined when close, separate when far apart); 116 unit tests here
-  (each rule shown to fail its test without it); a new render of Arabic subtitles at the settings' edges.
+  (each rule shown to fail its test without it); a new render of Arabic subtitles at the settings' edges. Build 172
+  green, 49 render tests green (Screens 54, 4590b3a), looked at here: plain and vowel-marked Arabic, ×2.0 (separate
+  boxes), ×0.9 (close, not touching), 140 % with outline and background, Lateef; a mixed English/Arabic cue's boxes
+  each fitted to its line and joined.
 - **09:43, the owner on the renders:** Arabic lines too close (Google Sans's Arabic is taller than Plex's). Done on
   dev (3cc147d): lines with Arabic 1.7 times the size apart (subtitles by each font's own Arabic); 114 unit tests
   here; build 170 green, 48 render tests green (Screens 53), looked at here: Home's Arabic story, About in Arabic,
