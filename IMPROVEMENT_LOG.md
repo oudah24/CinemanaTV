@@ -445,17 +445,18 @@ He installed 1.63 and reported ten things, with photos. Each, its cause and what
   16 dp along (source). The cause: closed, four icons (and the page you're on) sat centred on the screen (#176);
   open, eight entries sat higher up and 16 dp further in, so something had to travel. The first try (test build
   189) faded the strip where it was and brought the open menu in as one piece, like a side panel; the owner (20:45):
-  it "just slides another copy of the icons over the current ones". Now there's one set of entries: closed, the strip
-  shows every entry's icon exactly where it is in the open menu (the main ones still centred on the screen's height,
-  Settings at the bottom, as on Prime Video and Netflix); opening fades in the panel, the names and the highlight
-  around them in `Motion.IN_MS` (closing in `OUT_MS`), and no icon moves. Simpler: the strip's own column, its
-  centring and the lift of the page you're on (#261) are gone, and so is `RailItem.strip`. The closed menu is
-  64 dp wide (an icon where it sits in the panel), so ◀ from the page still finds it. Motion frames `motion/c-*`
-  (opening) and `motion/d-*` (Back): renders. Checked (21:05): build 190 (1.64-dev.190, both keys); Screens 67 against
-  66: only the closed strip changed (on every page that has it, at the screen's edge; mirrored in Arabic), the open
-  menu's renders identical; Screens 68 (started by hand, a test-only change: no build) placed the motion test's page
-  beside the menu as the app does. The strip's icons now end 56 dp from the edge, 16 dp before the page (they used
-  to end at 40): a little closer to the cards, the owner to judge.
+  it "just slides another copy of the icons over the current ones". The second (build 190) had one set of entries and
+  showed every icon in the strip, where it is in the open menu, so nothing moved; the owner (21:28): he doesn't want
+  them all visible, and asked for "a cool animation that works". Now (third): the strip as it was (four icons and the
+  page you're on, centred), and the strip itself becomes the menu in one motion (a container transform): a capsule
+  around its icons grows into the panel (full height, 16 dp from the edges, its corners from the capsule's round to
+  24 dp), the icons ride it to their places in the list (up and 16 dp in), the other entries unfold from behind the
+  strip's last icon (fading in, from 85 % of their size, drawn under the strip's), the names are uncovered by the
+  panel's edge as it widens and fade in, and the highlight settles on the page you're on last; the page dims evenly.
+  One progress value drives all of it, 340 ms with a long soft landing (`MenuEase`, 0.2, 0, 0, 1); closing runs it
+  back into the strip in 260 ms. Everything inside is clipped to the growing panel while it moves. The highlight
+  follows its entry as it travels (it reads the entries' live places: `GlideHighlight.follow`). One set of entries
+  (no copy), `RailItem.strip` back. Motion frames `motion/c-*` (opening) and `motion/d-*` (Back): renders.
 - **Back with the menu open scrolled Home to its top** (source): the app sends Back to the newest handler, and Home's
   "back to the top" (enabled when a row below the first has the highlight) was added after the app's own, which closed
   the menu. Now the menu adds its own handler as it opens (`SideRail`), so it answers first; when it closes, Back is

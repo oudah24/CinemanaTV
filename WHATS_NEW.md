@@ -13,7 +13,7 @@
 - "Earlier viewing on this TV" added to your account can't be lost or given to another account if the TV switches off midway
 - Signing in or out reads your saved things in the background, and a change made just as you leave a page is still saved
 - Back closes the side menu (it took Home back to its top instead)
-- The side menu's icons never move: closed, it shows every section's icon; opening it fades in the panel and the names around them. Its highlight is the same width on every entry
+- The side menu grows out of its strip of icons in one smooth motion, and its highlight is the same width on every entry
 - Short lists (Quality and others) no longer have shading at their top and bottom, and no line shows along the highlight's edge
 - Search no longer freezes the keyboard while results come in, so the highlight doesn't jump when they arrive
 - Cards built from a poster, and a title's page with only a poster, have a smooth blur behind them instead of blocky bands

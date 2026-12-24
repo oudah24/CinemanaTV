@@ -29,6 +29,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
@@ -727,8 +728,11 @@ fun ErrorState(message: String, onRetry: () -> Unit) {
     }
 }
 
-/** One entry of the side menu. [bottom]: at the menu's bottom (Settings). */
-data class RailItem(val key: String, val label: String, val icon: ImageVector, val bottom: Boolean = false)
+/**
+ * One entry of the side menu. [strip]: shown while the menu is closed too (the slim strip of icons:
+ * Search, Home, Movies, Series; the page you're on also shows there). [bottom]: at the menu's bottom (Settings).
+ */
+data class RailItem(val key: String, val label: String, val icon: ImageVector, val strip: Boolean = false, val bottom: Boolean = false)
 
 /** How far the pages start from the screen's edge (with their own margin, [Ui.PageStart]): the closed menu's strip fits there. */
 val RAIL_COLLAPSED = Ui.PageStart - Ui.Edge
@@ -740,10 +744,32 @@ private val MENU_MIN = 168.dp
 private val MENU_MAX = 280.dp
 private val MENU_NAME_GAP = 16.dp    // between an entry's icon and its name
 private val MENU_ICON = 20.dp
-private val MENU_PILL_START = 8.dp   // the highlight from the panel's edge …
-private val MENU_PILL_PAD = 12.dp    // … and the icon inside it
-// the closed menu: just its icons, each where it is in the open menu (the panel floats 16 dp from the screen's edge)
-private val MENU_CLOSED = Ui.PanelInset + MENU_PILL_START + MENU_PILL_PAD + MENU_ICON + MENU_PILL_START
+private val MENU_PILL_START = 8.dp   // the highlight from the panel's edge (closed: the icons' room from the screen's) …
+private val MENU_PILL_PAD = 12.dp    // … and the icon inside it (closed, the icons' middle is 30 dp from the edge)
+private val MENU_CLOSED = 60.dp      // the closed menu: just its strip of icons
+// The menu opening: the strip grows into the panel, one motion with a long soft landing (closing, back into the strip)
+private const val MENU_OPEN_MS = 340
+private const val MENU_CLOSE_MS = 260
+private val MenuEase = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
+private val MENU_CAPSULE_X = 10.dp   // around the closed icons, the shape the panel grows from
+private val MENU_CAPSULE_Y = 8.dp
+
+/** 0 below [from], 1 above [to], easing in and out between (a part of the menu's opening). */
+private fun ramp(from: Float, to: Float, x: Float): Float {
+    val t = ((x - from) / (to - from)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+/** The panel as it grows out of the strip: [r] in the menu's own coordinates, its corners [radius]. */
+private class MenuShape(private val r: androidx.compose.ui.geometry.Rect, private val radius: Float) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection, density: androidx.compose.ui.unit.Density,
+    ): androidx.compose.ui.graphics.Outline = androidx.compose.ui.graphics.Outline.Rounded(
+        androidx.compose.ui.geometry.RoundRect(r, androidx.compose.ui.geometry.CornerRadius(radius, radius)),
+    )
+    override fun equals(other: Any?) = other is MenuShape && other.r == r && other.radius == radius
+    override fun hashCode() = r.hashCode() * 31 + radius.hashCode()
+}
 private val MENU_ITEM = 36.dp        // one entry's height (and the highlight's)
 private val MENU_PITCH = 6.dp        // between entries
 private val MENU_MARGIN = Ui.PanelInset + 20.dp   // above the first entry and below Settings (inside the open menu's panel)
@@ -762,15 +788,18 @@ class RailController {
 }
 
 /**
- * The side menu, as on Prime Video and Netflix. Closed: a slim strip of small icons at the screen's edge, every
- * entry's, the main ones centred on the screen's height (#176) and Settings at the bottom, no panel behind them; the
- * page you're on has a white icon, the others grey.
- * Open (◀, ▶ in Arabic): it doesn't push the page. The icons stay exactly where they are; the panel, the names beside
- * them and the highlight fade in around them, with the same even dim over the rest of the page as behind every side
- * panel. Nothing moves: 1.63's icons rose from the middle while the panel slid in and the names followed ("a lot is
- * going on"), and the first 1.64 test build brought a second set of icons in over the strip's (the owner, 24 Dec).
+ * The side menu, as on Prime Video. Closed: a slim strip of small icons at the screen's edge, centred on its height
+ * (#176), no panel behind them (Search, Home, Movies, Series, and the page you're on under them).
+ * Open (◀, ▶ in Arabic): it doesn't push the page. The strip itself becomes the menu, in one motion: a capsule around
+ * its icons grows into the panel (full height, floating 16 dp from the edges, as every side panel), the icons riding
+ * it to their places in the list, the other entries unfolding from behind the strip's last icon, the names uncovered
+ * by the panel's edge as it widens, and the highlight settling on the page you're on; the page dims evenly behind.
+ * Closing runs it back into the strip. (1.63: the icons rose from the middle while the panel slid in from the edge
+ * and the names followed one after another, "a lot is going on"; the first 1.64 builds brought a second set of icons
+ * in over the strip, then showed every icon all the time: the owner, 24 Dec.)
  * Back closes it, whatever page is behind.
- * One white highlight slides from entry to entry, the same width on every one, as in Settings, the words dark on it.
+ * One white highlight slides from entry to entry, the same width on every one, as in Settings, the words dark on it;
+ * the page you're on has a white icon and name, the others grey.
  */
 @Composable
 fun SideRail(
@@ -838,9 +867,9 @@ fun SideRail(
     }
     // Opening the menu yourself cancels any pending "first card" for the page.
     LaunchedEffect(userOpened) { if (userOpened) PageEntry.done() }
-    val ease = androidx.compose.animation.core.FastOutSlowInEasing
-    // (the same timing as every side panel coming in and going out)
-    val ms = if (hasFocus) Motion.IN_MS else Motion.OUT_MS
+    // (one motion, a little longer than a side panel's slide: more changes shape in it)
+    val ease = MenuEase
+    val ms = if (hasFocus) MENU_OPEN_MS else MENU_CLOSE_MS
     // as wide as the longest name needs (measured as the names are written, in the bolder weight)
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val nameStyle = androidx.compose.material3.LocalTextStyle.current.merge(
@@ -877,9 +906,63 @@ fun SideRail(
     LaunchedEffect(hasFocus) {
         if (hasFocus) runCatching { requesters[currentSelected]?.requestFocus() }
     }
-    // the highlight comes and goes with the open menu, as one with its panel (it's on the entries, which stay)
-    SideEffect { glide.groupAlpha = { openState.value } }
-    // the entries' order in the menu: the main ones in the middle of the screen's height, Settings at the bottom
+    // where each entry is placed in the open menu's list (counted from the top of the list, inside the menu's margin)
+    val placedAt = remember { mutableStateMapOf<String, Float>() }
+    val lastStrip = remember(items) { items.lastOrNull { it.strip }?.key }
+    val firstStrip = remember(items) { items.firstOrNull { it.strip }?.key }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val pitchPx = with(density) { (MENU_ITEM + MENU_PITCH).toPx() }
+    val itemPx = with(density) { MENU_ITEM.toPx() }
+    val marginPx = with(density) { MENU_MARGIN.toPx() }
+    var menuHeight by remember { mutableIntStateOf(0) }
+    // Closed, what shows (the strip, and the page you're on under it when it isn't one of them) is centred on the screen's
+    // height: the hidden entries below it would otherwise push it up.
+    val selectedOwn = items.firstOrNull { it.key == selected }?.let { !it.strip && !it.bottom } == true
+    val stripTop = firstStrip?.let { placedAt[it] }
+    val stripBottom = lastStrip?.let { placedAt[it] }?.plus(itemPx + if (selectedOwn) pitchPx else 0f)
+    val centring = if (stripTop == null || stripBottom == null || menuHeight == 0) 0f
+        else menuHeight / 2f - marginPx - (stripTop + stripBottom) / 2f
+    // The page you're on joining the strip (History…) or leaving it (Back to Home): the strip glides to its new
+    // centre instead of jumping (#261). Any other change (the menu first measured…) is taken at once.
+    val centred = remember { androidx.compose.animation.core.Animatable(0f) }
+    val centredYet = remember { BooleanArray(1) }
+    val centredFor = remember { arrayOf<String?>(selected) }
+    LaunchedEffect(centring) {
+        val bySelection = centredFor[0] != selected
+        centredFor[0] = selected
+        if (!centredYet[0] || !bySelection) { centred.snapTo(centring); centredYet[0] = centring != 0f }
+        else centred.animateTo(centring, Motion.Glide)
+    }
+    val bottomSelected = items.firstOrNull { it.key == selected }?.bottom == true
+    val bottomKey = remember(items) { items.lastOrNull { it.bottom }?.key }
+    val insetPx = with(density) { Ui.PanelInset.toPx() }
+    val openWidthPx = with(density) { openWidth.toPx() }
+    val iconClosedPx = with(density) { (MENU_PILL_START + MENU_PILL_PAD).toPx() }
+    val iconPx = with(density) { MENU_ICON.toPx() }
+    val capXPx = with(density) { MENU_CAPSULE_X.toPx() }
+    val capYPx = with(density) { MENU_CAPSULE_Y.toPx() }
+    val panelCornerPx = with(density) { Ui.PanelCorner.toPx() }
+    /**
+     * The panel at [e] (0: the capsule around the closed strip's icons; 1: the open panel), in the menu's own
+     * coordinates ([w] wide, [h] high): read while drawing, so it follows the opening frame by frame.
+     */
+    fun panelAt(e: Float, w: Float, h: Float): androidx.compose.ui.geometry.Rect {
+        val c = centred.value
+        val top = marginPx + (stripTop ?: 0f) + c - capYPx
+        val bottom = if (bottomSelected && bottomKey != null) marginPx + (placedAt[bottomKey] ?: 0f) + itemPx + capYPx
+            else marginPx + (stripBottom ?: 0f) + c + capYPx
+        val closed = androidx.compose.ui.geometry.Rect(iconClosedPx - capXPx, top, iconClosedPx + iconPx + capXPx, bottom)
+        val open = androidx.compose.ui.geometry.Rect(insetPx, insetPx, insetPx + openWidthPx, h - insetPx)
+        val r = androidx.compose.ui.geometry.lerp(closed, open, e)
+        return if (rtl) androidx.compose.ui.geometry.Rect(w - r.right, r.top, w - r.left, r.bottom) else r
+    }
+    fun cornerAt(e: Float) = (iconPx / 2f + capXPx) + (panelCornerPx - (iconPx / 2f + capXPx)) * e
+    // the highlight settles on the page you're on as the menu finishes opening, and follows its entry while it moves
+    SideEffect {
+        glide.groupAlpha = { ramp(0.6f, 1f, openState.value) }
+        glide.follow = { openState.value; centred.value }
+    }
+    // the entries' order in the menu: the main ones in the middle, Settings at the bottom
     @Composable
     fun ColumnScope.inOrder(entry: @Composable (RailItem) -> Unit) {
         Spacer(Modifier.weight(1f))
@@ -893,6 +976,7 @@ fun SideRail(
 
     Box(
         Modifier.fillMaxHeight()
+            .onSizeChanged { menuHeight = it.height }
             // Open: the whole page dims evenly (as behind every side panel), under the panel too
             .drawBehind {
                 if (open > 0.01f) {
@@ -905,14 +989,7 @@ fun SideRail(
                 }
             }
     ) {
-        // the panel, floating clear of the screen's edges with rounded corners (as Fire TV's own menu): it fades in
-        // behind the icons, which are already where they belong in it
-        if (showing) Box(
-            Modifier.fillMaxHeight().padding(start = Ui.PanelInset, top = Ui.PanelInset, bottom = Ui.PanelInset).width(openWidth)
-                .graphicsLayer { alpha = open }
-                .background(Ui.PanelBg, Ui.PanelShape).panelEdge(Ui.PanelShape)
-        )
-        // One set of entries, open or closed: each icon stays where it is (closed, the icons alone are the strip)
+        // One set of entries: closed, the strip; open, the menu. Each entry has one path between the two.
         Column(
             Modifier
                 .fillMaxHeight()
@@ -920,6 +997,31 @@ fun SideRail(
                     val w = (if (wide) Ui.PanelInset + openWidth else MENU_CLOSED).roundToPx().coerceIn(c.minWidth, c.maxWidth)
                     val p = m.measure(c.copy(minWidth = w, maxWidth = w))
                     layout(w, p.height) { p.place(0, 0) }
+                }
+                // while it opens or closes, what's in it shows only inside the growing panel (the names come out
+                // from under its edge as it widens)
+                .graphicsLayer {
+                    val e = openState.value
+                    clip = e > 0.001f && e < 0.999f
+                    if (clip) shape = MenuShape(panelAt(e, size.width, size.height), cornerAt(e))
+                }
+                // the panel itself: it takes shape around the strip's icons as it starts to grow
+                .drawBehind {
+                    val e = openState.value
+                    if (e > 0.001f) {
+                        val r = panelAt(e, size.width, size.height)
+                        val k = cornerAt(e)
+                        val a = ramp(0f, 0.25f, e)
+                        drawRoundRect(Ui.PanelBg.copy(alpha = Ui.PanelBg.alpha * a), r.topLeft, r.size, androidx.compose.ui.geometry.CornerRadius(k, k))
+                        Ui.PanelEdge?.let { edge ->
+                            val half = 0.5.dp.toPx()
+                            drawRoundRect(
+                                edge.copy(alpha = edge.alpha * a), androidx.compose.ui.geometry.Offset(r.left + half, r.top + half),
+                                androidx.compose.ui.geometry.Size(r.width - 2 * half, r.height - 2 * half),
+                                androidx.compose.ui.geometry.CornerRadius(k, k), style = androidx.compose.ui.graphics.drawscope.Stroke(2 * half),
+                            )
+                        }
+                    }
                 }
                 .onFocusChanged { railFocus = it.hasFocus }
                 // Entering the menu with the arrows lands straight on the section you're in (no other item
@@ -955,11 +1057,50 @@ fun SideRail(
                 val isSel = item.key == selected
                 // the page you're on: a white icon and name; the others grey (dark on the highlight)
                 val tint = if (isSel) Color.White else C.TextDim
+                // closed, only the strip's icons show (and the page you're on). The page you're on fades in as it joins
+                // the strip and out as it leaves (#261), rather than popping.
+                val closedAlpha by androidx.compose.animation.core.animateFloatAsState(
+                    if (item.strip || isSel) 1f else 0f,
+                    androidx.compose.animation.core.tween(if (item.strip || isSel) Motion.IN_MS else Motion.OUT_MS), label = "railShown",
+                )
+                // the page you're on (when it isn't one of the strip's) sits right under the strip's last icon, no gap
+                val own = placedAt[item.key]
+                val anchor = lastStrip?.let { placedAt[it] }
+                val liftNow = if (!item.strip && isSel && own != null && anchor != null) anchor + pitchPx - own else 0f
+                // (a page that was just left stays where it was under the strip while it fades out)
+                val heldLift = remember { FloatArray(1) }
+                if (isSel) heldLift[0] = liftNow
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .height(MENU_ITEM)
-                        .padding(start = Ui.PanelInset + MENU_PILL_START, end = MENU_PILL_START),
+                        .onGloballyPositioned { val y = it.positionInParent().y; if (placedAt[item.key] != y) placedAt[item.key] = y }
+                        // what the strip shows stays above what unfolds from behind it
+                        .zIndex(if (item.strip || isSel) 1f else 0f)
+                        .graphicsLayer {
+                            val e = openState.value
+                            val c = centred.value
+                            val listY = placedAt[item.key] ?: 0f
+                            // closed, the others wait behind the strip's last icon (the page you're on, when it's under it)
+                            val behind = (anchor ?: listY) + c + (if (selectedOwn) pitchPx else 0f) - listY
+                            val closedDy = when {
+                                item.bottom -> if (isSel) 0f else behind
+                                item.strip -> c
+                                isSel -> liftNow + c
+                                closedAlpha > 0f -> heldLift[0] + c
+                                else -> behind
+                            }
+                            translationY = closedDy * (1f - e)
+                            // closed, the icons are nearer the edge than in the panel (it floats clear of the edge)
+                            translationX = if (wide) (if (rtl) 1f else -1f) * insetPx * (1f - e) else 0f
+                            alpha = maxOf(closedAlpha, ramp(0.1f, 0.55f, e))
+                            if (!(item.strip || isSel)) {
+                                val s = 0.85f + 0.15f * ramp(0.1f, 0.8f, e)
+                                scaleX = s; scaleY = s
+                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (rtl) 1f else 0f, 0.5f)
+                            }
+                        }
+                        .padding(start = if (wide) Ui.PanelInset + MENU_PILL_START else MENU_PILL_START, end = MENU_PILL_START),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // the entry itself, what the highlight wraps: as wide as the menu, whatever its name (one width
@@ -975,12 +1116,12 @@ fun SideRail(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(item.icon, t(item.label), tint = tint, modifier = Modifier.size(MENU_ICON))
-                        // the name comes and goes with the panel, beside its icon
+                        // the name: uncovered by the panel's edge as it widens
                         if (showing) Text(
                             t(item.label), color = tint,
                             fontSize = 17.sp, fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(start = MENU_NAME_GAP).graphicsLayer { alpha = open },
+                            modifier = Modifier.padding(start = MENU_NAME_GAP).graphicsLayer { alpha = ramp(0.35f, 0.9f, openState.value) },
                         )
                     }
                 }

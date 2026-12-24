@@ -131,7 +131,8 @@ object Ui {
      * whole side, edge to edge: "more elegant that way", the owner, 24 Dec).
      */
     val PanelInset = 16.dp
-    val PanelShape = RoundedCornerShape(24.dp)
+    val PanelCorner = 24.dp
+    val PanelShape = RoundedCornerShape(PanelCorner)
     /** The thin line between the lines of a list (Settings, panels, pop-ups). */
     val Divider = Color(0x1FFFFFFF)
     /**

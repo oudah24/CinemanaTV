@@ -129,9 +129,7 @@ class MotionShots {
 
     /**
      * The menu opening (◀ from the first card: the remote's key, the menu found by its place on screen) and closing
-     * (Back), frame by frame. The open menu comes in from the edge as one piece, as side panels do, while the closed
-     * strip fades where it is; nothing moves inside it (1.63: the icons glided from the middle, the panel slid in, then
-     * the names followed one after another: too much going on, the owner, 24 Dec).
+     * (Back), frame by frame: the strip grows into the menu in one motion (see SideRail) and goes back into it.
      */
     @Test fun menu() {
         val rail = RailController()
@@ -167,15 +165,16 @@ class MotionShots {
         frame("c-0000")
         KeyLog.record(KeyEvent.KEYCODE_DPAD_LEFT)      // (the app's window notes each key as it arrives)
         key(KeyEvent.KEYCODE_DPAD_LEFT)
+        // every other frame (about 30 a second), through the whole opening (340 ms) and a little after
         var at = 0L
-        for (t in listOf(40L, 80L, 120L, 160L, 220L, 400L)) {
+        for (t in (32L..416L step 32L)) {
             run(t - at); at = t
             frame("c-%04d".format(t))
         }
         assertTrue("◀ from the first card opened the menu", rail.isOpen)
         compose.activity.onBackPressedDispatcher.onBackPressed()
         at = 0L
-        for (t in listOf(40L, 80L, 120L, 160L, 300L)) {
+        for (t in (32L..320L step 32L)) {
             run(t - at); at = t
             frame("d-%04d".format(t))
         }
