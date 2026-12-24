@@ -4,8 +4,10 @@ What was done, decided, tried and rejected, and how each was verified (newest fi
 notes. Facts here were checked; anything not checked says so. How work is done: CLAUDE.md; what's next: ROADMAP.md;
 known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
-## Current state (24 Dec 2026, 16:10)
+## Current state (24 Dec 2026, 19:30)
 
+- **The owner's first look at 1.63 on his TV** (18:29–19:06: ten reports with photos): fixed on dev, a test build on
+  its way; one choice is his (the panel look, renders 70–75). Details: "1.63 on the TV" under "New in 1.64".
 - **1.64 on dev: data integrity, account isolation and the app's logic** (the owner's brief of 12:29, which named it
   "version 1.63": the next version, 1.64 here). What was found and done: "New in 1.64" below. Then a second,
   independent review of it (the owner, 13:46: "assume that the previous implementation was created by a different
@@ -433,6 +435,67 @@ The owner-facing list for each release is WHATS_NEW.md (the release text). These
 ## New in 1.64 (on dev, not released)
 
 Each finding says how it was established (source: read in the code; tests: a test that fails on the old code).
+
+### 1.63 on the TV: the owner's first look (24 Dec, 18:29–19:06)
+
+He installed 1.63 and reported ten things, with photos. Each, its cause and what was done:
+
+- **The side menu's opening** ("a lot is going on"): the icons glided from the middle of the screen to their places,
+  the panel slid in from the edge with a fade, the names came one after another sliding 14 dp, and everything moved
+  16 dp along (source). Now the closed strip stays where it is and fades out over the first 40 % of the opening, and
+  the open menu (panel, icons, names) comes in as one piece, like every side panel: half its width and a fade, in
+  `Motion.IN_MS`/`OUT_MS`. Nothing inside it moves. The entries keep the closed strip's width while it's closed, so ◀
+  from the page still finds the menu. Motion frames `motion/c-*` (opening) and `motion/d-*` (Back): renders.
+- **Back with the menu open scrolled Home to its top** (source): the app sends Back to the newest handler, and Home's
+  "back to the top" (enabled when a row below the first has the highlight) was added after the app's own, which closed
+  the menu. Now the menu adds its own handler as it opens (`SideRail`), so it answers first; when it closes, Back is
+  the page's again. Tests: `PanelShots.backClosesTheMenu` (a page handler added before the menu opens doesn't answer)
+  and `MotionShots.menu` (◀ as a real key from the first card opens it; Back closes it).
+- **The menu's highlight changed width with each name**: now one width for every entry, as in Settings (the entry is
+  as wide as the open menu).
+- **Panels "more modern"**: two other looks drawn for him to choose from, beside today's grey (renders 70–75: darker,
+  near black with a faint edge and a deeper dim; tinted, the room's colour a step lighter). `PanelLook.style` switches
+  them; GREY stays until he chooses. Real blur behind panels needs Android 12 (the Cube has 9).
+- **The colour difference between the menu and the options panel he saw**: the same colour in code and in the renders
+  (both #1E1E23 at 97 % over the same dim; the text behind both measured 77,76,78 in renders 13 and 15). The TV's
+  difference is expected to be its backlight around bright content, not the app (not verified).
+- **A shadow inside the top and bottom of short lists (Quality)**: `fadeEdges` shaded both ends of every list,
+  over the highlight too, whether or not there was more to scroll (renders: the Quality picker's first highlight went
+  from 190 to 255 over its top 16 px). Now each end is shaded only when there's more beyond it (`fadeEdges(scroll)`:
+  `canScrollBackward`/`Forward`). And a list's dividers ran into the highlight's edge (a 2 px grey line on its top,
+  renders: 58,58,62); now a divider fades as the highlight comes near it (`GlideHighlight.nearLine`).
+- **Search froze while results came, then the highlight jumped** (source, measured here): the search ran its matching
+  on the screen's thread: each of the TV's known titles (all lists in memory, up to thousands) by four names, each
+  made plain with three patterns, then again as each of up to ~10 requests returned. Meanwhile the remote's arrows
+  waited in a queue and were all applied at once afterwards. Measured on this computer's JVM (not the TV): making
+  the names plain for 4,000 made-up titles took 25–52 ms (131 ms the first time); the TV is slower by an unknown
+  factor, and each pause in typing starts a search. Now `CinemanaRepository.search` runs on a lane of its own away
+  from the screen's thread (one step at a time, so results arrive in the same order), each title's match is worked out
+  once per search, and the page shows what's found from the screen's thread only while that search is the current
+  one (`showingFound`): a replaced search never shows its results over the new one's. Tests: `SearchFoundTest`.
+- **The blur behind cards built from a poster looked pixelated** (source, renders): the poster was decoded at 12×18
+  and stretched about 30 times with no blur: each pixel became a band, the stretch's creases showed, and a single
+  bright spot (a lit doorway) a blotch. Now `softPoster`: decoded at 48×72 and blurred (three box passes each way,
+  radius 6: close to a true blur), once per poster away from the screen's thread, kept with the pictures, and shared
+  by the card and the title's page (whose top used the same trick, stretched across the screen). 0.28 ms a poster on
+  this computer's JVM. Tests: `SoftBlurTest` (neighbours differ by at most 16 of 255 across a hard edge; fine detail
+  averages without drifting darker; edges keep their colour); render 76 (a hard-contrast poster made for it, at a
+  card's size and twice it).
+- **Up next changed width with every second** (source): the button's text "Next episode in 22s" changed width as the
+  figures changed (Google Sans' figures differ: "1" is two thirds of "0") and the button eased to each new width. Now
+  the button keeps the width of the countdown's first second, its figures all one width (`tnum`; the font has it).
+  Test: `PlayerShots.upNextKeepsItsWidth` (one width from 22 to 1; drawn as 1.63 drew it, it changes).
+- **"Couldn't play this video: Can't reach Cinemana" before the next episode, and Retry played the episode just
+  watched from its start** (his photos; source). Retry loaded the title the player was opened with once a load had
+  failed (`ui.video` was empty): now `retry()` loads the one that failed. The failure itself happens while the next
+  episode's details and files are asked for (no code line under the message, so not playback). Its cause isn't
+  confirmed (no record from the TV). What the code showed: a read was tried again only if it failed before its answer
+  began; one that broke off while it came reached the page at once. Now `RetryReads` reads Cinemana's whole answer
+  inside its tries, and a title's load tries again by itself twice (after 2 and 5 seconds, as playback already did)
+  before the message; the message now says what failed under it (`failureName`), as playback errors do, so a photo
+  of it names the cause. Tests: `RetryReadsTest` (a small server here cuts answers off midway or hangs up: the real
+  network library and JSON reading get the whole answer; three cuts reach the page; a write is never repeated; the
+  load's own retries). Not verified on the TV.
 
 ### 1.64's last review (24 Dec, 15:22–16:10): writes that fail, moves between two files
 

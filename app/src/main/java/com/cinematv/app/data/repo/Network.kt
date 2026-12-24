@@ -8,6 +8,7 @@ import okhttp3.Authenticator
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.Route
 import okio.buffer
 import retrofit2.Retrofit
@@ -105,6 +106,39 @@ internal fun accountNamed(req: okhttp3.Request): String? = (req.body as? okhttp3
     (0 until f.size).firstOrNull { f.name(it) == "user_id" }?.let { f.value(it) }
 }
 
+/**
+ * Fire TV Wi-Fi drops for a moment now and then: reads (GET, and the history list) are tried twice more, after a short
+ * pause, before an error is shown. The whole answer is read here, so one that breaks off midway is tried again as well:
+ * until 1.64 only a request that failed before its answer began was, and one cut off while it came reached the page at
+ * once ("Can't reach Cinemana" on the way to the next episode, the owner's TV, 24 Dec). Cinemana's and Shabakaty's
+ * answers are small (this client carries nothing else). Writes are never repeated; nor is a request the app called
+ * off, or one for another account. [pause]: how it waits (the tests don't).
+ */
+internal class RetryReads(private val pause: (Long) -> Unit = { Thread.sleep(it) }) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val req = chain.request()
+        val safeToRepeat = req.method == "GET" || req.url.encodedPath.endsWith("/history/")
+        var attempt = 0
+        while (true) {
+            try {
+                val answer = chain.proceed(req)
+                return if (safeToRepeat) whole(answer) else answer
+            } catch (e: java.io.IOException) {
+                if (!safeToRepeat || attempt >= 2 || chain.call().isCanceled() || e is AccountChanged) throw e
+                try { pause(if (attempt == 0) 600L else 1_600L) } catch (_: InterruptedException) { throw e }
+                attempt++
+            }
+        }
+    }
+
+    /** [answer] with its body read to its end here (a connection that drops midway throws here, inside the retries). */
+    private fun whole(answer: Response): Response {
+        val body = answer.body ?: return answer
+        val bytes = try { body.bytes() } finally { body.close() }
+        return answer.newBuilder().body(bytes.toResponseBody(body.contentType())).build()
+    }
+}
+
 class Network(private val stores: Stores, private val refresher: suspend (failedToken: String?) -> Boolean) {
 
     private val headers = Interceptor { chain ->
@@ -156,26 +190,6 @@ class Network(private val stores: Stores, private val refresher: suspend (failed
     }
 
     /**
-     * Fire TV Wi-Fi drops for a moment now and then: reads (GET, and the history list) are retried
-     * twice with a short pause before an error is shown. Writes are never repeated.
-     */
-    private val retry = Interceptor { chain ->
-        val req = chain.request()
-        val safeToRepeat = req.method == "GET" || req.url.encodedPath.endsWith("/history/")
-        var attempt = 0
-        while (true) {
-            try {
-                return@Interceptor chain.proceed(req)
-            } catch (e: java.io.IOException) {
-                if (!safeToRepeat || attempt >= 2 || chain.call().isCanceled() || e is AccountChanged) throw e
-                try { Thread.sleep(if (attempt == 0) 600L else 1_600L) } catch (_: InterruptedException) { throw e }
-                attempt++
-            }
-        }
-        throw IllegalStateException("unreachable")
-    }
-
-    /**
      * Connections are kept open 10 minutes after their last use (instead of 5): moving around the app
      * and pressing Play find Cinemana's servers already connected (no new secure handshake).
      */
@@ -188,7 +202,7 @@ class Network(private val stores: Stores, private val refresher: suspend (failed
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .addInterceptor(watch)
-            .addInterceptor(retry)
+            .addInterceptor(RetryReads())
             .addInterceptor(headers)
             .authenticator(authenticator)
             .build()

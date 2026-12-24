@@ -1,5 +1,6 @@
 package com.cinematv.app.ui.screens
 
+import com.cinematv.app.ui.components.panelEdge
 import com.cinematv.app.ui.theme.linesFor
 import com.cinematv.app.ui.t
 import androidx.compose.foundation.Image
@@ -66,7 +67,7 @@ fun LoginScreen(onDone: () -> Unit) {
                 TvButton(t("Skip for now"), onClick = onDone)
             }
             Column(
-                Modifier.width(460.dp).background(com.cinematv.app.ui.theme.Ui.PanelBg, com.cinematv.app.ui.theme.Ui.ShapeL).padding(28.dp),
+                Modifier.width(460.dp).background(com.cinematv.app.ui.theme.Ui.PanelBg, com.cinematv.app.ui.theme.Ui.ShapeL).panelEdge(com.cinematv.app.ui.theme.Ui.ShapeL).padding(28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Text(t("Sign in"), style = MaterialTheme.typography.headlineSmall)

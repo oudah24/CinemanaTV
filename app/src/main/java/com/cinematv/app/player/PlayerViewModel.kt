@@ -52,6 +52,30 @@ private fun playbackMessage(e: PlaybackException): String = when (e.errorCode) {
     else -> t("Something went wrong while playing.")
 } + "\n" + e.errorCodeName
 
+/**
+ * [block], tried again by itself when the connection fails (an [java.io.IOException]): after each of [waits] in turn,
+ * then its failure goes to the page. Anything else (the app's own refusals, a request for another account, a stop)
+ * goes through at once.
+ */
+internal suspend fun <T> triedAgain(waits: List<Long> = LOAD_WAITS, block: suspend () -> T): T {
+    for (wait in waits) {
+        try {
+            return block()
+        } catch (e: java.io.IOException) {
+            if (e is com.cinematv.app.data.repo.AccountChanged) throw e
+            delay(wait)
+        }
+    }
+    return block()
+}
+
+/** How long a title's load waits before trying again (on top of the network's own quick tries). */
+internal val LOAD_WAITS = listOf(2_000L, 5_000L)
+
+/** What failed, in a few words, for the line under an error (its kind, and its own message when that's short). */
+internal fun failureName(e: Throwable): String =
+    e.javaClass.simpleName + (e.message?.trim()?.takeIf { it.isNotEmpty() && it.length <= 40 }?.let { ": $it" } ?: "")
+
 /** A file's intros (seconds) and where its end credits start (ms, 0 = not known). */
 private class Scenes(val intros: List<LongRange>, val creditsAtMs: Long)
 private val NO_SCENES = Scenes(emptyList(), 0L)
@@ -446,10 +470,14 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 settings = app.stores.currentSettings()
                 // the title's details and its files at the same time (one wait instead of two)
                 // (its files usually got ready while its page was open: see [PlayWarmer])
-                val (video, streams) = kotlinx.coroutines.coroutineScope {
-                    val v = async { repo.info(id) }
-                    val f = async { repo.freshStreams(id) ?: repo.streams(id) }
-                    v.await() to f.await()
+                // (tried again by itself when the connection fails, as playback is: the next episode starting on its own
+                // at night isn't stopped by a moment's trouble)
+                val (video, streams) = triedAgain {
+                    kotlinx.coroutines.coroutineScope {
+                        val v = async { repo.info(id) }
+                        val f = async { repo.freshStreams(id) ?: repo.streams(id) }
+                        v.await() to f.await()
+                    }
                 }
                 if (streams.isEmpty()) error(t("No playable files for this title"))
                 if (video.isSeries || video.isEpisode) {
@@ -534,10 +562,11 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 if (it is kotlinx.coroutines.CancellationException) throw it
                 _ui.value = _ui.value.copy(
                     loading = false,
+                    // (what failed under it, as under a playback error: for reporting)
                     error = when (it) {
-                        is java.io.IOException -> t("Can't reach Cinemana. Check the connection and try again.")
+                        is java.io.IOException -> t("Can't reach Cinemana. Check the connection and try again.") + "\n" + failureName(it)
                         is IllegalStateException -> it.message ?: t("Couldn't load this video")   // the app's own words
-                        else -> t("Couldn't load this video")
+                        else -> t("Couldn't load this video") + "\n" + failureName(it)
                     },
                 )
             }
@@ -968,6 +997,12 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         seekTo(r.first * 1000)
         return true
     }
+
+    /**
+     * The error's Retry: the title that failed again, where it was. (Until 1.64 it was the title the player was opened
+     * with, once a next episode had failed to load: Retry played the one just watched again from its start.)
+     */
+    fun retry() = load(currentId, Start.RESUME)
 
     fun playNext(auto: Boolean = false) {
         val next = _ui.value.next ?: return

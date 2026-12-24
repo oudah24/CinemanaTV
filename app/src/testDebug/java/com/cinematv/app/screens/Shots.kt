@@ -41,6 +41,12 @@ object Fake {
 
     private fun file(name: String): String = Fake::class.java.classLoader!!.getResource("art/$name")!!.toString()
 
+    /**
+     * A poster with hard light and dark (a lit doorway in a dark wall, its name written on it): where a poster's colours
+     * stretched from a tiny copy showed as bands and blotches (1.63 on the TV).
+     */
+    fun doorway(): String = file("x01-doorway.jpg")
+
     /** Title [i]'s poster (2:3, its name written on it) and backdrop (16:9, no words): files on disk. */
     fun poster(i: Int): String = file("p%02d-%s.jpg".format(i % all.size + 1, all[i % all.size].art))
     fun backdrop(i: Int): String = file("b%02d-%s.jpg".format(i % all.size + 1, all[i % all.size].art))

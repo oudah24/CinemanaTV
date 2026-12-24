@@ -12,3 +12,10 @@
 - If something can't be saved to the TV (its storage full), the app tries again by itself and tells you if it still can't
 - "Earlier viewing on this TV" added to your account can't be lost or given to another account if the TV switches off midway
 - Signing in or out reads your saved things in the background, and a change made just as you leave a page is still saved
+- Back closes the side menu (it took Home back to its top instead)
+- The side menu opens as one smooth piece, like the other panels, and its highlight is the same width on every entry
+- Short lists (Quality and others) no longer have shading at their top and bottom, and no line shows along the highlight's edge
+- Search no longer freezes the keyboard while results come in, so the highlight doesn't jump when they arrive
+- Cards built from a poster, and a title's page with only a poster, have a smooth blur behind them instead of blocky bands
+- Up next keeps one width as its seconds count down
+- The next episode tries again by itself if the connection drops for a moment, and Retry now retries that episode (it restarted the one you had just watched)

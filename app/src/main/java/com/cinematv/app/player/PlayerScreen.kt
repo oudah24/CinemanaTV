@@ -341,7 +341,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
             AppDialog(
                 t("Couldn't play this video"), subtitle = err,
                 actions = listOf(
-                    DialogAction(t("Retry"), Icons.Default.Refresh) { vm.load(ui.video?.id ?: videoId, Start.RESUME) },
+                    DialogAction(t("Retry"), Icons.Default.Refresh) { vm.retry() },
                     DialogAction(t("Back"), Icons.AutoMirrored.Filled.ArrowBack, onClick = exit),
                 ),
             )
@@ -414,6 +414,8 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
                 button = if (counts) t("Next episode in") + " " + com.cinematv.app.ui.Labels.seconds(secs) else t("Play next episode"),
                 counting = if (counts) (1f - remainingMs.toFloat() / upNextFrom).coerceIn(0f, 1f) else null,
                 focus = nextFocus, onPlay = { vm.playNext() },
+                // as wide as at its first second (the most figures, all one width): it never changes size on the way down
+                buttonWidest = if (counts) t("Next episode in") + " " + com.cinematv.app.ui.Labels.seconds(maxOf(secs, upNextFrom / 1000)) else null,
             )
         }
 

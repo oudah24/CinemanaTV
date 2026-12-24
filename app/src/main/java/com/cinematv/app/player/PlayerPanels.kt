@@ -185,7 +185,7 @@ internal fun EpisodesPanel(
           com.cinematv.app.ui.components.WantsWidth(Ui.Panel - 32.dp) {
             LazyColumn(
                 state = listState, verticalArrangement = Arrangement.spacedBy(4.dp),
-                contentPadding = PaddingValues(vertical = 14.dp), modifier = Modifier.fadeEdges(),
+                contentPadding = PaddingValues(vertical = 14.dp), modifier = Modifier.fadeEdges(listState),
             ) {
                 itemsIndexed(list, key = { _, e -> e.id }) { i, ep ->
                     val p = progress[ep.id]

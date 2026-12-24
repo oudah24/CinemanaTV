@@ -840,7 +840,7 @@ fun ShowBackdrop(
 /**
  * Cinemana's own picture of a title, as a background: a wide one fills the place; a poster (taller than wide)
  * isn't stretched to fill it (blurred, its middle blown up), it stands whole at the far side, over its own
- * colours softly blurred (the poster decoded tiny and stretched: a real blur needs Android 12) and darkened.
+ * colours softly blurred ([com.cinematv.app.ui.components.softPoster]: the same picture as its card's) and darkened.
  * Nothing shows until it's known which it is.
  */
 @Composable
@@ -857,7 +857,7 @@ private fun OwnPicture(url: String, posterRoom: Dp? = null, onPoster: ((Boolean)
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
         if (poster && !bare) {
             AsyncImage(
-                model = remember(url) { coil.request.ImageRequest.Builder(ctx).data(url).size(12, 18).precision(coil.size.Precision.EXACT).build() },
+                model = remember(url) { com.cinematv.app.ui.components.softPoster(ctx, url) },
                 contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
             )
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))

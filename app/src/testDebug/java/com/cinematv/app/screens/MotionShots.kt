@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.SideEffect
@@ -23,17 +24,24 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.cinematv.app.ui.Strings
 import com.cinematv.app.ui.components.MediaRow
+import com.cinematv.app.ui.components.KeyLog
 import com.cinematv.app.ui.components.RoomLight
+import com.cinematv.app.ui.components.RailController
 import com.cinematv.app.ui.components.RoomLit
 import com.cinematv.app.ui.components.roomBackground
+import com.cinematv.app.ui.components.SideRail
 import com.cinematv.app.ui.screens.HeaderInfo
 import com.cinematv.app.ui.screens.HeroBackdrop
 import com.cinematv.app.ui.screens.HomeHeader
 import com.cinematv.app.ui.screens.homeHeaderHeight
+import com.cinematv.app.ui.screens.railItems
 import com.cinematv.app.ui.t
 import com.cinematv.app.ui.theme.CinemaTheme
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -115,6 +123,61 @@ class MotionShots {
             run(t - at); at = t
             frame("a-%04d".format(t))
         }
+    }
+
+    /**
+     * The menu opening (◀ from the first card: the remote's key, the menu found by its place on screen) and closing
+     * (Back), frame by frame. The open menu comes in from the edge as one piece, as side panels do, while the closed
+     * strip fades where it is; nothing moves inside it (1.63: the icons glided from the middle, the panel slid in, then
+     * the names followed one after another: too much going on, the owner, 24 Dec).
+     */
+    @Test fun menu() {
+        val rail = RailController()
+        var pageBack = 0
+        val hero = Fake.video(2)
+        compose.mainClock.autoAdvance = false
+        compose.activity.setContent {
+            val input = LocalInputModeManager.current
+            SideEffect { input.requestInputMode(InputMode.Keyboard) }
+            // the page's own Back (Home's "back to the top"), there before the menu opens
+            androidx.activity.compose.BackHandler { pageBack++ }
+            CinemaTheme {
+                Box(Modifier.fillMaxSize().roomBackground()) {
+                    RoomLit(hero.poster)
+                    HeroBackdrop(hero)
+                    Column {
+                        HomeHeader(
+                            HeaderInfo(key = hero.id, video = hero, showId = hero.id, isShow = hero.isSeries, resolved = true),
+                            false, Modifier.fillMaxWidth().height(homeHeaderHeight()),
+                        )
+                        MediaRow(t("Featured"), Fake.videos(2), false, onFocus = {}, onClick = {})
+                        MediaRow(t("Recently added"), Fake.videos(6), false, onFocus = {}, onClick = {})
+                    }
+                    Box(Modifier.fillMaxHeight()) { SideRail(railItems, "home", onSelect = {}, controller = rail) }
+                }
+            }
+        }
+        compose.settle(3_000)
+        compose.onAllNodes(hasText("White Silence", substring = true) and hasClickAction())[0]
+            .performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.settle(2_000)
+        frame("c-0000")
+        KeyLog.record(KeyEvent.KEYCODE_DPAD_LEFT)      // (the app's window notes each key as it arrives)
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        var at = 0L
+        for (t in listOf(40L, 80L, 120L, 160L, 220L, 400L)) {
+            run(t - at); at = t
+            frame("c-%04d".format(t))
+        }
+        assertTrue("◀ from the first card opened the menu", rail.isOpen)
+        compose.activity.onBackPressedDispatcher.onBackPressed()
+        at = 0L
+        for (t in listOf(40L, 80L, 120L, 160L, 300L)) {
+            run(t - at); at = t
+            frame("d-%04d".format(t))
+        }
+        assertFalse("Back closed the menu", rail.isOpen)
+        assertEquals("the page's own Back didn't answer", 0, pageBack)
     }
 
     /** ▶ pressed every 110 ms (a held key's pace), five times: a frame just before each press, then as it settles. */

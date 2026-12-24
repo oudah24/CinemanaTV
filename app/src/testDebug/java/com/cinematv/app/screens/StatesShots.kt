@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -243,6 +244,31 @@ class StatesShots {
         compose.settle(1_400)
         assertEquals("as 1.62 drew it: the time on the poster", 1 to 1, overlaps("62m left", "Red Season 62m left"))
         assertEquals("now: beside it", 1 to 0, overlaps("61m left", "Red Season 61m left"))
+    }
+
+    /**
+     * Cards built from a poster (a title with no wide picture): the poster's colours softly blurred behind it. 1.63
+     * stretched the poster decoded at 12×18 with no blur, and on the TV it showed as bands and blotches (the owner,
+     * 24 Dec). A poster with hard light and dark (a lit doorway in a dark wall: the worst case) and two of the usual
+     * ones, at a card's size, then the first again twice as big (the blur stretched twice as far).
+     */
+    @Test fun posterCards() {
+        val posters = listOf(Fake.doorway() to "The Narrow Door", Fake.poster(9) to "Grey Matter", Fake.poster(0) to "The Long Horizon")
+        compose.setContent {
+            Page(false) {
+                Column(Modifier.padding(Ui.PageStart), verticalArrangement = Arrangement.spacedBy(Ui.Gap)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Ui.Gap)) {
+                        for ((poster, name) in posters) Box(Modifier.width(Ui.Wide).aspectRatio(16f / 9f).clip(Ui.ShapeM)) {
+                            PosterBanner(listOf(poster), name)
+                        }
+                    }
+                    Box(Modifier.width(Ui.Wide * 2).aspectRatio(16f / 9f).clip(Ui.ShapeM)) {
+                        PosterBanner(listOf(posters[0].first), posters[0].second)
+                    }
+                }
+            }
+        }
+        compose.shoot("76-poster-cards", 1_600)
     }
 
     @Test fun continueWatchingEnglish() = continueWatching(false, "50-continue-watching")

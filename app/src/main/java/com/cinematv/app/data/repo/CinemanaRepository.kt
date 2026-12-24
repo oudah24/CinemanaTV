@@ -450,10 +450,15 @@ class CinemanaRepository(
      * People searches ("tom hanks") keep the actor / director results.
      * [onPartial] gets the results found so far as each request returns (results appear progressively).
      * type: "all" | "movies" | "series"
+     *
+     * Its matching (every title the TV knows, by each of its names) runs away from the screen's thread: on it, it held
+     * the remote's keys up until it finished, so the highlight froze while results came and then jumped (1.63). One
+     * lane of its own, one step at a time as on the screen's thread, so the order results arrive in is unchanged;
+     * [onPartial] is called from that lane.
      */
     suspend fun search(
         query: String, type: String = "all", wordsToo: Boolean = true, onPartial: (List<Video>) -> Unit = {},
-    ): List<Video> = coroutineScope {
+    ): List<Video> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default.limitedParallelism(1)) {
         val lvl = level()
         val years = "1900," + (java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) + 1)
         val movies = type != "series"
@@ -506,13 +511,16 @@ class CinemanaRepository(
                 else -> 9
             }
         }
+        // each title's match is worked out once in a search (the results are merged again as each request returns)
+        val scores = java.util.IdentityHashMap<Video, Int>()
+        fun scoreOf(v: Video): Int = scores.getOrPut(v) { matchScore(v) }
         fun popularity(v: Video): Long = v.views?.toLongOrNull() ?: 0L
         fun typeOk(v: Video) = when (type) { "movies" -> !v.isSeries && !v.isEpisode; "series" -> v.isSeries || v.isEpisode; else -> true }
 
         val titleFound = java.util.Collections.synchronizedList(ArrayList<Video>())
         val personFound = java.util.Collections.synchronizedList(ArrayList<Video>())
         val known = knownTitles()
-        val local = known.filter { typeOk(it) && matchScore(it) <= 3 }
+        val local = known.filter { typeOk(it) && scoreOf(it) <= 3 }
 
         // By the names people know: TMDB's names (English and Arabic) of the titles the TV has looked up ("Demon
         // Slayer" finds Cinemana's "Kimetsu no Yaiba"); only names that start with what's typed, or have a word that
@@ -549,7 +557,7 @@ class CinemanaRepository(
             val byName = synchronized(knownFound) { ArrayList(knownFound) }.filter { !it.nb.isNullOrBlank() && typeOk(it) }
                 .sortedBy { knownRank[it.id] ?: Int.MAX_VALUE }
             val own = (local + titles).filter { !it.nb.isNullOrBlank() && typeOk(it) }.distinctBy { it.id }
-                .map { it to matchScore(it) }.filter { it.second < 9 }
+                .map { it to scoreOf(it) }.filter { it.second < 9 }
                 .sortedWith(compareBy<Pair<Video, Int>> { it.second }.thenByDescending { popularity(it.first) })
                 .map { it.first }
             return (byName + own).distinctBy { it.id }

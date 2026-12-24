@@ -438,7 +438,7 @@ internal fun androidx.compose.ui.unit.Density.posterRoom(cardWidth: Int): Int {
 
 /**
  * A wide card built from a poster (a title with no wide pictures, a collection): the poster's own
- * colours softly blurred behind (the poster decoded tiny and stretched: a real blur needs Android 12),
+ * colours softly blurred behind ([softPoster]),
  * darkened on the name's side whatever the poster's colours, so white words always read (a light
  * poster too); the poster itself at the far side, in its real colours. Drawn as one layer on the
  * cards' own dark colour, so the card's rounded corners cut it cleanly (it used to leave a light,
@@ -460,9 +460,7 @@ fun PosterBanner(pictures: List<String?>, name: String, moreFor: String? = null,
         Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.background(C.Surface)
     ) {
         if (first != null) AsyncImage(
-            model = remember(first) {
-                coil.request.ImageRequest.Builder(ctx).data(first).size(12, 18).precision(coil.size.Precision.EXACT).build()
-            },
+            model = remember(first) { softPoster(ctx, first) },
             contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
         )
         Box(

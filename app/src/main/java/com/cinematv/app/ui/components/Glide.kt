@@ -106,6 +106,19 @@ class GlideHighlight internal constructor(
     /** How much the highlight shows now (none once its item has gone from the screen while highlighted). */
     internal fun alpha(): Float = if (rectOf(target) == null) 0f else shown.value * groupAlpha()
 
+    /**
+     * How near the highlight is to the line along the bottom of item [key] (its height [itemHeight]): 1 where the
+     * highlight covers it or touches it, down to 0 [within] px away (times how much the highlight shows). Null: the
+     * item isn't placed in the group.
+     */
+    internal fun nearLine(key: Any, itemHeight: Float, within: Float): Float? {
+        val item = rectOf(key) ?: return null
+        val pill = now() ?: return 0f
+        val y = item.top + itemHeight
+        val gap = maxOf(pill.top - y, y - pill.bottom, 0f)
+        return (1f - gap / within).coerceIn(0f, 1f) * alpha()
+    }
+
     internal fun shape(r: Rect, cornerPx: Float): Path {
         path.reset()
         path.addRoundRect(RoundRect(r, CornerRadius(cornerPx, cornerPx)))

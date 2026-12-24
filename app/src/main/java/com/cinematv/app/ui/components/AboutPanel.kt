@@ -107,7 +107,7 @@ internal fun AboutContent(start: Video, ar: Boolean, onClose: () -> Unit) {
                     }
                 }
                 .focusRequester(focus).focusable()
-                .fadeEdges()
+                .fadeEdges(scroll)
                 .verticalScroll(scroll)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {

@@ -54,9 +54,11 @@ import com.cinematv.app.ui.screens.homeHeaderHeight
 import com.cinematv.app.ui.screens.railItems
 import com.cinematv.app.ui.t
 import com.cinematv.app.ui.theme.CinemaTheme
+import com.cinematv.app.ui.theme.PanelLook
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -239,12 +241,74 @@ class PanelShots {
         AboutPanel.close()
     }
 
-    /** A short list of choices: the panel only as wide as it needs (no wide empty band beside them). */
-    @Test fun picker() {
+    /**
+     * A short list of choices: the panel only as wide as it needs (no wide empty band beside them), and no shading at
+     * its top and bottom (there's nothing more to scroll to: 1.63 shaded them anyway, over the highlight too).
+     */
+    @Test fun picker() = picker("19-picker")
+
+    private fun picker(name: String) {
         val picker = Picker(t("Quality"), listOf("auto" to t("Automatic"), "1080" to "1080p", "720" to "720p", "480" to "480p"), "auto") {}
         compose.setContent { Page(false) { HomeBehind(2, false); PickerOverlay(picker) {} } }
-        compose.shoot("19-picker", 1_400)
+        compose.shoot(name, 1_400)
     }
+
+    /**
+     * Back with the menu open closes the menu, whatever page is behind it. The page's own Back was there first (Home's
+     * "back to the top" when it's scrolled down) and answered instead: Home went to its top and the menu stayed open
+     * (the owner, 24 Dec).
+     */
+    @Test fun backClosesTheMenu() {
+        val rail = RailController()
+        val hero = Fake.video(3)
+        var pageBack = 0
+        var back: androidx.activity.OnBackPressedDispatcher? = null
+        compose.setContent {
+            back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            Page(false) {
+                // the page's own Back, there before the menu opens (as Home's is)
+                androidx.activity.compose.BackHandler { pageBack++ }
+                HomeBehind(3, false)
+                Box(Modifier.fillMaxHeight()) { SideRail(railItems, "home", onSelect = {}, controller = rail) }
+            }
+        }
+        focusOn(hero.enTitle!!)
+        compose.settle(1_200)
+        KeyLog.record(android.view.KeyEvent.KEYCODE_DPAD_LEFT)
+        compose.onAllNodes(hasContentDescription(t("Home")) and hasClickAction())[0].performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.settle(900)
+        assertTrue("the menu is open", rail.isOpen)
+        compose.runOnIdle { back!!.onBackPressed() }
+        compose.settle(900)
+        assertFalse("Back closed the menu", rail.isOpen)
+        assertEquals("the page's own Back didn't answer", 0, pageBack)
+        compose.runOnIdle { back!!.onBackPressed() }
+        compose.settle(300)
+        assertEquals("with the menu closed, Back is the page's again", 1, pageBack)
+    }
+
+    /**
+     * Two other looks for the panels, to choose from (the owner, 24 Dec: a more modern look, "maybe with more opacity or
+     * darker background"): the same panels as 13, 15 and 19 in each. Darker: near black with a faint light edge.
+     * Tinted: the room's own colour, a little lighter than the room (it takes the highlighted title's colour). A real
+     * blur behind them needs Android 12 (the TV has 9). The look he chooses becomes the panels' one look, and these go.
+     */
+    private fun look(style: PanelLook.Style, shots: () -> Unit) {
+        PanelLook.style = style
+        try { shots() } finally { PanelLook.style = PanelLook.Style.GREY }
+    }
+
+    @Test fun darkerCardOptions() = look(PanelLook.Style.DEEP) { cardOptions(false, "70-look-darker-card-options") }
+
+    @Test fun darkerSideMenu() = look(PanelLook.Style.DEEP) { sideMenu(false, "71-look-darker-side-menu") }
+
+    @Test fun darkerPicker() = look(PanelLook.Style.DEEP) { picker("72-look-darker-picker") }
+
+    @Test fun tintedCardOptions() = look(PanelLook.Style.TINTED) { cardOptions(false, "73-look-tinted-card-options") }
+
+    @Test fun tintedSideMenu() = look(PanelLook.Style.TINTED) { sideMenu(false, "74-look-tinted-side-menu") }
+
+    @Test fun tintedPicker() = look(PanelLook.Style.TINTED) { picker("75-look-tinted-picker") }
 
     @Test fun sideMenuEnglish() = sideMenu(false, "15-side-menu")
 

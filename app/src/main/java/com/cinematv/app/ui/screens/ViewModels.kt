@@ -12,6 +12,7 @@ import com.cinematv.app.data.repo.ProgressEntry
 import com.cinematv.app.data.repo.Row
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.*
@@ -429,6 +430,19 @@ class HistoryViewModel : ViewModel() {
     }
 }
 
+/**
+ * Runs [work], showing what it has found so far with [show], on this coroutine's thread (the screen's) and only
+ * while this coroutine runs. A search's finds arrive from away from the screen's thread (its matching runs there:
+ * see CinemanaRepository.search); a search that's been replaced (a new letter typed) never shows what it found over
+ * the new one's results, even when its last find arrives after it was replaced. When several arrive together, the
+ * latest is shown.
+ */
+internal suspend fun <P : Any, R> showingFound(show: (P) -> Unit, work: suspend (found: (P) -> Unit) -> R): R = coroutineScope {
+    val latest = MutableStateFlow<P?>(null)
+    val showing = launch { latest.collect { p -> if (p != null) show(p) } }
+    try { work { p -> latest.value = p } } finally { showing.cancel() }
+}
+
 class SearchViewModel : ViewModel() {
     /**
      * What the results area shows; the previous results stay on screen while new ones load. [shorter]:
@@ -482,8 +496,8 @@ class SearchViewModel : ViewModel() {
             lastRun = key
             _results.value = _results.value.copy(loading = true, error = null)
             try {
-                val all = app.repo.search(q, "all") { partial ->
-                    if (partial.isNotEmpty()) _results.value = Results(partial, loading = true)
+                val all = showingFound({ partial: List<Video> -> if (partial.isNotEmpty()) _results.value = Results(partial, loading = true) }) { found ->
+                    app.repo.search(q, "all", onPartial = found)
                 }.distinctBy { v -> v.id }
                 cache[key] = all
                 retry.worked()

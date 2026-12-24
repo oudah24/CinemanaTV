@@ -82,6 +82,14 @@ understanding it takes 8.2 ms (mean of 50, after 30 to warm up), and the second 
 5.5 ms more. Since the review a file is read once, on the I/O thread (it was on the screen's when signing in or
 out). The Cube's time is owed (phase 5).
 
+### Search and the poster blur (1.64, this computer's JVM, not the TV)
+
+Making the names plain the way a search matches them, for 4,000 made-up titles (16,000 names, English and Arabic):
+25–52 ms per search after the JVM warmed up, 131 ms the first time (`/tmp/probe/SearchCost.kt`). Until 1.64 this ran
+on the screen's thread at every search; now on a lane of its own. The TV's time is owed (phase 6).
+The poster blur (48×72, three box passes each way): 0.28 ms a poster warmed up, 6.9 ms the first time
+(`/tmp/probe/BlurCost.kt`); once per poster, kept with the pictures. The TV's time is owed (phase 5).
+
 ## Budgets
 
 | Budget | Limit | Now |

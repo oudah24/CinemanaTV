@@ -14,6 +14,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -160,11 +161,15 @@ fun OptionRow(
     if (arrows != null) DisposableEffect(arrows) { onDispose { if (arrows.takenBy === glideKey) arrows.takenBy = null } }
     Row(
         modifier.fillMaxWidth()
-            // the thin line under it (the highlight's pill covers it)
+            // the thin line under it: never on the highlight's edge. It gives way where the list's highlight covers it
+            // or comes within a few dp of it (the line above the highlighted one lay along the pill's top, like a
+            // shadow: the owner, 24 Dec), fading as the highlight slides near; a line with its own highlight hides it.
             .then(if (!divider) Modifier else Modifier.drawBehind {
-                if (!focused) {
+                val near = if (glide != null) glide.nearLine(glideKey, size.height, 8.dp.toPx()) ?: (if (focused) 1f else 0f)
+                    else if (focused) 1f else 0f
+                if (near < 0.99f) {
                     val inset = 16.dp.toPx()
-                    drawRect(Ui.Divider, topLeft = androidx.compose.ui.geometry.Offset(inset, size.height - 1.dp.toPx()),
+                    drawRect(Ui.Divider.copy(alpha = Ui.Divider.alpha * (1f - near)), topLeft = androidx.compose.ui.geometry.Offset(inset, size.height - 1.dp.toPx()),
                         size = androidx.compose.ui.geometry.Size(size.width - 2 * inset, 1.dp.toPx()))
                 }
             })
@@ -320,7 +325,7 @@ fun SidePanel(
             .padding(Ui.PanelInset)
             // as wide as its lines need (Ui.PanelMin…PanelMax); when they change, it stretches to its new width
             // keeping its rounded corners, its outer edge where it is
-            .clip(Ui.PanelShape).background(Ui.PanelBg)
+            .clip(Ui.PanelShape).background(Ui.PanelBg).panelEdge(Ui.PanelShape)
             .animateContentSize(tween(Motion.IN_MS), alignment = if (onRight) AbsoluteAlignment.TopRight else AbsoluteAlignment.TopLeft)
             .fitPanelWidth()
             .fillMaxHeight().padding(horizontal = 16.dp, vertical = 24.dp)
@@ -410,23 +415,29 @@ class GlideInView(private val base: androidx.compose.foundation.gestures.BringIn
 }
 
 /**
- * Soft fade at the top and bottom of a scrolling list instead of rows being cut in half. Drawn as
- * a gradient in the panel's own colour on top of the list (no extra off-screen layer: cheap on Fire TV).
+ * Soft fade at the top and bottom of a scrolling list ([scroll]) instead of rows being cut in half: only at an edge
+ * where more of it is hidden. Drawn as a gradient in the panel's own colour on top of the list (no extra off-screen
+ * layer: cheap on Fire TV). (Until 1.64 both edges were always faded, and a list's first and last lines, whose white
+ * highlight sits within the fade, showed it greyed at its top or bottom: the owner, 24 Dec, "inner shadow".)
  */
-fun Modifier.fadeEdges(edge: Dp = 26.dp, color: Color = Ui.PanelBg): Modifier = this
+fun Modifier.fadeEdges(scroll: androidx.compose.foundation.gestures.ScrollableState, edge: Dp = 26.dp, color: Color = Ui.PanelBg): Modifier = this
     .drawWithContent {
         drawContent()
         val h = edge.toPx().coerceAtMost(size.height * 0.3f)
-        drawRect(
+        if (scroll.canScrollBackward) drawRect(
             androidx.compose.ui.graphics.Brush.verticalGradient(listOf(color, Color.Transparent), startY = 0f, endY = h),
             size = androidx.compose.ui.geometry.Size(size.width, h),
         )
-        drawRect(
+        if (scroll.canScrollForward) drawRect(
             androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, color), startY = size.height - h, endY = size.height),
             topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - h),
             size = androidx.compose.ui.geometry.Size(size.width, h),
         )
     }
+
+/** A floating panel's thin light edge ([Ui.PanelEdge], when the panels' look has one) around [shape]. */
+fun Modifier.panelEdge(shape: androidx.compose.ui.graphics.Shape): Modifier =
+    Ui.PanelEdge?.let { this.border(1.dp, it, shape) } ?: this
 
 /**
  * Choices with a ✓ on the current one. The highlight starts on the current choice, stays near the
@@ -472,7 +483,7 @@ fun ChoiceList(
       WantsWidth(linesPx) {
         androidx.compose.foundation.lazy.LazyColumn(
             state = state,
-            modifier = Modifier.fadeEdges().clipToBounds().glideGroup(glide).onFocusChanged { inside = it.hasFocus },
+            modifier = Modifier.fadeEdges(state).clipToBounds().glideGroup(glide).onFocusChanged { inside = it.hasFocus },
             contentPadding = PaddingValues(vertical = 18.dp),
         ) {
             items(options.size, key = { "o" + options[it].first }) { i ->
@@ -631,7 +642,7 @@ fun AppDialog(
                         exit = { if (OpenDialogs.isTop(holder) && !holder.closing) FocusRequester.Cancel else FocusRequester.Default }
                     }
                     .focusGroup()
-                    .background(Ui.PanelBg, Ui.ShapeL).padding(horizontal = 16.dp, vertical = 26.dp),
+                    .background(Ui.PanelBg, Ui.ShapeL).panelEdge(Ui.ShapeL).padding(horizontal = 16.dp, vertical = 26.dp),
             ) {
                 Text(title, style = Txt.panelTitle.linesFor(title), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp))
                 subtitle?.let {

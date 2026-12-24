@@ -49,6 +49,13 @@ import com.cinematv.app.ui.t
 import com.cinematv.app.ui.theme.CinemaTheme
 import com.cinematv.app.ui.theme.Ui
 import com.github.takahirom.roborazzi.captureRoboImage
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.onSizeChanged
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -127,6 +134,8 @@ class PlayerShots {
                                 episode = Labels.episode(1, 4), name = if (arabic) "غرفة الفانوس" else "The Lantern Room",
                                 picture = nextPicture, number = 4, button = t("Next episode in") + " " + Labels.seconds(14), counting = 0.45f,
                                 focus = nextButton, onPlay = {},
+                                // as the player gives it: the text at the countdown's first second (it started at 25)
+                                buttonWidest = t("Next episode in") + " " + Labels.seconds(25),
                             )
                         }
                     }
@@ -266,6 +275,39 @@ class PlayerShots {
     @Test fun bright() = shot(false, "26-player-bright", film(false), still = 2)
 
     /** An episode ends: Up next, its button highlighted and counting down (the controls hidden). */
+    /**
+     * Up next keeps one width as its seconds go down: 1.63's grew and shrank with every second of "Next episode in 22s"
+     * (the owner, 24 Dec). The button is as wide as at its first second, its figures all one width. Drawn as 1.63 drew
+     * it (no widest text), it changes: the check can tell.
+     */
+    @Test fun upNextKeepsItsWidth() {
+        var secs by mutableStateOf(22L)
+        val widths = HashMap<String, MutableSet<Int>>()
+        compose.activity.setContent {
+            CinemaTheme {
+                androidx.compose.foundation.layout.Column {
+                    for ((tag, steady) in listOf("now" to true, "1.63" to false)) {
+                        Box(Modifier.onSizeChanged { widths.getOrPut(tag) { HashSet() } += it.width }) {
+                            UpNextCard(
+                                episode = Labels.episode(4, 10), name = "Presto Tina-o", picture = null, number = 10,
+                                button = t("Next episode in") + " " + Labels.seconds(secs), counting = 0.3f,
+                                focus = remember { FocusRequester() }, onPlay = {},
+                                buttonWidest = if (steady) t("Next episode in") + " " + Labels.seconds(22) else null,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        for (s in listOf(21L, 20L, 19L, 11L, 10L, 9L, 1L)) {
+            secs = s
+            compose.waitForIdle()
+        }
+        assertEquals("one width all the way down: ${widths["now"]}", 1, widths["now"]!!.size)
+        assertTrue("1.63's changed: ${widths["1.63"]}", widths["1.63"]!!.size > 1)
+    }
+
     @Test fun upNext() = shot(false, "27-up-next", episode(false).copy(positionMs = 2_626_000), controls = false, upNext = true)
 
     /** The same in Arabic, the next episode without a picture of its own (its number on a tile). */
