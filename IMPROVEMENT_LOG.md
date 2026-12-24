@@ -5,8 +5,12 @@ Kept so any session can pick up where the last one stopped. Facts here were chec
 ## Current state (24 Dec 2026, 07:34)
 
 - **09:20–09:24, the owner:** Google Sans as the app's font; five subtitle fonts; subtitle edges (outline, sharp
-  shadow…); the subtitles' background per line. Done on dev (README "New in 1.62"); 111 unit tests here; build and
-  renders on GitHub to be checked. The fonts are Google Fonts' own files, unchanged (google/fonts ba5b6e5).
+  shadow…); the subtitles' background per line. Done on dev (05597fd; README "New in 1.62"); 111 unit tests here; build
+  168 green, 47 render tests green (Screens 52), looked at here: the whole app in Google Sans, English and Arabic
+  (weights distinct, no Arabic letter cut); the five subtitle fonts each with their Arabic (05-subtitles); the five
+  edges and the background per line over a bright picture (09-subtitle-edges). The fonts are Google Fonts' own
+  files, unchanged (google/fonts ba5b6e5). The APK's size is measured at release (expected about 30 MB: the fonts
+  are 6.2 MB, kept uncompressed; Plex's four files were 1 MB).
 - **08:53, the owner on the renders:** panels too wide for their content. Done on dev (d355c4c): the side menu as
   wide as its longest name (168–280 dp), every side panel as wide as its lines (260–400 dp, stretching when they
   change). Build 166 green, 46 render tests green (Screens 51), looked at here: the side menu 168 dp in English
