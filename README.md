@@ -1,6 +1,6 @@
 # Approved screens (baseline)
 
-The renders the owner approved: **1.62** (released 24 Dec 2026 as v175). Drawn at dev 0f4fb12 (Screens run 56): the
-same as 1.62's own renders (Screens run 54) apart from the player's "Ends at" time, which the renders now fix at
-20:00 UTC so every run draws it alike. Each Screens run compares its renders with these (CHANGES.md on "screens").
-Replaced only when the owner approves a version (see CLAUDE.md).
+The renders the owner approved: **1.63** (released 24 Dec 2026 as v183, with his go-ahead). Drawn at dev e7c76c3
+(Screens run 60); the release's app is the same code. 74 screens: 1.62's 62 and the 12 added in 1.63. Each Screens
+run compares its renders with these (CHANGES.md on "screens"). Replaced only when the owner approves a version (see
+CLAUDE.md). Before this: 1.62's screens (the previous commit of this branch).
