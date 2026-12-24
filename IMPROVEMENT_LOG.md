@@ -51,6 +51,8 @@ known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
       and the page had been drawn first. The render now waits until the page shows "TV default" (`page(shows=…)`,
       at most 8 s of the screen's clock, else it fails). TECHNICAL_DEBT.md #11.
     - Sign-in screen rendered (60, 61) for the first time.
+    - A push that changes only notes (`*.md`) no longer builds (it made a new test build identical but for its
+      number). A release push to main carries all of dev's changes since the last release, so it always builds.
     - Rejected: a narrower error message for narrow places (every use is a full page; the render's half-width column
       was the test's own layout, now given the page's margin).
 

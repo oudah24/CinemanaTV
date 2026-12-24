@@ -43,10 +43,16 @@ colour, one colour per title, 10 % darker; Picture and Episode names with ‹ �
 titles, focus, empty/loading/error states, subtitle settings; no known visual regression; the owner approves the
 look on his TV (checklist in the phase report); `baseline` updated to the approved state.
 
+**Where it stands (24 Dec, dev 181):** 74 renders, 61 of them identical to 1.62's; the 13 new ones looked at in both
+languages. Not drawn yet: a person's page, My List and Favourites with titles, Subscriptions, a collection, History's
+whole grid (its cards are), the player's error and loading states. Waiting: the owner's look at the renders and the
+TV checklist, then his decision on releasing 1.63.
+
 ## 2. Data integrity and account reliability (1.64)
 
 Goals: account separation (one account's history never shown to another, sign-out clears what it should); the
-sign-in lifecycle (renewal, expiry, a server that's down); who owns viewing progress (TV vs server); consistent sync
+sign-in lifecycle (renewal, expiry, a server that's down; where the highlight starts on the sign-in screen: nothing
+is highlighted until a key is pressed, seen in the 1.63 renders); who owns viewing progress (TV vs server); consistent sync
 (history, lists, subscriptions); offline changes queued and replayed in order (exists since 1.3x: re-verify);
 watch-history accuracy; Continue watching rules (finished, rewound, up next, removed); episode completion; data kept
 across updates (safe migrations of DataStore and files: `keptFile`, `episode_looks.json`, `saved.db`); recovery
@@ -96,8 +102,11 @@ upgrade from 1.x checked, release notes, the stable release for the owner's appr
 
 ## Open items
 
-- **Waiting on the owner's TV** (latest first): 1.62's looks (fonts, subtitle edges and backgrounds, floating panels,
-  the side menu, one colour per title) and the 1.63 test-build path (the phase 1 checklist).
+- **Waiting on the owner's TV** (latest first): the 1.63 dev build (dev-build 181: the phase 1 checklist: cards beside
+  posters and badges, Test builds, the app's name); 1.62's looks (fonts, subtitle edges and backgrounds, floating
+  panels, the side menu, one colour per title).
+- **1.62's TV can't turn on Test builds** (the switch arrives with 1.63): the first test build goes on by hand
+  (Downloader and the dev APK's address) or comes with the 1.63 release.
 - **Owed measurements** (PERFORMANCE.md): time to picture, dropped frames, stalls, startup, memory.
 - **Earlier TV checks never reported** (low priority, likely fine from daily use): next episode from the TV's copy
   with Wi-Fi off (1.49); 4K start and "Slow connection" step-down (1.50); holding ▼ on Home and the grids (1.50–1.51).

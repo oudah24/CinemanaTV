@@ -1,6 +1,10 @@
 name: Build APK
+# Every push builds, except one that changes only notes (*.md): those don't change the app, and a test build made
+# from them would only add a build number. (A release push to main carries all of dev's changes since the last
+# release, so it always builds.)
 on:
   push:
+    paths-ignore: ["**.md"]
   workflow_dispatch:
 permissions:
   contents: write
