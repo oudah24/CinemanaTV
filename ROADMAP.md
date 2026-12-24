@@ -123,8 +123,9 @@ upgrade from 1.x checked, release notes, the stable release for the owner's appr
 
 ## Open items
 
-- **Waiting on the owner** (latest first): which panel look (renders 70–75); then the dev build with his 1.63 reports
-  fixed (the checklist in the report); the reason line under "Can't reach Cinemana" if it still shows before an episode.
+- **Waiting on the owner** (latest first): which panel look (renders 70–75); then test build 192 on his TV (his 1.63
+  reports fixed; the side menu's new motion, which he liked from its animation, 21:54); the reason line under
+  "Can't reach Cinemana" if it still shows before an episode.
 - **Waiting on the owner's TV** (latest first): 1.63 (v183: the phase 1 checklist: cards beside posters and badges;
   Settings → About → Test builds turned on, which every later version needs); 1.62's looks (fonts, subtitle edges
   and backgrounds, floating panels, the side menu, one colour per title).
