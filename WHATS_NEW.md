@@ -1,2 +1,1 @@
-- The background's colour is now the card's main colour: the colour that covers most of the card. A mostly blue card gives a blue room even with a yellow logo, bright fire or faces on it. Before, the brightest parts were mixed together, which could make a colour that isn't on the card at all, like green from blue and yellow
-- A card with no clear colour of its own keeps the plain dark instead of a greyish tint
+- The background's colour is about 10% darker, still in each card's own colour

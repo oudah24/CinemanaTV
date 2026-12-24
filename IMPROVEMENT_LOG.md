@@ -2,7 +2,14 @@
 
 Kept so any session can pick up where the last one stopped. Facts here were checked; anything not checked says so.
 
-## Current state (24 Dec 2026, 00:20)
+## Current state (24 Dec 2026, 07:20)
+
+- **On dev, not published (would be 1.62; needs the owner's go-ahead):** the room about 10 % darker (Oklab lightness
+  0.19 → 0.17), as the owner asked after checking 1.61 (07:12).
+- **The owner's checks (07:12):** Fire TV Cube (AFTGAZL), 3.47 GB free of 12.83 GB inside: not short of space, so
+  the cache being cleared (the last suspicion for slower pictures) is unlikely; speed left as it is. Continue
+  watching's names at once: yes. The room follows the cards: yes, "good now most of the time". Download speed:
+  changes every second, "nothing downloading" when idle (36.9 Mbps measured on House).
 
 - **Published: 1.61, a card's main colour** (owner's go-ahead 24 Dec 00:09; README "New in 1.61"): release v157
   (1.61.157, main 0b7da45), built and tested on GitHub (106 tests; 39 render tests on dev), checked here: version

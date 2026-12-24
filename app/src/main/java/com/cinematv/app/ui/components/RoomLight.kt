@@ -189,8 +189,9 @@ object ArtTone {
      * How light every room is, whatever its colour (Oklab lightness, which follows the eye: the plain dark is 0.15).
      * 1.54–1.58 mixed a little of the light into the plain dark instead, about 0.25: greyish, and too light on the
      * owner's TV ("lighter shades doesn't look good on TV, so let it stay colored … but on the darker side", 23 Dec).
+     * 0.19 in 1.59–1.61; 1.62 about 10 % darker ("overall it could be 10% darker or so … just slightly", 24 Dec).
      */
-    const val ROOM_LIGHTNESS = 0.19
+    const val ROOM_LIGHTNESS = 0.17
     /** How colourful a room may be: this much of the most colour its darkness can hold (richer, never neon). */
     const val ROOM_COLOUR = 0.72
 
