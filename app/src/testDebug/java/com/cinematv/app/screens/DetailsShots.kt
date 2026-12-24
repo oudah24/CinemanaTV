@@ -129,8 +129,9 @@ class DetailsShots {
     /**
      * The same on the whole page: a sharp picture, shaded into the page (the other renders have posters alone: their
      * titles have no TMDB pictures). White Silence's picture is bright (a sun, snow) in a dark room, so both show: the
-     * sun at the picture's far end, unshaded, and the snow at its near edge faded into the room. (The big pictures fade
-     * in by Android's own clock, which the other renders don't move: here it moves with the screen's.)
+     * picture beside the poster's place, and the snow at its near edge faded into the room. (A big picture fades in from
+     * the first time it's drawn, and the renders draw only when they take the picture: it's drawn once, its fade let
+     * run, then taken.)
      */
     @Test fun sharpPicturePage() {
         val title = Fake.video(2).copy(nb = "97012")
@@ -147,13 +148,20 @@ class DetailsShots {
                     )
                 }
             }
-            var t = 0L
-            while (t < 4_000) {
-                compose.mainClock.advanceTimeBy(80)
-                org.robolectric.shadows.ShadowLooper.idleMainLooper(80, java.util.concurrent.TimeUnit.MILLISECONDS)
-                Thread.sleep(25)
-                t += 80
+            // (every clock moves: the screen's, Android's, and the real one, whichever a fade counts by)
+            fun letTimePass(ms: Long, sleep: Long) {
+                var t = 0L
+                while (t < ms) {
+                    compose.mainClock.advanceTimeBy(80)
+                    org.robolectric.shadows.ShadowLooper.idleMainLooper(80, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    Thread.sleep(sleep)
+                    t += 80
+                }
             }
+            letTimePass(4_000, 25)
+            java.io.File("build/scratch").mkdirs()
+            compose.activity.window.decorView.captureRoboImage("build/scratch/77-first-drawing.png")
+            letTimePass(1_200, 80)
             val name = "build/screens/77-title-sharp-picture.png"
             compose.activity.window.decorView.captureRoboImage(name)
             // (the picture just saved, read back: Android's own reading, as the tests are built on Android's library)
@@ -170,9 +178,11 @@ class DetailsShots {
                 return sum / n
             }
             val room = light(0.02, 0.10, 0.90, 0.98)     // the page's room, nothing on it
-            val sun = light(0.78, 0.90, 0.18, 0.34)      // the picture's far end: no shading there
+            // beside where a poster alone would stand (it would be the room's colour there): the sky by the sun, little
+            // shaded (about 100 on 0–255, by the picture's own pixels and the shading's)
+            val sky = light(0.72, 0.78, 0.28, 0.36)
             val edge = light(0.33, 0.37, 0.70, 0.80)     // its near edge, low: the snow, under the page's shading
-            assertTrue("the wide picture shows (its sun ${"%.0f".format(sun)}, the room ${"%.0f".format(room)})", sun > room + 40)
+            assertTrue("the wide picture shows (beside the poster's place ${"%.0f".format(sky)}, the room ${"%.0f".format(room)})", sky > room + 40)
             assertTrue("the picture fades into the room at its edge (snow there ${"%.0f".format(edge)}, the room ${"%.0f".format(room)})", edge < room + 30)
         } finally {
             repo.backdrops.answerForTests = null
