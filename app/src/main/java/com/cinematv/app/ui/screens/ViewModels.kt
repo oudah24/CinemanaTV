@@ -41,7 +41,7 @@ internal fun Throwable.friendly(): String = when (this) {
     // Cinemana answered, with nothing in it: its own trouble, not the connection (24 Dec: a title opened from a person's
     // page, Cinemana's entry for it; the same title found by search opened)
     is java.io.IOException -> (if (com.cinematv.app.player.emptyAnswer(this)) com.cinematv.app.ui.t("Cinemana sent an empty answer. Try again in a moment.")
-        else com.cinematv.app.ui.t("Can't reach Cinemana. Check the connection and try again.")) + "\n" + com.cinematv.app.player.failureName(this)
+        else com.cinematv.app.ui.t("Can't reach Cinemana. Check the connection and try again.")) + "\n" + com.cinematv.app.player.reasonLine(this)
     // the app's own messages (wrong password, nothing loaded…) are already written for people
     is IllegalStateException -> message?.takeIf { it.isNotBlank() } ?: com.cinematv.app.ui.t("Something went wrong")
     else -> com.cinematv.app.ui.t("Something went wrong")

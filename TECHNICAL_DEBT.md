@@ -103,10 +103,11 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
 - **Renders 50/51 move a little on their own** (seen 24 Dec, runs 67–71): the lit windows of one made-up poster (Neon
   Tide's) differ between runs by a few hundred pixels, up to 27 of 255, with no change to the app. Not from the app;
   don't chase it unless it grows. → When the renders are next worked on.
-- **The renders don't move Android's own clock** (found 24 Dec, render 77): only the screen's. Anything timed by it
-  stays at its start: Coil's fade-in, so a title's sharp picture never showed in a render (the made-up titles had none
-  anyway). Render 77 moves it, alone. If another render needs it, `settle()` could move it for all (every render would
-  then be checked again). → When the renders are next worked on.
+- **The renders draw only when they take a picture** (found 24 Dec, render 77): a fade that counts from the first
+  drawing (Coil's, on the big pictures: the slideshow's) starts as the picture is taken, so it's taken at nothing: a
+  title's sharp picture never showed in a render (the made-up titles had none anyway). Render 77 draws once, lets every
+  clock run, then takes it. If other renders need it, `settle()` could do the same for all (each would then be checked
+  again). → When the renders are next worked on.
 
 13. **The original signing key is public** (`app/cinematv.keystore`, its password in `build.gradle.kts`). Since 1.53
     it can't update a TV on Android 9+ that has 1.53 or later; on Android 8.1 and older it still could. Decision and

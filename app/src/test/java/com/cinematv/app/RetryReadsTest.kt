@@ -185,12 +185,15 @@ class RetryReadsTest {
         assertFalse(emptyAnswer(failure!!))
     }
 
-    /** A page that couldn't load says the same as the player: Cinemana's empty answer, and under it what failed. */
+    /**
+     * A page that couldn't load says the same as the player: Cinemana's empty answer, and under it what failed, kept
+     * left to right as one piece (in Arabic its "$" went to the line's other end: render 79).
+     */
     @Test fun aPageSaysWhatCinemanaSent() {
         val empty = java.io.EOFException("End of input at line 1 column 1 path \$").friendly()
-        assertEquals("Cinemana sent an empty answer. Try again in a moment.\nEOFException: End of input at line 1 column 1 path \$", empty)
+        assertEquals("Cinemana sent an empty answer. Try again in a moment.\n\u2066EOFException: End of input at line 1 column 1 path \$\u2069", empty)
         val cut = java.net.SocketException("Connection reset").friendly()
-        assertEquals("Can't reach Cinemana. Check the connection and try again.\nSocketException: Connection reset", cut)
+        assertEquals("Can't reach Cinemana. Check the connection and try again.\n\u2066SocketException: Connection reset\u2069", cut)
         // the app's own words stay one line
         assertEquals("Wrong password", IllegalStateException("Wrong password").friendly())
     }

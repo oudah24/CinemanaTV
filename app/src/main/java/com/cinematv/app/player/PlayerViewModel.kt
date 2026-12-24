@@ -94,6 +94,12 @@ internal suspend fun <T> asking(what: String, block: suspend () -> T): T = try {
 internal val LOAD_WAITS = listOf(2_000L, 5_000L)
 
 /** What failed, in a few words, for the line under an error (its kind, and its own message when that's short). */
+/**
+ * The line under an error message: what failed ([failureName]), kept left to right as one piece (in Arabic, a
+ * right-to-left line, its "$" and its numbers would otherwise move: render 79, 24 Dec).
+ */
+internal fun reasonLine(e: Throwable): String = "\u2066" + failureName(e) + "\u2069"
+
 internal fun failureName(e: Throwable): String =
     if (e is LoadFailed && e.cause != null) e.what + " · " + failureName(e.cause!!)
     else e.javaClass.simpleName + (e.message?.trim()?.takeIf { it.isNotEmpty() && it.length <= 40 }?.let { ": $it" } ?: "")
@@ -587,10 +593,10 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                     // (what failed under it, as under a playback error: for reporting)
                     error = when {
                         // Cinemana answered with nothing: it's Cinemana, not the connection
-                        it is java.io.IOException && emptyAnswer(it) -> t("Cinemana sent an empty answer. Try again in a moment.") + "\n" + failureName(it)
-                        it is java.io.IOException -> t("Can't reach Cinemana. Check the connection and try again.") + "\n" + failureName(it)
+                        it is java.io.IOException && emptyAnswer(it) -> t("Cinemana sent an empty answer. Try again in a moment.") + "\n" + reasonLine(it)
+                        it is java.io.IOException -> t("Can't reach Cinemana. Check the connection and try again.") + "\n" + reasonLine(it)
                         it is IllegalStateException -> it.message ?: t("Couldn't load this video")   // the app's own words
-                        else -> t("Couldn't load this video") + "\n" + failureName(it)
+                        else -> t("Couldn't load this video") + "\n" + reasonLine(it)
                     },
                 )
             }

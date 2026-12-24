@@ -543,9 +543,12 @@ He installed 1.63 and reported ten things, with photos. Each, its cause and what
   (told: [false, true]), the other 75 passed. `DetailsShots.sharpPicturePage` (render 77): the first render of a
   title page with a sharp picture (the made-up titles have none: `Backdrops.answerForTests` gives one), checking
   that the picture shows and that its edge fades into the room (the snow at its near edge reads about 31 on 0–255
-  shaded, about 168 without, by the picture's own pixels). Found on the way: big pictures fade in by Android's own
-  clock, which the renders don't move, so in Screens 73 the picture never showed (TECHNICAL_DEBT.md, Low); render
-  77 moves it.
+  shaded, about 168 without, by the picture's own pixels). Found on the way: a big picture fades in from the first
+  time it's drawn, and the renders draw only when they take the picture, so in Screens 73 and 75 the sharp picture
+  never showed (TECHNICAL_DEBT.md, Low); render 77 now draws once, lets the fade run, then takes it (Screens 76: the
+  picture shows, shaded; checked beside where a poster alone would stand, where the poster can't pass for it, as it
+  did in run 75's first check). Run 75 already showed the page keeping its shading: the poster under it was dimmed
+  (its brightest pixels 198 against its file's 239), while in run 73, fix held back, it wasn't (238 against 238).
 - **The Last Man on Earth didn't open from Kristen Schaal's page** (22:40, his photo: "Can't reach Cinemana. Check
   the connection and try again."); from search it opened (22:42, his photos). The page says that for any failure to
   read the title from Cinemana (`allVideoInfo`) and nothing more, so the photo can't tell why. Two causes fit, and
@@ -560,6 +563,10 @@ He installed 1.63 and reported ten things, with photos. Each, its cause and what
   follows ("sent an empty answer" for "isn't answering"). The sign-in error and the subscriptions row keep one line.
   Tests: `RetryReadsTest.noAnswerAtAllIsNotAnEmptyAnswer` (the local server hangs up three times: an EOFException is
   inside, and it isn't an empty answer), `aPageSaysWhatCinemanaSent`; three mistakes planted, each caught; 191 in all.
+  Render 79 (Arabic) then showed the line under the message with its "$" at the wrong end: a right-to-left line moves
+  a trailing sign to its other end. The player's line (from earlier tonight) is built the same way. Now the line is
+  kept left to right as one piece (`reasonLine`: isolate marks, as the app's numbers in Arabic text have), on pages
+  and in the player; `aPageSaysWhatCinemanaSent` checks it (the marks taken out: caught).
 
 Checked (24 Dec, 19:25): build 189 passed its tests and is the test build (1.64-dev.189, "Cinemana TV dev", v2 key
 1c9ff4f6…603f87, v3 71545bc3…8060 with its rotation record; `releases/latest` still v183, 1.63). Screens 66 passed
