@@ -7,7 +7,7 @@ Status words: **done** (released), **on dev** (built and checked, not released),
 | Phase | Version | Status |
 | --- | --- | --- |
 | 1. Visual consolidation | 1.62, 1.63 (both released 24 Dec) | done; the owner's look at 1.63 on his TV pending |
-| 2. Data integrity and account reliability | 1.64 | next (test builds on the owner's TV first) |
+| 2. Data integrity and account reliability | 1.64 | on dev: the test build waits for the owner's TV |
 | 3. Architecture and codebase refinement | 1.65 | planned |
 | 4. Intelligent playback | 1.66 | planned |
 | 5. Performance and resource intelligence | 1.67 | planned |
@@ -49,6 +49,11 @@ and loading states (→ phase 8's visual review, or sooner when a phase touches 
 1.63 on his TV (the checklist).
 
 ## 2. Data integrity and account reliability (1.64)
+
+**On dev (24 Dec):** each account's own things apart (and the guest's), this TV's things from before moved without a
+guess, requests and refreshes that can't cross accounts, glances that don't unmark, marks that stay, places ordered
+without the clock and kept longer, new-episode checks in turn, safe files. Details: IMPROVEMENT_LOG.md "New in 1.64".
+Left for the TV: the checklist in the phase report (two accounts on the TV).
 
 Goals: account separation (one account's history never shown to another, sign-out clears what it should); the
 sign-in lifecycle (renewal, expiry, a server that's down; where the highlight starts on the sign-in screen: nothing

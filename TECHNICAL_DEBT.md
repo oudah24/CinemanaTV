@@ -53,6 +53,16 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
     renders, but its name says less than it does and the picture writes into it while being drawn up.
     → Phase 3: one card layout that places name, badge, poster and bottom line itself.
 
+13a. **The pool from before 1.64 is still in the settings file** (1.64): frozen, read once to move it, kept in case
+    it's ever needed (≈75 KB on the owner's TV, expected). → Remove in 1.66, once the owner has seen 1.64 keep his
+    places, history and alerts.
+13b. **The settings file has no copy before it** (1.64): a damaged settings file starts empty (settings and the
+    sign-in lost; the accounts' own things are in their own files since 1.64, safely written). → Phase 8, or with the
+    settings' next change: the same safe writing as the accounts' files.
+13c. **"Mark as not watched" stays on this TV** (1.64): Cinemana has a call to remove from the history, but marking
+    an episode not watched doesn't use it, so the phone and website still show it watched. → Phase 7 (decide with the
+    owner).
+
 ## Low
 
 13. **The original signing key is public** (`app/cinematv.keystore`, its password in `build.gradle.kts`). Since 1.53

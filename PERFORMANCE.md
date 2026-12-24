@@ -45,6 +45,7 @@ environment, and the owner's TV is the only one. Phase 5 (ROADMAP.md) works from
 | 1.61 | 106 | 39 |
 | 1.62 | 116 | 49 |
 | 1.63 (dev 181) | 121 (run here; GitHub's build ran them too) | 74 (63 render tests, with the checks they make) |
+| 1.64 (dev) | 146 (run here) | 75 |
 
 ### Build times (GitHub runs, 24 Dec 2026)
 
@@ -57,6 +58,14 @@ Screens (#54, 49 renders): 3.3 min; #60 (74 renders and the comparison): 3.1 min
 | --- | --- | --- | --- |
 | 24 Dec 07:12 | 1.61 | Playback details, download speed (House) | 36.9 Mbps, changing every second |
 | 24 Dec 07:12 | 1.61 | Free storage, Fire TV Cube | 3.47 GB free of 12.83 GB (plus a 124 GB drive) |
+
+### Saved places (1.64, worked out, not measured on the TV)
+
+A place as saved is about 260 bytes of JSON (its title and picture's address are most of it). Each account's file
+holds at most 1,000 places (≈260 KB) with its play log (500), alerts (300), hidden titles (300), searches (8) and
+waiting changes (400). During playback the player saves every 10 seconds; each save writes that account's file once
+(1.63 rewrote the whole settings file, 300 places and everything else, each time). Owed: the time to write it on the
+Cube (phase 5).
 
 ## Budgets
 

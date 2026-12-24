@@ -22,6 +22,8 @@ android {
         val dev = project.findProperty("buildChannel") == "dev"
         versionCode = build?.plus(100) ?: 3
         versionName = "1.64" + (if (dev) "-dev" else "") + (build?.let { ".$it" } ?: "")
+        // (the screens' pictures say "1.x": the same picture whatever the version, so raising it changes no screen)
+        if (project.hasProperty("screens")) versionName = "1.x"
         buildConfigField("boolean", "DEV_BUILD", dev.toString())
         resValue("string", "app_name", if (dev) "Cinemana TV dev" else "Cinemana TV")
         // The text reader's parts (Settings → Pictures → Check titles on pictures) for the chips TVs use:

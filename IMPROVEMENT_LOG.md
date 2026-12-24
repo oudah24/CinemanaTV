@@ -4,8 +4,11 @@ What was done, decided, tried and rejected, and how each was verified (newest fi
 notes. Facts here were checked; anything not checked says so. How work is done: CLAUDE.md; what's next: ROADMAP.md;
 known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
-## Current state (24 Dec 2026, 12:30)
+## Current state (24 Dec 2026, 13:10)
 
+- **1.64 on dev: data integrity, account isolation and the app's logic** (the owner's brief of 12:29, which named it
+  "version 1.63": the next version, 1.64 here). What was found and done: "New in 1.64" below. Waiting: the owner's
+  test of the test build on his TV (ROADMAP.md, phase 2).
 - **1.63 released as v183** (the owner, 12:13–12:16: "Why not do it as a normal update?", "it is actually only on my
   TV, no one else uses it": the app is on his TV alone). His 1.62 can't see test builds (the switch comes with 1.63),
   so 1.63 went out as a normal release; from 1.64 every version reaches his TV as a test build first and is released
@@ -423,6 +426,69 @@ know the old key: nothing changes there (and nothing can, short of a reinstall).
 # Release notes (engineering detail, newest first)
 
 The owner-facing list for each release is WHATS_NEW.md (the release text). These are the full notes.
+
+## New in 1.64 (on dev, not released)
+
+Each finding says how it was established (source: read in the code; tests: a test that fails on the old code).
+
+- **One pool for every account** (source: 1.63's `Stores`: the places were one map by video id in the settings
+  file, beside the play log, the new-episode alerts, the titles taken off Recently watched and the recent searches;
+  `AuthRepository.logout` removed only the sign-in). Account B signing in saw A's places, Continue watching, History
+  order, alerts, hidden titles and searches, and changed them; A's alerts for shows A followed were even dropped
+  while B was signed in (`watchFollowedAndRecent` compared them with B's bells). The independent review's finding
+  was right. Now each account's own things (places, play log, alerts, hidden titles, searches, changes waiting for
+  Cinemana) are kept in a file of its own (`AccountStore`: `files/accounts/u-<hash of the user id>.json`, the
+  guest's `guest.json`), and the one on show follows the sign-in. The TV's own things stay the TV's: every setting,
+  per-show player choices (a show's subtitle, quality, skipping its intros: how this TV plays it), the parental
+  level, the keyboard's language, Test builds. The guest (no one signed in) is an owner of its own; what a guest
+  watches never moves into an account. Test: the owner's scenario (A half a film, signs out; B opens it; A back to
+  A's place), a late save for A after B signed in, each part per account, files per owner; with one pool again
+  (`Owner.of` always the guest, as 1.63 was) seven of these tests fail.
+- **Moving what each TV already holds** (`splitLegacy`, once, at the first start of 1.64): changes waiting for
+  Cinemana name their account and go to it. The rest was one pool: when exactly one account is known to have used
+  the TV (the one signed in, those named by waiting changes, those with a saved copy of their Cinemana history), it
+  was that account's and goes to it (the owner's TV: his account). With none or several known it can't be told whose
+  it was: it stays with the TV (the guest), marked unclaimed, shown while no one is signed in as it was, and Settings
+  → Account offers it ("Earlier viewing on this TV": OK adds it to the account signed in); nothing is given to an
+  account by a guess. A place at exactly 0:00 with its length known is read as "Mark as not watched" (the player
+  never saves 0:00 there). The old copy stays in the settings file, untouched (TECHNICAL_DEBT.md). A move cut short
+  is done again on the next start without doubling anything. Tests with a settings file as 1.63 wrote it (every
+  part, and one damaged part).
+- **Requests crossing accounts** (source): the 401 handler retried a request with whatever sign-in was current, so a
+  request made for A went again with B's after a switch; the changes waiting for Cinemana were sent in rounds that
+  read the account once, so a round under way when B signed in sent A's changes with B's sign-in. Now a request
+  that names its account (Cinemana's `user_id`) never goes out with another account's sign-in (`AccountChanged`:
+  not sent, kept for its account), a request is retried only for the account it went out for, and each waiting
+  change is sent only while its own account is signed in. Answers that land after a switch (the Cinemana history,
+  subscriptions, a show's watched episodes, My List and Favourites) are kept for the account they belong to only.
+- **Sign-in kept through trouble** (source): any 400 or 401 from Shabakaty's token server ended the session (a
+  hotel Wi-Fi's page could). Now only Shabakaty's own "this sign-in is over" (invalid_grant, invalid_client,
+  unauthorized_client). A refresh or a name lookup that lands after a sign-out or another sign-in no longer brings
+  the old session back or renames the new one; signing out waits at most 4 seconds for Cinemana.
+- **A glance unmarked a watched episode** (source, tests): any record of this TV decided "watched" ("even 10
+  seconds in, the TV's record wins", as a test said), so an episode watched on the phone and opened here by mistake
+  for a few seconds became "not watched", and a finished one opened again for a moment too. Now a glance (half a
+  minute or less, not finished, not marked) never replaces a finished place and says nothing about "watched"
+  (Cinemana's history decides); "Mark as not watched" is a mark of its own (`unwatched`), kept while it's only
+  glanced at. The old test, which asserted the defect, now asserts the rule.
+- **The TV's clock lost places** (source, test): a save older by the clock than the one kept was thrown away; Fire TV
+  sets its clock from the internet a while after it starts, so after a correction backwards every place was lost
+  until the clock caught up. Now the saves of one run of the app are ordered by when they were made
+  (`ProgressOrder.stamp`: the run and a counter, taken as each save is made); a save of this run is newer than any
+  earlier one. The clock now only orders what's shown. Fails with the clock rule.
+- **The 300-place limit** (evaluated): the 300 newest places of everything on the TV were kept, so a binge pushed
+  out a film paused weeks before, and "not watched" marks went with the oldest. Now 1,000 per account, dropped in
+  order: glances, then finished places (Cinemana's history knows them), then places to resume and marks, oldest
+  first. A place is about 260 bytes as saved (1,000 ≈ 260 KB; expected, not measured on the TV); each save now
+  writes the account's own file only, not the whole settings file with everything in it.
+- **New-episode alerts stopped for most finished shows** (source, test): the shows due a check were taken newest
+  check first, 12 a time, so with more than 12 finished shows the same 12 were checked each time and the rest never
+  again. Now the longest unchecked first; at most 300 shows watched (those with a new episode waiting kept first).
+- **Files written safely** (`SafeFile`): written whole beside the old, synced, moved in place; the copy before kept
+  (".bak"); a damaged file put aside (".bad-…") and the copy before read. Tests: cut mid-write, switched off between
+  the moves.
+- Tests: 146 unit tests (25 new; every new rule shown to fail with its mistake planted, 11 plants), and a render of
+  Settings → Account offering this TV's earlier viewing (62).
 
 ## New in 1.63 (released 24 Dec 2026 as v183)
 - Development builds are told apart from releases (since 24 Dec, the owner's "Roadmap to 2.0"): a build of any branch but main is "1.63-dev.N" and is named "Cinemana TV dev" on the TV. Only a push to main publishes a release (a manual run of the workflow, even on main, no longer does). Each push to dev replaces one pre-release, "dev-build" (never "latest": the TVs' updater doesn't see it), whose APK is always at https://github.com/oudah24/CinemanaTV/releases/download/dev-build/CinemanaTV-dev.apk. Settings → About → Test builds (off unless turned on) makes the updater offer it too when it's newer, titled "Test build available … not a release".

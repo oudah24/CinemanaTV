@@ -378,13 +378,9 @@ class Stores(private val context: Context) {
     private suspend fun moveLegacyOnce() {
         val p = context.prefs.data.first()
         if (p[K.accountsMoved] == true) return
-        val legacy = LegacyData(
-            progress = parseProgress(p[K.progress]).orEmpty(),
-            historyLog = p[K.historyLog]?.let { runCatching { gson.fromJson<Map<String, Long>>(it, logType) }.getOrNull() }.orEmpty(),
-            seriesWatch = p[K.seriesWatch]?.let { runCatching { gson.fromJson<Map<String, SeriesWatch>>(it, seriesWatchType) }.getOrNull() }.orEmpty(),
-            recentHidden = p[K.recentHidden]?.let { runCatching { gson.fromJson<Map<String, Long>>(it, logType) }.getOrNull() }.orEmpty(),
-            searches = strList(p[K.recentSearches]),
-            outbox = parseOutbox(p[K.outbox]),
+        val legacy = legacyFrom(
+            progress = p[K.progress], historyLog = p[K.historyLog], seriesWatch = p[K.seriesWatch],
+            recentHidden = p[K.recentHidden], searches = p[K.recentSearches], outbox = p[K.outbox],
         )
         if (!legacy.isEmpty) {
             for ((owner, part) in splitLegacy(legacy, accountsSeen(legacy))) {

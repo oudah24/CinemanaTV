@@ -287,4 +287,35 @@ class AccountDataTest {
             ("new" to SeriesWatch("new", "", null, "e", 1, newEpisodeId = "e2", checkedAt = 0))
         assertEquals(setOf("new", "s5", "s4"), pruneSeriesWatch(map, cap = 3).keys)
     }
+
+    /**
+     * The settings file of a TV on 1.63, each part as 1.63 wrote it (Gson, the fields of then; a part damaged): read
+     * whole and given to the one account known; nothing dropped but the damaged part (which stays in the old file).
+     */
+    @Test fun `a 1_63 settings file's parts are read and moved, a damaged part doesn't stop the rest`() {
+        val legacy = com.cinematv.app.data.repo.legacyFrom(
+            progress = """{"m1":{"videoId":"m1","positionMs":600000,"durationMs":6000000,"updatedAt":5,"title":"Film","season":0,"episode":0,"upNext":false,"session":1,"kept":false},""" +
+                """"e2":{"videoId":"e2","positionMs":0,"durationMs":2700000,"updatedAt":6,"title":"Show","seriesId":"s","season":1,"episode":2,"upNext":false,"session":0,"kept":false}}""",
+            historyLog = """{"m1":1798142400000,"e1":1798142300000}""",
+            seriesWatch = """{"s":{"seriesId":"s","title":"Show","lastEpisodeId":"e9","episodeCount":9,"newSeason":false,"newSeasonNo":0,"newEpisodeNo":0,"checkedAt":7,"reason":"recent"}}""",
+            recentHidden = """{"old":3}""",
+            searches = """["dune","the bear"]""",
+            outbox = """[{"what":"list","videoId":"m1","list":"1","add":true,"user":"user-a","at":9}]""",
+        )
+        assertEquals(2, legacy.progress.size)
+        assertEquals(2, legacy.historyLog.size)
+        assertEquals("e9", legacy.seriesWatch.getValue("s").lastEpisodeId)
+        assertEquals(listOf("dune", "the bear"), legacy.searches)
+        assertEquals("user-a", legacy.outbox.single().user)
+        val a = splitLegacy(legacy, setOf("user-a")).getValue(A)
+        assertEquals(legacy.progress.keys, a.progress.keys)
+        assertTrue("its \"not watched\" mark kept", a.progress.getValue("e2").unwatched)
+        assertEquals(legacy.historyLog, a.historyLog)
+        assertEquals(legacy.seriesWatch, a.seriesWatch)
+        assertEquals(legacy.recentHidden, a.recentHidden)
+        assertEquals(legacy.outbox, a.outbox)
+        val damaged = com.cinematv.app.data.repo.legacyFrom("{not json", """{"m1":1}""", null, null, null, null)
+        assertTrue(damaged.progress.isEmpty())
+        assertEquals(mapOf("m1" to 1L), damaged.historyLog)
+    }
 }

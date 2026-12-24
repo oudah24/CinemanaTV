@@ -217,3 +217,22 @@ internal fun combineMoved(existing: AccountData, moved: AccountData): AccountDat
  */
 internal fun dueForCheck(all: Collection<SeriesWatch>, now: Long): List<SeriesWatch> =
     all.filter { it.newEpisodeId == null && now - it.checkedAt > 6 * 3600_000L }.sortedBy { it.checkedAt }.take(12)
+
+/**
+ * This TV's things from before 1.64 as 1.63 wrote them in the settings file (each part a JSON text, read with the
+ * types it was written with); a part that can't be read is left out (it stays in the settings file meanwhile).
+ */
+internal fun legacyFrom(progress: String?, historyLog: String?, seriesWatch: String?, recentHidden: String?, searches: String?, outbox: String?): LegacyData {
+    val gson = com.google.gson.Gson()
+    fun <T> read(json: String?, type: java.lang.reflect.Type): T? = json?.let { runCatching { gson.fromJson<T>(it, type) }.getOrNull() }
+    val log = object : com.google.gson.reflect.TypeToken<Map<String, Long>>() {}.type
+    return LegacyData(
+        progress = read<Map<String, ProgressEntry>>(progress, object : com.google.gson.reflect.TypeToken<Map<String, ProgressEntry>>() {}.type).orEmpty(),
+        historyLog = read<Map<String, Long>>(historyLog, log).orEmpty(),
+        seriesWatch = read<Map<String, SeriesWatch>>(seriesWatch, object : com.google.gson.reflect.TypeToken<Map<String, SeriesWatch>>() {}.type).orEmpty(),
+        recentHidden = read<Map<String, Long>>(recentHidden, log).orEmpty(),
+        searches = read<List<String>>(searches, object : com.google.gson.reflect.TypeToken<List<String>>() {}.type).orEmpty(),
+        outbox = read<List<PendingChange>>(outbox, object : com.google.gson.reflect.TypeToken<List<PendingChange>>() {}.type).orEmpty(),
+    ).let { it.copy(progress = AccountData(progress = it.progress).sane().progress, seriesWatch = AccountData(seriesWatch = it.seriesWatch).sane().seriesWatch,
+        outbox = AccountData(outbox = it.outbox).sane().outbox) }
+}

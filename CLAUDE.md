@@ -23,6 +23,10 @@ Each fact lives in one document:
   (`TranslationsTest` fails otherwise).
 - His data is protected: sign-in, history, My List and Favourites, subscriptions, settings, playback progress. A
   change to how something is stored reads the old form and moves it on; nothing is dropped.
+- Each account's own things (places, play log, alerts, hidden titles, searches, waiting changes) are its own, in its
+  own file (`AccountStore`, since 1.64); the guest's too. Change them for the right owner (the player saves for the
+  account signed in when it opened); a request for an account never goes out with another's sign-in. Settings and
+  per-show player choices are the TV's.
 
 ## Principles (the owner's Roadmap to 2.0, 24 Dec 2026)
 
