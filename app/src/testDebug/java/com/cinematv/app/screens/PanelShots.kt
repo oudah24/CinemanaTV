@@ -115,12 +115,13 @@ class PanelShots {
         Strings.arabic = arabic
         val v = Fake.video(1)
         val backdrops = CinemaApp.instance.repo.backdrops
-        // its wide picture with its name on it, a plain one and its poster
-        arts()[v.showId] = CardArt(titled = Fake.backdrop(1), scene = Fake.backdrop(5), poster = Fake.poster(1), name = v.enTitle!!, nameAr = v.arTitle!!)
         try {
             compose.setContent { Page(arabic) { HomeBehind(1, arabic); OverlayHost() } }
+            // (its card shows its poster with its name meanwhile: found by its name)
             focusOn(if (arabic) v.arTitle!! else v.enTitle!!)
             compose.settle(1_200)
+            // its wide picture with its name on it, a plain one and its poster, as if looked up
+            arts()[v.showId] = CardArt(titled = Fake.backdrop(1), scene = Fake.backdrop(5), poster = Fake.poster(1), name = v.enTitle!!, nameAr = v.arTitle!!)
             QuickOptions.forVideo(v, arabic)
             compose.settle(900)
             // Picture ‹ › : ▶ the next look, ◀ back to the automatic one, the menu staying open
