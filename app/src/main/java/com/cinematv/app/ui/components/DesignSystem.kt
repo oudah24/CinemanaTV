@@ -694,13 +694,15 @@ fun AppDialog(
 
 /**
  * Empty or error screen, the same everywhere: a plain icon, a short message (and a grey line under it
- * when it helps: [note]), and one optional button.
+ * when it helps: [note], else the message's own second line, as an error's "what failed"), and one optional button.
  */
 @Composable
 fun EmptyState(
-    icon: ImageVector, message: String, actionLabel: String? = null, modifier: Modifier = Modifier,
+    icon: ImageVector, text: String, actionLabel: String? = null, modifier: Modifier = Modifier,
     note: String? = null, onAction: (() -> Unit)? = null,
 ) {
+    val message = if (note == null) text.substringBefore('\n') else text
+    @Suppress("NAME_SHADOWING") val note = note ?: text.substringAfter('\n', "").takeIf { it.isNotBlank() }
     Column(
         modifier.fillMaxWidth().padding(vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

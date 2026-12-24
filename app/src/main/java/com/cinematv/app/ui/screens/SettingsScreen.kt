@@ -264,7 +264,7 @@ private fun SubscriptionsPane(
         Load.Loading -> ListNote(t("Loading…"))
         is Load.Err -> OptionRow(
             t("Couldn't load your subscriptions"), rowMod.safeRequester(first), icon = Icons.Default.CloudOff,
-            sub = st.message + com.cinematv.app.ui.Labels.SEP + t("OK: try again"),
+            sub = st.message.substringBefore('\n') + com.cinematv.app.ui.Labels.SEP + t("OK: try again"),
         ) { nonce++ }
         is Load.Ok -> {
             if (listed.isEmpty()) ListNote(t("None yet. To subscribe to a series, open it and choose Subscribe."))

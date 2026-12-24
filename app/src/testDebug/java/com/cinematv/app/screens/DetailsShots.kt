@@ -17,6 +17,10 @@ import com.cinematv.app.ui.Strings
 import com.cinematv.app.ui.components.RoomLight
 import com.cinematv.app.ui.components.roomBackground
 import com.cinematv.app.ui.screens.DetailsScreen
+import com.cinematv.app.ui.screens.ShowBackdrop
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import com.cinematv.app.ui.theme.CinemaTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -95,4 +99,37 @@ class DetailsShots {
     @Test fun seriesPageArabic() = show(6).let { (s, eps) -> page(s, eps, true, "11-series-page-ar") }
 
     @Test fun moviePage() = page(Fake.video(4), emptyList(), false, "12-movie-page")
+
+    /**
+     * A title opened for the first time whose sharp pictures come before Cinemana's own small one has loaded (Cinemana's
+     * pictures were slow on the owner's TV, 24 Dec): the small one, still underneath while they came, said "a poster
+     * alone" when it came, after them, and the page took its shading off the wide picture: hard edges on every title
+     * opened from a person's page. The last word on what's behind the page must be the picture on show.
+     */
+    @Test fun sharpPicturesKeepTheShading() {
+        val title = Fake.video(4).copy(nb = "97004")
+        val repo = CinemaApp.instance.repo
+        repo.seedForTests(title)
+        repo.backdrops.answerForTests = { listOf(Fake.backdrop(4)) }
+        try {
+            val told = mutableListOf<Boolean>()     // what the picture behind the page told it, in order
+            compose.mainClock.autoAdvance = false
+            compose.activity.setContent {
+                // (the title page's room for a poster alone: DETAILS_POSTER_ROOM)
+                Page(false) { ShowBackdrop(title.poster, title.id, false, Modifier.fillMaxSize(), posterRoom = 214.dp, onLook = { told += it }) }
+            }
+            compose.settle(3_000)
+            assertTrue("the picture behind the page said what it is", told.isNotEmpty())
+            assertEquals("a wide picture is on show, so the page keeps its shading (told: $told)", false, told.last())
+        } finally {
+            repo.backdrops.answerForTests = null
+        }
+    }
+
+    /** The same on the whole page: a sharp picture, shaded into the page (the renders had only posters alone before). */
+    @Test fun sharpPicturePage() {
+        val title = Fake.video(4).copy(nb = "97014")
+        CinemaApp.instance.repo.backdrops.answerForTests = { listOf(Fake.backdrop(4)) }
+        try { page(title, emptyList(), false, "77-title-sharp-picture") } finally { CinemaApp.instance.repo.backdrops.answerForTests = null }
+    }
 }

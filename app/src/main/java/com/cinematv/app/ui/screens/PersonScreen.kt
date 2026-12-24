@@ -43,7 +43,7 @@ class PersonViewModel(private val id: String) : ViewModel() {
             throw e
         } catch (e: Exception) {
             retry.failed()
-            Load.Err(e.message ?: t("Couldn't load this page"))
+            Load.Err(e.friendly())
         }
     }
 }

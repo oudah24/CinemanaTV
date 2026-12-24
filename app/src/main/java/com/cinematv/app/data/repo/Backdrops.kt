@@ -70,9 +70,13 @@ class Backdrops(
         read(file(id))?.first?.also { memory[id] = it }
     }
 
+    /** Tests only (the screens'): what TMDB would answer for a title not looked up before (nothing is kept). */
+    internal var answerForTests: (suspend (Video) -> List<String>)? = null
+
     /** The title's pictures (looked up once, then kept). */
     suspend fun forTitle(video: Video, isShow: Boolean): List<String> {
         memory[video.id]?.let { return it }
+        answerForTests?.let { return it(video) }
         val job = inflight.getOrPut(video.id) { scope.async(start = CoroutineStart.LAZY) { load(video, isShow) } }
         job.start()
         return try { job.await().orEmpty() } finally { inflight.remove(video.id, job) }

@@ -7,6 +7,7 @@ import com.cinematv.app.player.asking
 import com.cinematv.app.player.emptyAnswer
 import com.cinematv.app.player.failureName
 import com.cinematv.app.player.triedAgain
+import com.cinematv.app.ui.screens.friendly
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -14,6 +15,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -168,6 +170,29 @@ class RetryReadsTest {
         assertEquals("files · EOFException: End of input at line 1 column 1 path \$", failureName(failure))
         // a connection that failed isn't taken for an empty answer
         assertEquals(false, emptyAnswer(LoadFailed("files", java.net.SocketTimeoutException("timeout"))))
+    }
+
+    /**
+     * No answer at all (the connection closed before Cinemana said anything) also has an EOFException inside it, from
+     * reading the answer's first line: it isn't an empty answer, and nothing may say Cinemana sent one.
+     */
+    @Test fun noAnswerAtAllIsNotAnEmptyAnswer() = runBlocking {
+        script = listOf("drop", "drop", "drop")
+        val failure = runCatching { asking("files") { files().files() } }.exceptionOrNull()
+        assertTrue("$failure", failure is LoadFailed)
+        val inside = generateSequence(failure) { it.cause }.toList()
+        assertTrue("the case asked about: an EOFException inside ($inside)", inside.any { it is java.io.EOFException })
+        assertFalse(emptyAnswer(failure!!))
+    }
+
+    /** A page that couldn't load says the same as the player: Cinemana's empty answer, and under it what failed. */
+    @Test fun aPageSaysWhatCinemanaSent() {
+        val empty = java.io.EOFException("End of input at line 1 column 1 path \$").friendly()
+        assertEquals("Cinemana sent an empty answer. Try again in a moment.\nEOFException: End of input at line 1 column 1 path \$", empty)
+        val cut = java.net.SocketException("Connection reset").friendly()
+        assertEquals("Can't reach Cinemana. Check the connection and try again.\nSocketException: Connection reset", cut)
+        // the app's own words stay one line
+        assertEquals("Wrong password", IllegalStateException("Wrong password").friendly())
     }
 
     @Test fun eachRequestOfALoadNamesItself() = runBlocking {

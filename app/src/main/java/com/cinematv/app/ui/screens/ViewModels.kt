@@ -29,13 +29,19 @@ sealed interface Load<out T> {
     data class Err(val message: String) : Load<Nothing>
 }
 
-/** What went wrong, in plain words and in the app's language (never a raw exception text). */
-private fun Throwable.friendly(): String = when (this) {
+/**
+ * What went wrong, in plain words and in the app's language; when it helps to report it, what failed on a second line
+ * (the screens show it smaller, under the message: see [com.cinematv.app.ui.components.EmptyState]).
+ */
+internal fun Throwable.friendly(): String = when (this) {
     is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException ->
         com.cinematv.app.ui.t("No connection to Cinemana. Check your internet (Cinemana is only reachable on supported Iraqi networks).")
     is java.net.SocketTimeoutException -> com.cinematv.app.ui.t("Cinemana took too long to respond. Try again.")
     is retrofit2.HttpException -> com.cinematv.app.ui.t("Cinemana isn't answering right now. Try again in a moment.") + " (\u2066${code()}\u2069)"
-    is java.io.IOException -> com.cinematv.app.ui.t("Can't reach Cinemana. Check the connection and try again.")
+    // Cinemana answered, with nothing in it: its own trouble, not the connection (24 Dec: a title opened from a person's
+    // page, Cinemana's entry for it; the same title found by search opened)
+    is java.io.IOException -> (if (com.cinematv.app.player.emptyAnswer(this)) com.cinematv.app.ui.t("Cinemana sent an empty answer. Try again in a moment.")
+        else com.cinematv.app.ui.t("Can't reach Cinemana. Check the connection and try again.")) + "\n" + com.cinematv.app.player.failureName(this)
     // the app's own messages (wrong password, nothing loaded…) are already written for people
     is IllegalStateException -> message?.takeIf { it.isNotBlank() } ?: com.cinematv.app.ui.t("Something went wrong")
     else -> com.cinematv.app.ui.t("Something went wrong")
@@ -869,7 +875,7 @@ class LoginViewModel : ViewModel() {
             busy.value = true; error.value = null
             app.auth.login(user, pass)
                 .onSuccess { onDone() }
-                .onFailure { error.value = it.friendly() }
+                .onFailure { error.value = it.friendly().substringBefore('\n') }   // (one line in red: no reason line)
             busy.value = false
         }
     }

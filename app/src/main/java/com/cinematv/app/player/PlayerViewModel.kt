@@ -74,7 +74,10 @@ internal suspend fun <T> triedAgain(waits: List<Long> = LOAD_WAITS, block: suspe
  * for a title, not the connection. The owner's TV, 24 Dec, on the way to Bob's Burgers' next episode; the official
  * app failed on the same show at the same time.
  */
-internal fun emptyAnswer(e: Throwable): Boolean = generateSequence(e) { it.cause }.any { it is java.io.EOFException }
+internal fun emptyAnswer(e: Throwable): Boolean =
+    // (the reader's own words for an answer with nothing in it: a connection cut mid-answer also ends in an
+    // EOFException, with other words, and isn't Cinemana's empty answer)
+    generateSequence(e) { it.cause }.any { it is java.io.EOFException && it.message.orEmpty().startsWith("End of input at line 1 column 1") }
 
 /** A request of a title's load that failed: [what] it asked for, for the line under the error. */
 internal class LoadFailed(val what: String, cause: java.io.IOException) : java.io.IOException(cause.message, cause)
@@ -584,7 +587,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                     // (what failed under it, as under a playback error: for reporting)
                     error = when {
                         // Cinemana answered with nothing: it's Cinemana, not the connection
-                        it is java.io.IOException && emptyAnswer(it) -> t("Cinemana isn't answering right now. Try again in a moment.") + "\n" + failureName(it)
+                        it is java.io.IOException && emptyAnswer(it) -> t("Cinemana sent an empty answer. Try again in a moment.") + "\n" + failureName(it)
                         it is java.io.IOException -> t("Can't reach Cinemana. Check the connection and try again.") + "\n" + failureName(it)
                         it is IllegalStateException -> it.message ?: t("Couldn't load this video")   // the app's own words
                         else -> t("Couldn't load this video") + "\n" + failureName(it)

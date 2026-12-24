@@ -59,6 +59,7 @@ import com.cinematv.app.ui.components.SkeletonRows
 import com.cinematv.app.ui.components.AppDialog
 import com.cinematv.app.ui.components.roomBackground
 import com.cinematv.app.ui.screens.ContinueRow
+import com.cinematv.app.ui.screens.friendly
 import com.cinematv.app.ui.screens.HeaderInfo
 import com.cinematv.app.ui.screens.HeroBackdrop
 import com.cinematv.app.ui.screens.HomeHeader
@@ -335,6 +336,19 @@ class StatesShots {
     }
 
     @Test fun statesEnglish() = states(false, "54-states")
+
+    /** A page that couldn't load because Cinemana answered with nothing in it: the message, and under it what failed. */
+    private fun emptyAnswer(arabic: Boolean, name: String) {
+        Strings.arabic = arabic
+        compose.setContent {
+            Page(arabic) { ErrorState(java.io.EOFException("End of input at line 1 column 1 path \$").friendly()) {} }
+        }
+        compose.shoot(name, 1_600)
+    }
+
+    @Test fun emptyAnswerEnglish() = emptyAnswer(false, "78-empty-answer")
+
+    @Test fun emptyAnswerArabic() = emptyAnswer(true, "79-empty-answer-ar")
 
     @Test fun statesArabic() = states(true, "55-states-ar")
 
