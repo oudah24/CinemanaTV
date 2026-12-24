@@ -39,7 +39,6 @@ import com.cinematv.app.ui.screens.homeHeaderHeight
 import com.cinematv.app.ui.components.RoomLight
 import com.cinematv.app.ui.components.RoomLit
 import com.cinematv.app.ui.components.roomBackground
-import com.cinematv.app.ui.theme.Plex
 import kotlinx.coroutines.runBlocking
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
@@ -66,7 +65,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Home: its top lit by the title on show (the room's light), the rows with the highlight, in English and Arabic;
- * the type and colours; subtitles in the system font and in Plex, side by side.
+ * the type and colours; subtitles in each typeface, and with each edge and the background.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -206,32 +205,54 @@ class HomeShots {
         compose.shoot("08-room-follows-the-cards", 200)
     }
 
-    /** Subtitles at the default settings (24 sp, semi-bold, lines 1.25 apart, a soft shadow): now and in Plex. */
+    /** Subtitles at the default settings (24 sp, semi-bold, lines 1.25 apart, a soft shadow) in each typeface. */
     @Test fun subtitles() {
+        val base = com.cinematv.app.data.repo.AppSettings()
         compose.setContent {
             Page(false) {
                 coil.compose.AsyncImage(
                     model = Fake.backdrop(7), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
                 )
-                Row(Modifier.fillMaxSize()) {
-                    listOf(
-                        Triple(FontFamily.Default, TextDirection.Unspecified, "Before: system font, page direction"),
-                        Triple(Plex, TextDirection.Unspecified, "Plex, page direction"),
-                        Triple(Plex, TextDirection.Content, "Now: Plex, each line its own direction"),
-                    ).forEach { (family, direction, label) ->
-                        Box(Modifier.weight(1f).fillMaxHeight()) {
-                            Text(label, Modifier.align(Alignment.TopCenter).padding(top = 24.dp), color = Color.White, fontSize = 14.sp)
-                            Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
-                                listOf(
-                                    "Where were you last night?\nأين كنت الليلة الماضية؟",
-                                    "لا أعرف ما الذي تتحدث عنه،\nكنت في المنزل طوال الليل.",
-                                    "Wait! Don't go.\nانتظر! لا تذهب.",
-                                ).forEach { line ->
+                Column(Modifier.fillMaxSize().padding(vertical = 14.dp), verticalArrangement = Arrangement.SpaceEvenly) {
+                    com.cinematv.app.ui.components.SubtitleChoices.fontKeys.forEach { key ->
+                        Box(Modifier.fillMaxWidth()) {
+                            Text(
+                                com.cinematv.app.ui.components.SubtitleChoices.font(key), Modifier.align(Alignment.CenterStart).padding(start = 24.dp),
+                                color = Color.White, fontSize = 14.sp,
+                            )
+                            com.cinematv.app.ui.components.SubtitleText(
+                                "Where were you last night?\nأين كنت الليلة الماضية؟", base.copy(subFont = key), Modifier.align(Alignment.Center),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        compose.shoot("05-subtitles", 1_600)
+    }
+
+    /** Each edge, and the background behind each line, over a bright picture (the hardest for white words). */
+    @Test fun subtitleEdges() {
+        val base = com.cinematv.app.data.repo.AppSettings()
+        val looks = com.cinematv.app.ui.components.SubtitleChoices.edgeKeys.map { base.copy(subEdge = it) } +
+            base.copy(subEdge = "none", subBgOpacity = 0.6f)
+        compose.setContent {
+            Page(false) {
+                coil.compose.AsyncImage(
+                    model = Fake.backdrop(2), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                )
+                Column(Modifier.fillMaxSize().padding(vertical = 10.dp), verticalArrangement = Arrangement.SpaceEvenly) {
+                    looks.chunked(2).forEach { pair ->
+                        Row(Modifier.fillMaxWidth()) {
+                            pair.forEach { look ->
+                                Box(Modifier.weight(1f).height(150.dp)) {
                                     Text(
-                                        line, color = Color.White, fontSize = 24.sp, lineHeight = 30.sp, fontFamily = family,
-                                        fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-                                        style = TextStyle(textDirection = direction, shadow = Shadow(Color.Black, Offset(0f, 2f), 10f)),
-                                        modifier = Modifier.fillMaxWidth(),
+                                        com.cinematv.app.ui.components.SubtitleChoices.edge(look.subEdge) +
+                                            (if (look.subBgOpacity > 0f) " · " + t("Background") + " 60%" else ""),
+                                        Modifier.align(Alignment.TopCenter).padding(top = 6.dp), color = Color.Black, fontSize = 13.sp,
+                                    )
+                                    com.cinematv.app.ui.components.SubtitleText(
+                                        "Where were you last night?\nأين كنت الليلة الماضية؟", look, Modifier.align(Alignment.BottomCenter),
                                     )
                                 }
                             }
@@ -240,6 +261,6 @@ class HomeShots {
                 }
             }
         }
-        compose.shoot("05-subtitles", 1_600)
+        compose.shoot("09-subtitle-edges", 1_600)
     }
 }

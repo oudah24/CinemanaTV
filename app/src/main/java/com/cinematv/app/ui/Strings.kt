@@ -95,7 +95,10 @@ object Strings {
         "Are you still watching?" to "هل ما زلت تشاهد؟", "Stop" to "إيقاف",
         "Pause" to "إيقاف مؤقت", "Back 10s" to "رجوع 10ث", "Forward 10s" to "تقديم 10ث", "More" to "المزيد", "Ends at" to "ينتهي الساعة",
         "Retry" to "إعادة المحاولة", "Back" to "رجوع", "Text size" to "حجم النص", "Background" to "الخلفية",
-        "Line spacing" to "تباعد الأسطر", "Position" to "الموضع", "Colour" to "اللون", "Font" to "الخط", "New" to "الجديد", "Classic" to "الكلاسيكي", "White" to "أبيض",
+        "Line spacing" to "تباعد الأسطر", "Position" to "الموضع", "Colour" to "اللون", "Font" to "الخط", "New" to "الجديد", "Classic" to "الكلاسيكي",
+        "TV default" to "خط التلفاز", "Lateef" to "لطيف", "Alyamama" to "اليمامة",
+        "Edge" to "الحواف", "Soft shadow" to "ظل ناعم", "Outline and shadow" to "إطار وظل", "Outline" to "إطار",
+        "Sharp shadow" to "ظل حاد", "None" to "بلا", "White" to "أبيض",
         "Yellow" to "أصفر", "Cyan" to "سماوي",
         // v15
         "Loading…" to "جارٍ التحميل…", "Because you watched" to "لأنك شاهدت",

@@ -40,12 +40,10 @@ class CinemaApp : Application(), ImageLoaderFactory {
      * the classes used by the player, so the first moves around the app don't stutter.
      */
     private fun warmUp() {
-        // The typeface's four weights, read here in the background: the first screen's words don't wait for them
-        // (Android keeps a loaded font, so the screens find them ready).
+        // The typeface (one file, its weights set from it), read here in the background: the first screen's words
+        // don't wait for it (Android keeps a loaded font, so the screens find it ready). Older TVs use their own.
         appScope.launch {
-            for (id in intArrayOf(R.font.plex_regular, R.font.plex_medium, R.font.plex_semibold, R.font.plex_bold)) runCatching {
-                if (android.os.Build.VERSION.SDK_INT >= 26) resources.getFont(id) else androidx.core.content.res.ResourcesCompat.getFont(this@CinemaApp, id)
-            }
+            if (android.os.Build.VERSION.SDK_INT >= 26) runCatching { resources.getFont(R.font.google_sans) }
         }
         appScope.launch {
             // the connections' clients are made here, in the background (the first screen never waits for them)

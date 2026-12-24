@@ -17,17 +17,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * The app's one typeface, IBM Plex Sans Arabic, for both scripts: its Latin and its Arabic were drawn together
- * (same weights, same height, same rhythm), so an English title on an Arabic page, or the reverse, reads as
- * one voice; and the app looks the same on every TV (Android TV and Fire TV have different system fonts).
- * Four weights (Black and ExtraBold use Bold). SIL Open Font License 1.1: assets/licenses.
+ * The app's one typeface, Google Sans (since 1.62; IBM Plex Sans Arabic before), for both scripts: its Latin and its
+ * Arabic were drawn together, so an English title on an Arabic page, or the reverse, reads as one voice; and the app
+ * looks the same on every TV (Android TV and Fire TV have different system fonts). Google's own, open since December
+ * 2025: SIL Open Font License 1.1, no reserved names; "Google Sans" is Google's trademark, so the file is the
+ * original, unchanged (assets/licenses). One variable font, its four weights set from it (Black and ExtraBold use
+ * Bold), which Android 8 and later can do; older TVs, which can't, keep the TV's own font (as before 1.54).
  */
-val Plex = FontFamily(
-    Font(R.font.plex_regular, FontWeight.Normal),
-    Font(R.font.plex_medium, FontWeight.Medium),
-    Font(R.font.plex_semibold, FontWeight.SemiBold),
-    Font(R.font.plex_bold, FontWeight.Bold),
-)
+val AppFont: FontFamily = if (android.os.Build.VERSION.SDK_INT >= 26) FontFamily(
+    googleSans(FontWeight.Normal), googleSans(FontWeight.Medium), googleSans(FontWeight.SemiBold), googleSans(FontWeight.Bold),
+) else FontFamily.Default
+
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private fun googleSans(w: FontWeight) =
+    Font(R.font.google_sans, w, variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(w.weight)))
 
 object C {
     // A neutral black: the colour in the room comes from the titles themselves (see the pages' light).
@@ -139,14 +142,14 @@ object Motion {
 }
 
 object Txt {
-    val cardTitle = TextStyle(fontFamily = Plex, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = C.Text, lineHeight = 19.sp)
-    val cardMeta = TextStyle(fontFamily = Plex, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = C.TextDim, lineHeight = 17.sp)
+    val cardTitle = TextStyle(fontFamily = AppFont, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = C.Text, lineHeight = 19.sp)
+    val cardMeta = TextStyle(fontFamily = AppFont, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = C.TextDim, lineHeight = 17.sp)
     /** The one line under a Continue watching card or an episode (its number and name). */
-    val cardLine = TextStyle(fontFamily = Plex, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(0xFFD8D8E0), lineHeight = 18.sp)
-    val badge = TextStyle(fontFamily = Plex, fontSize = 12.sp, fontWeight = FontWeight.Bold, lineHeight = 15.sp)
+    val cardLine = TextStyle(fontFamily = AppFont, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(0xFFD8D8E0), lineHeight = 18.sp)
+    val badge = TextStyle(fontFamily = AppFont, fontSize = 12.sp, fontWeight = FontWeight.Bold, lineHeight = 15.sp)
     /** The time at a card's bottom ("15m left", "44m"), at the end of its bar (centred on it). */
     val cardTime = TextStyle(
-        fontFamily = Plex, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White, lineHeight = 14.sp,
+        fontFamily = AppFont, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White, lineHeight = 14.sp,
         lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
             androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
         ),
@@ -154,50 +157,50 @@ object Txt {
     )
     /** A title's name written on its wide card (when it has no picture with the title on it, nor a logo). */
     val bannerName = TextStyle(
-        fontFamily = Plex, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, lineHeight = 19.sp, letterSpacing = (-0.15).sp,
+        fontFamily = AppFont, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, lineHeight = 19.sp, letterSpacing = (-0.15).sp,
         shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 8f),
     )
     /** The same on a card built from the poster (narrower: smaller). */
     val bannerNameSmall = TextStyle(
-        fontFamily = Plex, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White, lineHeight = 17.sp, letterSpacing = (-0.1).sp,
+        fontFamily = AppFont, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White, lineHeight = 17.sp, letterSpacing = (-0.1).sp,
         shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.6f), blurRadius = 6f),
     )
     /** A title's name at the top of a page, where its logo goes when it has none (or while it loads). */
-    val pageTitle = TextStyle(fontFamily = Plex, fontSize = 36.sp, fontWeight = FontWeight.Bold, color = C.Text, lineHeight = 42.sp, letterSpacing = (-0.3).sp)
+    val pageTitle = TextStyle(fontFamily = AppFont, fontSize = 36.sp, fontWeight = FontWeight.Bold, color = C.Text, lineHeight = 42.sp, letterSpacing = (-0.3).sp)
     /** Row titles on every page. */
-    val rowTitle = TextStyle(fontFamily = Plex, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = C.Text, lineHeight = 22.sp)
+    val rowTitle = TextStyle(fontFamily = AppFont, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = C.Text, lineHeight = 22.sp)
     /** A line of a list (Settings, panels, pop-ups), a Settings category, a tab. */
-    val listLine = TextStyle(fontFamily = Plex, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = C.Text, lineHeight = 22.sp)
+    val listLine = TextStyle(fontFamily = AppFont, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = C.Text, lineHeight = 22.sp)
     /** The grey line under a list's line (and under a page's or a panel's title). */
-    val listNote = TextStyle(fontFamily = Plex, fontSize = 14.sp, fontWeight = FontWeight.Normal, color = C.TextDim, lineHeight = 19.sp)
+    val listNote = TextStyle(fontFamily = AppFont, fontSize = 14.sp, fontWeight = FontWeight.Normal, color = C.TextDim, lineHeight = 19.sp)
     /** A line's value at its far end ("Normal", "Off"). */
-    val listValue = TextStyle(fontFamily = Plex, fontSize = 16.sp, fontWeight = FontWeight.Normal, color = C.TextDim, lineHeight = 21.sp)
+    val listValue = TextStyle(fontFamily = AppFont, fontSize = 16.sp, fontWeight = FontWeight.Normal, color = C.TextDim, lineHeight = 21.sp)
     /** A side panel's or a pop-up's title. */
-    val panelTitle = TextStyle(fontFamily = Plex, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = C.Text, lineHeight = 30.sp)
+    val panelTitle = TextStyle(fontFamily = AppFont, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = C.Text, lineHeight = 30.sp)
     /** A page's title (Settings, Movies, History…). */
-    val pageHeading = TextStyle(fontFamily = Plex, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = C.Text, lineHeight = 34.sp)
+    val pageHeading = TextStyle(fontFamily = AppFont, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = C.Text, lineHeight = 34.sp)
 }
 
 /**
- * Material's styles, all in Plex, each with its own line height: Plex's natural lines are 1.5 times the size (room
- * for Arabic), so a style without one would make its text taller than intended.
+ * Material's styles, all in the app's typeface, each with its own line height (set for the lines' rhythm, not the
+ * font's own spacing: kept as they were with Plex, whose natural lines were 1.5 times the size).
  */
 private val typography = Typography().let { d ->
-    fun TextStyle.plex() = copy(fontFamily = Plex)
+    fun TextStyle.appFont() = copy(fontFamily = AppFont)
     Typography(
-        displayLarge = d.displayLarge.plex(), displayMedium = d.displayMedium.plex(),
-        displaySmall = TextStyle(fontFamily = Plex, fontSize = 40.sp, fontWeight = FontWeight.Bold, color = C.Text, lineHeight = 46.sp, letterSpacing = (-0.4).sp),
-        headlineLarge = d.headlineLarge.plex(), headlineMedium = d.headlineMedium.plex(),
-        headlineSmall = TextStyle(fontFamily = Plex, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = C.Text, lineHeight = 32.sp),
-        titleLarge = TextStyle(fontFamily = Plex, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = C.Text, lineHeight = 26.sp),
-        titleMedium = TextStyle(fontFamily = Plex, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = C.Text, lineHeight = 22.sp),
-        titleSmall = d.titleSmall.plex(),
-        bodyLarge = TextStyle(fontFamily = Plex, fontSize = 17.sp, color = C.TextDim, lineHeight = 25.sp),
-        bodyMedium = TextStyle(fontFamily = Plex, fontSize = 15.sp, color = C.TextDim, lineHeight = 22.sp),
-        bodySmall = d.bodySmall.plex(),
-        labelLarge = TextStyle(fontFamily = Plex, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp),
-        labelMedium = TextStyle(fontFamily = Plex, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = C.TextDim, lineHeight = 17.sp),
-        labelSmall = d.labelSmall.plex(),
+        displayLarge = d.displayLarge.appFont(), displayMedium = d.displayMedium.appFont(),
+        displaySmall = TextStyle(fontFamily = AppFont, fontSize = 40.sp, fontWeight = FontWeight.Bold, color = C.Text, lineHeight = 46.sp, letterSpacing = (-0.4).sp),
+        headlineLarge = d.headlineLarge.appFont(), headlineMedium = d.headlineMedium.appFont(),
+        headlineSmall = TextStyle(fontFamily = AppFont, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = C.Text, lineHeight = 32.sp),
+        titleLarge = TextStyle(fontFamily = AppFont, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = C.Text, lineHeight = 26.sp),
+        titleMedium = TextStyle(fontFamily = AppFont, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = C.Text, lineHeight = 22.sp),
+        titleSmall = d.titleSmall.appFont(),
+        bodyLarge = TextStyle(fontFamily = AppFont, fontSize = 17.sp, color = C.TextDim, lineHeight = 25.sp),
+        bodyMedium = TextStyle(fontFamily = AppFont, fontSize = 15.sp, color = C.TextDim, lineHeight = 22.sp),
+        bodySmall = d.bodySmall.appFont(),
+        labelLarge = TextStyle(fontFamily = AppFont, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp),
+        labelMedium = TextStyle(fontFamily = AppFont, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = C.TextDim, lineHeight = 17.sp),
+        labelSmall = d.labelSmall.appFont(),
     )
 }
 

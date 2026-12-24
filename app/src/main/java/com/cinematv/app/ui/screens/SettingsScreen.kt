@@ -383,6 +383,8 @@ private fun SubtitlesPane(s: AppSettings, first: SafeRequester, rowMod: Modifier
         onAdjust = { d -> app.update { it.copy(subtitleScale = stepF(it.subtitleScale, 0.05f * d, 0.5f, 1.4f)) } })
     OptionRow(t("Background"), rowMod, icon = Icons.Default.CropSquare, value = ch.background(s.subBgOpacity), values = ch.backgrounds(),
         onAdjust = { d -> app.update { it.copy(subBgOpacity = stepF(it.subBgOpacity, 0.1f * d, 0f, 1f)) } })
+    OptionRow(t("Edge"), rowMod, icon = Icons.Default.BorderStyle, value = ch.edge(s.subEdge), values = ch.edges(),
+        onAdjust = { d -> app.update { it.copy(subEdge = ch.nextEdge(it.subEdge, d)) } })
     OptionRow(t("Colour"), rowMod, icon = Icons.Default.Palette, value = ch.colour(s.subColor), values = ch.colours(),
         onAdjust = { d ->
             app.update {
@@ -398,7 +400,7 @@ private fun SubtitlesPane(s: AppSettings, first: SafeRequester, rowMod: Modifier
     OptionRow(t("Position"), rowMod, icon = Icons.Default.VerticalAlignBottom, value = ch.position(s.subLift), values = ch.positions(),
         onAdjust = { d -> app.update { it.copy(subLift = stepF(it.subLift, 0.01f * d, -0.06f, 0.5f)) } })
     OptionRow(t("Reset to default"), rowMod, icon = Icons.Default.RestartAlt) {
-        app.update { it.copy(subtitleScale = 1f, subBgOpacity = 0f, subLineSpacing = 1.25f, subColor = "white", subLift = 0f, subFont = "default") }
+        app.update { it.copy(subtitleScale = 1f, subBgOpacity = 0f, subLineSpacing = 1.25f, subColor = "white", subLift = 0f, subFont = "default", subEdge = "soft") }
     }
 }
 
@@ -418,23 +420,12 @@ private fun SubtitlePreview(s: AppSettings) {
                 // dark at the top, lighter where the subtitles sit (shows why the background box helps)
                 .background(Brush.verticalGradient(listOf(Color(0xFF1B2230), Color(0xFF3B4658), Color(0xFF8C8478)))),
         ) {
-            val size = (24f * s.subtitleScale * k).sp
-            val textH = 24f * s.subtitleScale * k * s.subLineSpacing * 2f + 12f * k
+            val textH = 24f * s.subtitleScale * SubtitleChoices.sizeFactor(s.subFont) * k * s.subLineSpacing * 2f + 12f * k
             // a very high position is shown at the top of this strip
             val bottom = ((40f + screen.screenHeightDp * s.subLift) * k).coerceAtMost(h.value - textH - 6f).coerceAtLeast(2f).dp
             Box(Modifier.fillMaxSize().padding(bottom = bottom, start = 12.dp, end = 12.dp), contentAlignment = Alignment.BottomCenter) {
-                if (s.subtitlesEnabled) Text(
-                    "Where were you last night?\nأين كنت الليلة الماضية؟",
-                    color = when (s.subColor) { "yellow" -> Color(0xFFFFE14D); "cyan" -> Color(0xFF7FE7FF); else -> Color.White },
-                    fontSize = size, lineHeight = size * s.subLineSpacing, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
-                    style = androidx.compose.ui.text.TextStyle(
-                        fontFamily = SubtitleChoices.fontFamily(s.subFont), textDirection = androidx.compose.ui.text.style.TextDirection.Content,
-                        shadow = androidx.compose.ui.graphics.Shadow(Color.Black, androidx.compose.ui.geometry.Offset(0f, 1f), if (s.subBgOpacity < 0.3f) 6f else 1f),
-                    ),
-                    modifier = Modifier
-                        .background(Color.Black.copy(alpha = s.subBgOpacity), RoundedCornerShape((6 * k).coerceAtLeast(2f).dp))
-                        .padding(horizontal = (14 * k).dp, vertical = (6 * k).dp),
-                )
+                // drawn as the player draws them, at this strip's scale
+                if (s.subtitlesEnabled) com.cinematv.app.ui.components.SubtitleText("Where were you last night?\nأين كنت الليلة الماضية؟", s, scale = k)
                 else Text(t("Subtitles are off"), color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
             }
             Text(

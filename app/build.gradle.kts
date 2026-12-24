@@ -58,6 +58,9 @@ android {
         checkReleaseBuilds = false
     }
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
+    // The fonts stay uncompressed in the APK: Android maps them straight from it (one copy, read as needed) instead of
+    // unpacking each into memory (Google Sans alone is 5 MB, set four ways)
+    androidResources { noCompress += "ttf" }
     // The tests (app/src/test) run on the computer that builds the app, where Android's own parts are stand-ins:
     // they answer 0 / false / nothing instead of stopping the test.
     testOptions {

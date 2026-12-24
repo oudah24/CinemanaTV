@@ -45,36 +45,17 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
-import com.cinematv.app.ui.theme.Plex
 
 @Composable
 internal fun SubtitleOverlay(text: String, s: AppSettings, controls: Boolean, startPad: androidx.compose.ui.unit.Dp, endPad: androidx.compose.ui.unit.Dp, modifier: Modifier) {
     if (text.isBlank()) return
     val screenH = LocalConfiguration.current.screenHeightDp.dp
     val bottom = ((if (controls) CONTROLS_CLEAR else 40.dp) + screenH * s.subLift).coerceAtLeast(6.dp)
-    val size = (24f * s.subtitleScale).sp
     Box(
         modifier.fillMaxWidth().padding(start = startPad, end = endPad, bottom = bottom),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        Text(
-            text,
-            color = when (s.subColor) { "yellow" -> Color(0xFFFFE14D); "cyan" -> Color(0xFF7FE7FF); else -> Color.White },
-            fontSize = size,
-            lineHeight = size * s.subLineSpacing,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
-            // Plex, as everywhere; each line takes its own direction from its first letter: an Arabic line's full
-            // stop or comma at its end (on the left), in an English page too, and an English line's "?" at its end
-            // in an Arabic one (with the page's direction, they came out at the line's start)
-            style = TextStyle(
-                fontFamily = com.cinematv.app.ui.components.SubtitleChoices.fontFamily(s.subFont), textDirection = TextDirection.Content,
-                shadow = Shadow(Color.Black, Offset(0f, 2f), if (s.subBgOpacity < 0.3f) 10f else 2f),
-            ),
-            modifier = Modifier
-                .background(Color.Black.copy(alpha = s.subBgOpacity), RoundedCornerShape(6.dp))
-                .padding(horizontal = 14.dp, vertical = 6.dp),
-        )
+        com.cinematv.app.ui.components.SubtitleText(text, s)
     }
 }
 
@@ -107,6 +88,10 @@ internal fun SubtitleStylePanel(s: AppSettings, delayMs: Long?, onTiming: (Int) 
         OptionRow(
             t("Background"), trap(), icon = Icons.Default.CropSquare, value = ch.background(s.subBgOpacity), values = ch.backgrounds(),
             onAdjust = { d -> update { it.copy(subBgOpacity = step(it.subBgOpacity, 0.1f * d, 0f, 1f)) } },
+        )
+        OptionRow(
+            t("Edge"), trap(), icon = Icons.Default.BorderStyle, value = ch.edge(s.subEdge), values = ch.edges(),
+            onAdjust = { d -> update { it.copy(subEdge = ch.nextEdge(s.subEdge, d)) } },
         )
         OptionRow(
             t("Line spacing"), trap(), icon = Icons.Default.FormatLineSpacing, value = ch.spacing(s.subLineSpacing), values = ch.spacings(),

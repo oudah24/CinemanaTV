@@ -4,6 +4,9 @@ Kept so any session can pick up where the last one stopped. Facts here were chec
 
 ## Current state (24 Dec 2026, 07:34)
 
+- **09:20–09:24, the owner:** Google Sans as the app's font; five subtitle fonts; subtitle edges (outline, sharp
+  shadow…); the subtitles' background per line. Done on dev (README "New in 1.62"); 111 unit tests here; build and
+  renders on GitHub to be checked. The fonts are Google Fonts' own files, unchanged (google/fonts ba5b6e5).
 - **08:53, the owner on the renders:** panels too wide for their content. Done on dev (d355c4c): the side menu as
   wide as its longest name (168–280 dp), every side panel as wide as its lines (260–400 dp, stretching when they
   change). Build 166 green, 46 render tests green (Screens 51), looked at here: the side menu 168 dp in English
