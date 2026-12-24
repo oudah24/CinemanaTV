@@ -474,7 +474,9 @@ He installed 1.63 and reported ten things, with photos. Each, its cause and what
   it's now the panels' only look (`Ui.PanelBg` 0xFF111114, `Ui.PanelEdge` a 1 dp hairline 0x1AFFFFFF, `Ui.PanelDim`
   0xB3000000), for every side panel, the side menu (its edge drawn with its growing shape), pop-ups, Up next and
   sign-in; the switch (`PanelLook`), the tinted colour (`RoomLight.panel`) and renders 70–75 are gone. Going back to
-  the grey: 0xF71E1E23, no edge, the dim 0x8C000000.
+  the grey: 0xF71E1E23, no edge, the dim 0x8C000000. Checked (22:25): build 193 (1.64-dev.193, both keys;
+  `releases/latest` v183); Screens 71: 13, 19 identical to the darker renders he chose from (70, 72), 15 within a
+  hairline (71: its edge now follows the corner); every panel surface changed with it (13–20, 27–35, 56–57, 60–61).
 - **The colour difference between the menu and the options panel he saw**: the same colour in code and in the renders
   (both #1E1E23 at 97 % over the same dim; the text behind both measured 77,76,78 in renders 13 and 15). The TV's
   difference is expected to be its backlight around bright content, not the app (not verified).

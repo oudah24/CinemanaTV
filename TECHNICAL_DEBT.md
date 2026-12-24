@@ -96,6 +96,10 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
 
 ## Low
 
+- **Renders 50/51 move a little on their own** (seen 24 Dec, runs 67–71): the lit windows of one made-up poster (Neon
+  Tide's) differ between runs by a few hundred pixels, up to 27 of 255, with no change to the app. Not from the app;
+  don't chase it unless it grows. → When the renders are next worked on.
+
 13. **The original signing key is public** (`app/cinematv.keystore`, its password in `build.gradle.kts`). Since 1.53
     it can't update a TV on Android 9+ that has 1.53 or later; on Android 8.1 and older it still could. Decision and
     reasons: IMPROVEMENT_LOG.md "Decision: the signing key". Revisit if the app is given to others.
