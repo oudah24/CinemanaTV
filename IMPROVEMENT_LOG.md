@@ -4,13 +4,14 @@ What was done, decided, tried and rejected, and how each was verified (newest fi
 notes. Facts here were checked; anything not checked says so. How work is done: CLAUDE.md; what's next: ROADMAP.md;
 known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
-## Current state (24 Dec 2026, 14:40)
+## Current state (24 Dec 2026, 16:10)
 
 - **1.64 on dev: data integrity, account isolation and the app's logic** (the owner's brief of 12:29, which named it
   "version 1.63": the next version, 1.64 here). What was found and done: "New in 1.64" below. Then a second,
   independent review of it (the owner, 13:46: "assume that the previous implementation was created by a different
-  engineering team"): "1.64's second review" below. Waiting: the owner's test of the test build on his TV (ROADMAP.md,
-  phase 2). The owner's next prompt (13:45) is to be kept, not started, until he has tried 1.63 and 1.64.
+  engineering team"): "1.64's second review"; then a last, targeted one of an external review's findings (15:22):
+  "1.64's last review". Waiting: the owner's test of the test build on his TV (ROADMAP.md, phase 2). Not started:
+  1.65 (the owner's next prompt, 13:45, is kept until he has tried 1.63 and 1.64 and says so).
 - **1.63 released as v183** (the owner, 12:13–12:16: "Why not do it as a normal update?", "it is actually only on my
   TV, no one else uses it": the app is on his TV alone). His 1.62 can't see test builds (the switch comes with 1.63),
   so 1.63 went out as a normal release; from 1.64 every version reaches his TV as a test build first and is released
@@ -433,6 +434,86 @@ The owner-facing list for each release is WHATS_NEW.md (the release text). These
 
 Each finding says how it was established (source: read in the code; tests: a test that fails on the old code).
 
+### 1.64's last review (24 Dec, 15:22–16:10): writes that fail, moves between two files
+
+The owner passed on an external review's findings, to be verified, not assumed. Each was checked in the code and,
+before any change, with faults put in from outside it (a folder where a file's new copy is written makes its write
+fail); the same probe was run again after. The fault-injection tests (`DurabilityTest`) put faults into the file
+system's steps (`FileSteps`: a write failing half way, the TV switched off between two steps, a file that can't be
+read); "started again" is a new store on the same folder. Each fix has a test that fails with the old way planted
+back (12 plants, each caught).
+- **A failed write was tried again only with the owner's next change** (confirmed: probe). The change stayed shown
+  (in memory) while the file kept the state before; with no further change (the app left there, or closed), it was
+  lost. Probe before: shown 50 min, the file 10 min; the storage fine again, 3 seconds, no other change: still 10.
+  Now the owner is known not to be in its file (`unsaved`); a failed write is tried again by itself after 1, 5 and 30
+  seconds (once per spell of failing), with every later change, and when the app goes to the background (`flush`,
+  from `onStop`); if it still fails then, the screen says so once ("The TV couldn't save what you watched: its
+  storage may be full.", renders 65 and 66). Nothing is tried for ever, nothing on the screen's thread. Probe after:
+  written by itself within the 3 seconds. A change made while its file is being written is never taken as saved (each
+  owner's changes counted). Tests: a full disk; a lasting fault (the write and 3 tries, said once, nothing more by
+  itself, then a later change and the background each try once, written when it passes); 50 changes during failing
+  writes; a change during a write.
+- **"Earlier viewing on this TV" moved in two writes, one after the other** (confirmed: probe). The account's write
+  failing and the guest's succeeding: after a restart the viewing was in neither file (lost). Cut the other way: the
+  account had it and the guest's file still offered it to any account (the same viewing given twice). Now three
+  steps, each in its file before the next (`AccountStore.moveUnclaimed`): the guest's file says where it's going
+  (`movingTo`: offered to no one else from then on), the account's file takes it, the guest's lets it go. A move cut
+  anywhere is finished at the next start, after the next successful write, or by OK again (`finishMoves`). Probe
+  after: nothing lost, not offered to another account, finished at the next start, one copy. Tests: each step failing
+  or cut, started again.
+- **The move from 1.63 was marked done even when a file couldn't be written** (confirmed: source). The part only in
+  memory was gone at the next start (the settings file still had it, but it was no longer read). And done again
+  after a cut, it decided again whose the pool was, from what the TV knew then: a cleared cache shows one account
+  fewer, so the pool could go to an account while the guest's file still offered it. Now whose the pool is, is
+  decided once and kept in the settings file before any file takes it (`poolOwner`); each owner's part is marked
+  taken in, in the same write as the part (`movedIn`), and skipped when the move is done again (what moved on since
+  isn't brought back); the move is marked done only when every file has its part. Test: cut (B's file failing), the
+  guest's pool taken by A meanwhile, started again with one account known: the same owner, nothing doubled, nothing
+  brought back, nothing more on a third go.
+- **A file that couldn't be read (an I/O fault, not damage) was left in place** (test): the next two writes went
+  over it. Now it's put aside as a damaged one is (`.bad-…`, never written over).
+- Checked and right as they were (now tested): a damaged file put aside and the copy before read; a file under an
+  account's name that is another's never read as theirs; the TV switched off at each step of a write: the old copy
+  or the new, never half, never none, and writing goes on; many changes from several threads to two accounts while
+  the one on show switches: none lost, none in the other's file. The writes ran off the screen's thread already.
+- What still holds (TECHNICAL_DEBT.md 13h): while writes keep failing, the change is shown but lost if the app is
+  closed before one succeeds (the screen has said so); switched off within the moment of a write, the newest change
+  can be lost (an older one never, half a file never); the file system records the new copy's name a few seconds
+  after (ext4 commits every 5 s by default), so a power cut just after a change can bring back the one before.
+
+The known limits, evaluated again:
+- **400 changes waiting for Cinemana**: marking a show of more episodes as watched lost its first ones before they
+  were even sent (the whole list is kept first, then sent), online too. Now 2,000 (about 130 bytes each; the list is
+  long only while Cinemana can't be reached or it's being sent); the sent ones are taken off 25 at a time (a round
+  wrote the account's file once per change: 1,000 writes for a show of 1,000 episodes; if the app closes meanwhile,
+  up to 25 are sent again, which Cinemana takes as the same). Test: 1,000 kept.
+- **1,000 places**: left. Only a show of over 1,000 episodes marked at once reaches it; the account's oldest finished
+  places go first, and Cinemana's history keeps those for an account.
+- **"Mark as not watched"**: "Remove from Continue watching" took the mark with the row's entries (the episode then
+  showed as watched again, Cinemana's history deciding): it stays a mark now, off the row (`removeFromContinue`;
+  test). Every other path keeps it (checked: glances, the limit, the claim, the move from 1.63, a replaced copy).
+- **Whose earlier viewing is, guest and accounts apart**: above; tested again.
+- **A rewatch's up next** (13f): left for phase 4. Only the guest's mark of an episode watched before is affected (an
+  account keeps it in Cinemana's history), and the up-next card is what a rewatch wants.
+- **A wrong clock**: a run of the app was its start time; after a power cut the clock can start from the same value
+  each time, and a run sharing an earlier one's would have its first saves taken as older. Now a random number
+  (`runId`; test). The clock still orders what's shown (13g): left, only the order, only in the seconds before the
+  TV sets its clock.
+
+Documents corrected to what the code guarantees: "a change shown is a change saved" (ROADMAP.md), "always kept" and
+"never waits" (WHATS_NEW.md), the second review's "written whole" and 1.64's "done again without doubling anything"
+(below), the store's own comments ("the TV never shows a change its file doesn't have").
+
+Tests: 170 unit tests (15 new: 13 in `DurabilityTest`, 2 in `ProgressRulesTest`), 12 plants; renders 65 and 66.
+All 170 passed 7 times in a row here (the timed ones included).
+
+Checked on GitHub: Build APK #188 and Screens #65 passed. Renders compared with the approved ones (1.63's): 73 the
+same, 58 the version as "1.x" (as since 186), 62 to 66 new; 62 to 64 identical to the last run's (compared pixel by
+pixel); 65 and 66 looked at: the message in one line at the bottom, the red style, in Arabic from the right. The test
+build: dev-build 188 (cf27a5c), checked here: 1.64-dev.188, "Cinemana TV dev", both keys (v2 1c9ff4f6…, v3 71545bc3…
+with its rotation record), the new parts in its code, its notes the 14 lines of WHATS_NEW.md (written before the build
+this time), 29,927,520 bytes (`classes.dex` 7,372,720); `releases/latest` still v183, `main` and `baseline` untouched.
+
 ### 1.64's second review (24 Dec, 13:46–14:40)
 
 The owner asked for 1.64 to be reviewed as another team's work. Each change below has a test that fails with the old
@@ -445,7 +526,8 @@ way planted back (11 plants, each caught; the views' plant in 3 of 5 runs, being
   Cube is slower (expected several times; not measured).
 - **A change shown but not saved** (tests): a change made as its page closed (its work cancelled: OK, then Back at
   once) was kept in memory, so the TV showed it, but the cancelling landed on the write: gone at the next start.
-  Now a change is made and written whole (`AccountStore.edit`, `editBoth`, `replace`).
+  Now a change is made and its write tried whole even then (`AccountStore.edit`, `replace`). (Not "saved" if the
+  write itself fails: the last review, above, found that and made it tried again.)
 - **The account's views a moment behind a switch** (tests): each part on show (places, plays, alerts, hidden titles)
   was handed on by a coroutine of its own, so a list made right after another account signed in (History, Home's
   Recently watched after signing out) could be made from the account before's. With the old way planted, the test
@@ -508,8 +590,9 @@ way planted back (11 plants, each caught; the views' plant in 3 of 5 runs, being
   → Account offers it ("Earlier viewing on this TV": OK adds it to the account signed in); nothing is given to an
   account by a guess. A place at exactly 0:00 with its length known is read as "Mark as not watched" (the player
   never saves 0:00 there). The old copy stays in the settings file, untouched (TECHNICAL_DEBT.md). A move cut short
-  is done again on the next start without doubling anything. Tests with a settings file as 1.63 wrote it (every
-  part, and one damaged part).
+  is done again on the next start without doubling anything. (The last review, above, found it could still lose a
+  part that wasn't written, and give the pool to another owner on the next go: both fixed there.) Tests with a
+  settings file as 1.63 wrote it (every part, and one damaged part).
 - **Requests crossing accounts** (source): the 401 handler retried a request with whatever sign-in was current, so a
   request made for A went again with B's after a switch; the changes waiting for Cinemana were sent in rounds that
   read the account once, so a round under way when B signed in sent A's changes with B's sign-in. Now a request

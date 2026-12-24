@@ -30,6 +30,7 @@ environment, and the owner's TV is the only one. Phase 5 (ROADMAP.md) works from
 | v183 | 1.63 | 29,894,752 | the same: the file rounds up (`classes.dex` 7,299,576) |
 | dev-build 186 | 1.64 (dev) | 29,927,520 | two 16 KB steps more: the accounts' own files, the migration, the new rules (`classes.dex` 7,350,604, +51,028) |
 | dev-build 187 | 1.64 (dev, second review) | 29,927,520 | the same: the file rounds up (`classes.dex` 7,359,584, +8,980) |
+| dev-build 188 | 1.64 (dev, last review) | 29,927,520 | the same: the file rounds up (`classes.dex` 7,372,720, +13,136) |
 
 ### Code size (`classes.dex` in the release APK, measured here)
 
@@ -49,13 +50,16 @@ environment, and the owner's TV is the only one. Phase 5 (ROADMAP.md) works from
 | 1.63 (dev 181) | 121 (run here; GitHub's build ran them too) | 74 (63 render tests, with the checks they make) |
 | 1.64 (dev 186) | 146 (run here; GitHub's build ran them too) | 75 (64 render tests) |
 | 1.64 (dev 187) | 155 (run here; GitHub's build ran them too) | 77 (66 render tests) |
+| 1.64 (dev 188) | 170 (run here 7 times; GitHub's build ran them too) | 79 (68 render tests) |
 
 ### Build times (GitHub runs, 24 Dec 2026)
 
 Build APK on `main` (#175, 1.62): 3.7 min; (#183, 1.63): 3.9 min. On `dev` (#172): 3.9 min; #181 (with the test build's release): 4.7 min.
 Screens (#54, 49 renders): 3.3 min; #60 (74 renders and the comparison): 3.1 min.
 1.64 on `dev`: Build APK #186 4.9 min; Screens #63 (75 renders) 3.7 min; after its second review, Build APK #187 4.9
-min, Screens #64 (77 renders) 3.7 min.
+min, Screens #64 (77 renders) 3.7 min; after its last review, Build APK #188 4.2 min, Screens #65 (79 renders) 4.1 min.
+The unit tests take about 4 s here now (1 s before): the fault-injection tests wait for the store's own tries again
+(made short in them: 60, 120 and 180 ms).
 
 ### On the TV (reported by the owner)
 

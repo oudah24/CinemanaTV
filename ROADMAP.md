@@ -7,7 +7,7 @@ Status words: **done** (released), **on dev** (built and checked, not released),
 | Phase | Version | Status |
 | --- | --- | --- |
 | 1. Visual consolidation | 1.62, 1.63 (both released 24 Dec) | done; the owner's look at 1.63 on his TV pending |
-| 2. Data integrity and account reliability | 1.64 | reviewed twice; test build 187 waits for the owner's TV |
+| 2. Data integrity and account reliability | 1.64 | reviewed three times; the test build waits for the owner's TV |
 | 3. Architecture and codebase refinement | 1.65 | planned |
 | 4. Intelligent playback | 1.66 | planned |
 | 5. Performance and resource intelligence | 1.67 | planned |
@@ -53,10 +53,18 @@ and loading states (→ phase 8's visual review, or sooner when a phase touches 
 **On dev (24 Dec):** each account's own things apart (and the guest's), this TV's things from before moved without a
 guess, requests and refreshes that can't cross accounts, glances that don't unmark, marks that stay, places ordered
 without the clock and kept longer, new-episode checks in turn, safe files. Details: IMPROVEMENT_LOG.md "New in 1.64".
-**Second review (24 Dec, 13:46):** account files read off the screen's thread and once; a change shown is a change
-saved; the account's views never a moment behind a switch; alerts and places follow an episode's replaced copy;
-waiting changes given up only after a month of trouble, never by the clock; the screen says when Shabakaty ends the
-sign-in. Details: "1.64's second review". Left for the TV: the checklist in the phase report (two accounts on the TV).
+**Second review (24 Dec, 13:46):** account files read off the screen's thread and once; a change's write tried even
+when its page closes at once; the account's views never a moment behind a switch; alerts and places follow an
+episode's replaced copy; waiting changes given up only after a month of trouble, never by the clock; the screen says
+when Shabakaty ends the sign-in. Details: "1.64's second review".
+**Last review (24 Dec, 15:22, an external review's findings verified):** a failed write tried again by itself
+(bounded) and the screen told once if it can't be; moves between the guest's file and an account's in three steps
+that can't lose or double; the move from 1.63 marked done only when written, its owner decided once; unreadable files
+put aside; up to 2,000 waiting changes, taken off in batches; a not-watched mark kept when its show leaves Continue
+watching; a run's number random. Fault-injection tests for each. Details: "1.64's last review".
+What isn't guaranteed (TECHNICAL_DEBT.md 13h): while writes keep failing, a change is lost if the app is closed before
+one succeeds; switched off within seconds of a change, that change can be lost (an older one never, half a file never).
+Left for the TV: the checklist in the phase report (two accounts on the TV).
 
 Goals: account separation (one account's history never shown to another, sign-out clears what it should); the
 sign-in lifecycle (renewal, expiry, a server that's down; where the highlight starts on the sign-in screen: nothing
@@ -67,7 +75,8 @@ across updates (safe migrations of DataStore and files: `keptFile`, `episode_loo
 from interrupted writes (written to `.new` then renamed: extend where missing).
 Known inputs: TECHNICAL_DEBT.md #6 (unbounded maps), the cache-vs-files moves of 1.58.
 **Acceptance:** tests for each rule (progress ownership, completion, sync order, migration from the previous
-version's files); a forced kill during each write leaves readable data; sign-out/sign-in with two accounts on the
+version's files); a forced kill during each write leaves readable data (tested at each step since the last review);
+sign-out/sign-in with two accounts on the
 TV checked by the owner.
 
 ## 3. Architecture and codebase refinement (1.65)

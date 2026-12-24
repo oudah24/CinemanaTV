@@ -26,7 +26,9 @@ Each fact lives in one document:
 - Each account's own things (places, play log, alerts, hidden titles, searches, waiting changes) are its own, in its
   own file (`AccountStore`, since 1.64); the guest's too. Change them for the right owner (the player saves for the
   account signed in when it opened); a request for an account never goes out with another's sign-in. Settings and
-  per-show player choices are the TV's.
+  per-show player choices are the TV's. Anything that moves things between two owners' files goes in steps, each
+  written before the next (`AccountStore.moveUnclaimed`, `takeIn`), never as two plain writes; a write's failure is
+  known (`unsaved`) and tried again by the store, so don't add retries of your own.
 
 ## Principles (the owner's Roadmap to 2.0, 24 Dec 2026)
 

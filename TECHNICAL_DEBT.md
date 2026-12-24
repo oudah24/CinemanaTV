@@ -62,19 +62,29 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
 13c. **"Mark as not watched" stays on this TV** (1.64): Cinemana has a call to remove from the history, but marking
     an episode not watched doesn't use it, so the phone and website still show it watched. → Phase 7 (decide with the
     owner).
-13d. **Marking a very long show as watched** (1.64's second review): an account keeps at most 400 changes waiting for
-    Cinemana (as 1.63 did) and 1,000 places, so marking a show of over 400 episodes at once sends only its last 400 to
-    Cinemana's history, and over 1,000 lets the account's other finished places go first. → Phase 8, if it matters in
-    use (the waiting changes could be kept as one "mark these" change).
+13d. **Marking a very long show as watched** (1.64's second review; the last review raised the first limit): an
+    account keeps at most 2,000 changes waiting for Cinemana (400 until then: marking a longer show sent only its last
+    400) and 1,000 places, so marking a show of over 1,000 episodes at once lets the account's other finished places go
+    first (Cinemana's history keeps them for an account), and over 2,000 sends only its last 2,000. → Phase 8, if it
+    matters in use (the waiting changes could be kept as one "mark these" change).
 13e. **"Earlier viewing on this TV" counts episodes** (1.64's second review): its number counts each episode as a
     title. → With the line's next change (its look is the owner's).
-13f. **A rewatch's "up next" takes the next episode's record** (1.64's second review): finishing an episode puts the
+13f. **A rewatch's "up next" takes the next episode's record** (1.64's second review; looked at again in the last:
+    left, as only the guest's mark is affected): finishing an episode puts the
     next one up next even when it was watched before (right for a rewatch), and the note takes the place of its
     record: for the guest, that episode then shows as not watched (an account keeps it in Cinemana's history). → Phase
     4 (playback).
-13g. **The TV's clock still orders what's shown** (1.64's second review): Continue watching's order, and which places
-    go first past the limit, follow the clock of each save (saves are applied in the order they were made since
-    1.64). A save made while the clock was set back can sit lower than it should. → Phase 8.
+13g. **The TV's clock still orders what's shown** (1.64's second review; looked at again in the last): Continue
+    watching's order, and which places go first past the limit, follow the clock of each save (saves are applied in
+    the order they were made since 1.64, and a run's number is random since the last review). A save made while the
+    clock was set back (the seconds after a power cut, before the TV sets it) can sit lower than it should. → Phase 8.
+13h. **What a write can't promise** (1.64's last review): a change shows at once and is written a moment after. While
+    writes keep failing (the storage full), it's tried again by itself (1, 5 and 30 seconds), with each later change
+    and when the app goes to the background, and the screen says so once; if the app is closed before a write
+    succeeds, the change is lost. Switched off within that moment, the newest change can be lost (never an older one,
+    never half a file); the file system records the new copy's name a few seconds later (ext4 commits every 5 s by
+    default), so a power cut just after a change can bring back the one before. Android's own safe files
+    (`AtomicFile`, SharedPreferences) promise no more. → Only if it matters in use: sync the folder after each move.
 
 ## Low
 
