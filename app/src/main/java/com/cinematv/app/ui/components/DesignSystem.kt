@@ -734,6 +734,14 @@ fun FilterButton(label: String, value: String, modifier: Modifier = Modifier, on
     }
 }
 
+// A card's badge and note ([CardBadge], [CardNote]) and where [WideCard] puts them; [badgeRoom] adds up the same.
+internal val BADGE_INSET = 8.dp          // from the card's corner
+internal val BADGE_GAP = 6.dp            // between the note and the badge
+private val BADGE_PAD = 7.dp             // inside a badge or a note, at its sides
+private val BADGE_PAD_ICON = 5.dp        // … before an icon
+private val BADGE_ICON = 14.dp
+private val BADGE_ICON_GAP = 3.dp
+
 /**
  * Small label on a card (UP NEXT, NEW EPISODE, WATCHED). [icon] is drawn before the words with the
  * same Material icons as everywhere else (WATCHED has the player's "watched" check), never a text ✓.
@@ -742,11 +750,31 @@ fun FilterButton(label: String, value: String, modifier: Modifier = Modifier, on
 fun CardBadge(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null) {
     Row(
         modifier.background(Color.White.copy(alpha = 0.93f), Ui.ShapeS)
-            .padding(start = if (icon != null) 5.dp else 7.dp, end = 7.dp, top = 2.dp, bottom = 2.dp),
+            .padding(start = if (icon != null) BADGE_PAD_ICON else BADGE_PAD, end = BADGE_PAD, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) Icon(icon, null, tint = Color.Black, modifier = Modifier.padding(end = 3.dp).size(14.dp))
+        if (icon != null) Icon(icon, null, tint = Color.Black, modifier = Modifier.padding(end = BADGE_ICON_GAP).size(BADGE_ICON))
         Text(text, style = Txt.badge, color = Color.Black, maxLines = 1)
+    }
+}
+
+/**
+ * How much of a card's end its badge and note take, from the card's edge ([WideCard] puts them [BADGE_INSET] in, the
+ * note [BADGE_GAP] before the badge), measured as [CardBadge] and [CardNote] draw them: a name in the same corner's
+ * band ends before them ([BadgePlace.room]). 0 without either.
+ */
+@Composable
+fun badgeRoom(badge: String?, icon: Boolean, note: String?): Dp {
+    if (badge == null && note == null) return 0.dp
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 4)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    return remember(badge, icon, note, measurer, density) {
+        with(density) {
+            fun words(s: String) = measurer.measure(s, Txt.badge, maxLines = 1, softWrap = false).size.width.toDp()
+            val b = badge?.let { (if (icon) BADGE_PAD_ICON + BADGE_ICON + BADGE_ICON_GAP else BADGE_PAD) + words(it) + BADGE_PAD } ?: 0.dp
+            val n = note?.let { BADGE_PAD + words(it) + BADGE_PAD } ?: 0.dp
+            BADGE_INSET + b + (if (badge != null && note != null) BADGE_GAP else 0.dp) + n
+        }
     }
 }
 
@@ -758,7 +786,7 @@ fun CardBadge(text: String, modifier: Modifier = Modifier, icon: ImageVector? = 
 fun CardNote(text: String, modifier: Modifier = Modifier) {
     Text(
         text, style = Txt.badge, color = Color.White, maxLines = 1,
-        modifier = modifier.background(Color.Black.copy(alpha = 0.62f), Ui.ShapeS).padding(horizontal = 7.dp, vertical = 2.dp),
+        modifier = modifier.background(Color.Black.copy(alpha = 0.62f), Ui.ShapeS).padding(horizontal = BADGE_PAD, vertical = 2.dp),
     )
 }
 

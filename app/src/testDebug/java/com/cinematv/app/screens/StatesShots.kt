@@ -41,7 +41,9 @@ import com.cinematv.app.data.repo.ProgressEntry
 import com.cinematv.app.ui.Labels
 import com.cinematv.app.ui.Strings
 import com.cinematv.app.ui.components.BannerCard
+import com.cinematv.app.ui.components.CardBadge
 import com.cinematv.app.ui.components.CardProgress
+import com.cinematv.app.ui.components.FitName
 import com.cinematv.app.ui.components.PosterBanner
 import com.cinematv.app.ui.components.RowTitle
 import com.cinematv.app.ui.components.cardName
@@ -66,6 +68,7 @@ import com.cinematv.app.ui.screens.WhatsNew
 import com.cinematv.app.ui.t
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.CinemaTheme
+import com.cinematv.app.ui.theme.Txt
 import com.cinematv.app.ui.theme.Ui
 import com.cinematv.app.update.UpdateInfo
 import kotlinx.coroutines.runBlocking
@@ -109,13 +112,18 @@ class StatesShots {
      * Continue watching: episodes with their own pictures and names (as TVmaze gives them), one with no picture of
      * its own (its show's card), a film with only its poster, Up next; under it History's cards (as its grid draws
      * them, a cell wide) for titles with only a poster: a film part-watched, a show at an episode part-watched, Up
-     * next, watched. Checks that no time is written over a poster (1.62 wrote it over the poster's bottom).
+     * next, watched. Checks that no time is written over a poster (1.62 wrote it over the poster's bottom), and that
+     * a long name stops before the card's badge (1.62 ran it under UP NEXT, WATCHED).
      */
     private fun continueWatching(arabic: Boolean, name: String) {
         Strings.arabic = arabic
         val now = 1_798_142_400_000L
         val repo = CinemaApp.instance.repo
-        fun ep(i: Int, s: Int, e: Int, at: Float, upNext: Boolean = false, still: String? = null, en: String? = null, ar: String? = null) = Fake.video(i).let { v ->
+        fun ep(
+            i: Int, s: Int, e: Int, at: Float, upNext: Boolean = false, still: String? = null, en: String? = null, ar: String? = null,
+            long: Boolean = false,
+        ) = Fake.video(i).let { f ->
+            val v = if (long) f.copy(enTitle = LONG_SHOW_EN, arTitle = LONG_SHOW_AR) else f
             val id = "ep${i}x$e"
             repo.seedForTests(v)        // the show, as Home has it by then
             repo.seedLookForTests(id, arabic, still, if (arabic) ar else en, 2_700)
@@ -130,7 +138,7 @@ class StatesShots {
         val items = listOf(
             ep(1, 1, 3, 0.4f, still = Fake.backdrop(1), en = "Glass Harbour", ar = "ميناء الزجاج"),
             film,
-            ep(3, 2, 1, 0f, upNext = true, still = Fake.backdrop(3), en = "First Light", ar = "الضوء الأول"),
+            ep(3, 2, 1, 0f, upNext = true, still = Fake.backdrop(3), en = "First Light", ar = "الضوء الأول", long = true),
             ep(6, 1, 8, 0.85f),
             ep(8, 3, 12, 0.1f, still = Fake.backdrop(8), en = "Ashes", ar = "رماد"),
         )
@@ -146,7 +154,10 @@ class StatesShots {
                         BannerCard(filmVideo, arabic, width = cell, time = L.minutesLeft(film), progress = film.fraction, titleTop = true) {}
                         BannerCard(show, arabic, width = cell, label = L.episode(2, 4), time = "18" + t("m left"), progress = 0.6f, titleTop = true) {}
                         BannerCard(Fake.video(5), arabic, width = cell, badge = t("UP NEXT"), label = L.episode(1, 6), titleTop = true) {}
-                        BannerCard(Fake.video(7), arabic, width = cell, badge = t("WATCHED"), badgeIcon = Icons.Default.CheckCircle, titleTop = true) {}
+                        BannerCard(
+                            Fake.video(7).copy(nb = "97007", enTitle = longEn, arTitle = longAr), arabic, width = cell,
+                            badge = t("WATCHED"), badgeIcon = Icons.Default.CheckCircle, titleTop = true,
+                        ) {}
                     }
                 }
             }
@@ -157,6 +168,41 @@ class StatesShots {
         // History's show at an episode: beside its poster there's room for the episode and the bar, not the time
         assertTrue("no time beside the episode and the poster", compose.onAllNodes(hasText("18" + t("m left")), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
         assertTrue("the episode shows", compose.onAllNodes(hasText(L.episode(2, 4)), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        // the long names (Up next on Continue watching, Watched on History) stop before their cards' badges
+        val (pairs, over) = besideBadges(listOf(if (arabic) "المملكة" else "Kingdom", if (arabic) "الاستثنائية" else "Extraordinary"))
+        assertTrue("the long names share their band with badges ($pairs)", pairs >= 2)
+        assertEquals("no long name runs under a badge", 0, over)
+    }
+
+    /** (name, badge) pairs in the same band, and how many overlap: names with any of [words], badges UP NEXT and WATCHED. */
+    private fun besideBadges(words: List<String>): Pair<Int, Int> {
+        fun bounds(m: androidx.compose.ui.test.SemanticsMatcher) = compose.onAllNodes(m, useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
+        val names = words.flatMap { bounds(hasText(it, substring = true)) }
+        val badges = bounds(hasText(t("UP NEXT"))) + bounds(hasText(t("WATCHED")))
+        var pairs = 0
+        var over = 0
+        for (a in names) for (b in badges) if (a.top < b.bottom && b.top < a.bottom) {
+            pairs++
+            if (a.left < b.right && b.left < a.right) over++
+        }
+        return pairs to over
+    }
+
+    /** The check above can tell: a long name in its 1.62 box (three quarters of the card) runs under the badge. */
+    @Test fun nameBesideBadge() {
+        compose.setContent {
+            Page(false) {
+                Box(Modifier.padding(Ui.PageStart).width(Ui.Wide).aspectRatio(16f / 9f)) {
+                    FitName(
+                        longEn, Txt.bannerNameSmall,
+                        Modifier.align(Alignment.TopStart).fillMaxWidth(0.75f).fillMaxHeight(0.5f).padding(start = 10.dp, top = 9.dp, bottom = 9.dp, end = 10.dp),
+                    )
+                    CardBadge(t("WATCHED"), Modifier.align(Alignment.TopEnd).padding(8.dp), icon = Icons.Default.CheckCircle)
+                }
+            }
+        }
+        compose.settle(1_400)
+        assertEquals("as 1.62 drew it: the name under the badge", 1 to 1, besideBadges(listOf("Extraordinary")))
     }
 
     /**
@@ -205,6 +251,8 @@ class StatesShots {
 
     private val longEn = "The Extraordinary Adventures of the Lighthouse Keeper and the Stranger from the Sea"
     private val longAr = "المغامرات الاستثنائية لحارسة المنارة والغريب القادم من البحر البعيد"
+    private val LONG_SHOW_EN = "Roots Beneath the Old Kingdom and the Fallen Crown"
+    private val LONG_SHOW_AR = "جذور تحت المملكة القديمة والتاج الساقط"
 
     private fun longTitles(arabic: Boolean, name: String) {
         Strings.arabic = arabic

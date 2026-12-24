@@ -202,6 +202,8 @@ fun WideCard(
     val badgePlace = remember { BadgePlace() }
     badgePlace.wanted = badge != null || note != null
     badgePlace.bottomFree = !bottomLine
+    // how much of the card's end the badge takes: a name in its corner's band ends before it (see BannerArt)
+    badgePlace.room = badgeRoom(badge, badgeIcon != null, note)
     Column(modifier.then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())) {
         Box(
             Modifier
@@ -233,8 +235,8 @@ fun WideCard(
                         BadgeAt.TOP_START -> Alignment.TopStart
                         BadgeAt.BOTTOM_END -> Alignment.BottomEnd
                     }
-                ).padding(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+                ).padding(BADGE_INSET),
+                horizontalArrangement = Arrangement.spacedBy(BADGE_GAP), verticalAlignment = Alignment.CenterVertically,
             ) {
                 note?.let { CardNote(it) }
                 badge?.let { CardBadge(it, icon = badgeIcon) }
@@ -265,10 +267,13 @@ enum class BadgeAt { TOP_END, TOP_START, BOTTOM_END }
  * reader found writing there (a title written at the top of the picture); then the other top corner, else the
  * bottom one when the card's bottom is free. [wanted]: the card has a badge (only then is the picture read for it).
  * [poster]: the card shows its title's poster at its end ([PosterBanner]); its bottom keeps clear of it.
+ * [room]: how much of the card's end the badge takes ([badgeRoom]); the title's name, when it's in the same band (the
+ * top, or the bottom), ends before it.
  */
 class BadgePlace {
     var at by mutableStateOf(BadgeAt.TOP_END)
     var poster by mutableStateOf(false)
+    var room by mutableStateOf(0.dp)
     internal var wanted = false
     internal var bottomFree = true
 }

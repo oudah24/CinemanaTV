@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import kotlin.math.roundToInt
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -229,16 +231,33 @@ private fun PendingArt(name: String, titleTop: Boolean = false) {
 
 /**
  * A title's name written on its card (no logo): at the bottom corner, or small in the top corner ([titleTop],
- * in a box about three quarters of the card wide), fitted by [FitName].
+ * in a box about three quarters of the card wide), fitted by [FitName]. It ends before the card's badge when the
+ * badge is in the same band ([clearOfBadge]).
  */
 @Composable
 private fun BoxScope.CardName(name: String, titleTop: Boolean, color: Color = Color.Unspecified) {
     FitName(
         name, if (titleTop) Txt.bannerNameSmall else Txt.bannerName, color = color, bottom = !titleTop,
         modifier = Modifier.align(if (titleTop) Alignment.TopStart else Alignment.BottomStart)
-            .fillMaxWidth(if (titleTop) 0.75f else 0.82f).fillMaxHeight(if (titleTop) 0.5f else 0.6f)
+            .clearOfBadge(LocalBadgePlace.current, titleTop, if (titleTop) 0.75f else 0.82f).fillMaxHeight(if (titleTop) 0.5f else 0.6f)
             .padding(start = 10.dp, top = 9.dp, bottom = 9.dp, end = 10.dp),
     )
+}
+
+/** Whether the card's badge ([place]) is in the band of a name at the top ([top]) or at the bottom: its end corner there. */
+private fun badgeBeside(place: BadgePlace?, top: Boolean): Boolean =
+    place != null && place.room > 0.dp && place.at == (if (top) BadgeAt.TOP_END else BadgeAt.BOTTOM_END)
+
+/**
+ * A name's box: [fraction] of the card wide, but ending where the card's badge begins when the badge is in the name's
+ * band (1.62 and before: a long name in the top corner ran under UP NEXT, WATCHED…). The box's own end padding is the
+ * gap. Read while laid out, so a badge that moves corners moves the name's end with it.
+ */
+private fun Modifier.clearOfBadge(place: BadgePlace?, top: Boolean, fraction: Float): Modifier = layout { m, c ->
+    val full = if (c.hasBoundedWidth) (c.maxWidth * fraction).roundToInt() else c.minWidth
+    val w = if (place != null && badgeBeside(place, top)) minOf(full, (c.maxWidth - place.room.roundToPx()).coerceAtLeast(0)) else full
+    val p = m.measure(c.copy(minWidth = w, maxWidth = w))
+    layout(p.width, p.height) { p.place(0, 0) }
 }
 
 /** Sizes [FitName] tries, from the full size down (the last one at or above its floor is the smallest). */
@@ -462,10 +481,14 @@ fun PosterBanner(pictures: List<String?>, name: String, moreFor: String? = null,
             val cover = LocalCardCover.current
             FallbackImage(list, name, Modifier.fillMaxSize(), moreFor = moreFor, onShown = { url -> cover?.drawn(url) }) {}
         }
+        // the name beside the poster, and before the card's badge when it's in the same band (a long name never runs
+        // under UP NEXT, WATCHED…)
+        val beside = if (list.isNotEmpty()) posterW + inset + 10.dp else 10.dp
+        val end = if (badgeBeside(place, titleTop)) maxOf(beside, place!!.room + 10.dp) else beside
         FitName(
             name.ifBlank { "CINEMANA" }, Txt.bannerNameSmall, maxLines = 3, bottom = !titleTop,
             modifier = Modifier.align(if (titleTop) Alignment.TopStart else Alignment.BottomStart).fillMaxSize()
-                .padding(start = 10.dp, top = 9.dp, bottom = 9.dp, end = if (list.isNotEmpty()) posterW + inset + 10.dp else 10.dp),
+                .padding(start = 10.dp, top = 9.dp, bottom = 9.dp, end = end),
         )
     }
 }

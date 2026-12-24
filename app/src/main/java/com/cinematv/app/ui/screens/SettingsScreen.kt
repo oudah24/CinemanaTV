@@ -468,7 +468,7 @@ private fun AboutPane(s: AppSettings, first: SafeRequester, rowMod: Modifier, ap
     // development builds, for trying changes on this TV before they're released (Updates offer them too)
     OptionRow(
         t("Test builds"), rowMod, icon = Icons.Default.Science, switch = s.testBuilds,
-        sub = t("Updates also offer development builds, to try changes before they're released"),
+        sub = t("Updates also offer versions still being tested"),
     ) { app.update { it.copy(testBuilds = !it.testBuilds) } }
     // Credits for the picture and episode data (required by both services)
     ListHeading(t("Credits"))

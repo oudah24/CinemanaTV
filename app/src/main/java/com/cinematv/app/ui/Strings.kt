@@ -70,7 +70,7 @@ object Strings {
         "App language" to "لغة التطبيق", "Home rows" to "صفوف الرئيسية",
         "Move up" to "للأعلى", "Move down" to "للأسفل", "Reset" to "إعادة ضبط",
         "Version" to "الإصدار", "Check for updates" to "البحث عن تحديثات",
-        "Test builds" to "نسخ التجربة", "Updates also offer development builds, to try changes before they're released" to "تعرض التحديثات نسخ التطوير أيضاً، لتجربة التغييرات قبل نشرها",
+        "Test builds" to "نسخ التجربة", "Updates also offer versions still being tested" to "تعرض التحديثات أيضاً النسخ التي ما زالت قيد التجربة",
         "Test build available" to "نسخة تجربة متاحة", "not a release" to "ليست إصداراً",
         "Checking…" to "جارٍ البحث…", "You have the latest version" to "لديك أحدث إصدار",
         // updates

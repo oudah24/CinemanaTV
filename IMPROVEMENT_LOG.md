@@ -4,7 +4,7 @@ What was done, decided, tried and rejected, and how each was verified (newest fi
 notes. Facts here were checked; anything not checked says so. How work is done: CLAUDE.md; what's next: ROADMAP.md;
 known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
-## Current state (24 Dec 2026, 11:30)
+## Current state (24 Dec 2026, 11:25)
 
 - **The owner's "Roadmap to 2.0" (24 Dec 10:43)** set the way forward (ROADMAP.md). Done on dev so far:
   - Reviewed: branches (main, dev, screens; leftovers build-node24, check-room), 65 releases (v175 = 1.62 latest),
@@ -20,6 +20,27 @@ known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
   - Documents: CLAUDE.md, ROADMAP.md, TECHNICAL_DEBT.md, PERFORMANCE.md new; README trimmed to what the app is; its
     "New in" notes moved to the end of this log; this log's weaknesses, assumptions, TV checks and next steps moved to
     those documents (no fact kept twice).
+  - New renders (50–59) and what they showed (renders, read at full size):
+    - A title with no wide picture shows its poster at the card's end. On Continue watching and History cards the
+      time left ("62m left") was written over the poster's bottom, where posters carry their own title and credits.
+      Now the bar and the time stay beside the poster, as the name does (`CardProgress` reserves the poster's room,
+      `posterRoom`, told by `PosterBanner` through the card's `BadgePlace`; read while laid out, so it's right from
+      the first frame). A History show at an episode has no room left for the time beside the episode and the bar:
+      the time is left out there (the bar says how far). Measured in Google Sans 12 sp semibold: "62m left" 43 dp,
+      "S2 · E4" 35 dp, the Arabic "62 د متبقية" 55.5 dp; beside a poster a 190 dp card leaves 97 dp, a History cell
+      (201 dp) 104 dp. Test: `StatesShots.timeBesidePoster` draws the card as 1.62 did (overlap found) and as now
+      (none); the Continue watching render checks both of the film's times.
+    - Searched words were quoted “…” in Arabic too, where they stand back to front; Arabic quotes «…» now
+      (`Labels.quoted`, as the Arabic phrases already did), the Google-account message's Arabic too.
+    - The update pop-up's render was a copy, not the real body (its wrapped notes didn't hang under their words; the
+      app's do): `WhatsNew`, `releaseNotes`, `updateSubtitle` now shared by the pop-up and its render (and tested).
+    - The test build's notes on GitHub began with two lines meant for a person reading the page; the TV lists the
+      notes under "What's new", so they're WHATS_NEW.md alone now, as a release's are.
+    - Checked and fine: Arabic brackets turn correctly (pixels read: the opening one faces the words it opens);
+      Continue watching's Up next, progress bars right to left in Arabic, long titles (two lines, "…"), names on
+      cards with no picture, loading placeholders, the exit pop-up.
+    - Rejected: a narrower error message for narrow places (every use is a full page; the render's half-width column
+      was the test's own layout, now given the page's margin).
 
 - **Published: 1.62** (owner's go-ahead 24 Dec 10:24; README "New in 1.62"): everything in the entries below, done on
   dev since 1.61. Release v175 (1.62.175, main bb483ae), built and tested on GitHub (116 tests; 49 render tests on
