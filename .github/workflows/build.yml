@@ -29,7 +29,7 @@ jobs:
           set -o pipefail
           chmod +x gradlew
           for i in 1 2 3; do
-            if ./gradlew testReleaseUnitTest assembleRelease -PbuildNumber=${{ github.run_number }} --stacktrace 2>&1 | tee /tmp/gradle.log; then exit 0; fi
+            if ./gradlew testReleaseUnitTest assembleRelease -PbuildNumber=${{ github.run_number }} -PbuildChannel=$CHANNEL --stacktrace 2>&1 | tee /tmp/gradle.log; then exit 0; fi
             grep -q -E "Could not (resolve|download|GET)|status code 429" /tmp/gradle.log || exit 1
             echo "::warning::a download was refused (try $i): again in 40 s"; sleep 40
           done
@@ -37,6 +37,8 @@ jobs:
         env:
           # movie / show background pictures (Settings → Secrets and variables → Actions)
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          # a release only from a push to main; any other build is a development build ("1.63-dev.N", "Cinemana TV dev")
+          CHANNEL: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'release' || 'dev' }}
       # Signing (since 1.53): the original key (app/cinematv.keystore, public since the start) signs for Android 8.1 and
       # older and vouches for the new key; the new key (app/signing/cinematv-2.p12, locked with the SIGNING_PASSWORD
       # secret) signs for Android 9 and newer, so only it can update a TV that has 1.53 or later. The result is then
@@ -49,10 +51,10 @@ jobs:
         with:
           name: CinemanaTV-apk
           path: CinemanaTV.apk
-      # Published as a Release: the app's built-in updater finds the newest one here. Only main publishes:
-      # any other branch is built and tested, its APK kept with the run (Actions → the run → CinemanaTV-apk),
-      # so changes can be tried without reaching the TVs.
-      - if: github.ref == 'refs/heads/main'
+      # Published as a Release: the app's built-in updater finds the newest one here. Only a push to main publishes (a
+      # manual run, even of main, never does): main gets pushes only with the owner's go-ahead. Any other branch is
+      # built and tested, its APK kept with the run (Actions → the run → CinemanaTV-apk).
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ github.run_number }}
@@ -60,3 +62,19 @@ jobs:
           files: CinemanaTV.apk
           body_path: WHATS_NEW.md
           make_latest: true
+      # The development build (dev only): one pre-release, "dev-build", replaced by each push to dev. Never "latest", so
+      # the TVs' updater never offers it, unless Settings → About → Test builds is on; its APK is always at
+      # https://github.com/oudah24/CinemanaTV/releases/download/dev-build/CinemanaTV-dev.apk
+      - name: Development build (pre-release "dev-build")
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cp CinemanaTV.apk CinemanaTV-dev.apk
+          printf 'Development build %s from dev (%s): for testing on the TV, not a release.\n\nOn the TV: Settings → About → Test builds, then Check for updates.\n\n' \
+            "${{ github.run_number }}" "${GITHUB_SHA::7}" > dev-notes.md
+          cat WHATS_NEW.md >> dev-notes.md
+          gh release delete dev-build --yes --cleanup-tag 2>/dev/null || true
+          gh release create dev-build CinemanaTV-dev.apk --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Development build ${{ github.run_number }} (not a release)" --notes-file dev-notes.md

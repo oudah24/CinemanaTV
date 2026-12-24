@@ -67,7 +67,10 @@ import org.robolectric.annotation.GraphicsMode
 class PlayerShots {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    @After fun english() { Strings.arabic = false }
+    // the same "Ends at" in every run (24 Dec 2026, 20:00 UTC): only real changes show when compared with approved screens
+    @org.junit.Before fun fixedClock() { com.cinematv.app.ui.components.WallClock.now = { 1_798_142_400_000L } }
+
+    @After fun english() { Strings.arabic = false; com.cinematv.app.ui.components.WallClock.now = { System.currentTimeMillis() } }
 
     /** A film (no episodes) over a bright, snowy picture: the hardest place for the controls to be read. */
     private fun film(arabic: Boolean): PlayerUi {

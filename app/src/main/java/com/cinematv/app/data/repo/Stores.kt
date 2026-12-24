@@ -56,6 +56,7 @@ data class AppSettings(
     val subLift: Float = 0f,             // extra distance from the bottom, as a fraction of screen height
     val subFont: String = "default",     // the subtitles' typeface: "default" the app's (Google Sans; Plex until 1.61), "tv" the TV's own, "lateef", "alyamama", "cascadia"
     val subEdge: String = "soft",        // how their letters stand out: "soft" shadow, "outline_shadow", "outline", "sharp" shadow, "none"
+    val testBuilds: Boolean = false,     // the updater offers development builds too (Settings → About → Test builds)
     val autoSkipIntro: Boolean = false,  // no longer used: auto-skip is chosen per show (ShowPrefs)
     val arabicUi: Boolean = false,       // interface language
     val homeHidden: Set<String> = emptySet(),   // home row titles the user hid
@@ -178,6 +179,7 @@ class Stores(private val context: Context) {
         val subLift = floatPreferencesKey("sub_lift")
         val subFont = stringPreferencesKey("sub_font")
         val subEdge = stringPreferencesKey("sub_edge")
+        val testBuilds = booleanPreferencesKey("test_builds")
         val progress = stringPreferencesKey("progress")
         val autoSkip = booleanPreferencesKey("auto_skip")
         val arabicUi = booleanPreferencesKey("arabic_ui")
@@ -252,6 +254,7 @@ class Stores(private val context: Context) {
             subLift = p[K.subLift] ?: 0f,
             subFont = p[K.subFont] ?: "default",
             subEdge = p[K.subEdge] ?: "soft",
+            testBuilds = p[K.testBuilds] ?: false,
             autoSkipIntro = p[K.autoSkip] ?: false,
             arabicUi = p[K.arabicUi] ?: false,
             homeHidden = strList(p[K.homeHidden]).toSet(),
@@ -278,7 +281,7 @@ class Stores(private val context: Context) {
             p[K.arTitles] = n.preferArabicTitles; p[K.subs] = n.subtitlesEnabled
             p[K.subScale] = n.subtitleScale; p[K.autoplay] = n.autoplayNext; p[K.skipScenes] = n.skipMarkedScenes
             p[K.subBg] = n.subBgOpacity; p[K.subLine] = n.subLineSpacing
-            p[K.subColor] = n.subColor; p[K.subLift] = n.subLift; p[K.subFont] = n.subFont; p[K.subEdge] = n.subEdge
+            p[K.subColor] = n.subColor; p[K.subLift] = n.subLift; p[K.subFont] = n.subFont; p[K.subEdge] = n.subEdge; p[K.testBuilds] = n.testBuilds
             p[K.autoSkip] = n.autoSkipIntro; p[K.arabicUi] = n.arabicUi
             p[K.homeHidden] = gson.toJson(n.homeHidden.toList()); p[K.homeOrder] = gson.toJson(n.homeOrder)
             p[K.homeSeen] = gson.toJson(n.homeSeen.toList())

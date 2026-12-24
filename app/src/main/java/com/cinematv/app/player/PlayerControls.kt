@@ -119,7 +119,7 @@ internal fun AnimatedVisibilityScope.PlayerControls(ui: PlayerUi, focus: Control
         val context = androidx.compose.ui.platform.LocalContext.current
         val is24h = remember(context) { android.text.format.DateFormat.is24HourFormat(context) }
         val tick by produceState(0) { while (true) { delay(20_000); value++ } }
-        val endsAt = tick.let { endsAtMs(System.currentTimeMillis(), ui.positionMs, ui.durationMs, ui.speed) }
+        val endsAt = tick.let { endsAtMs(com.cinematv.app.ui.components.WallClock.now(), ui.positionMs, ui.durationMs, ui.speed) }
         val sleep = sleepLabel(ui)
         if (sleep != null || endsAt != null) Row(
             Modifier.align(Alignment.TopEnd)

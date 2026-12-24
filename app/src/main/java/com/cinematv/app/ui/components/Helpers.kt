@@ -534,3 +534,11 @@ fun Modifier.fixedHeight(height: () -> Dp): Modifier = this.layout { measurable,
     val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
     layout(placeable.width, h) { placeable.place(0, 0) }
 }
+
+/**
+ * The time of day shown on screen (the player's "Ends at"). The screens' pictures set a fixed one, so the same screen
+ * draws the same picture each time and a real change stands out when they're compared with the approved ones.
+ */
+object WallClock {
+    @Volatile var now: () -> Long = { System.currentTimeMillis() }
+}

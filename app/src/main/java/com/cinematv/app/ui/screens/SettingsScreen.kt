@@ -159,7 +159,7 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
                             "pictures" -> PicturesPane(s, panelFirst, rowMod, appState)
                             "home" -> HomeRowsPane(s, panelFirst, rowMod, appState)
                             "language" -> LanguagePane(s, panelFirst, rowMod, appState, open)
-                            "about" -> AboutPane(panelFirst, rowMod)
+                            "about" -> AboutPane(s, panelFirst, rowMod, appState)
                         }
                     }
                     }
@@ -458,13 +458,18 @@ private fun LanguagePane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
 }
 
 @Composable
-private fun AboutPane(first: SafeRequester, rowMod: Modifier) {
+private fun AboutPane(s: AppSettings, first: SafeRequester, rowMod: Modifier, app: AppStateViewModel) {
     val scope = rememberCoroutineScope()
     OptionRow(t("Version"), icon = Icons.Default.Info, value = com.cinematv.app.BuildConfig.VERSION_NAME)
     OptionRow(
         if (UpdateUi.checking) t("Checking…") else t("Check for updates"), rowMod.safeRequester(first), icon = Icons.Default.SystemUpdate,
         sub = UpdateUi.lastResult, chevron = true,
     ) { if (!UpdateUi.checking) scope.launch { UpdateUi.check(manual = true) } }
+    // development builds, for trying changes on this TV before they're released (Updates offer them too)
+    OptionRow(
+        t("Test builds"), rowMod, icon = Icons.Default.Science, switch = s.testBuilds,
+        sub = t("Updates also offer development builds, to try changes before they're released"),
+    ) { app.update { it.copy(testBuilds = !it.testBuilds) } }
     // Credits for the picture and episode data (required by both services)
     ListHeading(t("Credits"))
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {

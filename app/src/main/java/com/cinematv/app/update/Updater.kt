@@ -12,11 +12,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 
-data class UpdateInfo(val versionCode: Int, val build: Int, val apkUrl: String, val notes: String)
+data class UpdateInfo(val versionCode: Int, val build: Int, val apkUrl: String, val notes: String, val testBuild: Boolean = false)
 
 /**
  * Built-in updates from the GitHub repository's Releases (published by the "Build APK" workflow,
@@ -25,28 +26,43 @@ data class UpdateInfo(val versionCode: Int, val build: Int, val apkUrl: String, 
 object Updater {
     const val REPO = "oudah24/CinemanaTV"
     private const val LATEST = "https://api.github.com/repos/$REPO/releases/latest"
+    /** The development build (a pre-release the Build APK workflow replaces with each push to dev: never "latest"). */
+    private const val TEST_BUILD = "https://api.github.com/repos/$REPO/releases/tags/dev-build"
 
     /**
-     * The newest release if it is newer than this app; null when this app is already the newest.
-     * Throws when GitHub can't be reached, so a manual check can say so instead of "up to date".
+     * The newest release if it is newer than this app; null when this app is already the newest. With Settings →
+     * About → Test builds on, the development build too, when it's newer still (for trying changes on the TV before
+     * they're released; its notes say so). Throws when GitHub can't be reached, so a manual check can say so
+     * instead of "up to date".
      */
     suspend fun check(): UpdateInfo? = withContext(Dispatchers.IO) {
-        val req = Request.Builder().url(LATEST).header("Accept", "application/vnd.github+json").build()
+        val release = fetch(LATEST, testBuild = false)
+        val test = if (CinemaApp.instance.stores.settings.first().testBuilds) runCatching { fetch(TEST_BUILD, testBuild = true) }.getOrNull() else null
+        listOfNotNull(release, test).filter { it.versionCode > BuildConfig.VERSION_CODE }.maxByOrNull { it.versionCode }
+    }
+
+    /** The release at [url] (null: none published, or no APK in it). A release's build number is in its tag ("v175"), a test build's in its title. */
+    private fun fetch(url: String, testBuild: Boolean): UpdateInfo? {
+        val req = Request.Builder().url(url).header("Accept", "application/vnd.github+json").build()
         CinemaApp.instance.network.mediaHttp.newCall(req).execute().use { r ->
-            if (r.code == 404) return@withContext null          // no release published yet
+            if (r.code == 404) return null          // no release published yet
             if (!r.isSuccessful) error("HTTP ${r.code}")
             val j = JSONObject(r.body!!.string())
-            val build = j.optString("tag_name").removePrefix("v").toIntOrNull() ?: return@withContext null
+            val build = buildNumberOf(j.optString("tag_name"), j.optString("name"), testBuild) ?: return null
             val code = build + 100           // same formula as app/build.gradle.kts
-            if (code <= BuildConfig.VERSION_CODE) return@withContext null
-            val assets = j.optJSONArray("assets") ?: return@withContext null
+            val assets = j.optJSONArray("assets") ?: return null
             val apk = (0 until assets.length()).map { assets.getJSONObject(it) }
-                .firstOrNull { it.optString("name").endsWith(".apk") } ?: return@withContext null
+                .firstOrNull { it.optString("name").endsWith(".apk") } ?: return null
             // the release text is the "What's new" list (WHATS_NEW.md); the title is only a fallback
             val notes = j.optString("body").takeIf { it.isNotBlank() && it != "null" } ?: j.optString("name")
-            UpdateInfo(code, build, apk.optString("browser_download_url"), notes)
+            return UpdateInfo(code, build, apk.optString("browser_download_url"), notes, testBuild)
         }
     }
+
+    /** "v175" → 175 (a release); "Development build 180 (not a release)" → 180 (a test build). */
+    internal fun buildNumberOf(tag: String, title: String, testBuild: Boolean): Int? =
+        if (!testBuild) tag.removePrefix("v").toIntOrNull()
+        else Regex("""Development build (\d+)""").find(title)?.groupValues?.get(1)?.toIntOrNull()
 
     /**
      * Downloads the APK, reporting progress 0..1 (whole percents only, so the dialog isn't redrawn

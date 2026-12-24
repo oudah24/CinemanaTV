@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.cinematv.app.BuildConfig
+import com.cinematv.app.ui.Labels
 import com.cinematv.app.ui.t
 import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.C
@@ -117,8 +118,8 @@ fun UpdatePrompt() {
     // the key forces fresh focus when the buttons change (permission step)
     key(needsPermission, progress == null) {
         AppDialog(
-            t("Update available"),
-            subtitle = "${BuildConfig.VERSION_NAME}  →  build ${info.build}",
+            if (info.testBuild) t("Test build available") else t("Update available"),
+            subtitle = "${BuildConfig.VERSION_NAME}  →  build ${info.build}" + (if (info.testBuild) Labels.SEP + t("not a release") else ""),
             actions = actions,
             body = {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {

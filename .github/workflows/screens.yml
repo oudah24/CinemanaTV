@@ -1,12 +1,13 @@
 name: Screens
 # Pictures of the app's real composables with made-up titles (app/src/testDebug/.../screens), drawn by Robolectric's
-# native graphics at a TV's 1920×1080. Saved to the "screens" branch (replaced each time), with the test results.
-# Test-only: nothing is built for the TV and nothing is published.
+# native graphics at a TV's 1920×1080. Saved to the "screens" branch (replaced each time), with the test results, and
+# compared with the approved screens (branch "baseline": the last version the owner approved): CHANGES.md lists what
+# changed, diff/ shows where. Test-only: nothing is built for the TV and nothing is published.
 on:
   workflow_dispatch:
   push:
     branches: [dev]
-    paths: ["app/**", ".github/workflows/screens.yml"]
+    paths: ["app/**", ".github/workflows/screens.yml", ".github/screens/**"]
 permissions:
   contents: write
 concurrency:
@@ -36,7 +37,7 @@ jobs:
             echo "::warning::a download was refused (try $i): again in 40 s"; sleep 40
           done
           exit 1
-      - name: Save the pictures (branch "screens")
+      - name: Save the pictures (branch "screens"), compared with the approved ones (branch "baseline")
         if: always()
         env:
           TOKEN: ${{ github.token }}
@@ -45,8 +46,14 @@ jobs:
           OUT=$(mktemp -d)
           cp -R app/build/screens/. "$OUT/" 2>/dev/null || true
           mkdir -p "$OUT/results" && cp app/build/test-results/testDebugUnitTest/*.xml "$OUT/results/" 2>/dev/null || true
+          # what changed since the approved screens: CHANGES.md and diff/ (a failed comparison never stops the run)
+          BASE=$(mktemp -d)
+          if git fetch -q --depth 1 origin baseline 2>/dev/null; then git archive FETCH_HEAD | tar -x -C "$BASE"; fi
+          python3 -m venv /tmp/pyenv && /tmp/pyenv/bin/pip install -q pillow \
+            && /tmp/pyenv/bin/python .github/screens/compare.py "$OUT" "$BASE" "$OUT" \
+            || echo "::warning::the comparison with the approved screens failed"
           cd "$OUT"
-          echo "From ${GITHUB_SHA::7} (run ${GITHUB_RUN_NUMBER})" > README.md
+          echo "From ${GITHUB_SHA::7} (run ${GITHUB_RUN_NUMBER}). Compared with the approved screens: CHANGES.md" > README.md
           git init -q -b screens && git add -A
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Screens from ${GITHUB_SHA::7}"
           git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" screens

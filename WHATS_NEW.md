@@ -1,10 +1,1 @@
-- The background's colour is about 10% darker, still in each card's own colour
-- A title has the same background colour everywhere, Continue watching included (no longer its episode picture's colour)
-- Change picture has ‹ › arrows now, as the settings do: ◀ goes back, ▶ goes on (Episode names too)
-- The side menu and the side panels float with rounded corners, as Fire TV's own menus do
-- The app's font is now Google Sans, in English and in Arabic
-- Subtitles: five fonts to choose from (TV default, Google Sans, Lateef, Alyamama, Cascadia Code)
-- Subtitles: a new Edge setting (soft shadow, outline and shadow, outline, sharp shadow, or none)
-- Subtitles: the background now sits behind each line, as wide as the line
-- Menus and side panels are as wide as what's in them
-- Arabic text and Arabic subtitles have more room between lines, so they never touch
+- Settings → About → Test builds: lets this TV try new versions before they're released
