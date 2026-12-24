@@ -335,12 +335,15 @@ object Covers {
     internal var highlighted: CardCover? = null
 
     /** Nothing highlighted yet (tests). */
-    fun reset() { focused.value = null; highlighted = null }
+    fun reset() { focused.value = null; highlighted?.lit?.value = false; highlighted = null }
 }
 
 /** One card's picture, as it reports it (see [Covers]); given to the card's pictures by [LocalCardCover]. */
 class CardCover(private val showId: String) {
     private var picture: String? = null
+
+    /** The card highlighted last (until another one is). */
+    internal val lit = androidx.compose.runtime.mutableStateOf(false)
 
     /** The card has drawn [url]. */
     fun drawn(url: String) {
@@ -350,7 +353,7 @@ class CardCover(private val showId: String) {
 
     /** The card is highlighted. */
     fun highlighted() {
-        Covers.highlighted = this
+        if (Covers.highlighted !== this) { Covers.highlighted?.lit?.value = false; Covers.highlighted = this; lit.value = true }
         picture?.let { if (Covers.focused.value?.let { c -> c.showId == showId && c.picture == it } != true) Covers.focused.value = Cover(showId, it) }
     }
 }

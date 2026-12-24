@@ -1,0 +1,177 @@
+package com.cinematv.app.screens
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.cinematv.app.CinemaApp
+import com.cinematv.app.data.repo.CardArt
+import com.cinematv.app.ui.Strings
+import com.cinematv.app.ui.components.Covers
+import com.cinematv.app.ui.components.KeyLog
+import com.cinematv.app.ui.components.MediaRow
+import com.cinematv.app.ui.components.OverlayHost
+import com.cinematv.app.ui.components.QuickOptions
+import com.cinematv.app.ui.components.RailController
+import com.cinematv.app.ui.components.RoomFollows
+import com.cinematv.app.ui.components.RoomLight
+import com.cinematv.app.ui.components.SideRail
+import com.cinematv.app.ui.components.roomBackground
+import com.cinematv.app.ui.screens.HeaderInfo
+import com.cinematv.app.ui.screens.HeroBackdrop
+import com.cinematv.app.ui.screens.HomeHeader
+import com.cinematv.app.ui.screens.homeHeaderHeight
+import com.cinematv.app.ui.screens.railItems
+import com.cinematv.app.ui.t
+import com.cinematv.app.ui.theme.CinemaTheme
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * What opens over a page: a card's menu (its ‹ › Picture line) and the side menu, floating clear of the screen's
+ * edges with rounded corners (1.62), over Home lit by the highlighted card, in English and Arabic.
+ */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+class PanelShots {
+    @get:Rule val compose = createComposeRule()
+
+    @Before fun darkRoom() = runBlocking { RoomLight.reset(); Covers.reset(); QuickOptions.request = null }
+
+    @After fun english() { Strings.arabic = false; QuickOptions.request = null }
+
+    @Composable
+    private fun Page(arabic: Boolean, content: @Composable BoxScope.() -> Unit) {
+        // the remote's mode (keys, not touch): only then can a line take the highlight, as on the TV
+        val input = LocalInputModeManager.current
+        SideEffect { input.requestInputMode(InputMode.Keyboard) }
+        CompositionLocalProvider(LocalLayoutDirection provides if (arabic) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+            CinemaTheme { Box(Modifier.fillMaxSize().roomBackground()) { content() } }
+        }
+    }
+
+    /** Home behind: its top for title [i], lit by the highlighted card, and two rows (as HomeShots draws it). */
+    @Composable
+    private fun HomeBehind(i: Int, arabic: Boolean) {
+        val hero = Fake.video(i)
+        RoomFollows(remember { mutableStateOf(hero) })
+        HeroBackdrop(hero)
+        Column {
+            HomeHeader(
+                HeaderInfo(key = "h", video = hero, showId = hero.id, isShow = hero.isSeries, resolved = true),
+                arabic, Modifier.fillMaxWidth().height(homeHeaderHeight()),
+            )
+            MediaRow(t("Featured"), listOf(hero) + Fake.videos(i + 1, 9), arabic, onFocus = {}, onClick = {})
+            MediaRow(t("Recently added"), Fake.videos(i + 4), arabic, onFocus = {}, onClick = {})
+        }
+    }
+
+    /** The highlight on the line (or card) showing [text]. */
+    private fun focusOn(text: String) {
+        compose.settle(300)
+        compose.onAllNodes(hasText(text, substring = true) and hasClickAction())[0].performSemanticsAction(SemanticsActions.RequestFocus)
+    }
+
+    /** What TMDB has for [showId], kept on the TV as if looked up (made-up pictures: three looks). */
+    @Suppress("UNCHECKED_CAST")
+    private fun arts(): java.util.concurrent.ConcurrentHashMap<String, CardArt> {
+        val b = CinemaApp.instance.repo.backdrops
+        return b.javaClass.getDeclaredField("arts").apply { isAccessible = true }.get(b) as java.util.concurrent.ConcurrentHashMap<String, CardArt>
+    }
+
+    private fun cardOptions(arabic: Boolean, name: String) {
+        Strings.arabic = arabic
+        val v = Fake.video(1)
+        val backdrops = CinemaApp.instance.repo.backdrops
+        // its wide picture with its name on it, a plain one and its poster
+        arts()[v.showId] = CardArt(titled = Fake.backdrop(1), scene = Fake.backdrop(5), poster = Fake.poster(1), name = v.enTitle!!, nameAr = v.arTitle!!)
+        try {
+            compose.setContent { Page(arabic) { HomeBehind(1, arabic); OverlayHost() } }
+            focusOn(if (arabic) v.arTitle!! else v.enTitle!!)
+            compose.settle(1_200)
+            QuickOptions.forVideo(v, arabic)
+            compose.settle(900)
+            // Picture ‹ › : ▶ the next look, ◀ back to the automatic one, the menu staying open
+            focusOn(t("Picture"))
+            compose.press(Key.DirectionRight)
+            val first = backdrops.chosenLook(v.showId)
+            assertNotNull("▶ on Picture chooses the next look", first)
+            compose.press(Key.DirectionLeft)
+            assertNull("◀ goes back to the automatic look", backdrops.chosenLook(v.showId))
+            assertNotNull("◀ on Picture changes it: the menu stays open", QuickOptions.request)
+            compose.press(Key.DirectionLeft)
+            assertTrue("◀ from Automatic: the last look", backdrops.chosenLook(v.showId).let { it != null && it != first })
+            compose.press(Key.DirectionRight, 2)
+            assertEquals("and ▶ round to the first one again", first, backdrops.chosenLook(v.showId))
+            compose.shoot(name, 1_400)
+            // the arrow pointing away still closes the menu on its other lines
+            focusOn(t("About"))
+            compose.press(Key.DirectionLeft)
+            compose.settle(400)
+            assertNull("◀ on About closes the menu", QuickOptions.request)
+        } finally {
+            backdrops.chooseLook(v.showId, null)
+            arts().remove(v.showId)
+        }
+    }
+
+    @Test fun cardOptionsEnglish() = cardOptions(false, "13-card-options")
+
+    @Test fun cardOptionsArabic() = cardOptions(true, "14-card-options-ar")
+
+    private fun sideMenu(arabic: Boolean, name: String) {
+        Strings.arabic = arabic
+        val rail = RailController()
+        val hero = Fake.video(3)
+        compose.setContent {
+            Page(arabic) {
+                HomeBehind(3, arabic)
+                Box(Modifier.fillMaxHeight()) { SideRail(railItems, "home", onSelect = {}, controller = rail) }
+            }
+        }
+        focusOn(if (arabic) hero.arTitle!! else hero.enTitle!!)
+        compose.settle(1_200)
+        // into the menu as on the TV: ◀ (▶ in Arabic) from the page
+        KeyLog.record(if (arabic) android.view.KeyEvent.KEYCODE_DPAD_RIGHT else android.view.KeyEvent.KEYCODE_DPAD_LEFT)
+        compose.onAllNodes(hasContentDescription(t("Home")) and hasClickAction())[0].performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.settle(900)
+        assertTrue("the menu is open", rail.isOpen)
+        compose.shoot(name, 1_000)
+    }
+
+    @Test fun sideMenuEnglish() = sideMenu(false, "15-side-menu")
+
+    @Test fun sideMenuArabic() = sideMenu(true, "16-side-menu-ar")
+}

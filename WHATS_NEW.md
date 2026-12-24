@@ -1,1 +1,4 @@
 - The background's colour is about 10% darker, still in each card's own colour
+- A title has the same background colour everywhere, Continue watching included (no longer its episode picture's colour)
+- Change picture has ‹ › arrows now, as the settings do: ◀ goes back, ▶ goes on (Episode names too)
+- The side menu and the side panels float with rounded corners, as Fire TV's own menus do

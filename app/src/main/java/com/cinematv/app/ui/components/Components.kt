@@ -332,9 +332,12 @@ fun BannerCard(
     onClick: () -> Unit,
 ) {
     val sign = badge ?: dubbedLabel(video)
-    // the picture this card draws, for the room's colour while it's highlighted (see Covers)
+    // the picture this card draws, for the room's colour while it's highlighted (see Covers); a card showing
+    // another picture (Continue watching: the episode's own, or the plain one) gives its title's own instead
     val cover = remember(video.showId) { CardCover(video.showId) }
-    androidx.compose.runtime.CompositionLocalProvider(LocalCardCover provides cover) {
+    val ownPicture = art == null && !titleTop
+    if (!ownPicture && cover.lit.value) TitleCover(video, ar, cover)
+    androidx.compose.runtime.CompositionLocalProvider(LocalCardCover provides cover.takeIf { ownPicture }) {
         WideCard(
             title = cardName(video, ar), subtitle = line, image = null, progress = progress, modifier = modifier,
             badge = sign, badgeIcon = if (badge != null) badgeIcon else null, note = note, time = time, label = label, focusKey = focusKey,
@@ -698,7 +701,7 @@ private val MENU_CLOSED = 60.dp      // the closed menu: just its strip of icons
 private val MENU_ITEM = 36.dp        // one entry's height (and the highlight's)
 private val MENU_PITCH = 6.dp        // between entries
 private val MENU_ICON = 20.dp
-private val MENU_MARGIN = 24.dp      // above the first entry and below Settings
+private val MENU_MARGIN = Ui.PanelInset + 20.dp   // above the first entry and below Settings (inside the open menu's panel)
 private val MENU_PILL_START = 8.dp   // the highlight from the screen's edge …
 private val MENU_PILL_PAD = 12.dp    // … and the icon inside it (the icons' middle stays 30 dp from the edge)
 private val MENU_PILL_END = 18.dp    // after the name
@@ -859,18 +862,21 @@ fun SideRail(
                 }
             }
     ) {
-        // the solid panel behind the open menu: it slides in from the edge and fades in, as the side panels do
+        // the solid panel behind the open menu: it slides in from the edge and fades in, as the side panels do,
+        // floating clear of the screen's edges with rounded corners (as Fire TV's own menu)
         if (showing) Box(
-            Modifier.fillMaxHeight().width(MENU_OPEN)
+            Modifier.fillMaxHeight().padding(start = Ui.PanelInset, top = Ui.PanelInset, bottom = Ui.PanelInset).width(MENU_OPEN)
                 .graphicsLayer {
                     alpha = open
                     translationX = (if (rtl) 1f else -1f) * (1f - open) * size.width / 2f
                 }
-                .background(Ui.PanelBg)
+                .background(Ui.PanelBg, Ui.PanelShape)
         )
         Column(
             Modifier
                 .fillMaxHeight()
+                // the entries glide into the floating panel as it opens (closed, the strip keeps its place)
+                .graphicsLayer { translationX = (if (rtl) -1f else 1f) * Ui.PanelInset.toPx() * open }
                 .layout { m, c ->
                     val w = widthState.value.roundToPx().coerceIn(c.minWidth, c.maxWidth)
                     val p = m.measure(c.copy(minWidth = w, maxWidth = w))

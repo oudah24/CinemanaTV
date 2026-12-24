@@ -112,24 +112,39 @@ object QuickOptions {
     }
 
     /**
-     * Change picture: each press shows the card's next look (the menu stays open, the card changes behind it), one
-     * per picture: its own, then the title's other pictures (its backgrounds, looked up as the menu opens) with its
-     * logo, then the poster, round to the automatic one; kept on the TV for the title, wherever its card shows.
-     * [arabic]: the card's logo is the Arabic one. Null: the card has one look only.
+     * Picture ‹ Automatic › / ‹ 3 / 14 ›: ◀ ▶ step through the card's looks (OK steps on), the menu staying open and
+     * the card changing behind it; one per picture: its own, then the title's other pictures (its backgrounds,
+     * looked up as the menu opens) with its logo, then the poster, round to the automatic one; kept on the TV for
+     * the title, wherever its card shows. [arabic]: the card's logo is the Arabic one. Null: one look only.
      */
     private fun changePicture(v: Video, arabic: Boolean, plainOnly: Boolean): DialogAction? {
         val backdrops = app.repo.backdrops
         val showId = v.showId
         val art = backdrops.cachedArtOf(showId) ?: return null
         if (art.looks(arabic, plainOnly).size < 2) return null
-        if (art.hasWide && backdrops.cachedCardPictures(showId) == null) app.appScope.launch { runCatching { backdrops.cardPictures(v) } }
-        return DialogAction(t("Change picture"), Icons.Default.Image, keepsOpen = true) {
-            val looks = art.looks(arabic, plainOnly, if (art.hasWide) backdrops.cachedCardPictures(showId).orEmpty() else emptyList())
-            val stops = listOf<String?>(null) + looks.map { it.key }
-            val next = (stops.indexOf(backdrops.chosenLook(showId)).coerceAtLeast(0) + 1) % stops.size
-            backdrops.chooseLook(showId, stops[next])
-            Toaster.show(if (next == 0) t("Picture: automatic") else t("Picture") + " $next / ${stops.size - 1}")
+        // the automatic look, then each picture (more can arrive while the menu is open)
+        fun stops(): List<String?> =
+            listOf<String?>(null) + art.looks(arabic, plainOnly, if (art.hasWide) backdrops.cachedCardPictures(showId).orEmpty() else emptyList()).map { it.key }
+        fun label(): String {
+            val s = stops()
+            val i = s.indexOf(backdrops.chosenLook(showId))
+            return if (i <= 0) t("Automatic") else "\u2066$i / ${s.size - 1}\u2069"
         }
+        val shown = mutableStateOf(label())
+        // the title's other pictures, looked up as the menu opens: the line then counts them too
+        if (art.hasWide && backdrops.cachedCardPictures(showId) == null) app.appScope.launch {
+            runCatching { backdrops.cardPictures(v) }
+            shown.value = label()
+        }
+        val step: (Int) -> Unit = { d ->
+            val s = stops()
+            backdrops.chooseLook(showId, s[stepRound(s.indexOf(backdrops.chosenLook(showId)).coerceAtLeast(0), d, s.size)])
+            shown.value = label()
+        }
+        return DialogAction(
+            t("Picture"), Icons.Default.Image, keepsOpen = true,
+            value = shown, values = listOf(t("Automatic"), "\u206688 / 88\u2069"), onAdjust = step,
+        ) { step(1) }
     }
 
     /** A film marked as watched (also into the Cinemana history) or not watched: this TV's record decides. */
@@ -239,19 +254,25 @@ object QuickOptions {
                 markAll(show, eps, watched = false, next = null, ar = ar)
             }
         }
-        // how the episode names are lined up: each press tries the next way (the page shows it behind the menu)
-        actions += DialogAction(t("Episode names"), Icons.Default.FormatListNumbered, keepsOpen = true) {
-            val b = app.repo.backdrops
-            val modes = com.cinematv.app.data.repo.EpisodeNames.entries
-            val next = modes[(modes.indexOf(b.episodeNames(show.id)) + 1) % modes.size]
+        // how the episode names are lined up: ◀ ▶ step through the ways (OK steps on); the page shows it behind the menu
+        val b = app.repo.backdrops
+        val modes = com.cinematv.app.data.repo.EpisodeNames.entries
+        fun modeName(m: com.cinematv.app.data.repo.EpisodeNames) = t(when (m) {
+            com.cinematv.app.data.repo.EpisodeNames.AUTOMATIC -> "Automatic"
+            com.cinematv.app.data.repo.EpisodeNames.IN_ORDER -> "In order"
+            com.cinematv.app.data.repo.EpisodeNames.AS_NUMBERED -> "As numbered"
+            com.cinematv.app.data.repo.EpisodeNames.OFF -> "Off"
+        })
+        val mode = mutableStateOf(modeName(b.episodeNames(show.id)))
+        val stepMode: (Int) -> Unit = { d ->
+            val next = modes[stepRound(modes.indexOf(b.episodeNames(show.id)).coerceAtLeast(0), d, modes.size)]
             b.setEpisodeNames(show.id, next)
-            Toaster.show(t("Episode names") + ": " + t(when (next) {
-                com.cinematv.app.data.repo.EpisodeNames.AUTOMATIC -> "Automatic"
-                com.cinematv.app.data.repo.EpisodeNames.IN_ORDER -> "In order"
-                com.cinematv.app.data.repo.EpisodeNames.AS_NUMBERED -> "As numbered"
-                com.cinematv.app.data.repo.EpisodeNames.OFF -> "Off"
-            }))
+            mode.value = modeName(next)
         }
+        actions += DialogAction(
+            t("Episode names"), Icons.Default.FormatListNumbered, keepsOpen = true,
+            value = mode, values = modes.map { modeName(it) }, onAdjust = stepMode,
+        ) { stepMode(1) }
         val name = com.cinematv.app.ui.Labels.episode(ep.seasonNo, ep.episodeNo)
         request = QuickRequest(cardName(show, ar), name, actions)
     }
@@ -353,6 +374,7 @@ fun BoxScope.OverlayHost() {
                                 if (i == r.actions.lastIndex) down = FocusRequester.Cancel
                             },
                             icon = a.icon, opensPanel = false, divider = i < r.actions.lastIndex,
+                            value = a.value?.value, values = a.values, onAdjust = a.onAdjust,
                             // the highlight goes back to the card first: it's never left without a place
                             // while the panel closes (it used to land on a card of the row above)
                             onClick = { if (!a.keepsOpen) PanelFocus.giveBack(); a.onClick() },
@@ -385,3 +407,6 @@ fun BoxScope.OverlayHost() {
         }
     }
 }
+
+/** One step ([d]: -1 back, +1 on) from [index] among [size] choices, round from the last to the first and back. */
+internal fun stepRound(index: Int, d: Int, size: Int): Int = if (size <= 0) 0 else ((index + d) % size + size) % size

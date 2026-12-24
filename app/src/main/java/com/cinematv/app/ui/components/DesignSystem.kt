@@ -151,6 +151,9 @@ fun OptionRow(
     val dim = if (lit) Color.Black.copy(alpha = 0.65f) else C.TextDim
     val ink = if (glide == null) Modifier else Modifier.glideInk(glide)
     val interactive = onClick != null || onAdjust != null
+    // a ‹ value › line keeps ◀ ▶ while highlighted in a side panel (see PanelArrows)
+    val arrows = if (onAdjust != null) LocalPanelArrows.current else null
+    if (arrows != null) DisposableEffect(arrows) { onDispose { if (arrows.takenBy === glideKey) arrows.takenBy = null } }
     Row(
         modifier.fillMaxWidth()
             // the thin line under it (the highlight's pill covers it)
@@ -168,7 +171,9 @@ fun OptionRow(
                 else Modifier
                     .focusRequester(self)
                     .then(
-                        if (onAdjust == null) Modifier else Modifier.onKeyEvent { e ->
+                        if (onAdjust == null) Modifier else Modifier.onFocusChanged { s ->
+                            if (arrows != null) { if (s.isFocused) arrows.takenBy = glideKey else if (arrows.takenBy === glideKey) arrows.takenBy = null }
+                        }.onKeyEvent { e ->
                             if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                             when (e.nativeKeyEvent.keyCode) {
                                 android.view.KeyEvent.KEYCODE_DPAD_LEFT -> { onAdjust(-1); true }
@@ -267,12 +272,19 @@ suspend fun giveHighlight(target: FocusRequester, has: () -> Boolean) {
 }
 
 /**
- * Side panel shell: slides in from the screen's edge (the end, or the start: [LocalPanelAtStart]),
- * solid dark, its title on top (and a grey line under it when it helps). Every panel has the same width
+ * Side panel shell: slides in from the screen's edge (the end, or the start: [LocalPanelAtStart]), floating
+ * clear of the edges with rounded corners ([Ui.PanelInset], [Ui.PanelShape]), solid dark, its title on top (and a grey line under it when it helps). Every panel has the same width
  * ([Ui.Panel]). Its ‹ value › lines line up (see [PickerColumn]).
  * [onDismiss]: the arrow pointing away from the panel (into the screen) closes it like Back.
  * [first]: the line that gets the highlight when the panel opens (see [giveHighlight]).
  */
+/**
+ * The line of a side panel that keeps ◀ ▶ for itself now (a ‹ value › line, highlighted): there the panel's arrow
+ * pointing away changes the value instead of closing the panel (see [SidePanel], [OptionRow]).
+ */
+class PanelArrows { internal var takenBy: Any? = null }
+val LocalPanelArrows = androidx.compose.runtime.staticCompositionLocalOf<PanelArrows?> { null }
+
 @Composable
 fun SidePanel(
     title: String,
@@ -290,17 +302,19 @@ fun SidePanel(
     val onRight = rtl == LocalPanelAtStart.current
     val away = if (onRight) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
     val dismiss by rememberUpdatedState(onDismiss)
+    val arrows = remember { PanelArrows() }
     Column(
         modifier
             .onPreviewKeyEvent { e ->
                 val close = dismiss
-                if (close != null && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == away) {
+                if (close != null && arrows.takenBy == null && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == away) {
                     if (e.nativeKeyEvent.repeatCount == 0) close()
                     true
                 } else false
             }
             .onFocusChanged { inside = it.hasFocus }
-            .width(Ui.Panel).fillMaxHeight().background(Ui.PanelBg).padding(horizontal = 16.dp, vertical = 36.dp)
+            .padding(Ui.PanelInset)
+            .width(Ui.Panel).fillMaxHeight().background(Ui.PanelBg, Ui.PanelShape).padding(horizontal = 16.dp, vertical = 24.dp)
     ) {
         Text(title, style = Txt.panelTitle, modifier = Modifier.padding(horizontal = 16.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         subtitle?.let {
@@ -310,7 +324,7 @@ fun SidePanel(
         // (one white highlight slides from line to line: GlideHighlight; a list inside with its own takes over)
         val glide = rememberGlideHighlight(Ui.RadiusM)
         PickerColumn {
-            CompositionLocalProvider(LocalGlide provides glide) { Column(Modifier.glideGroup(glide), content = content) }
+            CompositionLocalProvider(LocalGlide provides glide, LocalPanelArrows provides arrows) { Column(Modifier.glideGroup(glide), content = content) }
         }
     }
 }
@@ -477,8 +491,21 @@ object OpenDialogs {
 }
 
 /** A button inside a pop-up. */
-/** [keepsOpen]: a menu action that leaves the menu open (Change picture: pressed again and again). */
-class DialogAction(val text: String, val icon: ImageVector? = null, val keepsOpen: Boolean = false, val onClick: () -> Unit)
+/**
+ * [keepsOpen]: a menu action that leaves the menu open. [value] with [onAdjust]: a choice stepped through with ‹ ›
+ * (◀ ▶ go back and forth, OK goes on), as the settings' lines are (Change picture, Episode names: before 1.62 only OK,
+ * forward, round again to go back: "I need to smash ok 14 times or so to back to the one I liked"). [values]: every
+ * value it can show (the line keeps the widest one's room).
+ */
+class DialogAction(
+    val text: String,
+    val icon: ImageVector? = null,
+    val keepsOpen: Boolean = false,
+    val value: androidx.compose.runtime.State<String>? = null,
+    val values: List<String> = emptyList(),
+    val onAdjust: ((Int) -> Unit)? = null,
+    val onClick: () -> Unit,
+)
 
 /**
  * The one pop-up style (Resume / Still watching / Exit / Update): dimmed background, a card that

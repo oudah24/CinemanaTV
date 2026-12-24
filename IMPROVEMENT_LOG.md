@@ -2,10 +2,13 @@
 
 Kept so any session can pick up where the last one stopped. Facts here were checked; anything not checked says so.
 
-## Current state (24 Dec 2026, 07:20)
+## Current state (24 Dec 2026, 07:34)
 
 - **On dev, not published (would be 1.62; needs the owner's go-ahead):** the room about 10 % darker (Oklab lightness
-  0.19 → 0.17), as the owner asked after checking 1.61 (07:12).
+  0.19 → 0.17), as the owner asked after checking 1.61 (07:12); one room colour per title (Continue watching's cards
+  give their title's own picture, 07:14); Picture ‹ › and Episode names ‹ › in the card menus (07:18); the side menu and
+  side panels floating with rounded corners, a step lighter (07:23). README "New in 1.62". 107 unit tests here;
+  renders and the build on GitHub to be checked.
 - **The owner's checks (07:12):** Fire TV Cube (AFTGAZL), 3.47 GB free of 12.83 GB inside: not short of space, so
   the cache being cleared (the last suspicion for slower pictures) is unlikely; speed left as it is. Continue
   watching's names at once: yes. The room follows the cards: yes, "good now most of the time". Download speed:

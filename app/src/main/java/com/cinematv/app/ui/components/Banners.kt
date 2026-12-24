@@ -98,6 +98,30 @@ private fun rememberDecision(video: Video, art: CardArt?, arabic: Boolean, plain
     return chosen?.let { Decision(it, null) } ?: automatic
 }
 
+/** The look [video]'s card shows (null meanwhile): see [BannerArt]. */
+@Composable
+private fun rememberCardPick(video: Video, art: CardArt?, arabic: Boolean, plainOnly: Boolean): ArtPick? {
+    val decision = rememberDecision(video, art, arabic, plainOnly)
+    // a moment's patience for the reader's answer (no look that changes a moment later)
+    var patient by remember(art) { mutableStateOf(true) }
+    LaunchedEffect(art) { delay(READER_PATIENCE_MS); patient = false }
+    return decision?.takeIf { it.next == null || !patient }?.pick
+}
+
+/**
+ * Reports, as [cover]'s, the picture [video]'s own card shows elsewhere (Home's rows, search, the lists), for a card
+ * that shows another one (Continue watching: the episode's picture, or the plain one): one title, one room colour,
+ * wherever its card is highlighted (before 1.62 House was purple from its episode in Continue watching and blue
+ * everywhere else). Worked out while the card is highlighted only: no reading for it while Home's cards load.
+ */
+@Composable
+internal fun TitleCover(video: Video, ar: Boolean, cover: CardCover) {
+    val art = rememberCardArt(video)
+    val arabic = ar || CinemaApp.instance.repo.backdrops.isArabicVersion(video)
+    val picture = rememberCardPick(video, art, arabic, plainOnly = false)?.picture
+    LaunchedEffect(picture) { if (!picture.isNullOrBlank()) cover.drawn(picture) }
+}
+
 @Composable
 private fun rememberAutomaticDecision(video: Video, art: CardArt?, arabic: Boolean, plainOnly: Boolean): Decision? {
     val answers = TitleReader.answers()
@@ -144,11 +168,7 @@ fun BannerArt(video: Video, ar: Boolean, name: String? = null, titleTop: Boolean
     val art = rememberCardArt(video)
     val arabic = ar || CinemaApp.instance.repo.backdrops.isArabicVersion(video)
     val shown = name ?: cardName(video, ar)
-    val decision = rememberDecision(video, art, arabic, plainOnly = titleTop)
-    // a moment's patience for the reader's answer (no look that changes a moment later)
-    var patient by remember(art) { mutableStateOf(true) }
-    LaunchedEffect(art) { delay(READER_PATIENCE_MS); patient = false }
-    val pick = decision?.takeIf { it.next == null || !patient }?.pick
+    val pick = rememberCardPick(video, art, arabic, plainOnly = titleTop)
     val posters = remember(video.id) { listOf(video.imgMediumThumbObjUrl, video.imgObjUrl, video.imgThumbObjUrl) }
     val moreFor = video.showId.takeIf { it.isNotBlank() }
     // the card's badge (DUBBED…) keeps clear of writing on the picture

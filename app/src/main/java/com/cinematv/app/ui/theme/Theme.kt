@@ -75,9 +75,17 @@ object Ui {
     val RingGap = 3.dp         // … and the gap between it and the picture
     /** Every side panel (pages, pickers, quick options, the player): about a third of the screen. */
     val Panel = 360.dp
+    /**
+     * The side panels and the open side menu float clear of the screen's edges by this much (above, below and on
+     * their side), with rounded corners ([PanelShape]), as Fire TV's own menus do (before 1.62 they covered the
+     * whole side, edge to edge: "more elegant that way", the owner, 24 Dec).
+     */
+    val PanelInset = 16.dp
+    val PanelShape = RoundedCornerShape(24.dp)
     /** The thin line between the lines of a list (Settings, panels, pop-ups). */
     val Divider = Color(0x1FFFFFFF)
-    val PanelBg = Color(0xF7121218)
+    // (a dark grey a step above the dimmed page, so a floating panel's rounded edge shows; 1.61 and before: 0xF7121218)
+    val PanelBg = Color(0xF71E1E23)
     val Scrim = Color(0xB3000000)       // behind pop-ups
     val PanelDim = Color(0x8C000000)    // behind side panels and the open side menu (the page stays visible)
     val PlayerDim = Color(0x6B000000)   // the same in the player, a little lighter (the paused picture stays clear)

@@ -33,13 +33,17 @@ class RoomLightTest {
         val b = com.cinematv.app.ui.components.CardCover("B")
         a.drawn("a.jpg"); a.highlighted()
         assertEquals(com.cinematv.app.ui.components.Cover("A", "a.jpg"), covers.focused.value)
+        assertTrue("A is the one highlighted", a.lit.value)
         b.highlighted()
         assertEquals("B has no picture yet: A's stays meanwhile", com.cinematv.app.ui.components.Cover("A", "a.jpg"), covers.focused.value)
+        assertTrue("B is lit now", b.lit.value)
+        assertFalse("and A no longer (a card showing another picture works its title's out only while lit)", a.lit.value)
         b.drawn("b.jpg")
         assertEquals("B's once drawn", com.cinematv.app.ui.components.Cover("B", "b.jpg"), covers.focused.value)
         a.drawn("a2.jpg")
         assertEquals("a card no longer highlighted says nothing", com.cinematv.app.ui.components.Cover("B", "b.jpg"), covers.focused.value)
         covers.reset()
+        assertFalse("nothing lit after a reset", b.lit.value)
     }
 
     @Test
