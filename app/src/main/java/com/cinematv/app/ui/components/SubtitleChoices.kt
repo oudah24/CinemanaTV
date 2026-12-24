@@ -77,18 +77,52 @@ object SubtitleChoices {
      */
     fun sizeFactor(key: String) = if (key == "lateef") 1.3f else 1f
 
+    /** How far a typeface's letters reach above and below their line, as parts of its size. */
+    class Reach(val top: Float, val bottom: Float) {
+        val span get() = top + bottom
+    }
+
     /**
-     * How much further apart lines with Arabic are set than the Line spacing says, so that at its usual ×1.25 two
-     * Arabic lines never touch: each typeface's Arabic reaches from the top of an alef to the bottom of a yeh about
-     * (semi-bold, in its own size) Google Sans 1.57, Cascadia Code 1.36, Alyamama 1.28, Lateef 1.18 (measured with
-     * HarfBuzz on real sentences), plus a tenth of the size between them. The TV's own is drawn for it already.
+     * Each typeface's reach, semi-bold, as parts of its own size, measured from the font files with HarfBuzz on real
+     * subtitle sentences (the tallest letter, the deepest): Arabic as usually written, Arabic with its vowel marks
+     * (a shadda with a fatha stands highest), and Latin (to the top of b, d, l: accents and capitals are lower than
+     * the Arabic). The TV's own: Android's Arabic (Noto Naskh Arabic UI, bold) and Roboto.
      */
-    fun arabicSpacing(key: String) = when (key) {
-        "tv" -> 1f
-        "lateef" -> 1.04f
-        "alyamama" -> 1.11f
-        "cascadia" -> 1.17f
-        else -> 1.34f
+    private fun reaches(key: String) = when (key) {
+        //                     Arabic          with marks      Latin
+        "tv" -> floatArrayOf(0.93f, 0.29f, 1.13f, 0.31f, 0.80f, 0.23f)
+        "lateef" -> floatArrayOf(0.77f, 0.41f, 0.97f, 0.51f, 0.58f, 0.19f)
+        "alyamama" -> floatArrayOf(0.81f, 0.48f, 1.07f, 0.48f, 0.71f, 0.24f)
+        "cascadia" -> floatArrayOf(0.97f, 0.40f, 1.09f, 0.48f, 0.80f, 0.24f)
+        else -> floatArrayOf(1.02f, 0.55f, 1.33f, 0.55f, 0.80f, 0.24f)     // Google Sans
+    }
+
+    /** How far the letters of [text] reach in typeface [key]: its Arabic's, its Latin's, or both's for a line with both. */
+    fun reach(key: String, text: CharSequence): Reach {
+        val r = reaches(key)
+        val arabic = com.cinematv.app.ui.theme.hasArabic(text)
+        val latin = !arabic || text.any { (it.isLetterOrDigit() && it.code < 0x0250) }
+        var top = 0f
+        var bottom = 0f
+        if (arabic) {
+            val marked = com.cinematv.app.ui.theme.hasArabicMarks(text)
+            top = if (marked) r[2] else r[0]
+            bottom = if (marked) r[3] else r[1]
+        }
+        if (latin) { top = maxOf(top, r[4]); bottom = maxOf(bottom, r[5]) }
+        return Reach(top, bottom)
+    }
+
+    /**
+     * From one line of [text] to the next, as parts of the size, for Line spacing [spacing] (×0.9 to ×2.0, ×1.25 as
+     * usual). Lines with Arabic: as far as the letters reach, then an eighth of the size clear at ×1.25, more or
+     * less by each step, but never less than a thirtieth: at any setting two lines never touch (Google Sans's Arabic
+     * at ×1.25: 1.69 of the size; with vowel marks 2.0). Latin only: as the setting says, as before (never touching).
+     */
+    fun lineSpacing(key: String, text: CharSequence, spacing: Float): Float {
+        val span = reach(key, text).span
+        return if (com.cinematv.app.ui.theme.hasArabic(text)) span + maxOf(0.03f, 0.12f + (spacing - 1.25f))
+        else maxOf(spacing, span + 0.03f)
     }
     // (one weight each: subtitles are semi-bold)
     private val lateef by lazy { FontFamily(Font(com.cinematv.app.R.font.lateef_semibold, FontWeight.SemiBold)) }
@@ -139,7 +173,8 @@ fun subtitleColour(key: String) = when (key) { "yellow" -> Color(0xFFFFE14D); "c
  */
 @Composable
 fun SubtitleText(text: String, s: com.cinematv.app.data.repo.AppSettings, modifier: Modifier = Modifier, scale: Float = 1f) {
-    val size = (24f * s.subtitleScale * scale * SubtitleChoices.sizeFactor(s.subFont)).sp
+    val font = s.subFont
+    val size = (24f * s.subtitleScale * scale * SubtitleChoices.sizeFactor(font)).sp
     val em = with(LocalDensity.current) { size.toPx() }
     val edge = s.subEdge
     val box = s.subBgOpacity
@@ -155,7 +190,7 @@ fun SubtitleText(text: String, s: com.cinematv.app.data.repo.AppSettings, modifi
         text,
         color = subtitleColour(s.subColor),
         fontSize = size,
-        lineHeight = size * s.subLineSpacing * (if (com.cinematv.app.ui.theme.hasArabic(text)) SubtitleChoices.arabicSpacing(s.subFont) else 1f),
+        lineHeight = size * SubtitleChoices.lineSpacing(s.subFont, text, s.subLineSpacing),
         fontWeight = FontWeight.SemiBold,
         textAlign = TextAlign.Center,
         onTextLayout = { layout.value = it },
@@ -165,20 +200,34 @@ fun SubtitleText(text: String, s: com.cinematv.app.data.repo.AppSettings, modifi
             .drawBehind {
                 val l = layout.value ?: return@drawBehind
                 if (box > 0f) {
-                    // one shape for all the lines' boxes, so where two meet the colour is even (no seam)
-                    val pad = em * 0.3f
+                    // each line's box: as wide as the line, as tall as its letters reach (its own script's), with a
+                    // little room round them; lines close together read as one block, their boxes meeting halfway;
+                    // set far apart (a large Line spacing), each keeps its own box
+                    val padX = em * 0.3f
+                    val padY = em * 0.12f
+                    val all = l.layoutInput.text.text
+                    val boxes = ArrayList<FloatArray>()
+                    for (i in 0 until l.lineCount) {
+                        val left = minOf(l.getLineLeft(i), l.getLineRight(i))
+                        val right = maxOf(l.getLineLeft(i), l.getLineRight(i))
+                        if (right - left < 1f) continue
+                        val r = SubtitleChoices.reach(font, all.substring(l.getLineStart(i), l.getLineEnd(i)))
+                        val base = l.getLineBaseline(i)
+                        boxes += floatArrayOf(left - padX, base - r.top * em - padY, right + padX, base + r.bottom * em + padY)
+                    }
+                    for (k in 0 until boxes.size - 1) {
+                        val a = boxes[k]
+                        val b = boxes[k + 1]
+                        if (b[1] - a[3] < em * 0.35f) {
+                            val mid = (a[3] + b[1]) / 2f
+                            a[3] = mid + 0.5f
+                            b[1] = mid - 0.5f
+                        }
+                    }
+                    // one shape for them all, so where two meet the colour is even (no seam)
                     val corner = androidx.compose.ui.geometry.CornerRadius(em * 0.1f)
                     val shape = androidx.compose.ui.graphics.Path()
-                    for (i in 0 until l.lineCount) {
-                        val left = l.getLineLeft(i).coerceAtMost(l.getLineRight(i))
-                        val right = l.getLineRight(i).coerceAtLeast(l.getLineLeft(i))
-                        if (right - left < 1f) continue
-                        shape.addRoundRect(
-                            androidx.compose.ui.geometry.RoundRect(
-                                left - pad, l.getLineTop(i) - 0.5f, right + pad, l.getLineBottom(i) + 0.5f, corner,
-                            ),
-                        )
-                    }
+                    boxes.forEach { shape.addRoundRect(androidx.compose.ui.geometry.RoundRect(it[0], it[1], it[2], it[3], corner)) }
                     drawPath(shape, Color.Black.copy(alpha = box))
                 }
                 if (outlined) drawText(

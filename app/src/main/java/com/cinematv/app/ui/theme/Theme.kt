@@ -46,10 +46,28 @@ fun hasArabic(text: CharSequence): Boolean = text.any { c ->
  */
 const val ARABIC_LINE = 1.7f
 
+/** With its vowel marks written (tashkeel), Arabic reaches higher still (a shadda with a fatha: 1.3 of the size). */
+const val ARABIC_MARKED_LINE = 2.0f
+
+/**
+ * Arabic written with its vowel marks (tashkeel, Quranic marks: at least two, and one for every ten letters or more),
+ * whose stacked marks reach higher. A stray mark (an alef's tanween, as in موجوداً) is how most text is written and
+ * leaves Arabic's usual reach.
+ */
+fun hasArabicMarks(text: CharSequence): Boolean {
+    var marks = 0
+    var letters = 0
+    for (c in text) {
+        if (c in '\u064B'..'\u065F' || c == '\u0670' || c in '\u06D6'..'\u06ED') marks++
+        else if (c in '\u0620'..'\u064A' || c in '\u066E'..'\u06D3') letters++
+    }
+    return marks >= 2 && marks * 10 >= letters
+}
+
 /** This style, with room between its lines for [text] when it has Arabic ([ARABIC_LINE]); English keeps its own. */
 fun TextStyle.linesFor(text: CharSequence): TextStyle {
     if (!fontSize.isSp || !hasArabic(text)) return this
-    val need = fontSize.value * ARABIC_LINE
+    val need = fontSize.value * (if (hasArabicMarks(text)) ARABIC_MARKED_LINE else ARABIC_LINE)
     return if (lineHeight.isSp && lineHeight.value >= need) this else copy(lineHeight = need.sp)
 }
 

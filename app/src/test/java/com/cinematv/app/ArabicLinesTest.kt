@@ -4,6 +4,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
 import com.cinematv.app.ui.components.SubtitleChoices
 import com.cinematv.app.ui.theme.ARABIC_LINE
+import com.cinematv.app.ui.theme.ARABIC_MARKED_LINE
+import com.cinematv.app.ui.theme.hasArabicMarks
 import com.cinematv.app.ui.theme.hasArabic
 import com.cinematv.app.ui.theme.linesFor
 import org.junit.Assert.assertEquals
@@ -33,10 +35,44 @@ class ArabicLinesTest {
     }
 
     @Test
-    fun `subtitles - at the usual spacing Arabic lines are further apart than the typeface's letters reach`() {
-        // each typeface's reach from the top of an alef to the bottom of a yeh, semi-bold, in its own size (HarfBuzz)
-        val reach = mapOf("default" to 1.565f, "cascadia" to 1.359f, "alyamama" to 1.284f, "lateef" to 1.182f)
-        for ((key, span) in reach) assertTrue(key, 1.25f * SubtitleChoices.arabicSpacing(key) >= span + 0.07f)
-        assertEquals("the TV's own as before", 1f, SubtitleChoices.arabicSpacing("tv"))
+    fun `with vowel marks Arabic lines are set further apart still`() {
+        val story = TextStyle(fontSize = 16.sp, lineHeight = 22.sp)
+        assertTrue(hasArabicMarks("اللَّيْلَةَ"))
+        assertTrue("a shadda with its fatha", hasArabicMarks("إنَّ"))
+        assertFalse(hasArabicMarks("الليلة"))
+        assertFalse("a stray tanween: as most text is written", hasArabicMarks("لا ينبغي أن يكون موجوداً. ومع اقتراب العاصفة"))
+        assertEquals(16f * ARABIC_MARKED_LINE, story.linesFor("أَيْنَ كُنْتَ اللَّيْلَةَ؟").lineHeight.value, 0.01f)
+        assertTrue(ARABIC_MARKED_LINE > ARABIC_LINE)
+    }
+
+    private val arabic = "أين كنت الليلة الماضية؟\nكنت في المنزل طوال الليل."
+    private val marked = "أَيْنَ كُنْتَ اللَّيْلَةَ؟\nفِي الْمَنْزِلِ."
+    private val english = "Where were you last night?\nI was at home all night."
+
+    @Test
+    fun `subtitles - Arabic lines never touch at any Line spacing in any typeface`() {
+        for (key in SubtitleChoices.fontKeys) for (text in listOf(arabic, marked)) {
+            val span = SubtitleChoices.reach(key, text).span
+            val usual = SubtitleChoices.lineSpacing(key, text, 1.25f)
+            assertTrue("$key at ×1.25: an eighth of the size clear", usual >= span + 0.1f)
+            for (step in 0..22) {
+                val spacing = 0.9f + step * 0.05f
+                assertTrue("$key at ×$spacing: never touching", SubtitleChoices.lineSpacing(key, text, spacing) >= span + 0.03f)
+            }
+            assertTrue("$key: ×2.0 further apart than ×1.25", SubtitleChoices.lineSpacing(key, text, 2.0f) > usual + 0.5f)
+        }
+    }
+
+    @Test
+    fun `subtitles - vowel marks reach higher - English keeps its spacing as before`() {
+        for (key in SubtitleChoices.fontKeys) {
+            assertTrue(key, SubtitleChoices.reach(key, marked).top > SubtitleChoices.reach(key, arabic).top)
+            assertTrue(key, SubtitleChoices.lineSpacing(key, marked, 1.25f) > SubtitleChoices.lineSpacing(key, arabic, 1.25f))
+            assertEquals("$key: English at ×1.25 as before", 1.25f, SubtitleChoices.lineSpacing(key, english, 1.25f), 0.001f)
+            assertEquals("$key: English at ×1.6 as before", 1.6f, SubtitleChoices.lineSpacing(key, english, 1.6f), 0.001f)
+        }
+        // Google Sans's Arabic at the usual spacing: as measured (alef 1.02 over, yeh 0.55 under, an eighth clear)
+        assertEquals(1.69f, SubtitleChoices.lineSpacing("default", arabic, 1.25f), 0.01f)
+        assertEquals("a line with both scripts: the farther reach of each", 1.02f, SubtitleChoices.reach("default", "Where? أين؟").top, 0.001f)
     }
 }

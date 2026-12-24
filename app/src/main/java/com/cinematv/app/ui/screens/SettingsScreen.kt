@@ -422,7 +422,7 @@ private fun SubtitlePreview(s: AppSettings) {
                 // dark at the top, lighter where the subtitles sit (shows why the background box helps)
                 .background(Brush.verticalGradient(listOf(Color(0xFF1B2230), Color(0xFF3B4658), Color(0xFF8C8478)))),
         ) {
-            val textH = 24f * s.subtitleScale * SubtitleChoices.sizeFactor(s.subFont) * k * s.subLineSpacing * SubtitleChoices.arabicSpacing(s.subFont) * 2f + 12f * k
+            val textH = 24f * s.subtitleScale * SubtitleChoices.sizeFactor(s.subFont) * k * SubtitleChoices.lineSpacing(s.subFont, "أين كنت؟", s.subLineSpacing) * 2f + 12f * k
             // a very high position is shown at the top of this strip
             val bottom = ((40f + screen.screenHeightDp * s.subLift) * k).coerceAtMost(h.value - textH - 6f).coerceAtLeast(2f).dp
             Box(Modifier.fillMaxSize().padding(bottom = bottom, start = 12.dp, end = 12.dp), contentAlignment = Alignment.BottomCenter) {

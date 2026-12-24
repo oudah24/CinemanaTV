@@ -263,4 +263,42 @@ class HomeShots {
         }
         compose.shoot("09-subtitle-edges", 1_600)
     }
+
+    /**
+     * Arabic subtitles at the edges of the settings (the owner watches with Arabic subtitles: "make sure it always
+     * looks good"): two lines as usual; written with vowel marks; Line spacing ×2.0 and ×0.9; the largest size; Lateef.
+     */
+    @Test fun subtitlesArabic() {
+        val base = com.cinematv.app.data.repo.AppSettings()
+        val plain = "أين كنت الليلة الماضية؟\nكنت في المنزل طوال الليل."
+        val marked = "أَيْنَ كُنْتَ اللَّيْلَةَ الْمَاضِيَةَ؟\nفِي الْمَنْزِلِ طَوَالَ اللَّيْلِ."
+        val looks = listOf(
+            Triple("As usual", plain, base),
+            Triple("Vowel marks · background 60%", marked, base.copy(subBgOpacity = 0.6f)),
+            Triple("Line spacing ×2.0 · background 60%", plain, base.copy(subLineSpacing = 2.0f, subBgOpacity = 0.6f)),
+            Triple("Line spacing ×0.9 · outline and shadow", plain, base.copy(subLineSpacing = 0.9f, subEdge = "outline_shadow")),
+            Triple("Size 140% · outline · background 80%", plain, base.copy(subtitleScale = 1.4f, subEdge = "outline", subBgOpacity = 0.8f)),
+            Triple("Lateef · background 60%", plain, base.copy(subFont = "lateef", subBgOpacity = 0.6f)),
+        )
+        compose.setContent {
+            Page(false) {
+                coil.compose.AsyncImage(
+                    model = Fake.backdrop(2), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                )
+                Column(Modifier.fillMaxSize()) {
+                    looks.chunked(2).forEach { pair ->
+                        Row(Modifier.fillMaxWidth().weight(1f)) {
+                            pair.forEach { (label, text, look) ->
+                                Box(Modifier.weight(1f).fillMaxHeight()) {
+                                    Text(label, Modifier.align(Alignment.TopCenter).padding(top = 4.dp), color = Color.Black, fontSize = 12.sp)
+                                    com.cinematv.app.ui.components.SubtitleText(text, look, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        compose.shoot("36-subtitles-arabic", 1_600)
+    }
 }
