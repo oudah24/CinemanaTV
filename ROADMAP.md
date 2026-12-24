@@ -6,7 +6,7 @@ Status words: **done** (released), **on dev** (built and checked, not released),
 
 | Phase | Version | Status |
 | --- | --- | --- |
-| 1. Visual consolidation | 1.62 (released 24 Dec), 1.63 | 1.62 done; completion on dev |
+| 1. Visual consolidation | 1.62 (released 24 Dec), 1.63 | 1.62 done; 1.63 being published (24 Dec) |
 | 2. Data integrity and account reliability | 1.64 | next |
 | 3. Architecture and codebase refinement | 1.65 | planned |
 | 4. Intelligent playback | 1.66 | planned |

@@ -4,8 +4,12 @@ What was done, decided, tried and rejected, and how each was verified (newest fi
 notes. Facts here were checked; anything not checked says so. How work is done: CLAUDE.md; what's next: ROADMAP.md;
 known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
-## Current state (24 Dec 2026, 11:25)
+## Current state (24 Dec 2026, 12:20)
 
+- **1.63: being published** (the owner, 12:13–12:16: "Why not do it as a normal update?", "it is actually only on my
+  TV, no one else uses it"). His 1.62 can't see test builds (the switch comes with 1.63), so 1.63 goes out as a
+  normal release; from 1.64 every version reaches his TV as a test build first and is released only on his yes
+  (CLAUDE.md). He hasn't seen 1.63 on the TV yet: the phase 1 checklist applies to the release.
 - **The owner's "Roadmap to 2.0" (24 Dec 10:43)** set the way forward (ROADMAP.md). Done on dev so far:
   - Reviewed: branches (main, dev, screens; leftovers build-node24, check-room), 65 releases (v175 = 1.62 latest),
     104 commits on main since 17 Dec, 59 Kotlin files / 21,909 lines, 117 unit tests + 49 renders, two workflows,
@@ -413,9 +417,17 @@ know the old key: nothing changes there (and nothing can, short of a reinstall).
 
 The owner-facing list for each release is WHATS_NEW.md (the release text). These are the full notes.
 
-## New in 1.63 (on dev, not published)
+## New in 1.63 (being published, 24 Dec)
 - Development builds are told apart from releases (since 24 Dec, the owner's "Roadmap to 2.0"): a build of any branch but main is "1.63-dev.N" and is named "Cinemana TV dev" on the TV. Only a push to main publishes a release (a manual run of the workflow, even on main, no longer does). Each push to dev replaces one pre-release, "dev-build" (never "latest": the TVs' updater doesn't see it), whose APK is always at https://github.com/oudah24/CinemanaTV/releases/download/dev-build/CinemanaTV-dev.apk. Settings → About → Test builds (off unless turned on) makes the updater offer it too when it's newer, titled "Test build available … not a release".
 - The screens are compared with the approved ones (branch "baseline", the last version the owner approved): each render run lists what changed in CHANGES.md on the "screens" branch, with diff pictures (the approved screen in grey, the changed pixels in magenta). The player's "Ends at" reads a fixed time in the renders (`WallClock`), so the same screen draws the same picture each run.
+- A card's time left stays beside its title's poster (a title with no wide picture shows its poster at the card's end): Continue watching and History wrote "62m left" over the poster's bottom. The bar and the time now keep to the side of the poster, as the name does (`CardProgress` leaves the poster's room, `posterRoom`, told by `PosterBanner`); beside a poster with the episode at the start ("S2 · E4", History) there's no room for the time as well, so it's left out (the bar says how far).
+- A name in the same band as the card's badge (UP NEXT, NEW EPISODE, WATCHED, DUBBED…) ends before the badge: a long name in the top corner ran under it. The badge's width is measured as it's drawn (`badgeRoom`, the same sizes as `CardBadge`), the name's box ends 10 dp before it (`clearOfBadge`; beside a poster, `PosterBanner`).
+- Arabic quotation marks around words typed in search («الأفق», `Labels.quoted`; English keeps “…”), and in the Google-account sign-in message.
+- The update pop-up's notes, subtitle and list are shared with its render (`WhatsNew`, `releaseNotes`, `updateSubtitle`); the test build's notes are WHATS_NEW.md alone, as a release's are; Settings → About → Test builds' line on one line.
+- Builds: a push that changes only notes (`*.md`) doesn't build.
+- Renders: 74 (12 new: Continue watching with episodes' own pictures, a show's card, a film on its poster and Up next; History's cards; long titles and missing pictures; loading, error and nothing found; the test-build pop-up and leaving; Settings → About; the Arabic subtitle settings; signing in), each run compared with the approved ones; the one that depends on a stored setting waits for it. Render checks: the time never on the poster and a long name never under a badge, each with a control drawing 1.62's layout (the overlap found).
+- Tests: 121 unit tests (quotation marks, the release notes' lines, the pop-up's subtitle, the poster's room; each shown to fail with its mistake planted) and 63 render tests.
+- Documents: CLAUDE.md (how the work is done), ROADMAP.md (phases to 2.0), TECHNICAL_DEBT.md, PERFORMANCE.md; README trimmed to what the app is.
 
 ## New in 1.62
 - The room about 10 % darker: `ArtTone.ROOM_LIGHTNESS` 0.19 → 0.17 (the plain dark is 0.15), the colour still up to 72 % of what that lightness can hold (owner, 24 Dec 07:12 on 1.61: "it is good now most of the time … overall it could be 10% darker or so, not very darker, just slightly"). E.g. a blue room #051525 → #04101E, a red one #280707 → #210505.
