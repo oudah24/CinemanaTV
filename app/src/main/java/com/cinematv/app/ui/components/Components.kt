@@ -1093,9 +1093,11 @@ fun SideRail(
                             translationY = closedDy * (1f - e)
                             // closed, the icons are nearer the edge than in the panel (it floats clear of the edge)
                             translationX = if (wide) (if (rtl) 1f else -1f) * insetPx * (1f - e) else 0f
-                            alpha = maxOf(closedAlpha, ramp(0.1f, 0.55f, e))
+                            // the others show once they've come apart from the strip (stacked behind it, their icons
+                            // would show through one another), growing into place
+                            alpha = maxOf(closedAlpha, ramp(0.45f, 0.8f, e))
                             if (!(item.strip || isSel)) {
-                                val s = 0.85f + 0.15f * ramp(0.1f, 0.8f, e)
+                                val s = 0.8f + 0.2f * ramp(0.4f, 0.9f, e)
                                 scaleX = s; scaleY = s
                                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (rtl) 1f else 0f, 0.5f)
                             }

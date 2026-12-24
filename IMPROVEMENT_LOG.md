@@ -451,7 +451,8 @@ He installed 1.63 and reported ten things, with photos. Each, its cause and what
   page you're on, centred), and the strip itself becomes the menu in one motion (a container transform): a capsule
   around its icons grows into the panel (full height, 16 dp from the edges, its corners from the capsule's round to
   24 dp), the icons ride it to their places in the list (up and 16 dp in), the other entries unfold from behind the
-  strip's last icon (fading in, from 85 % of their size, drawn under the strip's), the names are uncovered by the
+  strip's last icon (drawn under the strip's, and showing only once they've come apart, past 45 % of the motion:
+  stacked, their icons showed through one another, renders 69; growing from 80 % of their size), the names are uncovered by the
   panel's edge as it widens and fade in, and the highlight settles on the page you're on last; the page dims evenly.
   One progress value drives all of it, 340 ms with a long soft landing (`MenuEase`, 0.2, 0, 0, 1); closing runs it
   back into the strip in 260 ms. Everything inside is clipped to the growing panel while it moves. The highlight
