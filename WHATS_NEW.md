@@ -20,3 +20,5 @@
 - Up next keeps one width as its seconds count down
 - The next episode is got ready while Up next shows and tries again by itself if Cinemana fails for a moment; when Cinemana sends nothing back, the message says so (not "check the connection"), and Retry now retries that episode (it restarted the one you had just watched)
 - Panels, the side menu and pop-ups are darker, near black with a faint light edge, and the page behind them dims a little more
+- A title opened for the first time has its picture fading into the page again (its edges could stay hard, as on every title opened from a person's page)
+- A page that can't load says when Cinemana sent back nothing (not "check the connection"), with what failed in small print under it; a person's page no longer shows Cinemana's raw error text

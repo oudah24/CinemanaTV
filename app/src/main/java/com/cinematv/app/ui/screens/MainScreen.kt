@@ -828,7 +828,10 @@ fun ShowBackdrop(
     }
     Box(modifier) {
         val list = pics
-        if (checked && (!knownBefore || list.isNullOrEmpty()) && fallback != null) OwnPicture(fallback, posterRoom, onLook)
+        // Cinemana's own picture says what it is only while it's the one shown: under the sharp pictures (a title seen
+        // for the first time keeps it there while they come in), a poster's late answer would take the shading off a
+        // wide picture, leaving its edges hard (the owner's TV, 24 Dec: every title opened from a person's page)
+        if (checked && (!knownBefore || list.isNullOrEmpty()) && fallback != null) OwnPicture(fallback, posterRoom, onLook.takeIf { list.isNullOrEmpty() })
         if (!list.isNullOrEmpty() && titleId != null) {
             if (onLook != null) SideEffect { onLook(false) }
             Slideshow(titleId, list, Modifier.fillMaxSize(), spot, zoom)

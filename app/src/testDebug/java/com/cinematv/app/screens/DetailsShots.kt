@@ -126,10 +126,54 @@ class DetailsShots {
         }
     }
 
-    /** The same on the whole page: a sharp picture, shaded into the page (the renders had only posters alone before). */
+    /**
+     * The same on the whole page: a sharp picture, shaded into the page (the other renders have posters alone: their
+     * titles have no TMDB pictures). White Silence's picture is bright (a sun, snow) in a dark room, so both show: the
+     * sun at the picture's far end, unshaded, and the snow at its near edge faded into the room. (The big pictures fade
+     * in by Android's own clock, which the other renders don't move: here it moves with the screen's.)
+     */
     @Test fun sharpPicturePage() {
-        val title = Fake.video(4).copy(nb = "97014")
-        CinemaApp.instance.repo.backdrops.answerForTests = { listOf(Fake.backdrop(4)) }
-        try { page(title, emptyList(), false, "77-title-sharp-picture") } finally { CinemaApp.instance.repo.backdrops.answerForTests = null }
+        val title = Fake.video(2).copy(nb = "97012")
+        val repo = CinemaApp.instance.repo
+        repo.backdrops.answerForTests = { listOf(Fake.backdrop(2)) }
+        try {
+            repo.seedForTests(title)
+            compose.mainClock.autoAdvance = false
+            compose.activity.setContent {
+                Page(false) {
+                    DetailsScreen(
+                        id = title.id, play = { _, _ -> }, openDetails = {}, openPerson = { _, _ -> },
+                        openTrailer = { _, _, _ -> }, back = {},
+                    )
+                }
+            }
+            var t = 0L
+            while (t < 4_000) {
+                compose.mainClock.advanceTimeBy(80)
+                org.robolectric.shadows.ShadowLooper.idleMainLooper(80, java.util.concurrent.TimeUnit.MILLISECONDS)
+                Thread.sleep(25)
+                t += 80
+            }
+            val name = "build/screens/77-title-sharp-picture.png"
+            compose.activity.window.decorView.captureRoboImage(name)
+            val img = javax.imageio.ImageIO.read(java.io.File(name))
+            fun light(x0: Double, x1: Double, y0: Double, y1: Double): Double {
+                var sum = 0.0
+                var n = 0
+                for (y in (img.height * y0).toInt() until (img.height * y1).toInt() step 4)
+                    for (x in (img.width * x0).toInt() until (img.width * x1).toInt() step 4) {
+                        val c = img.getRGB(x, y)
+                        sum += 0.299 * (c shr 16 and 255) + 0.587 * (c shr 8 and 255) + 0.114 * (c and 255); n++
+                    }
+                return sum / n
+            }
+            val room = light(0.02, 0.10, 0.90, 0.98)     // the page's room, nothing on it
+            val sun = light(0.78, 0.90, 0.18, 0.34)      // the picture's far end: no shading there
+            val edge = light(0.33, 0.37, 0.70, 0.80)     // its near edge, low: the snow, under the page's shading
+            assertTrue("the wide picture shows (its sun ${"%.0f".format(sun)}, the room ${"%.0f".format(room)})", sun > room + 40)
+            assertTrue("the picture fades into the room at its edge (snow there ${"%.0f".format(edge)}, the room ${"%.0f".format(room)})", edge < room + 30)
+        } finally {
+            repo.backdrops.answerForTests = null
+        }
     }
 }

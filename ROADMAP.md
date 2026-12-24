@@ -65,7 +65,8 @@ watching; a run's number random. Fault-injection tests for each. Details: "1.64'
 **1.63 on the TV (24 Dec, 18:29–19:06):** the owner's ten reports, fixed on dev (IMPROVEMENT_LOG.md "1.63 on the TV"):
 the menu's opening, Back with the menu open, the menu's highlight width, shading in short lists, Search freezing, the
 poster blur, Up next's width, and the next episode's "Can't reach Cinemana" with its Retry; and the panels darker, the
-look he chose to try. Waiting on him: the TV checklist for these.
+look he chose to try. Then (22:40) hard-edged pictures on titles opened for the first time, and a title that didn't
+open from a person's page: its page's error now says what Cinemana sent. Waiting on him: the TV checklist for these.
 What isn't guaranteed (TECHNICAL_DEBT.md 13h): while writes keep failing, a change is lost if the app is closed before
 one succeeds; switched off within seconds of a change, that change can be lost (an older one never, half a file never).
 Left for the TV: the checklist in the phase report (two accounts on the TV).

@@ -26,8 +26,12 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
 
 4a. **Cinemana sometimes answers with nothing** (the owner's TV and the official app, 24 Dec, Bob's Burgers): its
    servers' trouble, which the app can't fix. It tries again (twice, after 2 and 5 s), gets the next episode ready
-   while Up next shows, and says plainly that Cinemana isn't answering, naming the request. If it keeps happening on
-   one show only, a longer wait before giving up could be weighed with his TV's numbers. → Phase 4 (playback).
+   while Up next shows, and says plainly that Cinemana sent an empty answer, naming the request (pages too, since
+   22:40). If it keeps happening on one show only, a longer wait before giving up could be weighed with his TV's
+   numbers. → Phase 4 (playback). Open: a title that didn't open from a person's page and did from search (The Last
+   Man on Earth, 24 Dec 22:40) was either this trouble or another Cinemana entry for the show (a person's list holds
+   some shows twice: Gravity Falls on Kristen Schaal's page). The line under the message will tell next time; if it's
+   the entry, the person page could open the title search finds. → Phase 6.
 4c. **Search still lays out its results each time more arrive** (1.64): the matching left the screen's thread and the
    finds are shown at most once per screen update, but up to ~10 partial lists can still each lay the grid out again.
    Expected to be light (not measured on the TV). → Phase 6 (search), with the TV's numbers.
@@ -99,6 +103,10 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
 - **Renders 50/51 move a little on their own** (seen 24 Dec, runs 67–71): the lit windows of one made-up poster (Neon
   Tide's) differ between runs by a few hundred pixels, up to 27 of 255, with no change to the app. Not from the app;
   don't chase it unless it grows. → When the renders are next worked on.
+- **The renders don't move Android's own clock** (found 24 Dec, render 77): only the screen's. Anything timed by it
+  stays at its start: Coil's fade-in, so a title's sharp picture never showed in a render (the made-up titles had none
+  anyway). Render 77 moves it, alone. If another render needs it, `settle()` could move it for all (every render would
+  then be checked again). → When the renders are next worked on.
 
 13. **The original signing key is public** (`app/cinematv.keystore`, its password in `build.gradle.kts`). Since 1.53
     it can't update a TV on Android 9+ that has 1.53 or later; on Android 8.1 and older it still could. Decision and

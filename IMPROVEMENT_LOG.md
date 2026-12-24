@@ -4,10 +4,10 @@ What was done, decided, tried and rejected, and how each was verified (newest fi
 notes. Facts here were checked; anything not checked says so. How work is done: CLAUDE.md; what's next: ROADMAP.md;
 known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
-## Current state (24 Dec 2026, 19:30)
+## Current state (24 Dec 2026, 23:00)
 
-- **The owner's first look at 1.63 on his TV** (18:29–19:06: ten reports with photos): fixed on dev, a test build on
-  its way; one choice is his (the panel look, renders 70–75). Details: "1.63 on the TV" under "New in 1.64".
+- **The owner's first look at 1.63 on his TV** (18:29–22:42: his reports with photos): fixed on dev, each in a test
+  build; he chose the darker panels (B, 22:08). Details: "1.63 on the TV" under "New in 1.64".
 - **1.64 on dev: data integrity, account isolation and the app's logic** (the owner's brief of 12:29, which named it
   "version 1.63": the next version, 1.64 here). What was found and done: "New in 1.64" below. Then a second,
   independent review of it (the owner, 13:46: "assume that the previous implementation was created by a different
@@ -436,7 +436,7 @@ The owner-facing list for each release is WHATS_NEW.md (the release text). These
 
 Each finding says how it was established (source: read in the code; tests: a test that fails on the old code).
 
-### 1.63 on the TV: the owner's first look (24 Dec, 18:29–19:06)
+### 1.63 on the TV: the owner's first look (24 Dec, 18:29–22:42)
 
 He installed 1.63 and reported ten things, with photos. Each, its cause and what was done:
 
@@ -530,6 +530,36 @@ He installed 1.63 and reported ten things, with photos. Each, its cause and what
   they're used for 2½ minutes), so it starts from what was got then and a moment's trouble is more likely to have
   passed. Tests: `RetryReadsTest` (189 in all; a mistake planted in `emptyAnswer` is caught). Checked: build 194
   (1.64-dev.194, both keys; `releases/latest` v183); Screens 72 identical to 71.
+- **Titles opened from a person's page showed their sharp picture with hard edges** (22:40, his photos: What We Do in
+  the Shadows; "All the other titles are sharp": Adam at the Wedding). A title's page takes its shading off when
+  Cinemana's poster is its only picture (it then stands alone, at the top: since 23 Dec, 0014c75, so in 1.63 too).
+  Opened for the first time, a title shows Cinemana's small picture while its sharp ones come in, and each tells the
+  page what it is. The small one told once it had loaded; when that was after the sharp ones had come (Cinemana's
+  pictures were slow that night), its "a poster alone" was the last word, and the shading came off the wide picture
+  (source). Opened from search at 22:42, The Last Man on Earth was shaded (his photo): the same race, the other way
+  round. Now only the picture on show tells: once sharp pictures are there, the one underneath says nothing. Tests:
+  `DetailsShots.sharpPicturesKeepTheShading` (the real backdrop, its sharp pictures there before the small one has
+  loaded: the last word must be the wide picture's); with the fix held back (Screens 73) it failed as the TV did
+  (told: [false, true]), the other 75 passed. `DetailsShots.sharpPicturePage` (render 77): the first render of a
+  title page with a sharp picture (the made-up titles have none: `Backdrops.answerForTests` gives one), checking
+  that the picture shows and that its edge fades into the room (the snow at its near edge reads about 31 on 0–255
+  shaded, about 168 without, by the picture's own pixels). Found on the way: big pictures fade in by Android's own
+  clock, which the renders don't move, so in Screens 73 the picture never showed (TECHNICAL_DEBT.md, Low); render
+  77 moves it.
+- **The Last Man on Earth didn't open from Kristen Schaal's page** (22:40, his photo: "Can't reach Cinemana. Check
+  the connection and try again."); from search it opened (22:42, his photos). The page says that for any failure to
+  read the title from Cinemana (`allVideoInfo`) and nothing more, so the photo can't tell why. Two causes fit, and
+  neither can be settled here (Cinemana can't be reached from here): Cinemana's trouble that night (empty answers, as
+  for Bob's Burgers; the page tries again by itself after 3, 6, 12… seconds), or the person page pointing to another
+  Cinemana entry for the show (her page lists Gravity Falls twice). Done: a page that can't load says what the player
+  says, "Cinemana sent an empty answer. Try again in a moment." when that's what came, and under it, smaller, what
+  failed (`friendly`, `EmptyState`; renders 78, 79). A person's page showed Cinemana's raw error text (`e.message`):
+  now the same plain words. The empty-answer check was too broad: a request that got no answer at all (the connection
+  closed first) also has an EOFException inside it, from reading the answer's first line, and would have been called
+  an empty answer; now only the JSON reader's words for an answer with nothing in it count. The player's message
+  follows ("sent an empty answer" for "isn't answering"). The sign-in error and the subscriptions row keep one line.
+  Tests: `RetryReadsTest.noAnswerAtAllIsNotAnEmptyAnswer` (the local server hangs up three times: an EOFException is
+  inside, and it isn't an empty answer), `aPageSaysWhatCinemanaSent`; three mistakes planted, each caught; 191 in all.
 
 Checked (24 Dec, 19:25): build 189 passed its tests and is the test build (1.64-dev.189, "Cinemana TV dev", v2 key
 1c9ff4f6…603f87, v3 71545bc3…8060 with its rotation record; `releases/latest` still v183, 1.63). Screens 66 passed
