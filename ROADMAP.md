@@ -43,7 +43,7 @@ colour, one colour per title, 10 % darker; Picture and Episode names with â€¹ â€
 titles, focus, empty/loading/error states, subtitle settings; no known visual regression; the owner approves the
 look on his TV (checklist in the phase report); `baseline` updated to the approved state.
 
-**Where it stands (24 Dec, dev 182):** 74 renders, 61 of them identical to 1.62's; the 13 new ones looked at in both
+**Where it stands (24 Dec, dev 182):** 74 renders, 62 of them identical to 1.62's; the 12 new ones looked at in both
 languages. Not drawn yet: a person's page, My List and Favourites with titles, Subscriptions, a collection, History's
 whole grid (its cards are), the player's error and loading states. Waiting: the owner's look at the renders and the
 TV checklist, then his decision on releasing 1.63.
