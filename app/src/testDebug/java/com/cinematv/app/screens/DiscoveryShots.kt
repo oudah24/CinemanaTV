@@ -205,14 +205,22 @@ class DiscoveryShots {
      * Shabakaty ended the sign-in itself (its answer to a refresh): the message at the bottom, over Settings → Account
      * as it is then (signed out). Since 1.64 the account's Continue watching goes with its sign-in: the screen says why.
      */
-    @Test fun signInEnded() = signInEnded(false, "63-sign-in-ended")
+    @Test fun signInEnded() = message(false, "63-sign-in-ended", com.cinematv.app.SIGN_IN_ENDED)
 
-    @Test fun signInEndedArabic() = signInEnded(true, "64-sign-in-ended-ar")
+    @Test fun signInEndedArabic() = message(true, "64-sign-in-ended-ar", com.cinematv.app.SIGN_IN_ENDED)
 
-    private fun signInEnded(arabic: Boolean, name: String) {
+    /**
+     * What was watched couldn't be written to the TV's storage, through every try again (1.64's last review): the
+     * message at the bottom, as the sign-in one.
+     */
+    @Test fun saveTrouble() = message(false, "65-save-trouble", com.cinematv.app.SAVE_TROUBLE)
+
+    @Test fun saveTroubleArabic() = message(true, "66-save-trouble-ar", com.cinematv.app.SAVE_TROUBLE)
+
+    private fun message(arabic: Boolean, name: String, phrase: String) {
         try {
             Strings.arabic = arabic
-            val text = t(com.cinematv.app.SIGN_IN_ENDED)
+            val text = t(phrase)
             com.cinematv.app.ui.components.Toaster.error(text, 60_000L)
             page(arabic, "settings", name, shows = text, overlay = true) { SettingsSection(it, signIn = {}, signedOut = {}) }
         } finally {

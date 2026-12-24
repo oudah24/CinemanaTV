@@ -85,3 +85,21 @@ internal fun movePlace(saved: Map<String, ProgressEntry>, from: String, to: Stri
     if (from == to || to in saved) return saved
     return saved - from + (to to e.copy(videoId = to))
 }
+
+/**
+ * Saved positions after "Remove from Continue watching" ([which]: the title's entries on the row): they go, but a
+ * "Mark as not watched" stays a mark, off the row (at the start, not up next). Until 1.64's last review it went with
+ * them, and the episode showed as watched again (Cinemana's history deciding).
+ */
+internal fun removeFromContinue(saved: Map<String, ProgressEntry>, which: (ProgressEntry) -> Boolean): Map<String, ProgressEntry> {
+    if (saved.values.none(which)) return saved
+    val out = LinkedHashMap<String, ProgressEntry>()
+    for ((k, e) in saved) {
+        if (!which(e)) out[k] = e
+        else if (e.unwatched) out[k] = e.copy(positionMs = 0, upNext = false, kept = false)
+    }
+    return out
+}
+
+/** A run's number ([ProgressOrder.RUN]): random, never 0 (0 is "saved before 1.64"). */
+internal fun runId(): Long = kotlin.random.Random.nextLong(1L, Long.MAX_VALUE)

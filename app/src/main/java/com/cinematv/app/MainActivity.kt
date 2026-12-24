@@ -39,6 +39,7 @@ import com.cinematv.app.player.PlayerScreen
 import com.cinematv.app.player.Start
 import com.cinematv.app.player.TrailerScreen
 import com.cinematv.app.tv.WatchNext
+import kotlinx.coroutines.launch
 import com.cinematv.app.ui.Strings
 import com.cinematv.app.ui.screens.DetailsScreen
 import com.cinematv.app.ui.screens.GroupGridScreen
@@ -302,5 +303,8 @@ class MainActivity : ComponentActivity() {
         com.cinematv.app.ui.components.Quiet.hidden = true
         WatchNext.sync(application as CinemaApp)
         runCatching { (application as CinemaApp).repo.backdrops.saveNow() }
+        // the app may be closed in the background: anything of the accounts' own not written yet goes now (in the
+        // background; a write that failed is tried again here)
+        (application as CinemaApp).let { app -> app.appScope.launch { runCatching { app.stores.accounts.flush() } } }
     }
 }

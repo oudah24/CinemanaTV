@@ -221,8 +221,9 @@ private fun AccountPane(name: String?, signedIn: Boolean, first: SafeRequester, 
                 t("OK: add them to this account"),
         ) {
             scope.launch {
-                stores.claimUnclaimed()
-                com.cinematv.app.ui.components.Toaster.show(t("Added to this account"))
+                // (all three steps written: else it's finished by itself later, and OK can be pressed again)
+                if (stores.claimUnclaimed()) com.cinematv.app.ui.components.Toaster.show(t("Added to this account"))
+                else com.cinematv.app.ui.components.Toaster.error(t("Couldn't update, try again"))
             }
         }
     } else {

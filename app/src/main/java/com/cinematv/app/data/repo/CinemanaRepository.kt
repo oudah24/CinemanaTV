@@ -852,6 +852,11 @@ class CinemanaRepository(
     suspend fun flushOutbox() {
         if (!flushLock.tryLock()) { flushAgain = true; return }
         var history = false
+        // the changes sent, taken off the list a few at a time (one write of the account's file for each 25, not one
+        // for each change: a whole show marked watched is hundreds); a few sent again if the app closes meanwhile, which
+        // Cinemana takes as the same
+        val done = ArrayList<PendingChange>()
+        suspend fun letGo() { if (done.isNotEmpty()) { stores.outboxDone(done.toList()); done.clear() } }
         try {
             do {
                 flushAgain = false
@@ -859,20 +864,23 @@ class CinemanaRepository(
                 val owner = Owner.of(uid)
                 var later = false
                 for (c in stores.outbox(owner).filter { it.user == uid }) {
-                    if (stores.outbox(owner).none { it.isThe(c) }) continue      // replaced by a newer change meanwhile
+                    if (!stores.outboxHas(c)) continue                         // replaced by a newer change meanwhile
                     // (given up only after a month of trouble from Cinemana: never by its age on the TV's clock)
-                    if (c.givenUp(System.currentTimeMillis())) { stores.outboxDone(c); continue }
+                    if (c.givenUp(System.currentTimeMillis())) { done += c; continue }
                     when (send(c)) {
-                        Sent.OK -> { stores.outboxDone(c); if (c.what == PendingChange.WATCHED) history = true }
-                        Sent.DROP -> stores.outboxDone(c)
+                        Sent.OK -> { done += c; if (c.what == PendingChange.WATCHED) history = true }
+                        Sent.DROP -> done += c
                         Sent.LATER -> { later = true; stores.outboxTrouble(c, System.currentTimeMillis()) }
                         Sent.OFFLINE -> { retryLater(); return }
                         Sent.NOT_NOW -> return          // signed out or another account meanwhile: theirs go when they're back
                     }
+                    if (done.size >= 25) letGo()
                 }
+                letGo()
                 if (later) retryLater() else retryWait = 20_000L
             } while (flushAgain)
         } finally {
+            letGo()
             if (history) { invalidate(UserListKind.WATCHED); forgetShowWatched() }
             flushLock.unlock()
             // a change kept while this round was finishing goes too

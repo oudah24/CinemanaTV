@@ -30,6 +30,12 @@ data class AccountData(
     val searches: List<String> = emptyList(),                 // recent searches, newest first
     val outbox: List<PendingChange> = emptyList(),            // changes for Cinemana not sent yet, oldest first
     val unclaimed: Unclaimed? = null,
+    /**
+     * This owner's part of what the TV kept before 1.64 is in here (taken in once, in the same write as the part
+     * itself: [AccountStore.takeIn]). A move from the settings file cut short and done again skips it: what moved on
+     * since (Settings → Account's "Earlier viewing") is never offered again.
+     */
+    val movedIn: Boolean = false,
 )
 
 /** Which of the guest's things came from before 1.64 and aren't anyone's yet (see [AccountData.unclaimed]). */
@@ -39,6 +45,8 @@ data class Unclaimed(
     val seriesWatch: Set<String> = emptySet(),
     val recentHidden: Set<String> = emptySet(),
     val searches: List<String> = emptyList(),
+    /** On their way to this account (asked for in Settings → Account; see [AccountStore.moveUnclaimed]): offered to no one else. */
+    val movingTo: String? = null,
 ) {
     val isEmpty: Boolean get() = progress.isEmpty() && historyLog.isEmpty() && seriesWatch.isEmpty() && recentHidden.isEmpty() && searches.isEmpty()
 
@@ -52,7 +60,12 @@ internal object Keep {
     const val HISTORY_LOG = 500
     const val RECENT_HIDDEN = 300
     const val SEARCHES = 8
-    const val OUTBOX = 400
+    /**
+     * Changes waiting for Cinemana: until 1.64's last review 400, so marking a show of more episodes as watched let
+     * its first ones go before they were even sent (the whole list is kept first, then sent). 2,000 covers the longest
+     * shows; about 130 bytes each, and the list is long only while Cinemana can't be reached or it's being sent.
+     */
+    const val OUTBOX = 2_000
     const val SERIES_WATCH = 300
 }
 
@@ -121,15 +134,29 @@ data class LegacyData(
  * Places saved by "Mark as not watched" (at exactly 0:00) are told apart from a title merely opened: before 1.64
  * nothing said so.
  */
-internal fun splitLegacy(legacy: LegacyData, accounts: Set<String>): Map<String, AccountData> {
+internal fun splitLegacy(legacy: LegacyData, accounts: Set<String>): Map<String, AccountData> = splitLegacyTo(legacy, poolOwnerOf(accounts))
+
+/** Whose this TV's pool from before 1.64 is, from the accounts known to have used it (see [splitLegacy]). */
+internal fun poolOwnerOf(accounts: Set<String>): String {
+    val known = accounts.filter { it.isNotBlank() }.toSet()
+    return if (known.size == 1) Owner.of(known.first()) else Owner.GUEST
+}
+
+/**
+ * Whose the pool is when moving it: as decided the first time ([recorded], kept in the settings file before any file
+ * takes it), else from what the TV knows now ([seen]). A move cut short and done again at the next start gives it to
+ * the same owner, whatever the TV knows by then (its cache, where a second account shows, may have been emptied).
+ */
+internal fun poolOwner(recorded: String?, seen: () -> Set<String>): String = recorded ?: poolOwnerOf(seen())
+
+/** [splitLegacy], the pool going to [owner]. */
+internal fun splitLegacyTo(legacy: LegacyData, owner: String): Map<String, AccountData> {
     val out = HashMap<String, AccountData>()
     for ((user, changes) in legacy.outbox.filter { it.user.isNotBlank() }.groupBy { it.user }) {
-        val owner = Owner.of(user)
-        out[owner] = (out[owner] ?: AccountData()).copy(outbox = changes.sortedBy { it.at })
+        val o = Owner.of(user)
+        out[o] = (out[o] ?: AccountData()).copy(outbox = changes.sortedBy { it.at })
     }
     val progress = legacy.progress.mapValues { (_, e) -> e.markedIfLegacyMark() }
-    val known = accounts.filter { it.isNotBlank() }.toSet()
-    val owner = if (known.size == 1) Owner.of(known.first()) else Owner.GUEST
     val pool = AccountData(
         progress = progress, historyLog = legacy.historyLog, seriesWatch = legacy.seriesWatch,
         recentHidden = legacy.recentHidden, searches = legacy.searches,
@@ -207,8 +234,12 @@ internal fun combineMoved(existing: AccountData, moved: AccountData): AccountDat
     searches = (existing.searches + moved.searches.filter { s -> existing.searches.none { it.equals(s, true) } }),
     outbox = (existing.outbox + moved.outbox.filter { m -> existing.outbox.none { it.sameAs(m) } }).sortedBy { it.at },
     unclaimed = listOfNotNull(existing.unclaimed, moved.unclaimed).takeIf { it.isNotEmpty() }?.reduce { a, b ->
-        Unclaimed(a.progress + b.progress, a.historyLog + b.historyLog, a.seriesWatch + b.seriesWatch, a.recentHidden + b.recentHidden, (a.searches + b.searches).distinct())
+        Unclaimed(
+            a.progress + b.progress, a.historyLog + b.historyLog, a.seriesWatch + b.seriesWatch, a.recentHidden + b.recentHidden,
+            (a.searches + b.searches).distinct(), movingTo = a.movingTo ?: b.movingTo,
+        )
     },
+    movedIn = existing.movedIn || moved.movedIn,
 ).pruned()
 
 /**

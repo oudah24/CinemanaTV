@@ -70,6 +70,12 @@ class CinemaApp : Application(), ImageLoaderFactory {
                 com.cinematv.app.ui.components.Toaster.error(com.cinematv.app.ui.t(SIGN_IN_ENDED), 8_000L)
             }
         }
+        // what was watched couldn't be written to the TV's storage, through every try again: said once (see AccountStore)
+        appScope.launch {
+            stores.accounts.trouble.collect {
+                com.cinematv.app.ui.components.Toaster.error(com.cinematv.app.ui.t(SAVE_TROUBLE), 8_000L)
+            }
+        }
         runCatching {
             getSystemService(android.net.ConnectivityManager::class.java)?.registerNetworkCallback(
                 android.net.NetworkRequest.Builder().addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),
@@ -158,3 +164,6 @@ private class NetworkFade(ms: Int) : coil.transition.Transition.Factory {
 
 /** What the screen says when Shabakaty itself ends the sign-in (see [com.cinematv.app.data.repo.AuthRepository.signInEnded]). */
 const val SIGN_IN_ENDED = "Your Shabakaty sign-in has ended. Sign in again to see your Continue watching and lists."
+
+/** What the screen says when what was watched can't be written to the TV's storage (see [com.cinematv.app.data.repo.AccountStore.trouble]). */
+const val SAVE_TROUBLE = "The TV couldn't save what you watched: its storage may be full."

@@ -69,6 +69,8 @@ object Strings {
         "Added to this account" to "أُضيفت إلى هذا الحساب",
         "Your Shabakaty sign-in has ended. Sign in again to see your Continue watching and lists." to
             "انتهى تسجيل دخولك إلى شبكتي. سجّل الدخول مجدداً لترى متابعة المشاهدة وقوائمك.",
+        "The TV couldn't save what you watched: its storage may be full." to
+            "تعذّر على التلفاز حفظ ما شاهدته: قد تكون مساحة التخزين ممتلئة.",
         "Content filter" to "تصفية المحتوى", "Default" to "افتراضي", "Family" to "العائلة", "Kids" to "الأطفال",
         "Home rows language" to "لغة صفوف الرئيسية", "Titles" to "العناوين", "English titles" to "عناوين إنجليزية",
         "Arabic titles" to "عناوين عربية", "Subtitles" to "الترجمة", "On by default" to "مفعّلة افتراضياً",

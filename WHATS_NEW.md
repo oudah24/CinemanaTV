@@ -1,11 +1,14 @@
 - Each account keeps its own places, Continue watching, history, new-episode alerts and searches: signing in with another account no longer shows or changes yours
-- A watched episode opened by mistake for a few seconds stays watched
-- "Mark as not watched" stays until you watch it again, and places to resume are kept much longer
+- A watched episode opened by mistake for under half a minute stays watched
+- "Mark as not watched" stays until you watch it again, also when you remove the show from Continue watching, and places to resume are kept much longer
 - New-episode alerts check every finished show in turn (with many finished shows, most were never checked again)
 - When the TV sets its clock after starting, the place you just watched to is no longer lost
-- A Wi-Fi sign-in page (hotel, café) no longer signs you out of Cinemana, and signing out never waits on a bad connection
+- A Wi-Fi sign-in page (hotel, café) no longer signs you out of Cinemana, and signing out waits at most 4 seconds on a bad connection
 - If Shabakaty ends your sign-in, the TV now says so: signing in again brings back your Continue watching and lists
 - An episode Cinemana replaced with a new copy starts where you left it, and its show's new-episode alerts keep coming
 - A new-episode alert goes once you watch the episode, even if Cinemana replaced its copy since
 - Changes made without internet (My List, Favourites, history) are no longer dropped when the TV's clock was wrong at start
-- Signing in or out reads your saved things in the background, and a change made just as you leave a page is always kept
+- Marking a long show as watched sends every episode to your Cinemana history (only the last 400 went)
+- If something can't be saved to the TV (its storage full), the app tries again by itself and tells you if it still can't
+- "Earlier viewing on this TV" added to your account can't be lost or given to another account if the TV switches off midway
+- Signing in or out reads your saved things in the background, and a change made just as you leave a page is still saved

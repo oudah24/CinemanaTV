@@ -5,6 +5,9 @@ import com.cinematv.app.data.repo.ProgressOrder
 import com.cinematv.app.data.repo.markProgress
 import com.cinematv.app.data.repo.mergeProgress
 import com.cinematv.app.data.repo.movePlace
+import com.cinematv.app.data.repo.removeFromContinue
+import com.cinematv.app.data.repo.runId
+import com.cinematv.app.data.repo.WatchedRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -147,5 +150,34 @@ class ProgressRulesTest {
         val own = at("e2-new", 3 * min, updated = 9)
         assertEquals(saved(old, own), movePlace(saved(old, own), "e2", "e2-new"))
         assertEquals(saved(own), movePlace(saved(own), "e2", "e2-new"))
+    }
+
+    /**
+     * "Remove from Continue watching" on a show whose episode was marked not watched (and so came up next): the mark
+     * went with the row's entries, and the episode showed as watched again. It stays a mark now, off the row.
+     */
+    @Test fun `Remove from Continue watching keeps a not-watched mark - off the row`() {
+        val e5 = at("e5", 44 * min, updated = 5).copy(seriesId = "show", season = 1, episode = 5)          // watched
+        val e6 = at("e6", 20 * min, updated = 8).copy(seriesId = "show", season = 1, episode = 6)          // under way
+        val e7 = ProgressEntry(videoId = "e7", updatedAt = 9, title = "e7", seriesId = "show", season = 1, episode = 7, upNext = true)
+        val marked = com.cinematv.app.data.repo.markProgress(saved(e5, e6, e7), listOf(e5), watched = false, next = null)
+        assertTrue("marked not watched, it came up next", marked.getValue("e5").upNext && marked.getValue("e5").unwatched)
+        val out = removeFromContinue(marked) { it.seriesId == "show" && (it.inContinue || it.upNext) }
+        val mark = out.getValue("e5")
+        assertTrue(mark.unwatched)
+        assertFalse("off the row", mark.upNext || mark.inContinue)
+        assertFalse("still not watched, whatever Cinemana's history says", WatchedRule.isWatched(mark, onServer = true))
+        assertFalse("the place under way goes", "e6" in out)
+    }
+
+    /**
+     * Two runs of the app started at the same time by the TV's clock (after a power cut it can start from the same
+     * value each time) are told apart: until 1.64's last review a run was its start time, and a run sharing an
+     * earlier one's had its first saves taken as older than that run's last.
+     */
+    @Test fun `two runs started at the same clock time are told apart`() {
+        val runs = (1..1_000).map { runId() }
+        assertEquals(1_000, runs.toSet().size)
+        assertTrue(runs.all { it > 0 })
     }
 }

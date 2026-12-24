@@ -192,8 +192,12 @@ data class ProgressEntry(
  * (before any wait), so a save that lands late never undoes a later one.
  */
 object ProgressOrder {
-    /** This run of the app (its start): saves of another run are older or newer as a whole. */
-    val RUN: Long = System.currentTimeMillis().coerceAtLeast(1L)
+    /**
+     * This run of the app: saves of another run are older as a whole. A number drawn at random when it starts (until
+     * 1.64's last review, the clock at its start: after a power cut the TV's clock can start from the same value each
+     * time, and a run sharing an earlier one's number had its first saves taken as older than that run's last).
+     */
+    val RUN: Long = runId()
     private val counter = java.util.concurrent.atomic.AtomicLong()
 
     fun stamp(e: ProgressEntry): ProgressEntry = e.copy(run = RUN, seq = counter.incrementAndGet())
@@ -261,6 +265,7 @@ class Stores(private val context: Context) {
         val outbox = stringPreferencesKey("outbox")
         val recentHidden = stringPreferencesKey("recent_hidden")
         val accountsMoved = booleanPreferencesKey("accounts_moved")   // 1.64: the pool above moved to each account's file
+        val accountsPoolOwner = stringPreferencesKey("accounts_pool_owner")   // 1.64: whose the pool was decided to be
     }
 
     private val listType = object : TypeToken<List<String>>() {}.type
@@ -402,6 +407,11 @@ class Stores(private val context: Context) {
     /**
      * Once (1.64): this TV's things from before, all in one pool in this file, go to their owners' files (see
      * [splitLegacy]). The old copy stays here, untouched, in case it's ever needed again; nothing reads it after.
+     *
+     * Whose the pool is, is decided once and kept here before any file takes it ([poolOwner]). The move is marked done
+     * only when every owner's file has its part; else it's done again at the next start, each owner who has theirs
+     * already left as is ([AccountStore.takeIn]). (Until 1.64's last review it was marked done even when a file
+     * couldn't be written: the part only in memory was gone at the next start.)
      */
     private suspend fun moveLegacyOnce() {
         val p = context.prefs.data.first()
@@ -411,10 +421,9 @@ class Stores(private val context: Context) {
             recentHidden = p[K.recentHidden], searches = p[K.recentSearches], outbox = p[K.outbox],
         )
         if (!legacy.isEmpty) {
-            for ((owner, part) in splitLegacy(legacy, accountsSeen(legacy))) {
-                val existing = accounts.read(owner)
-                accounts.replace(owner, combineMoved(existing, part))
-            }
+            val owner = poolOwner(p[K.accountsPoolOwner]) { accountsSeen(legacy) }
+            if (p[K.accountsPoolOwner] == null) context.prefs.edit { it[K.accountsPoolOwner] = owner }
+            if (!accounts.takeIn(splitLegacyTo(legacy, owner))) return
         }
         context.prefs.edit { it[K.accountsMoved] = true }
     }
@@ -472,10 +481,13 @@ class Stores(private val context: Context) {
         accounts.edit(owner) { it.copy(progress = movePlace(it.progress, from, to)) }
     }
 
-    /** Removes every saved position matching [which] (used by "Remove from Continue watching"). */
+    /**
+     * "Remove from Continue watching": every saved position matching [which] goes, but a "Mark as not watched" stays
+     * a mark (see [removeFromContinue]).
+     */
     suspend fun clearProgressWhere(which: (ProgressEntry) -> Boolean) {
         ready()
-        accounts.edit(ownerNow()) { d -> d.copy(progress = d.progress.filterValues { !which(it) }) }
+        accounts.edit(ownerNow()) { d -> d.copy(progress = removeFromContinue(d.progress, which)) }
     }
 
     // ---------- per-show player choices ----------
@@ -562,11 +574,29 @@ class Stores(private val context: Context) {
         }
     }
 
-    /** [change] reached Cinemana (or was refused for good): no longer kept. */
-    suspend fun outboxDone(change: PendingChange) {
-        if (change.user.isBlank()) return
+    /** Whether [change] is still waiting (not replaced by a newer one about the same title, nor sent). */
+    suspend fun outboxHas(change: PendingChange): Boolean {
+        if (change.user.isBlank()) return false
         ready()
-        accounts.edit(Owner.of(change.user)) { d -> if (d.outbox.none { it.isThe(change) }) d else d.copy(outbox = d.outbox.filterNot { it.isThe(change) }) }
+        return accounts.read(Owner.of(change.user)).outbox.any { it.isThe(change) }
+    }
+
+    /** [change] reached Cinemana (or was refused for good): no longer kept. */
+    suspend fun outboxDone(change: PendingChange) = outboxDone(listOf(change))
+
+    /**
+     * [changes] reached Cinemana (or were refused for good): no longer kept, in one write for each account (a round
+     * of many, as after a whole show is marked watched, wrote the account's file once per change).
+     */
+    suspend fun outboxDone(changes: List<PendingChange>) {
+        val mine = changes.filter { it.user.isNotBlank() }
+        if (mine.isEmpty()) return
+        ready()
+        for ((user, done) in mine.groupBy { it.user }) {
+            accounts.edit(Owner.of(user)) { d ->
+                if (d.outbox.none { o -> done.any { it.isThe(o) } }) d else d.copy(outbox = d.outbox.filterNot { o -> done.any { it.isThe(o) } })
+            }
+        }
     }
 
     /** Cinemana had trouble with [change] (the first time: see [PendingChange.troubleSince]). */
@@ -588,17 +618,17 @@ class Stores(private val context: Context) {
     /** How many titles the guest has from before 1.64 that no one has said are theirs (0: none). */
     val unclaimedTitles: Flow<Int> = kotlinx.coroutines.flow.flow {
         ready()
-        emitAll(accounts.version.map { accounts.read(Owner.GUEST).unclaimed?.titles ?: 0 }.distinctUntilChanged())
+        emitAll(accounts.version.map { accounts.read(Owner.GUEST).unclaimed?.takeIf { it.movingTo == null }?.titles ?: 0 }.distinctUntilChanged())
     }
 
-    /** The guest's things from before 1.64 become the account signed in's own (asked for in Settings → Account). */
-    suspend fun claimUnclaimed() {
+    /**
+     * The guest's things from before 1.64 become the account signed in's own (asked for in Settings → Account), safely
+     * across the two files ([AccountStore.moveUnclaimed]). False: not all written yet (finished later by itself).
+     */
+    suspend fun claimUnclaimed(): Boolean {
         ready()
-        val owner = ownerNow().takeIf { it != Owner.GUEST } ?: return
-        accounts.editBoth(owner, Owner.GUEST) { account, guest ->
-            val (a, g) = claimUnclaimed(guest, account)
-            a to g
-        }
+        val owner = ownerNow().takeIf { it != Owner.GUEST } ?: return false
+        return accounts.moveUnclaimed(owner)
     }
 
     // (last: everything above is made before this starts on its own thread)
@@ -606,6 +636,8 @@ class Stores(private val context: Context) {
         scope.launch {
             // this TV's things from before 1.64 go to their owners first (once); then the one signed in shows
             runCatching { moveLegacyOnce() }.onFailure { runCatching { moveLegacyOnce() } }
+            // a move between the guest's file and an account's cut short last time is finished first
+            runCatching { accounts.finishMoves() }
             accounts.show(ownerNow())
             accountsReady.complete(Unit)
         }
