@@ -28,6 +28,7 @@ environment, and the owner's TV is the only one. Phase 5 (ROADMAP.md) works from
 | v175 | 1.62 | 29,894,752 | Google Sans and three subtitle fonts, stored uncompressed: 6,165,712 bytes of fonts |
 | dev-build 181 | 1.63 (dev) | 29,894,752 | unchanged to the byte: the file rounds up (its `classes.dex` grew 6,872 bytes) |
 | v183 | 1.63 | 29,894,752 | the same: the file rounds up (`classes.dex` 7,299,576) |
+| dev-build 186 | 1.64 (dev) | 29,927,520 | two 16 KB steps more: the accounts' own files, the migration, the new rules (`classes.dex` 7,350,604, +51,028) |
 
 ### Code size (`classes.dex` in the release APK, measured here)
 
@@ -45,12 +46,13 @@ environment, and the owner's TV is the only one. Phase 5 (ROADMAP.md) works from
 | 1.61 | 106 | 39 |
 | 1.62 | 116 | 49 |
 | 1.63 (dev 181) | 121 (run here; GitHub's build ran them too) | 74 (63 render tests, with the checks they make) |
-| 1.64 (dev) | 146 (run here) | 75 |
+| 1.64 (dev 186) | 146 (run here; GitHub's build ran them too) | 75 (64 render tests) |
 
 ### Build times (GitHub runs, 24 Dec 2026)
 
 Build APK on `main` (#175, 1.62): 3.7 min; (#183, 1.63): 3.9 min. On `dev` (#172): 3.9 min; #181 (with the test build's release): 4.7 min.
 Screens (#54, 49 renders): 3.3 min; #60 (74 renders and the comparison): 3.1 min.
+1.64 on `dev`: Build APK #186 4.9 min; Screens #63 (75 renders) 3.7 min.
 
 ### On the TV (reported by the owner)
 

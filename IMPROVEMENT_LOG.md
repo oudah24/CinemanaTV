@@ -495,6 +495,12 @@ Each finding says how it was established (source: read in the code; tests: a tes
   the moves.
 - Tests: 146 unit tests (25 new; every new rule shown to fail with its mistake planted, 11 plants), and a render of
   Settings → Account offering this TV's earlier viewing (62).
+- Renders compared with 1.63's (Screens 63): 72 the same; 62 new; 58 (About) shows the version as "1.x" now (the
+  screens' pictures no longer change with each version); 40 (search) 0.03 %: the posters' own lettering drawn a
+  hair differently (their pictures decoded at another size, a matter of what an earlier render left loaded; looked
+  at side by side: the same to the eye; TECHNICAL_DEBT.md #11).
+- The test build: dev-build 186 (6d9304c), checked here: 1.64-dev.186, "Cinemana TV dev", both keys, the new parts
+  in its code, its notes the six lines of WHATS_NEW.md; `releases/latest` still v183.
 
 ## New in 1.63 (released 24 Dec 2026 as v183)
 - Development builds are told apart from releases (since 24 Dec, the owner's "Roadmap to 2.0"): a build of any branch but main is "1.63-dev.N" and is named "Cinemana TV dev" on the TV. Only a push to main publishes a release (a manual run of the workflow, even on main, no longer does). Each push to dev replaces one pre-release, "dev-build" (never "latest": the TVs' updater doesn't see it), whose APK is always at https://github.com/oudah24/CinemanaTV/releases/download/dev-build/CinemanaTV-dev.apk. Settings → About → Test builds (off unless turned on) makes the updater offer it too when it's newer, titled "Test build available … not a release".
