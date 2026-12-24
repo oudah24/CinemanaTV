@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +27,7 @@ import com.cinematv.app.ui.Strings
 import com.cinematv.app.ui.components.MediaRow
 import com.cinematv.app.ui.components.KeyLog
 import com.cinematv.app.ui.components.RoomLight
+import com.cinematv.app.ui.components.RAIL_COLLAPSED
 import com.cinematv.app.ui.components.RailController
 import com.cinematv.app.ui.components.RoomLit
 import com.cinematv.app.ui.components.roomBackground
@@ -145,7 +147,8 @@ class MotionShots {
                 Box(Modifier.fillMaxSize().roomBackground()) {
                     RoomLit(hero.poster)
                     HeroBackdrop(hero)
-                    Column {
+                    // (the page beside the closed menu, as the app places it)
+                    Column(Modifier.padding(start = RAIL_COLLAPSED)) {
                         HomeHeader(
                             HeaderInfo(key = hero.id, video = hero, showId = hero.id, isShow = hero.isSeries, resolved = true),
                             false, Modifier.fillMaxWidth().height(homeHeaderHeight()),
