@@ -1,5 +1,6 @@
 package com.cinematv.app.screens
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -7,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -24,11 +27,14 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.cinematv.app.CinemaApp
 import com.cinematv.app.data.repo.CardArt
 import com.cinematv.app.ui.Strings
+import com.cinematv.app.ui.components.BannerCard
 import com.cinematv.app.ui.components.Covers
+import com.cinematv.app.ui.components.EpisodeArt
 import com.cinematv.app.ui.components.KeyLog
 import com.cinematv.app.ui.components.MediaRow
 import com.cinematv.app.ui.components.OverlayHost
@@ -48,6 +54,7 @@ import com.cinematv.app.ui.theme.CinemaTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -170,6 +177,42 @@ class PanelShots {
         compose.settle(900)
         assertTrue("the menu is open", rail.isOpen)
         compose.shoot(name, 1_000)
+    }
+
+    /**
+     * A title lights the room the same from Continue watching's card (its episode's picture) as from its own card
+     * elsewhere (House: maroon from its episode, blue elsewhere, until 1.62): both report the title's own picture.
+     */
+    @Test fun oneColourPerTitle() {
+        val v = Fake.video(1)
+        val still = Fake.backdrop(7)    // the episode's own picture: another scene
+        arts()[v.showId] = CardArt(titled = Fake.backdrop(1), scene = Fake.backdrop(5), poster = Fake.poster(1), name = v.enTitle!!, nameAr = v.arTitle!!)
+        try {
+            compose.setContent {
+                Page(false) {
+                    RoomFollows(remember { mutableStateOf(v) })
+                    Row(Modifier.padding(start = 48.dp, top = 180.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // Continue watching's card: the episode's picture, the title small at its top
+                        BannerCard(v, false, line = "S1 · E3", titleTop = true, art = { EpisodeArt(still, v, false) }) {}
+                        // the title's card anywhere else
+                        BannerCard(v, false) {}
+                    }
+                }
+            }
+            compose.settle(1_500)
+            val cards = compose.onAllNodes(hasClickAction())
+            cards[0].performSemanticsAction(SemanticsActions.RequestFocus)
+            compose.settle(2_400)
+            val fromContinue = Covers.focused.value
+            assertNotNull("Continue watching's card gives a picture for the room", fromContinue)
+            assertNotEquals("not its episode's", still, fromContinue!!.picture)
+            compose.shoot("17-one-colour-per-title", 800)
+            cards[1].performSemanticsAction(SemanticsActions.RequestFocus)
+            compose.settle(2_400)
+            assertEquals("its own card elsewhere gives the same one: one colour", fromContinue, Covers.focused.value)
+        } finally {
+            arts().remove(v.showId)
+        }
     }
 
     @Test fun sideMenuEnglish() = sideMenu(false, "15-side-menu")
