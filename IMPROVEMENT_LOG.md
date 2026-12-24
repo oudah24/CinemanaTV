@@ -4,6 +4,8 @@ Kept so any session can pick up where the last one stopped. Facts here were chec
 
 ## Current state (24 Dec 2026, 07:34)
 
+- **08:53, the owner on the renders:** panels too wide for their content. Being done on dev: the side menu as wide as
+  its longest name (168–280 dp), every side panel as wide as its lines (260–400 dp, stretching when they change).
 - **On dev, not published (would be 1.62; needs the owner's go-ahead):** the room about 10 % darker (Oklab lightness
   0.19 → 0.17), as the owner asked after checking 1.61 (07:12); one room colour per title (Continue watching's cards
   give their title's own picture, 07:14); Picture ‹ › and Episode names ‹ › in the card menus (07:18); the side menu and

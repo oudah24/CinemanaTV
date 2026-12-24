@@ -32,12 +32,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.cinematv.app.CinemaApp
 import com.cinematv.app.data.repo.CardArt
 import com.cinematv.app.ui.Strings
+import com.cinematv.app.ui.components.AboutPanel
 import com.cinematv.app.ui.components.BannerCard
 import com.cinematv.app.ui.components.Covers
 import com.cinematv.app.ui.components.EpisodeArt
 import com.cinematv.app.ui.components.KeyLog
 import com.cinematv.app.ui.components.MediaRow
 import com.cinematv.app.ui.components.OverlayHost
+import com.cinematv.app.ui.components.Picker
+import com.cinematv.app.ui.components.PickerOverlay
 import com.cinematv.app.ui.components.QuickOptions
 import com.cinematv.app.ui.components.RailController
 import com.cinematv.app.ui.components.RoomFollows
@@ -213,6 +216,23 @@ class PanelShots {
         } finally {
             arts().remove(v.showId)
         }
+    }
+
+    /** About: the whole story in the panel, as wide as panels go (its lines are long). */
+    @Test fun about() {
+        val v = Fake.video(4)
+        compose.setContent { Page(false) { HomeBehind(4, false); OverlayHost() } }
+        compose.settle(600)
+        AboutPanel.show(v, false)
+        compose.shoot("18-about", 1_400)
+        AboutPanel.close()
+    }
+
+    /** A short list of choices: the panel only as wide as it needs (no wide empty band beside them). */
+    @Test fun picker() {
+        val picker = Picker(t("Quality"), listOf("auto" to t("Automatic"), "1080" to "1080p", "720" to "720p", "480" to "480p"), "auto") {}
+        compose.setContent { Page(false) { HomeBehind(2, false); PickerOverlay(picker) {} } }
+        compose.shoot("19-picker", 1_400)
     }
 
     @Test fun sideMenuEnglish() = sideMenu(false, "15-side-menu")

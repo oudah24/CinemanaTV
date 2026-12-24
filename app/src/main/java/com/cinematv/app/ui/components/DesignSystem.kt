@@ -32,6 +32,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
@@ -314,7 +317,12 @@ fun SidePanel(
             }
             .onFocusChanged { inside = it.hasFocus }
             .padding(Ui.PanelInset)
-            .width(Ui.Panel).fillMaxHeight().background(Ui.PanelBg, Ui.PanelShape).padding(horizontal = 16.dp, vertical = 24.dp)
+            // as wide as its lines need (Ui.PanelMin…PanelMax); when they change, it stretches to its new width
+            // keeping its rounded corners, its outer edge where it is
+            .clip(Ui.PanelShape).background(Ui.PanelBg)
+            .animateContentSize(tween(Motion.IN_MS), alignment = if (onRight) AbsoluteAlignment.TopRight else AbsoluteAlignment.TopLeft)
+            .fitPanelWidth()
+            .fillMaxHeight().padding(horizontal = 16.dp, vertical = 24.dp)
     ) {
         Text(title, style = Txt.panelTitle, modifier = Modifier.padding(horizontal = 16.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         subtitle?.let {
@@ -327,6 +335,52 @@ fun SidePanel(
             CompositionLocalProvider(LocalGlide provides glide, LocalPanelArrows provides arrows) { Column(Modifier.glideGroup(glide), content = content) }
         }
     }
+}
+
+/**
+ * A side panel's width: what its lines need to show in full (the widest, as each says: [IntrinsicSize]-style),
+ * between [Ui.PanelMin] and [Ui.PanelMax]. A long list can't be asked line by line: it says what it needs itself
+ * ([WantsWidth]); anything else that can't say gives the panel [Ui.Panel].
+ */
+private fun Modifier.fitPanelWidth(): Modifier = layout { measurable, constraints ->
+    val natural = try {
+        measurable.maxIntrinsicWidth(constraints.maxHeight)
+    } catch (e: IllegalStateException) {
+        Ui.Panel.roundToPx()
+    }
+    val w = natural.coerceIn(Ui.PanelMin.roundToPx(), Ui.PanelMax.roundToPx()).coerceIn(constraints.minWidth, constraints.maxWidth)
+    val p = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
+    layout(p.width, p.height) { p.place(0, 0) }
+}
+
+/**
+ * [content] (a lazy list, which can't be asked how wide its lines are) needs [widthPx] to show them in full: what a
+ * side panel asks of it (see [SidePanel]). Measured as it is otherwise.
+ */
+@Composable
+fun WantsWidth(widthPx: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val policy = remember(widthPx) { WantsWidthPolicy(widthPx) }
+    androidx.compose.ui.layout.Layout(content, modifier, policy)
+}
+
+@Composable
+fun WantsWidth(width: Dp, modifier: Modifier = Modifier, content: @Composable () -> Unit) =
+    WantsWidth(with(androidx.compose.ui.platform.LocalDensity.current) { width.roundToPx() }, modifier, content)
+
+private class WantsWidthPolicy(private val px: Int) : androidx.compose.ui.layout.MeasurePolicy {
+    override fun androidx.compose.ui.layout.MeasureScope.measure(
+        measurables: List<androidx.compose.ui.layout.Measurable>, constraints: androidx.compose.ui.unit.Constraints,
+    ): androidx.compose.ui.layout.MeasureResult {
+        val placed = measurables.map { it.measure(constraints) }
+        val w = (placed.maxOfOrNull { it.width } ?: 0).coerceIn(constraints.minWidth, constraints.maxWidth)
+        val h = (placed.maxOfOrNull { it.height } ?: 0).coerceIn(constraints.minHeight, constraints.maxHeight)
+        return layout(w, h) { placed.forEach { it.place(0, 0) } }
+    }
+    // (a list's height is whatever it's given: it never asks for any)
+    override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = px
+    override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = px
+    override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = 0
+    override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = 0
 }
 
 /**
@@ -401,7 +455,20 @@ fun ChoiceList(
     // (one white highlight slides from line to line, drawn again as the list scrolls under it)
     val glide = rememberGlideHighlight(Ui.RadiusM)
     SideEffect { glide.follow = { state.firstVisibleItemIndex; state.firstVisibleItemScrollOffset } }
+    // how wide its lines are in full (as OptionRow lays them out: its padding, the name, the ✓; a ›, and its icon)
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val linesPx = remember(options, extra, extraIcon, density) {
+        fun name(s: String) = measurer.measure(s, Txt.listLine, maxLines = 1).size.width
+        with(density) {
+            val choices = (options.maxOfOrNull { name(it.second) } ?: 0) + (16 + 16 + 10 + 22).dp.roundToPx()
+            val more = if (extra.isEmpty()) 0 else extra.maxOf { name(it.first) } + (16 + 16 + 6 + 22).dp.roundToPx() +
+                (if (extraIcon != null) (20 + 14).dp.roundToPx() else 0)
+            maxOf(choices, more)
+        }
+    }
     CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides CenterPivot, LocalGlide provides glide) {
+      WantsWidth(linesPx) {
         androidx.compose.foundation.lazy.LazyColumn(
             state = state,
             modifier = Modifier.fadeEdges().clipToBounds().glideGroup(glide).onFocusChanged { inside = it.hasFocus },
@@ -419,6 +486,7 @@ fun ChoiceList(
                 OptionRow(label, trap(options.size + j), icon = extraIcon, chevron = true, divider = j < extra.lastIndex, onClick = action)
             }
         }
+      }
     }
 }
 

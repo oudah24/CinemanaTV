@@ -73,8 +73,16 @@ object Ui {
     val Pill = RoundedCornerShape(50)
     val Ring = 2.dp            // the white ring around a highlighted card (thin: the card's light does the rest) …
     val RingGap = 3.dp         // … and the gap between it and the picture
-    /** Every side panel (pages, pickers, quick options, the player): about a third of the screen. */
+    /**
+     * The side panels (pickers, a card's menu, About, the player's) are as wide as their lines need to show in full,
+     * never narrower than [PanelMin] nor wider than [PanelMax] (since 1.62; before, all [Panel] wide, with a wide
+     * empty band beside short lines: "just as wide as the content in them … logical maximum and minimum widths",
+     * the owner, 24 Dec 08:53). [Panel]: what a long list wants (a show's episodes) and the width when a panel's
+     * content can't say.
+     */
     val Panel = 360.dp
+    val PanelMin = 260.dp
+    val PanelMax = 400.dp
     /**
      * The side panels and the open side menu float clear of the screen's edges by this much (above, below and on
      * their side), with rounded corners ([PanelShape]), as Fire TV's own menus do (before 1.62 they covered the

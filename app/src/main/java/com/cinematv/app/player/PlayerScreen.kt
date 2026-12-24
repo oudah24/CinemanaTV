@@ -311,8 +311,8 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
             s = settings,
             controls = controls && menu == null,
             // an open panel covers a side of the screen: the subtitles move into the part still in view
-            startPad = if (menu?.let { panelAtStart(it) } == true) Ui.Panel + Ui.PanelInset + 16.dp else 80.dp,
-            endPad = if (menu?.let { !panelAtStart(it) } == true) Ui.Panel + Ui.PanelInset + 16.dp else 80.dp,
+            startPad = if (menu?.let { panelAtStart(it) } == true) Ui.PanelMax + Ui.PanelInset + 16.dp else 80.dp,
+            endPad = if (menu?.let { !panelAtStart(it) } == true) Ui.PanelMax + Ui.PanelInset + 16.dp else 80.dp,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
 

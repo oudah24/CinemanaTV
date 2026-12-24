@@ -195,6 +195,8 @@ internal fun EpisodesPanel(
             }
         }
         CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides CenterPivot) {
+          // (pictures and names: the panel's usual width)
+          com.cinematv.app.ui.components.WantsWidth(Ui.Panel - 32.dp) {
             LazyColumn(
                 state = listState, verticalArrangement = Arrangement.spacedBy(4.dp),
                 contentPadding = PaddingValues(vertical = 14.dp), modifier = Modifier.fadeEdges(),
@@ -274,6 +276,7 @@ internal fun EpisodesPanel(
                     }
                 }
             }
+          }
         }
     }
 }

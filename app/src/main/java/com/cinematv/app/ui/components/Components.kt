@@ -696,7 +696,12 @@ data class RailItem(val key: String, val label: String, val icon: ImageVector, v
 /** How far the pages start from the screen's edge (with their own margin, [Ui.PageStart]): the closed menu's strip fits there. */
 val RAIL_COLLAPSED = Ui.PageStart - Ui.Edge
 
-private val MENU_OPEN = 236.dp       // the open menu's width
+// the open menu: as wide as its longest name needs (its icon, the name and the highlight's room around them, the
+// same margin after the longest highlight as before the first), between these (1.61 and before: 236 dp for any
+// names, a wide empty band beside them: the owner, 24 Dec 08:53)
+private val MENU_MIN = 168.dp
+private val MENU_MAX = 280.dp
+private val MENU_NAME_GAP = 16.dp    // between an entry's icon and its name
 private val MENU_CLOSED = 60.dp      // the closed menu: just its strip of icons
 private val MENU_ITEM = 36.dp        // one entry's height (and the highlight's)
 private val MENU_PITCH = 6.dp        // between entries
@@ -799,7 +804,18 @@ fun SideRail(
     val ease = androidx.compose.animation.core.FastOutSlowInEasing
     // (the same timing as every side panel coming in and going out)
     val ms = if (hasFocus) Motion.IN_MS else Motion.OUT_MS
-    val widthState = animateDpAsState(if (hasFocus) MENU_OPEN else MENU_CLOSED, androidx.compose.animation.core.tween(ms, easing = ease), label = "rail")
+    // as wide as the longest name needs (measured as the names are written, in the bolder weight)
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val nameStyle = androidx.compose.material3.LocalTextStyle.current.merge(
+        androidx.compose.ui.text.TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
+    )
+    val names = items.map { t(it.label) }
+    val nameDensity = androidx.compose.ui.platform.LocalDensity.current
+    val openWidth = remember(names, nameStyle, nameDensity) {
+        val widest = names.maxOfOrNull { measurer.measure(it, nameStyle, maxLines = 1, softWrap = false).size.width } ?: 0
+        with(nameDensity) { widest.toDp() } + MENU_PILL_START + MENU_PILL_PAD + MENU_ICON + MENU_NAME_GAP + MENU_PILL_END + MENU_PILL_START
+    }.coerceIn(MENU_MIN, MENU_MAX)
+    val widthState = animateDpAsState(if (hasFocus) openWidth else MENU_CLOSED, androidx.compose.animation.core.tween(ms, easing = ease), label = "rail")
     val openState = animateFloatAsState(if (hasFocus) 1f else 0f, androidx.compose.animation.core.tween(ms, easing = ease), label = "railOpen")
     // (read only while drawing and laying out: the menu isn't built again on every frame as it opens)
     val open by openState
@@ -865,7 +881,7 @@ fun SideRail(
         // the solid panel behind the open menu: it slides in from the edge and fades in, as the side panels do,
         // floating clear of the screen's edges with rounded corners (as Fire TV's own menu)
         if (showing) Box(
-            Modifier.fillMaxHeight().padding(start = Ui.PanelInset, top = Ui.PanelInset, bottom = Ui.PanelInset).width(MENU_OPEN)
+            Modifier.fillMaxHeight().padding(start = Ui.PanelInset, top = Ui.PanelInset, bottom = Ui.PanelInset).width(openWidth)
                 .graphicsLayer {
                     alpha = open
                     translationX = (if (rtl) 1f else -1f) * (1f - open) * size.width / 2f
@@ -963,8 +979,8 @@ fun SideRail(
                         if (showing) Text(
                             t(item.label), color = tint,
                             fontSize = 17.sp, fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Medium,
-                            maxLines = 1, softWrap = false,
-                            modifier = Modifier.padding(start = 16.dp).graphicsLayer {
+                            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = MENU_NAME_GAP).graphicsLayer {
                                 val k = nameIn(open)
                                 alpha = k
                                 translationX = (if (rtl) 1f else -1f) * (1f - k) * 14.dp.toPx()
