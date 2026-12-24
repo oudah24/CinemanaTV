@@ -2,8 +2,10 @@
 
 Kept so any session can pick up where the last one stopped. Facts here were checked; anything not checked says so.
 
-## Current state (24 Dec 2026, 07:34)
+## Current state (24 Dec 2026, 10:25)
 
+- **Being published: 1.62** (owner's go-ahead 24 Dec 10:24; README "New in 1.62"): everything in the entries below,
+  done on dev since 1.61.
 - **09:58, the owner:** uses the app in English with Arabic subtitles: "make sure it always looks good". Done on dev:
   subtitle lines by each font's measured reach (Arabic, Arabic with marks, Latin), never touching at any Line spacing;
   background boxes fitted to each line's letters (joined when close, separate when far apart); 116 unit tests here
@@ -27,7 +29,7 @@ Kept so any session can pick up where the last one stopped. Facts here were chec
   change). Build 166 green, 46 render tests green (Screens 51), looked at here: the side menu 168 dp in English
   (its minimum; the names need a little less) and about 190 dp in Arabic; a short list of choices 260 dp; a series'
   card menu fits "Mark the whole series as watched" in full (about 362 dp); About 400 dp; the episodes 360 dp.
-- **On dev, not published (would be 1.62; needs the owner's go-ahead):** the room about 10 % darker (Oklab lightness
+- **07:12–07:23, the owner:** the room about 10 % darker (Oklab lightness
   0.19 → 0.17), as the owner asked after checking 1.61 (07:12); one room colour per title (Continue watching's cards
   give their title's own picture, 07:14); Picture ‹ › and Episode names ‹ › in the card menus (07:18); the side menu and
   side panels floating with rounded corners, a step lighter (07:23). README "New in 1.62". 107 unit tests here;

@@ -6,3 +6,5 @@
 - Subtitles: five fonts to choose from (TV default, Google Sans, Lateef, Alyamama, Cascadia Code)
 - Subtitles: a new Edge setting (soft shadow, outline and shadow, outline, sharp shadow, or none)
 - Subtitles: the background now sits behind each line, as wide as the line
+- Menus and side panels are as wide as what's in them
+- Arabic text and Arabic subtitles have more room between lines, so they never touch
