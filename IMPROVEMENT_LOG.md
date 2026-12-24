@@ -451,7 +451,11 @@ He installed 1.63 and reported ten things, with photos. Each, its cause and what
   around them in `Motion.IN_MS` (closing in `OUT_MS`), and no icon moves. Simpler: the strip's own column, its
   centring and the lift of the page you're on (#261) are gone, and so is `RailItem.strip`. The closed menu is
   64 dp wide (an icon where it sits in the panel), so ◀ from the page still finds it. Motion frames `motion/c-*`
-  (opening) and `motion/d-*` (Back): renders.
+  (opening) and `motion/d-*` (Back): renders. Checked (21:05): build 190 (1.64-dev.190, both keys); Screens 67 against
+  66: only the closed strip changed (on every page that has it, at the screen's edge; mirrored in Arabic), the open
+  menu's renders identical; Screens 68 (started by hand, a test-only change: no build) placed the motion test's page
+  beside the menu as the app does. The strip's icons now end 56 dp from the edge, 16 dp before the page (they used
+  to end at 40): a little closer to the cards, the owner to judge.
 - **Back with the menu open scrolled Home to its top** (source): the app sends Back to the newest handler, and Home's
   "back to the top" (enabled when a row below the first has the highlight) was added after the app's own, which closed
   the menu. Now the menu adds its own handler as it opens (`SideRail`), so it answers first; when it closes, Back is
