@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
@@ -104,6 +103,12 @@ data class SeriesWatch(
     val newEpisodeNo: Int = 0,
     val checkedAt: Long = 0,
     val reason: String? = null,
+    /**
+     * The last episode's season and number (with [lastEpisodeId]): found again by them when Cinemana replaces its
+     * copy (a new id). 0: kept before 1.64 (found by [episodeCount] then).
+     */
+    val lastSeason: Int = 0,
+    val lastEpisodeNo: Int = 0,
 )
 
 /**
@@ -119,8 +124,23 @@ data class PendingChange(
     val user: String = "",          // the account it belongs to
     val at: Long = 0,
     val video: String? = null,      // for a LIST add: the title (JSON), so the list shows it meanwhile
+    /**
+     * When Cinemana first had trouble with it (an answer, not a missing connection: the TV online, its clock set);
+     * 0: none yet. A change it keeps having trouble with is given up a month after ([givenUp]).
+     */
+    val troubleSince: Long = 0,
 ) {
     fun sameAs(o: PendingChange) = what == o.what && videoId == o.videoId && list == o.list && user == o.user
+
+    /** The same change, whatever has happened to it since ([troubleSince]). */
+    fun isThe(o: PendingChange) = sameAs(o) && at == o.at
+
+    /**
+     * Given up: Cinemana has had trouble with it for over a month. Until this review, any change made over a month
+     * before by the TV's clock: one made while the clock was set back (Fire TV sets it from the internet a while after
+     * it starts, so after a power cut with the internet down too) was dropped unsent the moment the clock was right.
+     */
+    fun givenUp(now: Long): Boolean = troubleSince > 0 && now - troubleSince > 30L * 24 * 3600_000
 
     companion object {
         const val WATCHED = "watched"
@@ -182,9 +202,10 @@ object ProgressOrder {
 class Stores(private val context: Context) {
     private val gson = Gson()
     /**
-     * Every saved value lives in one file, so any save (the player stores its position every few
-     * seconds) wakes every reader. Each value below is therefore read once, shared by all screens,
-     * and only re-parsed when its own part of the file actually changed.
+     * The settings file is one file, so any change to it wakes every reader. Each value read from it below is
+     * therefore read once, shared by all screens, and only re-parsed when its own part of the file actually changed.
+     * (The accounts' own things, the places the player saves every few seconds among them, are in their own files
+     * since 1.64: [AccountStore].)
      */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private fun <T> Flow<T>.shared(): kotlinx.coroutines.flow.SharedFlow<T> = distinctUntilChanged().shareIn(scope, SharingStarted.Eagerly, replay = 1)
@@ -399,16 +420,8 @@ class Stores(private val context: Context) {
     }
 
     // places (kept on the TV; Cinemana has no place-to-resume of its own)
-    private val progressType = object : TypeToken<Map<String, ProgressEntry>>() {}.type
-
-    private fun parseProgress(json: String?): Map<String, ProgressEntry>? =
-        json?.let { runCatching { gson.fromJson<Map<String, ProgressEntry>>(it, progressType) }.getOrNull() }
-
-    private fun <T> Flow<AccountData?>.part(pick: (AccountData) -> T): kotlinx.coroutines.flow.SharedFlow<T> =
-        this.filterNotNull().map(pick).shared()
-
-    /** The places of whoever is on show (another account's once they sign in). */
-    val progress: kotlinx.coroutines.flow.SharedFlow<Map<String, ProgressEntry>> = accounts.data.part { it.progress }
+    /** The places of whoever is on show (another account's the moment they sign in: see [AccountStore.view]). */
+    val progress: Flow<Map<String, ProgressEntry>> = accounts.view { it.progress }
 
     /** The saved positions as last read, for a menu that must answer at once (empty until read once). */
     fun progressNow(): Map<String, ProgressEntry> = accounts.data.value?.progress ?: emptyMap()
@@ -451,6 +464,12 @@ class Stores(private val context: Context) {
         ready()
         val stamped = entries.map { ProgressOrder.stamp(it) }
         accounts.edit(ownerNow()) { it.copy(progress = markProgress(it.progress, stamped, watched, next?.let { n -> ProgressOrder.stamp(n) })) }
+    }
+
+    /** [owner]'s place kept under an episode's earlier copy ([from]) is kept under the copy listed now ([to]): see [movePlace]. */
+    suspend fun movePlaceFor(owner: String, from: String, to: String) {
+        ready()
+        accounts.edit(owner) { it.copy(progress = movePlace(it.progress, from, to)) }
     }
 
     /** Removes every saved position matching [which] (used by "Remove from Continue watching"). */
@@ -500,9 +519,7 @@ class Stores(private val context: Context) {
     }
 
     // ---------- finished series (for "new season / new episode" alerts) ----------
-    private val seriesWatchType = object : TypeToken<Map<String, SeriesWatch>>() {}.type
-
-    val seriesWatch: Flow<Map<String, SeriesWatch>> = accounts.data.part { it.seriesWatch }
+    val seriesWatch: Flow<Map<String, SeriesWatch>> = accounts.view { it.seriesWatch }
 
     /** [owner]'s alerts (the checks for new episodes run for the account signed in when they started). */
     suspend fun seriesWatchOf(owner: String): Map<String, SeriesWatch> { ready(); return accounts.read(owner).seriesWatch }
@@ -517,13 +534,11 @@ class Stores(private val context: Context) {
 
     // ---------- local watch log (newest first): the order History is shown in ----------
     /** videoId -> last time it was played on this TV. Survives even if the server log fails. */
-    private val logType = object : TypeToken<Map<String, Long>>() {}.type
-
-    val historyLog: Flow<Map<String, Long>> = accounts.data.part { it.historyLog }
+    val historyLog: Flow<Map<String, Long>> = accounts.view { it.historyLog }
 
     // ---------- Home's Recently watched: titles taken off it ----------
     /** Show (or film) id -> when it was taken off Recently watched. It comes back once watched again. */
-    val recentHidden: Flow<Map<String, Long>> = accounts.data.part { it.recentHidden }
+    val recentHidden: Flow<Map<String, Long>> = accounts.view { it.recentHidden }
 
     suspend fun hideFromRecent(showId: String) {
         ready()
@@ -531,10 +546,6 @@ class Stores(private val context: Context) {
     }
 
     // ---------- changes waiting for the internet ----------
-    private val outboxType = object : TypeToken<List<PendingChange>>() {}.type
-    private fun parseOutbox(json: String?): List<PendingChange> =
-        json?.let { runCatching { gson.fromJson<List<PendingChange>>(it, outboxType) }.getOrNull() }.orEmpty()
-
     /** [owner]'s changes not sent to Cinemana yet, oldest first (each account keeps its own). */
     suspend fun outbox(owner: String = ownerNow()): List<PendingChange> {
         ready()
@@ -555,7 +566,16 @@ class Stores(private val context: Context) {
     suspend fun outboxDone(change: PendingChange) {
         if (change.user.isBlank()) return
         ready()
-        accounts.edit(Owner.of(change.user)) { d -> if (d.outbox.none { it == change }) d else d.copy(outbox = d.outbox.filterNot { it == change }) }
+        accounts.edit(Owner.of(change.user)) { d -> if (d.outbox.none { it.isThe(change) }) d else d.copy(outbox = d.outbox.filterNot { it.isThe(change) }) }
+    }
+
+    /** Cinemana had trouble with [change] (the first time: see [PendingChange.troubleSince]). */
+    suspend fun outboxTrouble(change: PendingChange, now: Long) {
+        if (change.user.isBlank() || change.troubleSince > 0) return
+        ready()
+        accounts.edit(Owner.of(change.user)) { d ->
+            d.copy(outbox = d.outbox.map { if (it.isThe(change) && it.troubleSince == 0L) it.copy(troubleSince = now) else it })
+        }
     }
 
     /** A play on this TV, in [owner]'s own log (the account that was signed in when it played). */

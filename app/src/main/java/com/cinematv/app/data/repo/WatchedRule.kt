@@ -26,13 +26,7 @@ object WatchedRule {
      */
     fun withSlots(progress: Map<String, ProgressEntry>, showId: String, episodes: List<Video>): Map<String, ProgressEntry> {
         if (episodes.isEmpty() || progress.isEmpty() || showId.isBlank()) return progress
-        val ids = episodes.mapTo(HashSet()) { it.id }
-        val bySlot = HashMap<String, ProgressEntry>()
-        for (p in progress.values) {
-            if (p.upNext || p.episode <= 0 || p.seriesId != showId || p.videoId in ids) continue
-            val k = "${p.season}:${p.episode}"
-            if ((bySlot[k]?.updatedAt ?: -1L) < p.updatedAt) bySlot[k] = p
-        }
+        val bySlot = earlierCopies(progress, showId, episodes.mapTo(HashSet()) { it.id })
         if (bySlot.isEmpty()) return progress
         var out: HashMap<String, ProgressEntry>? = null
         for (e in episodes) {
@@ -41,6 +35,28 @@ object WatchedRule {
             (out ?: HashMap(progress).also { out = it })[e.id] = p.copy(videoId = e.id)
         }
         return out ?: progress
+    }
+
+    /**
+     * The record kept for [episode] under its earlier copy's id (Cinemana replaced the copy: a new id; the same show,
+     * season and number, the old id no longer among the show's [episodes]); null when it has a record of its own, or
+     * there's none. The player starts from its place, as the show page showed it ([withSlots]), and keeps it under the
+     * new id from then on.
+     */
+    fun earlierCopy(progress: Map<String, ProgressEntry>, showId: String, episodes: List<Video>, episode: Video): ProgressEntry? {
+        if (episode.episodeNo <= 0 || showId.isBlank() || episode.id in progress || progress.isEmpty()) return null
+        return earlierCopies(progress, showId, episodes.mapTo(HashSet()) { it.id })["${episode.seasonNo}:${episode.episodeNo}"]
+    }
+
+    /** The newest record of each season + number of [showId] kept under an id that isn't among the show's episodes ([ids]). */
+    private fun earlierCopies(progress: Map<String, ProgressEntry>, showId: String, ids: Set<String>): Map<String, ProgressEntry> {
+        val bySlot = HashMap<String, ProgressEntry>()
+        for (p in progress.values) {
+            if (p.upNext || p.episode <= 0 || p.seriesId != showId || p.videoId in ids) continue
+            val k = "${p.season}:${p.episode}"
+            if ((bySlot[k]?.updatedAt ?: -1L) < p.updatedAt) bySlot[k] = p
+        }
+        return bySlot
     }
 
     /** "Is this episode in the server history?" for one show. */

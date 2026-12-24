@@ -512,8 +512,14 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                     val found = runCatching { repo.episodeExtras(root, eps) }.getOrNull()
                     if (found != null && !found.isEmpty() && currentId == id) _ui.value = _ui.value.copy(extras = found, subtitleLine = line(found))
                 }
+                val mine = app.stores.progressOf(owner)
+                // a place kept under this episode's earlier copy (Cinemana replaced it: a new id) is this one's, as its
+                // page showed it: it starts there, and it's kept under this id from now on (until 1.64 it started at
+                // the beginning, and the old copy's place stayed behind)
+                val earlier = if (isEpisode) com.cinematv.app.data.repo.WatchedRule.earlierCopy(mine, video.showId, eps, video) else null
+                if (earlier != null) app.stores.movePlaceFor(owner, earlier.videoId, id)
+                val own = mine[id] ?: earlier?.copy(videoId = id)
                 // after a long break it starts a few seconds earlier, to pick up the thread (as YouTube does)
-                val own = app.stores.progressOf(owner)[id]
                 val saved = own?.takeIf { it.isInProgress }?.let { e ->
                     (e.positionMs - resumeStepBackMs(System.currentTimeMillis() - e.updatedAt)).coerceAtLeast(0L)
                 }
@@ -1079,8 +1085,13 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         if (logged) return
         logged = true
         val id = currentId
+        val v = _ui.value.video?.takeIf { it.id == id }
+        val show = seriesRoot?.id
         // appScope: the retries keep going even if the player is closed.
-        app.appScope.launch { repo.logWatched(id, owner); repo.clearNewEpisode(id, owner) }
+        app.appScope.launch {
+            repo.logWatched(id, owner)
+            repo.clearNewEpisode(id, owner, show, v?.seasonNo ?: 0, v?.episodeNo ?: 0)
+        }
     }
 
     /** Last available episode watched → remember it, to flag a new season/episode later. */
@@ -1092,7 +1103,9 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         if (_ui.value.next != null || episodes.isEmpty()) return
         val title = _ui.value.title
         val count = episodes.size
-        app.appScope.launch { repo.rememberFinishedShow(root.id, title, root.thumb ?: v.thumb, v.id, count, owner) }
+        app.appScope.launch {
+            repo.rememberFinishedShow(root.id, title, root.thumb ?: v.thumb, v.id, count, season = v.seasonNo, episode = v.episodeNo, owner = owner)
+        }
     }
 
 

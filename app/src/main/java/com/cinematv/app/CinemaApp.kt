@@ -64,6 +64,12 @@ class CinemaApp : Application(), ImageLoaderFactory {
         appScope.launch { kotlinx.coroutines.delay(5_000); runCatching { repo.flushOutbox() } }
         // another account signed in (or none): what's held of the one before goes (see CinemanaRepository.accountChanged)
         appScope.launch { stores.accounts.owner.collect { o -> if (o != null) repo.accountChanged(o) } }
+        // Shabakaty ended the sign-in itself: the screen says so (the account's Continue watching went with it)
+        appScope.launch {
+            auth.signInEnded.collect {
+                com.cinematv.app.ui.components.Toaster.error(com.cinematv.app.ui.t(SIGN_IN_ENDED), 8_000L)
+            }
+        }
         runCatching {
             getSystemService(android.net.ConnectivityManager::class.java)?.registerNetworkCallback(
                 android.net.NetworkRequest.Builder().addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),
@@ -149,3 +155,6 @@ private class NetworkFade(ms: Int) : coil.transition.Transition.Factory {
         if (result is coil.request.SuccessResult && result.dataSource == coil.decode.DataSource.NETWORK) fade.create(target, result)
         else coil.transition.Transition.Factory.NONE.create(target, result)
 }
+
+/** What the screen says when Shabakaty itself ends the sign-in (see [com.cinematv.app.data.repo.AuthRepository.signInEnded]). */
+const val SIGN_IN_ENDED = "Your Shabakaty sign-in has ended. Sign in again to see your Continue watching and lists."

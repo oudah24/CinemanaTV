@@ -67,6 +67,8 @@ object Strings {
         "titles watched here before each account kept its own" to "عناوين شوهدت هنا قبل أن يحتفظ كل حساب بسجله الخاص",
         "OK: add them to this account" to "OK: أضفها إلى هذا الحساب",
         "Added to this account" to "أُضيفت إلى هذا الحساب",
+        "Your Shabakaty sign-in has ended. Sign in again to see your Continue watching and lists." to
+            "انتهى تسجيل دخولك إلى شبكتي. سجّل الدخول مجدداً لترى متابعة المشاهدة وقوائمك.",
         "Content filter" to "تصفية المحتوى", "Default" to "افتراضي", "Family" to "العائلة", "Kids" to "الأطفال",
         "Home rows language" to "لغة صفوف الرئيسية", "Titles" to "العناوين", "English titles" to "عناوين إنجليزية",
         "Arabic titles" to "عناوين عربية", "Subtitles" to "الترجمة", "On by default" to "مفعّلة افتراضياً",

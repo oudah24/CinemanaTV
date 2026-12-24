@@ -19,6 +19,20 @@ import com.cinematv.app.data.repo.settleUnclaimed
 import com.cinematv.app.data.repo.splitLegacy
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import com.cinematv.app.data.model.Video
+import com.cinematv.app.data.repo.afterCheck
+import com.cinematv.app.data.repo.announces
+import com.cinematv.app.data.repo.lastEpisodeAt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -317,5 +331,131 @@ class AccountDataTest {
         val damaged = com.cinematv.app.data.repo.legacyFrom("{not json", """{"m1":1}""", null, null, null, null)
         assertTrue(damaged.progress.isEmpty())
         assertEquals(mapOf("m1" to 1L), damaged.historyLog)
+    }
+
+    // ------------------------------------------------------------------ the second review of 1.64
+
+    /**
+     * A change made by a page that closes at that moment (its work cancelled: OK, then Back at once) was kept in
+     * memory, so the TV showed it, but its file wasn't written (the cancelling landed on the write): gone at the next
+     * start. Now a change is made and written whole, or not at all.
+     */
+    @Test fun `a change shown is a change saved - also when the page that made it closes at that moment`() = runBlocking {
+        val dir = tempDir()
+        val store = AccountStore(dir)
+        val page = launch(start = CoroutineStart.UNDISPATCHED) {
+            cancel()                                                // the page closes as the change is made
+            store.edit(A) { it.copy(searches = listOf("dune")) }
+        }
+        page.join()
+        assertEquals("shown", listOf("dune"), store.read(A).searches)
+        assertEquals("and saved: the next start reads it", listOf("dune"), AccountStore(dir).read(A).searches)
+    }
+
+    /** What runs nothing until asked: work handed to it waits, as on a busy thread. */
+    private class Queue : kotlinx.coroutines.CoroutineDispatcher() {
+        private val tasks = ArrayDeque<Runnable>()
+        override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) { tasks.addLast(block) }
+        fun runAll() { while (tasks.isNotEmpty()) tasks.removeFirst().run() }
+    }
+
+    /**
+     * Each part of the things on show (places, play log, alerts, hidden titles) was handed on by a coroutine of its
+     * own, a moment behind the account on show: a list made right after another account signed in (History, Home's
+     * Recently watched) could be made from the account before's. The control is that way, its coroutine not run yet
+     * at the switch (as on a busy TV): still A's. The parts are read straight from the account on show now.
+     */
+    @Test fun `right after another account signs in its things are the ones read - never the account before's`() = runBlocking {
+        val store = AccountStore(tempDir())
+        store.edit(A) { it.copy(historyLog = mapOf("a-film" to 1L)) }
+        store.edit(B) { it.copy(historyLog = mapOf("b-film" to 2L)) }
+        store.show(A)
+        val log = store.view { it.historyLog }
+        assertEquals(setOf("a-film"), log.first().keys)
+        val queue = Queue()
+        val scope = CoroutineScope(queue)
+        val handedOn = store.data.filterNotNull().map { it.historyLog }.distinctUntilChanged().shareIn(scope, SharingStarted.Eagerly, 1)
+        queue.runAll()
+        store.show(B)
+        assertEquals("the control (the way until now): still A's", setOf("a-film"), handedOn.first().keys)
+        assertEquals("B's, at once", setOf("b-film"), log.first().keys)
+        scope.cancel()
+    }
+
+    private fun ep(id: String, season: Int, number: Int) =
+        Video(nb = id, rootSeries = "show", season = "$season", episodeNummer = "$number", kind = "2")
+
+    private val firstSix = (1..6).map { ep("e$it", 1, it) }
+
+    /**
+     * Cinemana replaces an episode's copy now and then (a new id: the show page already finds its mark by its season
+     * and number). When it was the last episode a finished show was watched from, the show was never checked right
+     * again: each look took the new episodes in as known, and its alerts stopped for good.
+     */
+    @Test fun `a new episode is found after the last one watched, also when Cinemana replaced that one's copy`() {
+        val w = SeriesWatch("show", "Show", null, "e6", 6, lastSeason = 1, lastEpisodeNo = 6)
+        val replaced = firstSix.dropLast(1) + ep("e6-new", 1, 6)
+        assertEquals(5, lastEpisodeAt(w, replaced))
+        // the copy replaced, nothing new yet: just checked, and the episode known by its new id from now on
+        val checked = afterCheck(w, replaced, now = 100)
+        assertNull(checked.newEpisodeId)
+        assertEquals("e6-new", checked.lastEpisodeId)
+        assertEquals(6, checked.episodeCount)
+        assertEquals(100, checked.checkedAt)
+        // the next episode comes: the alert
+        val alert = afterCheck(checked, replaced + ep("e7", 1, 7), now = 200)
+        assertEquals("e7", alert.newEpisodeId)
+        assertEquals(7, alert.newEpisodeNo)
+        assertFalse(alert.newSeason)
+        // both at once (replaced and a new one) too
+        assertEquals("e7", afterCheck(w, replaced + ep("e7", 1, 7), now = 100).newEpisodeId)
+        // and an extra listed before it (a special): its own numbers find it, not how many there were (that would
+        // announce the episode already watched)
+        val withSpecial = listOf(ep("special", 0, 1)) + replaced
+        assertEquals(6, lastEpisodeAt(w, withSpecial))
+        assertNull(afterCheck(w, withSpecial, now = 300).newEpisodeId)
+    }
+
+    @Test fun `a record from before 1_64 (no numbers) finds its last episode by how many there were - a new season says so`() {
+        val old = SeriesWatch("show", "Show", null, "e6", 6)
+        val replaced = firstSix.dropLast(1) + ep("e6-new", 1, 6) + ep("s2e1", 2, 1)
+        assertEquals(5, lastEpisodeAt(old, replaced))
+        val alert = afterCheck(old, replaced, now = 1)
+        assertEquals("s2e1", alert.newEpisodeId)
+        assertTrue(alert.newSeason)
+        assertEquals("the record learns its numbers", 6, alert.lastEpisodeNo)
+        // found by its id: as before, nothing new, nothing announced
+        val same = afterCheck(old, firstSix, now = 2)
+        assertNull(same.newEpisodeId)
+        assertEquals(1, same.lastSeason)
+        // fewer than before and not found: nowhere (nothing announced)
+        assertEquals(-1, lastEpisodeAt(SeriesWatch("show", "Show", null, "gone", 9), firstSix))
+        assertNull(afterCheck(SeriesWatch("show", "Show", null, "gone", 9), firstSix, now = 3).newEpisodeId)
+    }
+
+    /** The new episode's copy replaced after its alert came: watching the new copy cleared nothing (the alert stayed). */
+    @Test fun `an alert is for its episode by id, or by show, season and number - never another show's`() {
+        val w = SeriesWatch("show", "Show", null, "e6", 6, newEpisodeId = "e7", newSeasonNo = 1, newEpisodeNo = 7)
+        assertTrue(w.announces("e7", null, 0, 0))
+        assertTrue("its copy replaced since", w.announces("e7-new", "show", 1, 7))
+        assertFalse(w.announces("e7-new", "other", 1, 7))
+        assertFalse(w.announces("e8", "show", 1, 8))
+        assertFalse("no alert, nothing to clear", w.copy(newEpisodeId = null).announces("e7", "show", 1, 7))
+    }
+
+    /**
+     * A change waiting for Cinemana was dropped unsent once it was over a month old by the TV's clock: one made while
+     * the clock was set back (a TV started without the internet sets it later) went the moment the clock was right.
+     * Now only one Cinemana has had trouble with for a month is given up.
+     */
+    @Test fun `a waiting change is given up only after a month of trouble from Cinemana - never for its age on the TV's clock`() {
+        val day = 24 * 3600_000L
+        val now = 1_800_000_000_000L
+        val madeWhileClockBack = PendingChange(PendingChange.LIST, "v", "1", true, "user-a", at = now - 400 * day)
+        assertFalse(madeWhileClockBack.givenUp(now))
+        assertFalse(madeWhileClockBack.copy(troubleSince = now - 29 * day).givenUp(now))
+        assertTrue(madeWhileClockBack.copy(troubleSince = now - 31 * day).givenUp(now))
+        assertTrue("the same change, whatever happened to it since", madeWhileClockBack.copy(troubleSince = 5).isThe(madeWhileClockBack))
+        assertFalse("a newer change about the same title is another", madeWhileClockBack.copy(at = now).isThe(madeWhileClockBack))
     }
 }

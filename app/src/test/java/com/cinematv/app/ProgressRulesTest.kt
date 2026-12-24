@@ -4,6 +4,7 @@ import com.cinematv.app.data.repo.ProgressEntry
 import com.cinematv.app.data.repo.ProgressOrder
 import com.cinematv.app.data.repo.markProgress
 import com.cinematv.app.data.repo.mergeProgress
+import com.cinematv.app.data.repo.movePlace
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -132,5 +133,19 @@ class ProgressRulesTest {
         val out = mergeProgress(saved(earlierRun, before164), listOf(now1, now2))
         assertEquals(31 * min, out.getValue("e1").positionMs)
         assertEquals(31 * min, out.getValue("e2").positionMs)
+    }
+
+    /**
+     * A place kept under an episode's earlier copy moves to the copy Cinemana lists now (the player starts from it):
+     * as it was, and never over a place of the new copy's own.
+     */
+    @Test fun `a place moves to the episode's copy listed now - as it was - never over a place of its own`() {
+        val old = at("e2", 20 * min, updated = 5).copy(unwatched = false, kept = true)
+        val moved = movePlace(saved(old), "e2", "e2-new")
+        assertEquals(setOf("e2-new"), moved.keys)
+        assertEquals(old.copy(videoId = "e2-new"), moved.getValue("e2-new"))
+        val own = at("e2-new", 3 * min, updated = 9)
+        assertEquals(saved(old, own), movePlace(saved(old, own), "e2", "e2-new"))
+        assertEquals(saved(own), movePlace(saved(own), "e2", "e2-new"))
     }
 }

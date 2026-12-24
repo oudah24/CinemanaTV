@@ -6,6 +6,7 @@ import com.cinematv.app.data.repo.WatchedRule
 import com.cinematv.app.ui.screens.nextUp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -124,5 +125,21 @@ class WatchedTest {
         assertEquals("e5", nextUp(show, episodes, emptyMap(), isWatched = { true }).id)
         assertEquals("e1", nextUp(show, episodes, emptyMap()).id)
         assertEquals("show", nextUp(show, emptyList(), emptyMap()).id)
+    }
+
+    /**
+     * The player started a replaced episode (Cinemana's new copy, a new id) from the beginning, though its page showed
+     * its place ([WatchedRule.withSlots]): it looked the place up by the id alone. Now it finds it the same way.
+     */
+    @Test fun `the place kept under an episode's earlier copy is found - not when it has its own, nor when both copies are listed`() {
+        val eps = listOf(ep("e1", 1, 1), ep("e2-new", 1, 2), ep("e3", 1, 3))
+        val old = seen("e2", 0.5, at = 5, season = 1, number = 2, show = "show")
+        val progress = mapOf("e2" to old)
+        assertEquals(old, WatchedRule.earlierCopy(progress, "show", eps, eps[1]))
+        assertNull("its own place wins", WatchedRule.earlierCopy(progress + ("e2-new" to seen("e2-new", 0.1, show = "show", season = 1, number = 2)), "show", eps, eps[1]))
+        assertNull("both listed: two episodes, not one replaced", WatchedRule.earlierCopy(progress, "show", eps + ep("e2", 1, 2), eps[1]))
+        assertNull("another show's", WatchedRule.earlierCopy(mapOf("x" to old.copy(videoId = "x", seriesId = "other")), "show", eps, eps[1]))
+        assertNull("an up-next note isn't a place", WatchedRule.earlierCopy(mapOf("e2" to old.copy(upNext = true)), "show", eps, eps[1]))
+        assertNull("nothing for another episode", WatchedRule.earlierCopy(progress, "show", eps, eps[2]))
     }
 }

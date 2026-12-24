@@ -859,12 +859,13 @@ class CinemanaRepository(
                 val owner = Owner.of(uid)
                 var later = false
                 for (c in stores.outbox(owner).filter { it.user == uid }) {
-                    if (stores.outbox(owner).none { it == c }) continue          // replaced by a newer change meanwhile
-                    if (System.currentTimeMillis() - c.at > 30L * 24 * 3600_000) { stores.outboxDone(c); continue }
+                    if (stores.outbox(owner).none { it.isThe(c) }) continue      // replaced by a newer change meanwhile
+                    // (given up only after a month of trouble from Cinemana: never by its age on the TV's clock)
+                    if (c.givenUp(System.currentTimeMillis())) { stores.outboxDone(c); continue }
                     when (send(c)) {
                         Sent.OK -> { stores.outboxDone(c); if (c.what == PendingChange.WATCHED) history = true }
                         Sent.DROP -> stores.outboxDone(c)
-                        Sent.LATER -> later = true
+                        Sent.LATER -> { later = true; stores.outboxTrouble(c, System.currentTimeMillis()) }
                         Sent.OFFLINE -> { retryLater(); return }
                         Sent.NOT_NOW -> return          // signed out or another account meanwhile: theirs go when they're back
                     }
@@ -1272,9 +1273,14 @@ class CinemanaRepository(
     }
 
     // ---------------- new season / new episode alerts ----------------
-    /** Called when the last available episode of a show has been watched. */
-    suspend fun rememberFinishedShow(showId: String, title: String, image: String?, lastEpisodeId: String, count: Int, owner: String = stores.ownerNow()) {
-        stores.updateSeriesWatch(showId, owner) { SeriesWatch(showId, title, image, lastEpisodeId, count, checkedAt = System.currentTimeMillis()) }
+    /** Called when the last available episode of a show has been watched (its [season] and [episode] number too). */
+    suspend fun rememberFinishedShow(
+        showId: String, title: String, image: String?, lastEpisodeId: String, count: Int,
+        season: Int = 0, episode: Int = 0, owner: String = stores.ownerNow(),
+    ) {
+        stores.updateSeriesWatch(showId, owner) {
+            SeriesWatch(showId, title, image, lastEpisodeId, count, checkedAt = System.currentTimeMillis(), lastSeason = season, lastEpisodeNo = episode)
+        }
     }
 
     /** Checks finished shows (at most every 6 hours each) for episodes added since. */
@@ -1289,16 +1295,8 @@ class CinemanaRepository(
         for (w in due) {
             val eps = safe { episodes(w.seriesId, force = true) }
             if (eps.isEmpty()) continue
-            val idx = eps.indexOfFirst { it.id == w.lastEpisodeId }
-            val next = if (idx >= 0) eps.getOrNull(idx + 1) else null
-            val last = eps.getOrNull(idx)
-            stores.updateSeriesWatch(w.seriesId, owner) { cur ->
-                val c = cur ?: return@updateSeriesWatch null
-                if (next != null && eps.size > c.episodeCount) c.copy(
-                    newEpisodeId = next.id, newSeason = next.seasonNo > (last?.seasonNo ?: 0),
-                    newSeasonNo = next.seasonNo, newEpisodeNo = next.episodeNo, checkedAt = now,
-                ) else c.copy(checkedAt = now, episodeCount = eps.size)
-            }
+            // (its last episode found by its id, else by its season and number: see afterCheck)
+            stores.updateSeriesWatch(w.seriesId, owner) { cur -> cur?.let { afterCheck(it, eps, now) } }
         }
     }
 
@@ -1332,14 +1330,21 @@ class CinemanaRepository(
             if (eps.isEmpty()) continue
             val show = runCatching { info(id) }.getOrNull() ?: continue
             stores.updateSeriesWatch(id, owner) { cur ->
-                cur ?: SeriesWatch(id, show.enTitle ?: show.title(false), show.thumb, eps.last().id, eps.size, checkedAt = now, reason = reason)
+                cur ?: SeriesWatch(
+                    id, show.enTitle ?: show.title(false), show.thumb, eps.last().id, eps.size, checkedAt = now, reason = reason,
+                    lastSeason = eps.last().seasonNo, lastEpisodeNo = eps.last().episodeNo,
+                )
             }
         }
     }
 
-    /** Once the new episode is played, the alert is cleared. */
-    suspend fun clearNewEpisode(videoId: String, owner: String = stores.ownerNow()) {
-        stores.seriesWatchOf(owner).values.filter { it.newEpisodeId == videoId }.forEach { stores.updateSeriesWatch(it.seriesId, owner) { null } }
+    /**
+     * Once the new episode is played (or marked watched), the alert is cleared: found by the episode's id, or by its
+     * [showId], [season] and [episode] number when given (its copy replaced since the alert came: see [announces]).
+     */
+    suspend fun clearNewEpisode(videoId: String, owner: String = stores.ownerNow(), showId: String? = null, season: Int = 0, episode: Int = 0) {
+        stores.seriesWatchOf(owner).values.filter { it.announces(videoId, showId, season, episode) }
+            .forEach { stores.updateSeriesWatch(it.seriesId, owner) { null } }
     }
 
     // ---------------- another account signed in (or none) ----------------

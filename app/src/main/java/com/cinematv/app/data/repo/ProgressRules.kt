@@ -73,3 +73,15 @@ internal fun markProgress(
     }
     return map
 }
+
+/**
+ * Saved positions with the place kept under an episode's earlier copy ([from]: an id Cinemana no longer lists for the
+ * episode) kept under the copy it lists now ([to]) instead, as it was (its place, its marks): the old one would
+ * otherwise stay behind for good (a card of a copy that's gone). Unchanged when [to] has a place of its own or [from]
+ * has none.
+ */
+internal fun movePlace(saved: Map<String, ProgressEntry>, from: String, to: String): Map<String, ProgressEntry> {
+    val e = saved[from] ?: return saved
+    if (from == to || to in saved) return saved
+    return saved - from + (to to e.copy(videoId = to))
+}

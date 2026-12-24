@@ -18,6 +18,13 @@ class AuthRepository(private val stores: Stores) {
     val session get() = stores.session
     val isLoggedIn: Boolean get() = stores.cachedSession != null
 
+    /**
+     * Each time Shabakaty itself ends this TV's sign-in (its answer, not a sign-out asked for). Since 1.64 the
+     * account's own things (its Continue watching, its history and alerts here) go with its sign-in, so the screen
+     * says why they went, and that signing in again brings them back.
+     */
+    val signInEnded = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
     // ------------------------------------------------------------ username / password
     /**
      * Tries every known app client and scope combination (the server answers a plain
@@ -98,7 +105,10 @@ class AuthRepository(private val stores: Stores) {
         // else (a hotel Wi-Fi's page, a proxy, a server having trouble) keeps the session to try again later.
         // Until 1.64 any 400 or 401 ended it. And only the session that was refreshed: if another account signed in
         // meanwhile, theirs stays.
-        if (refused in SIGN_IN_OVER && stores.cachedSession?.refreshToken == s.refreshToken) stores.saveSession(null)
+        if (refused in SIGN_IN_OVER && stores.cachedSession?.refreshToken == s.refreshToken) {
+            stores.saveSession(null)
+            signInEnded.tryEmit(Unit)
+        }
         return false
     }
 

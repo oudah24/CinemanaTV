@@ -34,6 +34,11 @@ class TranslationsTest {
         assertTrue("In ui/Strings.kt twice:\n" + twice.joinToString("\n"), twice.isEmpty())
     }
 
+    /** A phrase kept in a constant (shown with t(CONSTANT), which the search above can't see) has its Arabic too. */
+    @Test fun `the phrases kept in constants have their Arabic`() {
+        for (phrase in listOf(SIGN_IN_ENDED)) assertTrue("No Arabic for “$phrase”", com.cinematv.app.ui.Strings.ar.containsKey(phrase))
+    }
+
     @Test fun `the table was read (a sanity check for the two above)`() {
         assertTrue("Strings.kt's table looks empty", tableKeys().size > 100)
     }

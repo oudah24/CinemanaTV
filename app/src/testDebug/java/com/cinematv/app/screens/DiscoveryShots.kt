@@ -31,6 +31,7 @@ import com.cinematv.app.data.repo.Session
 import com.cinematv.app.data.repo.Unclaimed
 import com.cinematv.app.ui.Strings
 import com.cinematv.app.ui.components.RAIL_COLLAPSED
+import com.cinematv.app.ui.components.OverlayHost
 import com.cinematv.app.ui.components.RoomLight
 import com.cinematv.app.ui.components.SideRail
 import com.cinematv.app.ui.components.roomBackground
@@ -80,7 +81,7 @@ class DiscoveryShots {
      */
     private fun page(
         arabic: Boolean, section: String, name: String, focusText: String? = null, shows: String? = null,
-        content: @Composable (AppStateViewModel) -> Unit,
+        overlay: Boolean = false, content: @Composable (AppStateViewModel) -> Unit,
     ) {
         Strings.arabic = arabic
         // the app's language as the TV's settings keep it (the search keyboard's letters follow it)
@@ -95,6 +96,8 @@ class DiscoveryShots {
                     Box(Modifier.fillMaxSize().roomBackground()) {
                         Box(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED)) { content(appState) }
                         SideRail(railItems, section, onSelect = {})
+                        // (the panels and messages above everything, last in the root, as MainActivity has them)
+                        if (overlay) OverlayHost()
                     }
                 }
             }
@@ -195,6 +198,25 @@ class DiscoveryShots {
                 com.cinematv.app.ui.Labels.SEP + t("OK: add them to this account")) { SettingsSection(it, signIn = {}, signedOut = {}) }
         } finally {
             runBlocking { stores.saveSession(null); stores.accounts.replace(Owner.GUEST, AccountData()) }
+        }
+    }
+
+    /**
+     * Shabakaty ended the sign-in itself (its answer to a refresh): the message at the bottom, over Settings → Account
+     * as it is then (signed out). Since 1.64 the account's Continue watching goes with its sign-in: the screen says why.
+     */
+    @Test fun signInEnded() = signInEnded(false, "63-sign-in-ended")
+
+    @Test fun signInEndedArabic() = signInEnded(true, "64-sign-in-ended-ar")
+
+    private fun signInEnded(arabic: Boolean, name: String) {
+        try {
+            Strings.arabic = arabic
+            val text = t(com.cinematv.app.SIGN_IN_ENDED)
+            com.cinematv.app.ui.components.Toaster.error(text, 60_000L)
+            page(arabic, "settings", name, shows = text, overlay = true) { SettingsSection(it, signIn = {}, signedOut = {}) }
+        } finally {
+            com.cinematv.app.ui.components.Toaster.hide()
         }
     }
 

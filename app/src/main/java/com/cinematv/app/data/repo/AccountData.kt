@@ -219,6 +219,43 @@ internal fun dueForCheck(all: Collection<SeriesWatch>, now: Long): List<SeriesWa
     all.filter { it.newEpisodeId == null && now - it.checkedAt > 6 * 3600_000L }.sortedBy { it.checkedAt }.take(12)
 
 /**
+ * Where [w]'s last episode (the one finished, or the last there was when the show was taken in) is among [eps] (the
+ * show's episodes now, in order): by its id; else by its season and number (Cinemana replaced its copy: a new id);
+ * else the last of the episodes there were at the last look ([SeriesWatch.episodeCount]: a record from before 1.64
+ * knows no numbers). -1: nowhere.
+ */
+internal fun lastEpisodeAt(w: SeriesWatch, eps: List<com.cinematv.app.data.model.Video>): Int {
+    eps.indexOfFirst { it.id == w.lastEpisodeId }.let { if (it >= 0) return it }
+    if (w.lastEpisodeNo > 0) eps.indexOfFirst { it.seasonNo == w.lastSeason && it.episodeNo == w.lastEpisodeNo }.let { if (it >= 0) return it }
+    return if (w.episodeCount in 1..eps.size) w.episodeCount - 1 else -1
+}
+
+/**
+ * [w] after a look at its show's episodes now ([eps], in order): the first episode after its last one when the show
+ * has more than before (a new episode, or a new season); else just checked. Either way its last episode is kept by
+ * the id it has now: until 1.64 a copy Cinemana replaced (a new id) was never found again, and the show's alerts
+ * stopped for good (each look took the new episodes in as known).
+ */
+internal fun afterCheck(w: SeriesWatch, eps: List<com.cinematv.app.data.model.Video>, now: Long): SeriesWatch {
+    val at = lastEpisodeAt(w, eps)
+    val last = eps.getOrNull(at)
+    val next = if (at >= 0) eps.getOrNull(at + 1) else null
+    val found = if (last == null) w else w.copy(lastEpisodeId = last.id, lastSeason = last.seasonNo, lastEpisodeNo = last.episodeNo)
+    return if (next != null && eps.size > w.episodeCount) found.copy(
+        newEpisodeId = next.id, newSeason = next.seasonNo > (last?.seasonNo ?: 0),
+        newSeasonNo = next.seasonNo, newEpisodeNo = next.episodeNo, checkedAt = now,
+    ) else found.copy(checkedAt = now, episodeCount = eps.size)
+}
+
+/**
+ * Whether [this] alert is for the episode played or marked: its id, or the same show, season and number (the new
+ * episode's copy replaced since the alert came: until 1.64 its alert stayed after it was watched).
+ */
+internal fun SeriesWatch.announces(videoId: String, showId: String?, season: Int, episode: Int): Boolean =
+    newEpisodeId != null && (newEpisodeId == videoId ||
+        (showId != null && showId == seriesId && episode > 0 && season == newSeasonNo && episode == newEpisodeNo))
+
+/**
  * This TV's things from before 1.64 as 1.63 wrote them in the settings file (each part a JSON text, read with the
  * types it was written with); a part that can't be read is left out (it stays in the settings file meanwhile).
  */

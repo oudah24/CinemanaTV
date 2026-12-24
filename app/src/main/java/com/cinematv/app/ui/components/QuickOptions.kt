@@ -54,7 +54,7 @@ object Toaster {
     var durationMs = 2_200L
         private set
     fun show(text: String, durationMs: Long = 2_200L) { message = text; isError = false; this.durationMs = durationMs; stamp = System.currentTimeMillis() }
-    fun error(text: String) { message = text; isError = true; durationMs = 3_000L; stamp = System.currentTimeMillis() }
+    fun error(text: String, durationMs: Long = 3_000L) { message = text; isError = true; this.durationMs = durationMs; stamp = System.currentTimeMillis() }
     fun hide() { message = null }
 }
 
@@ -171,7 +171,7 @@ object QuickOptions {
                     app.stores.clearProgressWhere { p ->
                         p.videoId == e.videoId || (e.seriesId != null && p.seriesId == e.seriesId && (p.inContinue || p.upNext))
                     }
-                    runCatching { app.repo.clearNewEpisode(e.videoId) }
+                    runCatching { app.repo.clearNewEpisode(e.videoId, showId = e.seriesId, season = e.season, episode = e.episode) }
                 }
                 Toaster.show(t("Removed from Continue watching"))
             },
@@ -221,7 +221,7 @@ object QuickOptions {
             request = null
             app.appScope.launch {
                 app.stores.markEpisode(entry, watched = true, next = nextEntry)
-                runCatching { app.repo.clearNewEpisode(ep.id) }
+                runCatching { app.repo.clearNewEpisode(ep.id, showId = show.id, season = ep.seasonNo, episode = ep.episodeNo) }
                 runCatching { app.repo.logWatched(ep.id) }
             }
             Toaster.show(t("Marked as watched"))
@@ -289,7 +289,7 @@ object QuickOptions {
         app.appScope.launch {
             app.stores.markEpisodes(entries, watched, nextEntry)
             if (watched) {
-                eps.forEach { runCatching { app.repo.clearNewEpisode(it.id) } }
+                eps.forEach { runCatching { app.repo.clearNewEpisode(it.id, showId = show.id, season = it.seasonNo, episode = it.episodeNo) } }
                 runCatching { app.repo.logWatchedAll(eps.map { it.id }) }
             }
         }

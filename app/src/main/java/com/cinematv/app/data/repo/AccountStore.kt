@@ -2,8 +2,13 @@ package com.cinematv.app.data.repo
 
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -38,6 +43,13 @@ class AccountStore(private val dir: File?) {
     /** Moves on with every change to anyone's things (for what reads another owner's: the guest's from before 1.64). */
     val version: StateFlow<Long> = _version
 
+    /**
+     * A part of the things on show ([pick]: the places, the play log…), as they are at every moment: read the moment
+     * after another account signs in, it's already that account's. (Until this was made, each part was handed on by a
+     * coroutine of its own, a moment behind: a list made right after a switch could take the account before's.)
+     */
+    fun <T> view(pick: (AccountData) -> T): Flow<T> = data.filterNotNull().map(pick).distinctUntilChanged()
+
     /** Puts [owner]'s things on show (read from their file the first time). */
     suspend fun show(owner: String) {
         editLock.withLock {
@@ -53,24 +65,33 @@ class AccountStore(private val dir: File?) {
     /**
      * Changes [owner]'s things (theirs only, whoever is on show now): kept in memory at once, written to their file
      * right after. The guest's things from before 1.64 that change become the guest's own ([Unclaimed]).
+     *
+     * A change is made and written whole even if what asked for it is closed meanwhile (a page left at once): the TV
+     * never shows a change its file doesn't have.
      */
-    suspend fun edit(owner: String, transform: (AccountData) -> AccountData): AccountData {
+    suspend fun edit(owner: String, transform: (AccountData) -> AccountData): AccountData = withContext(NonCancellable) {
+        var changed = false
         val next = editLock.withLock {
             val cur = memory[owner] ?: load(owner)
             var n = transform(cur).pruned()
             if (n.unclaimed != null && n.unclaimed == cur.unclaimed) n = settleUnclaimed(cur, n)
-            if (n == cur) { memory[owner] = cur; return cur }
-            memory[owner] = n
-            if (_owner.value == owner) _data.value = n
-            _version.value++
-            n
+            if (n == cur) {
+                memory[owner] = cur
+                cur
+            } else {
+                memory[owner] = n
+                if (_owner.value == owner) _data.value = n
+                _version.value++
+                changed = true
+                n
+            }
         }
-        write(owner)
-        return next
+        if (changed) write(owner)
+        next
     }
 
     /** Changes two owners' things together (one before the other is written: a move between them). */
-    suspend fun editBoth(a: String, b: String, transform: (AccountData, AccountData) -> Pair<AccountData, AccountData>) {
+    suspend fun editBoth(a: String, b: String, transform: (AccountData, AccountData) -> Pair<AccountData, AccountData>) = withContext(NonCancellable) {
         editLock.withLock {
             val ca = memory[a] ?: load(a)
             val cb = memory[b] ?: load(b)
@@ -84,7 +105,7 @@ class AccountStore(private val dir: File?) {
     }
 
     /** Puts [data] in as [owner]'s whole (moving this TV's things from before 1.64; see [Stores]). */
-    suspend fun replace(owner: String, data: AccountData) {
+    suspend fun replace(owner: String, data: AccountData) = withContext(NonCancellable) {
         editLock.withLock {
             memory[owner] = data
             if (_owner.value == owner) _data.value = data
@@ -93,19 +114,21 @@ class AccountStore(private val dir: File?) {
         write(owner)
     }
 
-    /** Whether [owner] has a file of their own yet. */
-    fun hasFile(owner: String): Boolean = fileOf(owner)?.let { it.exists() || File(it.path + ".bak").exists() } == true
-
     // ------------------------------------------------------------------ files
 
     private class Saved(val v: Int = 1, val owner: String = "", val data: AccountData? = null)
 
     private fun fileOf(owner: String): File? = dir?.let { File(it, fileName(owner)) }
 
-    private fun load(owner: String): AccountData {
-        val f = fileOf(owner) ?: return AccountData()
-        val text = SafeFile(f).read { parse(it, owner) != null } ?: return AccountData()
-        return parse(text, owner) ?: AccountData()
+    /**
+     * [owner]'s file, read and understood once, away from the screen's thread (signing in or out, and Settings →
+     * Account, read a file the first time: until this was made, on the screen's thread, and each file twice).
+     */
+    private suspend fun load(owner: String): AccountData = withContext(Dispatchers.IO) {
+        val f = fileOf(owner) ?: return@withContext AccountData()
+        var found: AccountData? = null
+        SafeFile(f).read { text -> parse(text, owner)?.also { found = it } != null }
+        found ?: AccountData()
     }
 
     private fun parse(text: String, owner: String): AccountData? = runCatching {
