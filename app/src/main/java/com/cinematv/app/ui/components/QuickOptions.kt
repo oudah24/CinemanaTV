@@ -38,9 +38,25 @@ import com.cinematv.app.ui.theme.Ui
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Navigation the quick-options panel needs (set once by MainActivity). */
+/**
+ * Navigation the quick-options panel needs: the window in front's. A window takes it when it draws and when it comes to
+ * the front again, and gives it back when it closes (MainActivity). Until 1.65 the last window to draw kept it: after a
+ * second window of the app closed, "More info" in the first went to the closed one's pages.
+ */
 object AppNav {
+    private var owner: Any? = null
     var openDetails: (String) -> Unit = {}
+        private set
+
+    fun use(window: Any, open: (String) -> Unit) {
+        owner = window
+        openDetails = open
+    }
+
+    /** [window] closes: its navigation goes with it (another's, taken since, stays). */
+    fun release(window: Any) {
+        if (owner === window) { owner = null; openDetails = {} }
+    }
 }
 
 /** Short confirmation at the bottom of the screen ("Added to My List"). */

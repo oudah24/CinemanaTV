@@ -31,9 +31,15 @@ class UiSessionTest {
         PageEntry.request("search")
         FocusMemories.get("home|recent").last = "24165"; FocusMemories.page.last = "card"
         PanelFocus.set(FocusRequester(), onRight = true) { false }
+        com.cinematv.app.ui.screens.ShownPicture.note("24165", "https://image.tmdb.org/t/p/w1280/a.jpg")
+        com.cinematv.app.ui.screens.HeroZoom.keep("24165", 1.04f)
         assertTrue(FocusRestore.pendingFor("home"))
 
         UiSession.start()
+
+        // a new visit: Home's picture is the one planned for it, its slow zoom from the start
+        assertNull(com.cinematv.app.ui.screens.ShownPicture.of("24165"))
+        assertEquals(1f, com.cinematv.app.ui.screens.HeroZoom.resume("24165"))
 
         assertFalse("the update check is made again when the window opens", UpdateUi.checkedThisWindow)
         assertNull(QuickOptions.request); assertFalse(QuickOptions.holdingOk)

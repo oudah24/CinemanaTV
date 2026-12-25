@@ -25,8 +25,17 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
    memories and returns, page moves, the cover, the launch update check); a window's are reset when a window opens
    fresh (`UiSession`), which fixed the update check made once per process; only when no other window of the app is
    open (final review: a second window opened over the first by a link from the TV's row must not clear the first's).
-   Left: they are still objects any screen can write; moving them into a holder the window owns and passes down is
-   the larger step, when a screen is next reworked.
+   **Second stage (inventory)**: 31 objects hold state. The app's own (18: `PictureSettings`, `Strings`, the caches
+   `BrokenImages`, `MorePictures`, `PlayWarmer`, `SubtitleFiles`, the background workers `TitleReader`,
+   `PosterWarmer`, `Prefetch`, `Quiet`, `KeyLog`, `Connection`, `VideoTraffic`, `ProgressOrder`, `CrashReport`,
+   `WallClock` for the renders, `UiSession` itself): owned by the app, kept. The window's (13): reset by `UiSession`
+   when a window opens fresh; two it had missed now are (`ShownPicture`, `HeroZoom`: reopening the app after Back
+   carried on the last visit's picture and zoom, a cold start doesn't). The window's hooks (`AppNav.openDetails`,
+   `PageMove.backKey`) are now taken by the window in front and given back when it closes: after a second window
+   closed, "More info" in the first went to the closed one's pages, and Back during a page's opening was lost.
+   Considered and not done: a holder per window passed down to every screen (13 objects, about 130 uses, 52 of them
+   the page move's): with one window at a time (the usual case) it changes nothing a person sees, and its risk is in
+   the page move's feel, which only the TV shows. Kept for when two windows at once need their own state.
 3. **Deprecated focus and scrolling APIs** (compiler: the 17 warnings). `FocusProperties.enter/exit` (use
    `onEnter/onExit`), `BringIntoViewResponder` (use `BringIntoViewModifierNode`), in `Components.kt`, `Helpers.kt`,
    `DesignSystem.kt`, `TvRow.kt`, `Sections.kt`, `DetailsScreen.kt`. They work in Compose 1.10; a future Compose

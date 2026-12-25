@@ -10,6 +10,8 @@ import com.cinematv.app.ui.components.PageMove
 import com.cinematv.app.ui.components.PanelFocus
 import com.cinematv.app.ui.components.QuickOptions
 import com.cinematv.app.ui.components.Toaster
+import com.cinematv.app.ui.screens.HeroZoom
+import com.cinematv.app.ui.screens.ShownPicture
 import com.cinematv.app.ui.screens.UpdateUi
 
 /**
@@ -51,5 +53,7 @@ object UiSession {
         AboutPanel.reset()
         Covers.reset()
         PageMove.reset()
+        ShownPicture.reset()
+        HeroZoom.reset()
     }
 }

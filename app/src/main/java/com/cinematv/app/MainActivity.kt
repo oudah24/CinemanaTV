@@ -82,6 +82,8 @@ class MainActivity : ComponentActivity() {
     private var link by mutableStateOf<WatchNext.Link?>(null)
     /** Back, as the Back key does it (a Back kept during a page's opening: [PageMove.backKey]). */
     private val goBack: () -> Unit = { onBackPressedDispatcher.onBackPressed() }
+    /** This window's way to open a title's page, for the quick-options panel ([AppNav]). */
+    private var openDetails: ((String) -> Unit)? = null
 
     @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -140,7 +142,10 @@ class MainActivity : ComponentActivity() {
                         }
                         // (from any other page: one fade through, the title's page rising in)
                         val openTitlePlain: (String) -> Unit = { id -> PageMove.open(id, { nav.navigate(Routes.details(id)) }) }
-                        com.cinematv.app.ui.components.AppNav.openDetails = openTitle
+                        androidx.compose.runtime.SideEffect {
+                            openDetails = openTitle
+                            com.cinematv.app.ui.components.AppNav.use(this@MainActivity, openTitle)
+                        }
                         val openPerson: (String, String) -> Unit = { id, name -> nav.navigate(Routes.person(id, name)) }
                         NavHost(
                             nav, startDestination = if (app.auth.isLoggedIn) Routes.MAIN else Routes.LOGIN,
@@ -283,6 +288,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         UiSession.closed(this)
         if (PageMove.backKey === goBack) PageMove.backKey = null
+        com.cinematv.app.ui.components.AppNav.release(this)
         super.onDestroy()
     }
 
@@ -295,6 +301,10 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         com.cinematv.app.ui.components.Quiet.hidden = false
+        // in front again (a second window of the app, opened over this one, closed): the window-level hooks are this
+        // one's again (until 1.65 the closed one had taken them back, and Back during a page's opening was lost)
+        PageMove.backKey = goBack
+        openDetails?.let { com.cinematv.app.ui.components.AppNav.use(this, it) }
     }
 
     /**

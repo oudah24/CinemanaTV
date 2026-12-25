@@ -705,6 +705,22 @@ again in each new file).
   its own); and TMDB isn't asked to fill a few gaps of TVmaze's, which would need the two numberings compared first.
 - 258 tests.
 
+#### 6. Who owns the state kept in objects (TECHNICAL_DEBT.md #2) (source, tests)
+
+- Inventory: 31 objects hold state; 18 are the app's (settings mirrors, caches, background workers, the connection,
+  the crash note), 13 a window's (pop-ups, the toast, focus memories and returns, the page move, the update prompt…).
+- **Two hooks a window lends the app now go back with it**: `AppNav.openDetails` (the quick options' "More info") was
+  the last drawn window's, and `PageMove.backKey` (Back during a page's opening) was taken back by a closing window,
+  so after a second window of the app closed, "More info" in the first went to the closed one's pages and that Back
+  was lost. Now the window in front takes both (when it draws, and when it comes to the front again), and a closing one
+  gives back only its own (`AppNavTest`; each wrong release planted: caught).
+- **Two objects the window's reset had missed**: the last picture Home showed and its slow zoom
+  (`ShownPicture`, `HeroZoom`). Reopening the app after Back (it stays in memory) carried both on; a cold start shows
+  the picture planned for the next visit, from the start of its zoom. Now a fresh window does too (`UiSessionTest`;
+  each reset dropped in turn: caught).
+- Not done, with the reason in TECHNICAL_DEBT.md #2: a holder per window passed to every screen.
+- 259 tests.
+
 ### Final review of 1.65 against 1.64 (25 Dec 17:06, the owner: "assume you have inherited this project")
 
 Read again: all 35 changed files (+457 −210 before this review), with Compose's classes for the replaced APIs.

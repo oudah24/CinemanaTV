@@ -121,13 +121,15 @@ private const val HERO_FADE_MS = 450
  * Home's slow zoom on the picture shown (a title's own), kept while one of the titles is open: back on Home,
  * the zoom carries on from there instead of starting again.
  */
-private object HeroZoom {
+internal object HeroZoom {
     const val MAX = 1.06f
     const val MS = 9_000
     private var title: String? = null
     private var value = 1f
     fun resume(t: String?): Float = if (t != null && t == title) value else 1f
     fun keep(t: String?, v: Float) { title = t; value = v }
+    /** A window opening fresh starts from the beginning, as a cold start does ([com.cinematv.app.UiSession]). */
+    internal fun reset() { title = null; value = 1f }
 }
 
 /**
@@ -222,11 +224,13 @@ private fun OwnPicture(url: String, posterRoom: Dp? = null, onPoster: ((Boolean)
 private val POSTER_TOP = Ui.EdgeTop
 
 /** The picture the latest title's background shows: a page showing that title next starts with it. */
-private object ShownPicture {
+internal object ShownPicture {
     private var titleId: String? = null
     private var url: String? = null
     fun note(id: String, picture: String) { titleId = id; url = picture }
     fun of(id: String): String? = url?.takeIf { titleId == id }
+    /** A window opening fresh is a new visit: its first picture is the one planned for it ([TitleBackgrounds.startOrder]). */
+    internal fun reset() { titleId = null; url = null }
 }
 
 /**
