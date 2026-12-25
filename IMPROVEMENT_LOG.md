@@ -610,7 +610,11 @@ poster gone), 58 (the version reads "1.x" in renders since earlier in 1.64). Uni
 - **The side menu: the page's icon under the strip "can be better" as it leaves** (his words; Back from My List): it
   faded where it was while the strip slid to centre itself. Now it goes back behind the strip's last icon (one place
   up, smaller, fading), and comes out from behind it when you go to that page, as the menu's entries do when it
-  opens. Film: `MotionShots.menuPageLeaves` (e- leaving, f- joining).
+  opens. Film: `MotionShots.menuPageLeaves` (e- leaving, f- joining): looked at frame by frame (renders); for one
+  frame, faint, it shows through the hollow of the TV icon it goes behind.
+- Checked (25 Dec, 14:00): build 199 is the test build (1.64-dev.199, both keys; `releases/latest` still v183).
+  Screens 80 passed (`aRefusedHighlightIsNotTakenForOne` with it: in Robolectric too the old way calls a refusal a
+  success): the 143 renders as in run 79, and the 31 new frames.
 
 ### Build 197 on the TV (25 Dec, 09:49–09:50)
 
