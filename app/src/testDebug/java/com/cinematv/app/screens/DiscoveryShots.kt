@@ -9,6 +9,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.onRoot
+import com.cinematv.app.ui.components.verticalStop
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -81,7 +86,7 @@ class DiscoveryShots {
      */
     private fun page(
         arabic: Boolean, section: String, name: String, focusText: String? = null, shows: String? = null,
-        overlay: Boolean = false, content: @Composable (AppStateViewModel) -> Unit,
+        overlay: Boolean = false, then: (() -> Unit)? = null, content: @Composable (AppStateViewModel) -> Unit,
     ) {
         Strings.arabic = arabic
         // the app's language as the TV's settings keep it (the search keyboard's letters follow it)
@@ -93,11 +98,15 @@ class DiscoveryShots {
             CompositionLocalProvider(LocalLayoutDirection provides if (arabic) LayoutDirection.Rtl else LayoutDirection.Ltr) {
                 CinemaTheme {
                     val appState: AppStateViewModel = viewModel()
+                    // (a page's own panel dims the side menu's strip too, as MainScreen has it)
+                    val pageShade = androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+                    CompositionLocalProvider(com.cinematv.app.ui.components.LocalPageShade provides pageShade) {
                     Box(Modifier.fillMaxSize().roomBackground()) {
                         Box(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED)) { content(appState) }
                         SideRail(railItems, section, onSelect = {})
                         // (the panels and messages above everything, last in the root, as MainActivity has them)
                         if (overlay) OverlayHost()
+                    }
                     }
                 }
             }
@@ -107,6 +116,7 @@ class DiscoveryShots {
             compose.onAllNodes(hasText(focusText, substring = true) and hasClickAction())[0].performSemanticsAction(SemanticsActions.RequestFocus)
         }
         compose.settle(1_600)
+        if (then != null) { then(); compose.settle(1_600) }
         if (shows != null) {
             fun shown() = compose.onAllNodes(hasText(shows)).fetchSemanticsNodes().isNotEmpty()
             var waited = 0
@@ -246,6 +256,65 @@ class DiscoveryShots {
         }
         compose.settle(1_600)
         compose.activity.window.decorView.captureRoboImage("build/screens/80-person-arabic-name.png")
+    }
+
+    /**
+     * A choice of Settings open (Language & content → Home rows language): the page dims, and the side menu's strip
+     * beside it dims with it (the owner's TV, 25 Dec: a lighter strip stayed down the screen's edge).
+     */
+    @Test fun settingsPanel() = settingsPanel(false, "81-settings-panel")
+
+    @Test fun settingsPanelArabic() = settingsPanel(true, "82-settings-panel-ar")
+
+    private fun settingsPanel(arabic: Boolean, name: String) {
+        Strings.arabic = arabic
+        val row = t("Home rows language")
+        page(arabic, "settings", name, focusText = t("Language & content"), then = {
+            compose.onAllNodes(hasText(row, substring = true) and hasClickAction())[0].performSemanticsAction(SemanticsActions.OnClick)
+        }) { SettingsSection(it, signIn = {}, signedOut = {}) }
+    }
+
+    /**
+     * From Settings' list of pages, the arrow toward the side menu (◀; ▶ in Arabic) opens it, as from any page (the
+     * owner's TV, 25 Dec: in Arabic, ▶ didn't). Laid out as MainScreen lays a page beside the menu.
+     */
+    @Test fun settingsIntoTheMenu() = settingsIntoTheMenu(false)
+
+    @Test fun settingsIntoTheMenuArabic() = settingsIntoTheMenu(true)
+
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    private fun settingsIntoTheMenu(arabic: Boolean) {
+        Strings.arabic = arabic
+        runBlocking { CinemaApp.instance.stores.updateSettings { it.copy(arabicUi = arabic) } }
+        val rail = com.cinematv.app.ui.components.RailController()
+        compose.mainClock.autoAdvance = false
+        compose.activity.setContent {
+            val input = LocalInputModeManager.current
+            SideEffect { input.requestInputMode(InputMode.Keyboard) }
+            CompositionLocalProvider(LocalLayoutDirection provides if (arabic) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                CinemaTheme {
+                    val appState: AppStateViewModel = viewModel()
+                    Box(Modifier.fillMaxSize().roomBackground()) {
+                        Box(
+                            Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED).focusRequester(rail.page).verticalStop()
+                        ) { SettingsSection(appState, signIn = {}, signedOut = {}) }
+                        SideRail(railItems, "settings", onSelect = {}, controller = rail)
+                    }
+                }
+            }
+        }
+        compose.settle(2_400)
+        // Settings opens with the highlight on its first page's name
+        val focusedBefore = compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes().map { it.config.toString() }
+        val code = if (arabic) android.view.KeyEvent.KEYCODE_DPAD_RIGHT else android.view.KeyEvent.KEYCODE_DPAD_LEFT
+        com.cinematv.app.ui.components.KeyLog.record(code)
+        compose.onRoot().performKeyInput {
+            pressKey(if (arabic) androidx.compose.ui.input.key.Key.DirectionRight else androidx.compose.ui.input.key.Key.DirectionLeft)
+        }
+        compose.settle(900)
+        val focusedAfter = compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes().map { it.config.toString() }
+        println("settingsIntoTheMenu(arabic=$arabic): before $focusedBefore, after $focusedAfter, open ${rail.isOpen}")
+        assertTrue("the menu is open (highlight before: $focusedBefore, after: $focusedAfter)", rail.isOpen)
     }
 
     /** Subtitles in Arabic: the preview (two lines, one Arabic) and every line, Edge and Font among them. */
