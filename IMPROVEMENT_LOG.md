@@ -580,6 +580,32 @@ highlight's top edge, 58,58,62, now the panel's own 30,30,35), 18/20 (About's fa
 (Up next's figures one width), Home, Search and the motion frames a/b (the cards' blur: the band left of Roots'
 poster gone), 58 (the version reads "1.x" in renders since earlier in 1.64). Unit tests: 187.
 
+### Build 200 on the TV (25 Dec, 14:05)
+
+- **The strip's page icon**: "good now" (TV).
+- **The Last Man on Earth: the report found it.** His photo: `card “The Last Man on Earth” “The Last Man on Earth”
+  24169 2015 k2 a? ep · seen: 90906 1964 k1 a?, 24165 2015 k2 a7 ep`. The entry on Kristen Schaal's page is an
+  episode, and so is the entry search brings (24165: search opens it by its own id and it opens, the show with its
+  4 seasons, his second photo; `isEpisode` calls it one, as a show's first entry can be). The rule turned down every
+  episode (`!it.isEpisode`, since build 197): the cause, all three times. Now an entry Cinemana answers with nothing
+  opens, in turn, as its own show when it's an episode (its `rootSeries`), then as each copy found, as search opens it
+  (its own id), then as that copy's show (`standInTargets`). He said (14:05) to drop it without a clear method; this
+  is one, from the report. Test: `TitleMatchTest.anEpisodeOpensAsItsShow` (the report's own entries); four mistakes
+  planted (episodes turned down again, the episode's own show left out, copies only by their show, the dead entry not
+  left out), each caught; 200 in all. Seen in his photo, not checked: season 1 lists episodes 1, 3, 4, 5. The app
+  shows every episode Cinemana sends (source: `loadEpisodes` drops only entries without a number), so Cinemana's list
+  has no episode 2; probably the entry her page names (expected).
+- **Back on Home: "the highlight stays hidden for around 3 seconds, then appears in the second row, and switches to
+  the first row after a moment"** (his words). So the walk up as ▲ goes reaches the top on his TV; the wait was 200's
+  order: the glide to the top, then asking the top row for 1.2 s (24 tries), then the walk, each row starting its own
+  glide (the second row brought itself to the top, then the first). Now the page glides to its top while the
+  highlight goes up a row every other frame, as ▲ takes it, the rows not following it meanwhile (`walking`): the top
+  row has the highlight by the time it slides in. Asking the top row directly comes only if the walk stops below it;
+  then the page goes back to the highlight and the next Back asks to exit (the row the walk stopped on, not the one
+  Back was pressed on: 200 kept sliding again from a row part way up). Not tried here: the renders' Home is a
+  stand-in. Why the top row won't take the highlight when asked is still unknown (TECHNICAL_DEBT.md 4c).
+- **Actors**: he rarely uses the actors section (14:05): TMDB's cast is not added.
+
 ### Build 199 on the TV (25 Dec, 13:45)
 
 - **Back on Home "worse": it went up and then back down to where he was** (his words). That is 199's way out: the

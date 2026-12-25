@@ -443,28 +443,40 @@ fun HomeSection(
             var topRefused by remember { mutableStateOf<String?>(null) }
             val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
             val rowNow by rememberUpdatedState(focusedRow)
+            // While Back walks the highlight up, the rows don't each bring themselves to the top: the page glides once.
+            var walking by remember { mutableStateOf(false) }
             androidx.activity.compose.BackHandler(enabled = (focusedRow > 0 && topRefused != focusedKey) || gliding) {
                 if (gliding) return@BackHandler
                 gliding = true
-                val from = focusedKey
+                walking = true
                 val fromRow = focusedRow
                 scope.launch {
                     try {
-                        listState.glideToTop()
-                        // The top row didn't take it when asked, on the owner's TV, every time (25 Dec; why isn't known):
-                        // then up a row at a time, as ▲ goes, which works there.
-                        if (!focusTop()) repeat(fromRow + 1) {
-                            if (rowNow <= 0) return@repeat
+                        // The page glides to its top while the highlight goes up a row every other frame, as ▲ takes it
+                        // (asking the top row for it never worked on the owner's TV, and waiting for that left the
+                        // highlight out of sight for seconds; ▲ works there; 25 Dec, why the row won't take it isn't
+                        // known). The highlight is on the top row by the time it slides in.
+                        val glide = launch { runCatching { listState.glideToTop() } }
+                        var steps = 0
+                        var stuck = 0
+                        while (rowNow > 0 && stuck < 3 && steps++ < fromRow + 3) {
+                            val before = rowNow
                             KeyLog.moving()
                             focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Up)
+                            // (two frames: the row that took it is known by then)
                             androidx.compose.runtime.withFrameNanos { }
-                            delay(40)
+                            androidx.compose.runtime.withFrameNanos { }
+                            if (rowNow < before) stuck = 0 else stuck++
                         }
-                        if (rowNow > 0) {
-                            topRefused = from
+                        glide.join()
+                        walking = false
+                        // still below (no row above took it): asked once more; else the page goes back to the highlight
+                        // and the next Back asks to exit
+                        if (rowNow > 0 && !focusTop()) {
+                            topRefused = focusedKey
                             runCatching { listState.followFocus(rowNow) }
                         }
-                    } finally { gliding = false }
+                    } finally { walking = false; gliding = false }
                 }
             }
             // The highlighted row stays at the top of the rows: once nothing moves (a page move over, a glide done),
@@ -533,7 +545,7 @@ fun HomeSection(
                                 if (it.hasFocus) {
                                     focusedKey = rowKey
                                     // glides for a press; while ▲/▼ is held the list goes straight to the row
-                                    scope.launch { runCatching { listState.followFocus(i) } }
+                                    if (!walking) scope.launch { runCatching { listState.followFocus(i) } }
                                 }
                             }) {
                                 // rows still follow focus horizontally; they go back to their first card when Home starts over

@@ -1234,6 +1234,18 @@ class CinemanaRepository(
         standIns[id]?.let { known -> return runCatching { info(known) }.getOrNull() }
         if (id in noStandIn) return null
         val card = listed[id] ?: return null
+        val tried = HashSet<String>()
+        suspend fun open(targets: List<String>): Video? {
+            for (t in targets) {
+                if (!tried.add(t)) continue
+                val opened = runCatching { info(t) }.getOrNull() ?: continue
+                standIns[id] = opened.id
+                return opened
+            }
+            return null
+        }
+        // an episode's own show first (no search needed when it's there)
+        open(standInTargets(card, emptyList()))?.let { return it }
         val names = listOfNotNull(card.enTitle, card.arTitle).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         val plainNames = names.map { com.cinematv.app.ui.components.plainForSearch(it) }.toSet()
         val sameName = LinkedHashMap<String, Video>()
@@ -1249,11 +1261,7 @@ class CinemanaRepository(
                     com.cinematv.app.ui.components.plainForSearch(v.enTitle.orEmpty()) in plainNames ||
                         com.cinematv.app.ui.components.plainForSearch(v.arTitle.orEmpty()) in plainNames
                 }.forEach { sameName[it.id] = it }
-                for (v in sameTitleElsewhere(card, found).take(3)) {
-                    val opened = runCatching { info(v.id) }.getOrNull() ?: continue
-                    standIns[id] = opened.id
-                    return opened
-                }
+                open(standInTargets(card, sameTitleElsewhere(card, found).take(3)))?.let { return it }
             }
         }
         standInSeen[id] = sameName.values.take(6).joinToString(", ") { standInFacts(it) }.ifEmpty { "none of that name" }

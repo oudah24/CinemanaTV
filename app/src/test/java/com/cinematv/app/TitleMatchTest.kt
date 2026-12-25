@@ -3,6 +3,7 @@ package com.cinematv.app
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.data.repo.finishedPhrases
 import com.cinematv.app.data.repo.sameTitleElsewhere
+import com.cinematv.app.data.repo.standInTargets
 import com.cinematv.app.data.repo.withoutShortWords
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
@@ -74,6 +75,24 @@ class TitleMatchTest {
         assertTrue(sameTitleElsewhere(dead, listOf(title("2003", "The Office", "2001"))).isEmpty())
         // a year missing on either side doesn't rule it out
         assertEquals(listOf("2004"), sameTitleElsewhere(dead, listOf(title("2004", "The Office", null))).map { it.id })
+    }
+
+    /**
+     * Kristen Schaal's page listed an episode of The Last Man on Earth (24169, "ep"), and the copy search found was an
+     * episode too (24165, "ep"): build 200's page said so, 25 Dec. An episode stands in by its show: first the dead
+     * one's own, then the copy's.
+     */
+    @Test fun anEpisodeOpensAsItsShow() {
+        val dead = title("24169", "The Last Man on Earth", "2015").copy(rootSeries = "24100")
+        val found = listOf(
+            title("90906", "The Last Man on Earth", "1964", series = false),
+            title("24165", "The Last Man on Earth", "2015", lang = "7").copy(rootSeries = "24200"),
+        )
+        val copies = sameTitleElsewhere(dead, found)
+        assertEquals(listOf("24165"), copies.map { it.id })
+        assertEquals(listOf("24100", "24165", "24200"), standInTargets(dead, copies))
+        // a show (no episode) stands in as itself; the dead entry is never opened again
+        assertEquals(listOf("5001"), standInTargets(title("1001", "X", "2015"), listOf(title("5001", "X", "2015"), title("1001", "X", "2015"))))
     }
 
     /** A show's year may be its first season's or its last: within 3 years. A film's within 1. */

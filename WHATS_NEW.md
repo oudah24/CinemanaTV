@@ -22,8 +22,8 @@
 - Panels, the side menu and pop-ups are darker, near black with a faint light edge, and the page behind them dims a little more
 - A title opened for the first time has its picture fading into the page again (its edges could stay hard, as on every title opened from a person's page)
 - A page that can't load says when Cinemana sent back nothing (not "check the connection"), with what failed in small print under it; a person's page no longer shows Cinemana's raw error text
-- A title on a person's page that Cinemana no longer has under that entry (The Last Man on Earth on Kristen Schaal's page) opens as the same title's other entry
+- A title on a person's page that Cinemana no longer has under that entry (The Last Man on Earth on Kristen Schaal's page, listed there as one of its episodes) opens the show
 - A person's page shows which copy is dubbed (DUBBED, and its Arabic logo), as every other page does
 - Search finds shows while the last word is still being typed ("the last ma" finds The Last Man on Earth), and tries again without short words when shows don't come
-- Back on Home always goes back up to the top row and then asks to exit (it could get stuck, the highlight cut off at the bottom)
+- Back on Home glides up to the top row, the highlight landing on it, and the next Back asks to exit (it could get stuck, the highlight cut off at the bottom)
 - The icon of the page you're on, under the side menu's strip, fades away where it is when you leave the page, then the strip settles

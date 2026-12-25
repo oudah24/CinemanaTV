@@ -33,8 +33,12 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
    search (`standIn`); a person's titles with no other entry still can't open. → Phase 6 if more turn up.
 4a1. **Before 1.64 is released: trim the stand-in's report** (25 Dec). A title page whose entry has no other copy
    says, under its message, what the person's page gives of it and what the search brought of its name
-   (`CinemanaRepository.standInReport`): to find out why The Last Man on Earth's isn't found. Keep "no other copy
-   found"; take the rest off once that's known.
+   (`CinemanaRepository.standInReport`). It found why The Last Man on Earth didn't open (an episode, turned down:
+   fixed in build 201). Keep "no other copy found"; take the rest off once the TV shows the show opening.
+4c. **Home's top row won't take the highlight when asked** (the owner's TV, 25 Dec; not in the renders, whose Home
+   is a stand-in). Back now walks the highlight up as ▲ does, which works there, so it doesn't show. The same request
+   puts the highlight on the top row when Home opens and when Home starts over (`focusTop`): if those ever miss on
+   the TV, this is why. The cause isn't found from the source (`TvRowHandle.focus`, `FocusMemory.request`).
 4b. **The app's second search request may find nothing** (found 25 Dec): `titleSearch` sends the words as typed,
    while a public write-up of Cinemana's API (SANDRO00O/Xmana) says the web app's simple search sends them encoded
    (Base64URL), on a route of another shape. It came with the first upload; whether it ever answers isn't known from

@@ -25,7 +25,7 @@ internal fun sameTitleElsewhere(card: Video, found: List<Video>): List<Video> {
     fun apart(v: Video): Int? = year?.let { c -> yearOf(v)?.toIntOrNull()?.let { kotlin.math.abs(it - c) } }
     val audioKnown = card.languageNb != null || card.saysDubbed
     return found.asSequence()
-        .filter { !it.nb.isNullOrBlank() && it.id != card.id && !it.isEpisode && (!kindKnown || it.isSeries == card.isSeries) }
+        .filter { !it.nb.isNullOrBlank() && it.id != card.id && (!kindKnown || it.isSeries == card.isSeries) }
         .filter { v -> plainForSearch(v.enTitle.orEmpty()) in names || plainForSearch(v.arTitle.orEmpty()) in names }
         .filter { v -> val d = apart(v); if (kindKnown) d == null || d <= within else d != null && d <= within }
         .filter { v -> !audioKnown || v.isArabicAudio == card.isArabicAudio }
@@ -37,6 +37,16 @@ internal fun sameTitleElsewhere(card: Video, found: List<Video>): List<Video> {
         )
         .toList()
 }
+
+/**
+ * What to open for an entry Cinemana answers with nothing ([CinemanaRepository.standIn]), in turn: an episode's own
+ * show (a person's page can list an episode: The Last Man on Earth's on Kristen Schaal's page was one, 25 Dec), then
+ * each copy found, as search opens it (its own entry: the copy search found was marked an episode too, and it opens),
+ * then that copy's show. Never the dead entry itself.
+ */
+internal fun standInTargets(card: Video, candidates: List<Video>): List<String> =
+    (listOfNotNull(card.showId.takeIf { card.isEpisode }) + candidates.flatMap { listOf(it.id, it.showId) })
+        .filter { it != card.id }.distinct()
 
 /**
  * What's typed with its last word finished as [titles] finish it ("the last ma" → "the last man", from "The Last Man
