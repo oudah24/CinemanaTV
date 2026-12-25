@@ -801,6 +801,27 @@ again in each new file).
 - Checked: build 220 passed (1.65-dev.220, "Cinemana TV dev", v2 1c9ff4f6…603f87, v3 71545bc3…8060 with its rotation
   record); Screens 101: 138 the same, 80 new (the person page). 264 tests.
 
+#### 11. Two more from the owner's TV (25 Dec 21:34, photos): the strip beside a panel, and ▶ in Arabic Settings
+
+- **A lighter strip down the screen's edge while a choice is open in Settings** (and a sort in Movies, a filter in
+  a list). A page's own panel dims only the page (its dim is drawn inside the page, which starts 24 dp in), so the
+  screen's edge and the side menu's icons stayed lit. Now the panel tells the side menu (`LocalPageShade`, given by
+  MainScreen), which dims its icons and the edge the page doesn't cover, at the same pace as the page. A card's
+  options were already right (their dim covers everything). Renders 81 and 82 (Settings → Language & content → Home
+  rows language, English and Arabic): the edge as dark as the page (measured: the same brightness).
+- **In Arabic, ▶ from Settings' list went into the page instead of the side menu**, ◀ from an option jumped back to
+  the list, and the grids' last card (Movies, a search) stopped ▶ instead of ◀. Cause, reproduced by a new render
+  test before the fix: Compose reads a focus rule's `start`/`end` by the window's direction, and the app turns Arabic
+  on only inside it (`LocalLayoutDirection`), so they came out mirrored. Now `towardStart`/`towardEnd` (Helpers.kt)
+  name the screen's side by the app's direction, in the four places that used `start`/`end`. Test:
+  `DiscoveryShots.settingsArrows`/`settingsArrowsArabic` walk Settings' arrows both ways (the Arabic one failed before:
+  "highlight before: الحساب, after: تسجيل الدخول"); both pass. Noted (TECHNICAL_DEBT.md #22): what else Compose reads
+  by the window's direction.
+- **Android's own build had one warning the local check couldn't see** (`Locale(String)`, deprecated, moved with the
+  player's tracks): now `Locale.forLanguageTag`, which also names a tag like "en-US" as English (tested; the old call
+  planted: caught). And one in the new layers test (a nullable folder): fixed. The build now has none.
+- Checked: Screens 104: 138 the same, 80–82 new; 265 unit tests.
+
 ### Final review of 1.65 against 1.64 (25 Dec 17:06, the owner: "assume you have inherited this project")
 
 Read again: all 35 changed files (+457 −210 before this review), with Compose's classes for the replaced APIs.
