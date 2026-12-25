@@ -186,6 +186,7 @@ fun VideoGrid(
     replaced: Int = 0,                       // changes when a new order / filter replaced the list
 ) {
     val state = rememberGridState()
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     // the page's posters are got ready in the background (the ones further down before you get there)
     LaunchedEffect(items) { PosterWarmer.warm(items, cardLogos = signsOf != null) }
     var seenReplaced by remember { mutableIntStateOf(replaced) }
@@ -297,8 +298,8 @@ fun VideoGrid(
             m = m.onFocusChanged { if (it.hasFocus) { focusedId = v.id; focusedIndex = i } }
             if (i == 0) { m = m.focusRequester(top); if (firstFocus != null) m = m.focusRequester(firstFocus) }
             if (i == refocusIndex) m = m.focusRequester(refocus)
-            // ▶ on the very last card stays (else it climbs to a card of the line above)
-            if (i == items.lastIndex) m = m.focusProperties { end = FocusRequester.Cancel }
+            // ▶ on the very last card stays (else it climbs to a card of the line above); ◀ in Arabic
+            if (i == items.lastIndex) m = m.focusProperties { towardEnd(rtl, FocusRequester.Cancel) }
             val signs = signsOf?.invoke(v)
             BannerCard(
                 v, ar, modifier = m, width = null,

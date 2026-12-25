@@ -54,6 +54,7 @@ import com.cinematv.app.ui.theme.CinemaTheme
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -275,15 +276,18 @@ class DiscoveryShots {
     }
 
     /**
-     * From Settings' list of pages, the arrow toward the side menu (◀; ▶ in Arabic) opens it, as from any page (the
-     * owner's TV, 25 Dec: in Arabic, ▶ didn't). Laid out as MainScreen lays a page beside the menu.
+     * Settings' arrows, in both languages: from the list of pages, the arrow toward the page goes to its first option and
+     * the one toward the side menu opens it; from an option, the arrow away from the list stays and the other goes back
+     * to the list. Laid out as MainScreen lays a page beside the menu. (In Arabic, ▶ from the list went to the page
+     * instead of the side menu, and ◀ from an option went back to the list: Compose read "start"/"end" by the window's
+     * direction, not the app's. The owner's TV, 25 Dec.)
      */
-    @Test fun settingsIntoTheMenu() = settingsIntoTheMenu(false)
+    @Test fun settingsArrows() = settingsArrows(false)
 
-    @Test fun settingsIntoTheMenuArabic() = settingsIntoTheMenu(true)
+    @Test fun settingsArrowsArabic() = settingsArrows(true)
 
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
-    private fun settingsIntoTheMenu(arabic: Boolean) {
+    private fun settingsArrows(arabic: Boolean) {
         Strings.arabic = arabic
         runBlocking { CinemaApp.instance.stores.updateSettings { it.copy(arabicUi = arabic) } }
         val rail = com.cinematv.app.ui.components.RailController()
@@ -304,17 +308,27 @@ class DiscoveryShots {
             }
         }
         compose.settle(2_400)
-        // Settings opens with the highlight on its first page's name
-        val focusedBefore = compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes().map { it.config.toString() }
-        val code = if (arabic) android.view.KeyEvent.KEYCODE_DPAD_RIGHT else android.view.KeyEvent.KEYCODE_DPAD_LEFT
-        com.cinematv.app.ui.components.KeyLog.record(code)
-        compose.onRoot().performKeyInput {
-            pressKey(if (arabic) androidx.compose.ui.input.key.Key.DirectionRight else androidx.compose.ui.input.key.Key.DirectionLeft)
+        fun focused() = compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes()
+            .firstOrNull()?.config?.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString()
+        val towardMenu = if (arabic) android.view.KeyEvent.KEYCODE_DPAD_RIGHT else android.view.KeyEvent.KEYCODE_DPAD_LEFT
+        val towardPage = if (arabic) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+        fun press(code: Int) {
+            com.cinematv.app.ui.components.KeyLog.record(code)
+            compose.onRoot().performKeyInput {
+                pressKey(if (code == android.view.KeyEvent.KEYCODE_DPAD_LEFT) androidx.compose.ui.input.key.Key.DirectionLeft else androidx.compose.ui.input.key.Key.DirectionRight)
+            }
+            compose.settle(900)
         }
-        compose.settle(900)
-        val focusedAfter = compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes().map { it.config.toString() }
-        println("settingsIntoTheMenu(arabic=$arabic): before $focusedBefore, after $focusedAfter, open ${rail.isOpen}")
-        assertTrue("the menu is open (highlight before: $focusedBefore, after: $focusedAfter)", rail.isOpen)
+        // Settings opens with the highlight on its first page's name
+        assertEquals(t("Account"), focused())
+        press(towardPage)
+        assertEquals("toward the page: its first option", t("Sign in"), focused())
+        press(towardPage)
+        assertEquals("on the page, away from the list: it stays", t("Sign in"), focused())
+        press(towardMenu)
+        assertEquals("toward the list: back to the page's name", t("Account"), focused())
+        press(towardMenu)
+        assertTrue("toward the menu: it opens (highlight on ${focused()})", rail.isOpen)
     }
 
     /** Subtitles in Arabic: the preview (two lines, one Arabic) and every line, Edge and Font among them. */
