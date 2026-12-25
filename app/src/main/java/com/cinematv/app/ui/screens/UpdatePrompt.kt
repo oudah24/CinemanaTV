@@ -41,13 +41,16 @@ object UpdateUi {
      */
     internal fun reset() { checkedThisWindow = false; showing = false }
 
+    /** What a check asks (tests only replace it: GitHub's answer, or none, as they need). */
+    internal var checker: suspend () -> UpdateInfo? = { Updater.check() }
+
     suspend fun check(manual: Boolean) {
         if (!manual && checkedThisWindow) return
         checkedThisWindow = true
         checking = true
         // (cut short, as when Settings closes during a check: nothing is concluded, and "checking" ends; until 1.65 a
         // check cut short was taken for a failed one, and About then said it couldn't check)
-        val result = try { attempt { Updater.check() } } finally { checking = false }
+        val result = try { attempt { checker() } } finally { checking = false }
         val found = result.getOrNull()
         if (found != null) { info = found; showing = true }
         lastResult = when {

@@ -41,14 +41,17 @@ class UpdaterTest {
 
     @Test fun `a check cut short (Settings closed during it) ends checking and concludes nothing`() = kotlinx.coroutines.runBlocking {
         val ui = com.cinematv.app.ui.screens.UpdateUi
+        val asked = ui.checker
         ui.lastResult = "earlier"
-        val job = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { ui.check(manual = true) }
-        assertTrue(ui.checking)
-        job.cancelAndJoin()
-        assertFalse(ui.checking)
-        // until 1.65 it said "Couldn't check for updates" though nothing had failed
-        assertEquals("earlier", ui.lastResult)
-        ui.lastResult = null
+        ui.checker = { kotlinx.coroutines.awaitCancellation() }      // GitHub slow to answer
+        try {
+            val job = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { ui.check(manual = true) }
+            assertTrue(ui.checking)
+            job.cancelAndJoin()
+            assertFalse(ui.checking)
+            // until 1.65 it said "Couldn't check for updates" though nothing had failed
+            assertEquals("earlier", ui.lastResult)
+        } finally { ui.checker = asked; ui.lastResult = null }
     }
 }
 
