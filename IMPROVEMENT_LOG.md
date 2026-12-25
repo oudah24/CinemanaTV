@@ -658,6 +658,28 @@ in data/repo, arrows only downward (a test holds them):
 - The review: every line of the old file accounted for: 148 lines changed, each a call routed to its part, a
   visibility, a database row now written by its own part, or a doc link; nothing else.
 - Size: 2,353 lines in 12 files for 1,919 (headers, a contract, the parts' own descriptions).
+- Checked: build 212 passed GitHub's build and tests (the renders' own code, which uses the parts, compiled there);
+  Screens 93: "0 changed or new, 138 the same" (strict: 51's known 3 pixels).
+
+#### 4. The screens' big files split by what they draw (source, renders)
+
+Moves of whole declarations between files of the same package, verbatim (a tool takes each with its comments): no
+caller changes, nothing else changed but five file-private helpers now shared between two files, made `internal`
+(`rememberGridPivot`, `rememberGridState`, `GridHeader`, `HeroBackdropOf`, and the view models' own `app` line, written
+again in each new file).
+- `Components.kt` 1,242 → 376 (focus, buttons, chips, rows): the side menu to `SideMenu.kt` (476), the cards and what's
+  drawn on them to `Cards.kt` (472).
+- `MainScreen.kt` 1,110 → 182 (the screen, the menu's items, leaving the app): Home to `HomeSection.kt` (719), the
+  picture behind the pages to `HeroBackdrop.kt` (306).
+- `Sections.kt` 955 → 216 (Browse, a category, My List, History): the titles' grid to `VideoGrid.kt` (360), Search to
+  `SearchSection.kt` (474).
+- `ViewModels.kt` 900 → 417: Home's to `HomeViewModel.kt` (214), a title page's to `DetailsViewModel.kt` (307).
+- `PageMove.kt` 841 → 695: where the moving parts are on each page to `PageSpots.kt` (159). The move itself stays one
+  object: its timings and the parts it carries are read only by its own steps; cut in two, each half would reach into
+  the other's.
+- Kept whole: `DesignSystem.kt` (808): CLAUDE.md names it the design system's one home.
+- 101 imports the split left unused, removed. No file of the app over 800 lines now (the largest: DesignSystem 808,
+  PlayerViewModel 757, DetailsScreen 759).
 
 ### Final review of 1.65 against 1.64 (25 Dec 17:06, the owner: "assume you have inherited this project")
 

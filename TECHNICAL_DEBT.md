@@ -159,3 +159,11 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
 19. **Tools' limits** (1.65): the mutation tool recompiles only the app's file, so a mistake planted in an `inline`
    function (as `attempt`) needs the test compiled against it by hand; tags can't be pushed from this session (403),
    so a recovery point is the release tag or a branch.
+20. **An episode's picture TVmaze lacks isn't asked of TMDB** (found 25 Dec, the owner's I, Claudius): TMDB is asked
+   for episode pictures and names only when TVmaze lacks most of them (`EpisodeLooks.episodeExtras`: "thin"), so a
+   show with a few gaps keeps numbered tiles there even when TMDB has the pictures. Not changed during 1.65's
+   restructuring, and not simply: TMDB's numbering can differ from TVmaze's, and filling by number would put another
+   episode's picture on the tile (I, Claudius: TVmaze has 13 episodes, 12 with pictures, its 1x02 "Family Affairs" has
+   "No image yet"; TMDB lists 12, the first night's double-length broadcast as one, so its episode 2 is "Waiting in the
+   Wings"). A fill needs the two numberings to agree first (the names both give, compared). A later phase, or sooner
+   if the owner asks (it changes what pages show).
