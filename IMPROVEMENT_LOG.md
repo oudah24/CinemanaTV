@@ -560,6 +560,8 @@ main, the approved screens untouched, no 1.66 work.
   glide (the same `Motion.Glide` every list had); `attempt`'s 139 places: none skips a cleanup outside `finally`;
   `UiSession` touches only a window's state (settings, caches and the crash note stay). No new dependency, no new
   interface but `GlidingSpec` (it replaced six copies), two new small files (Attempt.kt, UiSession.kt) with one job each.
+- Checked: build 208 (the review's fix) passed GitHub's build and tests; Screens 89: 138 the same (51 by 3 pixels,
+  its noise); the APK 1.65-dev.208, both keys; `releases/latest` still v204.
 - **Not done in this pass, on purpose** (TECHNICAL_DEBT.md #1, #4d, #4e): splitting the large files; measured first,
   the repository's sections reach into each other too much to cut along today's lines without making it worse.
 
