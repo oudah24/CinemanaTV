@@ -658,8 +658,8 @@ internal fun HomeHeader(info: HeaderInfo?, ar: Boolean, modifier: Modifier) {
 fun storyOf(video: Video?, isShow: Boolean, ar: Boolean, ready: Boolean = true): String {
     val own = video?.description(ar).orEmpty()
     val backdrops = CinemaApp.instance.repo.backdrops
-    val story by com.cinematv.app.ui.components.produceKeyedState(own.ifBlank { video?.let { backdrops.cachedStory(it, ar) }.orEmpty() }, video?.id, own, ready, ar) {
-        if (value.isBlank() && ready && video != null) value = backdrops.story(video, isShow, ar).orEmpty()
+    val story by com.cinematv.app.ui.components.produceKeyedState(own.ifBlank { video?.let { backdrops.extras.cachedStory(it, ar) }.orEmpty() }, video?.id, own, ready, ar) {
+        if (value.isBlank() && ready && video != null) value = backdrops.extras.story(video, isShow, ar).orEmpty()
     }
     return com.cinematv.app.ui.Labels.own(own.ifBlank { story })
 }
@@ -848,17 +848,17 @@ fun ShowBackdrop(
         return
     }
     val repo = CinemaApp.instance.repo
-    val inMemory = remember(titleId) { titleId?.let { repo.backdrops.cached(it) }?.takeIf { it.isNotEmpty() } }
+    val inMemory = remember(titleId) { titleId?.let { repo.backdrops.backgrounds.cached(it) }?.takeIf { it.isNotEmpty() } }
     // false while it's being checked whether this title's pictures were saved on the TV before
     var checked by remember(titleId) { mutableStateOf(inMemory != null || titleId == null) }
     var knownBefore by remember(titleId) { mutableStateOf(inMemory != null) }
     val pics by com.cinematv.app.ui.components.produceKeyedState(inMemory, titleId, isShow) {
         if (titleId == null || value != null) return@produceKeyedState
-        val saved = runCatching { repo.backdrops.saved(titleId) }.getOrNull()
+        val saved = runCatching { repo.backdrops.backgrounds.saved(titleId) }.getOrNull()
         if (!saved.isNullOrEmpty()) { knownBefore = true; value = saved; checked = true; return@produceKeyedState }
         checked = true
         val video = runCatching { repo.catalog.cachedInfo(titleId) ?: repo.catalog.info(titleId) }.getOrNull() ?: return@produceKeyedState
-        value = runCatching { repo.backdrops.forTitle(video, isShow) }.getOrNull()?.takeIf { it.isNotEmpty() }
+        value = runCatching { repo.backdrops.backgrounds.forTitle(video, isShow) }.getOrNull()?.takeIf { it.isNotEmpty() }
     }
     Box(modifier) {
         val list = pics
@@ -939,7 +939,7 @@ private fun Slideshow(titleId: String, list: List<String>, modifier: Modifier, s
         // (a page showing the title Home was showing, or back to it: the picture on screen goes on)
         val going = ShownPicture.of(titleId)
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            CinemaApp.instance.repo.backdrops.startOrder(titleId, list, going)
+            CinemaApp.instance.repo.backdrops.backgrounds.startOrder(titleId, list, going)
         }
     }
     val p = plan

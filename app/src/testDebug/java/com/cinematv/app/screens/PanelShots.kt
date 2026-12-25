@@ -122,7 +122,7 @@ class PanelShots {
     /** What TMDB has for [showId], kept on the TV as if looked up (made-up pictures: three looks). */
     @Suppress("UNCHECKED_CAST")
     private fun arts(): java.util.concurrent.ConcurrentHashMap<String, CardArt> {
-        val b = CinemaApp.instance.repo.backdrops
+        val b = CinemaApp.instance.repo.backdrops.cards
         return b.javaClass.getDeclaredField("arts").apply { isAccessible = true }.get(b) as java.util.concurrent.ConcurrentHashMap<String, CardArt>
     }
 
@@ -142,15 +142,15 @@ class PanelShots {
             // Picture ‹ › : ▶ the next look, ◀ back to the automatic one, the menu staying open
             focusOn(t("Picture"))
             compose.press(Key.DirectionRight)
-            val first = backdrops.chosenLook(v.showId)
+            val first = backdrops.cards.chosenLook(v.showId)
             assertNotNull("▶ on Picture chooses the next look", first)
             compose.press(Key.DirectionLeft)
-            assertNull("◀ goes back to the automatic look", backdrops.chosenLook(v.showId))
+            assertNull("◀ goes back to the automatic look", backdrops.cards.chosenLook(v.showId))
             assertNotNull("◀ on Picture changes it: the menu stays open", QuickOptions.request)
             compose.press(Key.DirectionLeft)
-            assertTrue("◀ from Automatic: the last look", backdrops.chosenLook(v.showId).let { it != null && it != first })
+            assertTrue("◀ from Automatic: the last look", backdrops.cards.chosenLook(v.showId).let { it != null && it != first })
             compose.press(Key.DirectionRight, 2)
-            assertEquals("and ▶ round to the first one again", first, backdrops.chosenLook(v.showId))
+            assertEquals("and ▶ round to the first one again", first, backdrops.cards.chosenLook(v.showId))
             compose.shoot(name, 1_400)
             // the arrow pointing away still closes the menu on its other lines
             focusOn(t("About"))
@@ -158,7 +158,7 @@ class PanelShots {
             compose.settle(400)
             assertNull("◀ on About closes the menu", QuickOptions.request)
         } finally {
-            backdrops.chooseLook(v.showId, null)
+            backdrops.cards.chooseLook(v.showId, null)
             arts().remove(v.showId)
         }
     }

@@ -120,11 +120,11 @@ class TitleSearch internal constructor(
             else -> 9
         }
         val byKnownName = if (plain.length < 3) emptyList() else attempt {
-            backdrops.knownNames().mapNotNull { (id, names) ->
+            backdrops.cards.knownNames().mapNotNull { (id, names) ->
                 names.minOfOrNull { nameScore(com.cinematv.app.ui.components.plainForSearch(it)) }?.takeIf { it < 9 }?.let { id to it }
             }.sortedWith(
                 compareBy<Pair<String, Int>> { it.second }
-                    .thenByDescending { backdrops.votesOf(it.first) ?: 0 }
+                    .thenByDescending { backdrops.languages.votesOf(it.first) ?: 0 }
                     .thenByDescending { knownById[it.first]?.let(::popularity) ?: 0L }
             ).take(16).map { it.first }
         }.getOrDefault(emptyList())

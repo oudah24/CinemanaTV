@@ -1,7 +1,13 @@
 package com.cinematv.app
 
 import com.cinematv.app.data.model.Video
-import com.cinematv.app.data.repo.Backdrops
+import com.cinematv.app.data.repo.FactKeeper
+import com.cinematv.app.data.repo.TitleLanguages
+import com.cinematv.app.data.repo.Tmdb
+import com.cinematv.app.data.repo.TmdbMatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import com.cinematv.app.data.repo.CardArt
 import com.cinematv.app.data.repo.EpisodeTitles
 import com.cinematv.app.data.repo.borrowedArt
@@ -77,12 +83,9 @@ class PictureLookupTest {
 
     /** A lookup with [fake] as TMDB, a stand-in key (the real one is never used here) and nothing kept on disk. */
     private fun lookUp(fake: FakeTmdb, v: Video, isShow: Boolean = false): Pair<String, Int>? {
-        val b = Backdrops(fake.client, null, EpisodeTitles(fake.client, null))
-        Backdrops::class.java.getDeclaredField("key").apply { isAccessible = true }.set(b, "test-key")
-        val m = Backdrops::class.java.getDeclaredMethod("lookUp", Video::class.java, Boolean::class.javaPrimitiveType)
-        m.isAccessible = true
-        @Suppress("UNCHECKED_CAST")
-        return m.invoke(b, v, isShow) as Pair<String, Int>?
+        val keeper = FactKeeper(null, CoroutineScope(SupervisorJob() + Dispatchers.IO)) { emptyList() }
+        val languages = TitleLanguages(null, keeper) {}
+        return TmdbMatcher(Tmdb(fake.client, key = "test-key"), EpisodeTitles(fake.client, null), languages).lookUp(v, isShow)
     }
 
     // --- names as TMDB's search gets them

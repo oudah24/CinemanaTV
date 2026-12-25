@@ -624,6 +624,40 @@ tick) and asks parts that each own their state:
 - Not verifiable here: playback itself (the renders draw the player's screen from made-up state, not the view model).
   For the TV: a title starts where it was, subtitles switch and move, audio switches, the next episode follows, the
   place is kept (the checklist in the report).
+- Checked: build 211 passed GitHub's build and tests; Screens 92: "0 changed or new, 138 the same" (strict: the known
+  2 and 3 pixels of 50 and 51).
+
+#### 3. Backdrops: one class of 1,919 lines made parts that each own their state (source, tests, renders)
+
+Before: 13 sections in one class (164 members), every one reaching the same three things: TMDB's `get`, the matcher
+(`findOnTmdb`) and the small database (`changed`, one `row` and one `readSaved` that knew every section's maps). After,
+in data/repo, arrows only downward (a test holds them):
+- At the bottom: `TitleNames.kt` (107: names evened out, by alphabet, by year; plain functions, now tested on their
+  own), `Tmdb.kt` (70: the key, `get`, the turns, the Settings check; the key given only by tests, so the lookup tests
+  no longer set a private field by reflection) and `KeptFacts.kt` (140: `FactKeeper`, the database's timing, and
+  `Kept`, the contract each part keeping something implements: its stores, its rows, its reads, its earlier files).
+- `TitleLanguages` (213): titles' languages and the Arabic version / Arabic original / DUBBED rules.
+- `TmdbMatcher` (399): which entry on TMDB a title is (IMDb id, names, people, TVmaze, collections, a title filmed
+  twice). It tells `TitleLanguages` what it learns; it no longer reaches into its sets.
+- `TitleBackgrounds` (246), `CardLooks` (376: cards, the look chosen by hand, where a card's pictures came from),
+  `PictureWriting` (121), `EpisodesOnTmdb` (184), `TitleExtras` (207: story, cast photos, trailers): what pages use.
+- `CardArt.kt` (184): the card types and their rules, until now at the end of the file.
+- `Backdrops` (106): builds the parts, and keeps what spans them: a title's cast noted (`noteCast`: the languages,
+  then the matcher and the card forget the title, in the old order), a DUBBED sign made sure (`checkLanguage`), the
+  database read and saved, TMDB checked. Callers name the part (`backdrops.cards.cardArt`): 70 calls in 16 files.
+- **The database's format is unchanged**: each part writes exactly the rows the old `row` wrote for its stores, and
+  reads them as `readSaved` did (same limits, same order within a store); the move from earlier versions' files reads
+  them in the old order and deletes the same six files. Tests pin the kept forms byte for byte: a card's look
+  (`["w780\/a.jpg",…,9]`) and a text reader's answer (`3Bl`), each written and read back.
+- **Made testable**: the background order (TMDB's plain ones, TVmaze's when few, written ones last), when a kept card
+  is looked up again (a month; a week when not found; at once when an older version found nothing wide), the codecs
+  above, the name rules. `TitleNamesTest`, `PictureWritingTest`, `CardLooksTest` (24 tests); 14 mistakes planted, each
+  caught (two survived at first, at a boundary: the tests sharpened). The 9 TMDB lookup scenarios (The Message, common
+  names, a director's films) run against the matcher directly. `RepositoryLayersTest` holds the parts' direction (an
+  upward use planted in the matcher: caught). 255 tests.
+- The review: every line of the old file accounted for: 148 lines changed, each a call routed to its part, a
+  visibility, a database row now written by its own part, or a doc link; nothing else.
+- Size: 2,353 lines in 12 files for 1,919 (headers, a contract, the parts' own descriptions).
 
 ### Final review of 1.65 against 1.64 (25 Dec 17:06, the owner: "assume you have inherited this project")
 

@@ -336,7 +336,7 @@ fun DetailsScreen(
                             TvButton(t("Trailer"), Icons.Default.Theaters, Modifier.restoreFocus("$screen|trailer"), compact = true) {
                                 // the title's sharp picture (shown while a YouTube trailer is paused)
                                 val picture = if (PictureSettings.hdBackdrops)
-                                    com.cinematv.app.CinemaApp.instance.repo.backdrops.cached(v.id)?.firstOrNull() else null
+                                    com.cinematv.app.CinemaApp.instance.repo.backdrops.backgrounds.cached(v.id)?.firstOrNull() else null
                                 trailer?.let { FocusRestore.save("$screen|trailer"); openTrailer(it, v.title(ar), picture) }
                             }
                         }

@@ -94,7 +94,7 @@ object QuickOptions {
         actions += DialogAction(if (isShowPart) t("Go to show") else t("More info"), Icons.Default.Info) { request = null; AppNav.openDetails(showId) }
         // the whole story, the details and the cast, in the panel itself
         actions += DialogAction(t("About"), Icons.Default.Description) { request = null; AboutPanel.show(v, ar) }
-        changePicture(v, ar || app.repo.backdrops.isArabicVersion(v), plainOnly = false)?.let { actions += it }
+        changePicture(v, ar || app.repo.backdrops.languages.isArabicVersion(v), plainOnly = false)?.let { actions += it }
         if (loggedIn()) {
             actions += listToggle(UserListKind.WATCH_LATER, v, t("Add to My List"), t("Remove from My List"), t("Added to My List"), t("Removed from My List"), Icons.Default.BookmarkAdd, Icons.Default.BookmarkRemove)
             actions += listToggle(UserListKind.FAVORITES, v, t("Add to Favourites"), t("Remove from Favourites"), t("Added to Favourites"), t("Removed from Favourites"), Icons.Default.FavoriteBorder, Icons.Default.HeartBroken)
@@ -124,25 +124,25 @@ object QuickOptions {
     private fun changePicture(v: Video, arabic: Boolean, plainOnly: Boolean): DialogAction? {
         val backdrops = app.repo.backdrops
         val showId = v.showId
-        val art = backdrops.cachedArtOf(showId) ?: return null
+        val art = backdrops.cards.cachedArtOf(showId) ?: return null
         if (art.looks(arabic, plainOnly).size < 2) return null
         // the automatic look, then each picture (more can arrive while the menu is open)
         fun stops(): List<String?> =
-            listOf<String?>(null) + art.looks(arabic, plainOnly, if (art.hasWide) backdrops.cachedCardPictures(showId).orEmpty() else emptyList()).map { it.key }
+            listOf<String?>(null) + art.looks(arabic, plainOnly, if (art.hasWide) backdrops.cards.cachedCardPictures(showId).orEmpty() else emptyList()).map { it.key }
         fun label(): String {
             val s = stops()
-            val i = s.indexOf(backdrops.chosenLook(showId))
+            val i = s.indexOf(backdrops.cards.chosenLook(showId))
             return if (i <= 0) t("Automatic") else "\u2066$i / ${s.size - 1}\u2069"
         }
         val shown = mutableStateOf(label())
         // the title's other pictures, looked up as the menu opens: the line then counts them too
-        if (art.hasWide && backdrops.cachedCardPictures(showId) == null) app.appScope.launch {
-            runCatching { backdrops.cardPictures(v) }
+        if (art.hasWide && backdrops.cards.cachedCardPictures(showId) == null) app.appScope.launch {
+            runCatching { backdrops.cards.cardPictures(v) }
             shown.value = label()
         }
         val step: (Int) -> Unit = { d ->
             val s = stops()
-            backdrops.chooseLook(showId, s[stepRound(s.indexOf(backdrops.chosenLook(showId)).coerceAtLeast(0), d, s.size)])
+            backdrops.cards.chooseLook(showId, s[stepRound(s.indexOf(backdrops.cards.chosenLook(showId)).coerceAtLeast(0), d, s.size)])
             shown.value = label()
         }
         return DialogAction(
@@ -186,7 +186,7 @@ object QuickOptions {
         actions.add(1, DialogAction(t("About"), Icons.Default.Description) { request = null; AboutPanel.show(show, PictureSettings.arabicTitles) })
         // (an episode's card showing the episode's own picture doesn't show the show's: nothing to change there)
         val ownPicture = e.seriesId != null && app.repo.episodeLooks.cachedEpisodeLook(e.videoId, PictureSettings.arabicTitles).still != null
-        if (!ownPicture) changePicture(show, PictureSettings.arabicTitles || app.repo.backdrops.isArabicVersion(show), plainOnly = true)?.let { actions.add(2, it) }
+        if (!ownPicture) changePicture(show, PictureSettings.arabicTitles || app.repo.backdrops.languages.isArabicVersion(show), plainOnly = true)?.let { actions.add(2, it) }
         if (loggedIn()) {
             actions += listToggle(UserListKind.WATCH_LATER, show, t("Add to My List"), t("Remove from My List"), t("Added to My List"), t("Removed from My List"), Icons.Default.BookmarkAdd, Icons.Default.BookmarkRemove)
         }
@@ -259,7 +259,7 @@ object QuickOptions {
             }
         }
         // how the episode names are lined up: ◀ ▶ step through the ways (OK steps on); the page shows it behind the menu
-        val b = app.repo.backdrops
+        val b = app.repo.backdrops.episodes
         val modes = com.cinematv.app.data.repo.EpisodeNames.entries
         fun modeName(m: com.cinematv.app.data.repo.EpisodeNames) = t(when (m) {
             com.cinematv.app.data.repo.EpisodeNames.AUTOMATIC -> "Automatic"

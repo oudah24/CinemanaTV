@@ -57,7 +57,7 @@ class CinemanaRepository(
     /** Episode names and stills from TVmaze (see [EpisodeTitles]). */
     val episodeInfo by lazy { EpisodeTitles(lookupHttp, cacheDir) }
 
-    /** Sharp background pictures for movies and shows (TMDB + TVmaze, see [Backdrops]). */
+    /** What TMDB and TVmaze tell about titles, and the TV keeps: pictures, cards, languages, episodes (see [Backdrops]). */
     val backdrops: Backdrops by lazy { Backdrops(lookupHttp, cacheDir, episodeInfo, keepDir).also { b -> b.details = { id -> catalog.info(id) } } }
 
     /** Trailers: Cinemana's own, else YouTube's (found through TMDB, see [Trailers]). */
@@ -70,11 +70,11 @@ class CinemanaRepository(
         val w = async { attempt { library.watchedServer() } }
         // sharp background pictures too, so the page opens with them
         val video = v.await()
-        video?.let { launch { attempt { backdrops.forTitle(it, isSeries) } } }
+        video?.let { launch { attempt { backdrops.backgrounds.forTitle(it, isSeries) } } }
         // and the episodes' lengths, where Cinemana gives none (the cards show them as the page opens)
         val list = eps?.await()?.getOrNull()
         if (video != null && list != null && list.any { it.durationSeconds <= 0 }) launch {
-            attempt { backdrops.episodeMinutes(video, list.map { it.seasonNo }.toSet()) }
+            attempt { backdrops.episodes.episodeMinutes(video, list.map { it.seasonNo }.toSet()) }
         }
         w.await()
     }

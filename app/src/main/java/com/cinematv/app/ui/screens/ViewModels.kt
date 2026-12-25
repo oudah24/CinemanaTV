@@ -675,7 +675,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
         seed(); load()
         // Episode names changed from an episode's menu: the names come again, lined up the new way
         viewModelScope.launch {
-            app.repo.backdrops.episodeNamesChanged.drop(1).collect {
+            app.repo.backdrops.episodes.episodeNamesChanged.drop(1).collect {
                 val cur = (_state.value as? Load.Ok<DetailsState>)?.data ?: return@collect
                 if (cur.episodes.isEmpty()) return@collect
                 val show = cur.video
@@ -775,7 +775,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
             }
             // How long the episodes run, when Cinemana doesn't say (TMDB, by season); not waited for either.
             if (eps.any { it.durationSeconds <= 0 }) launch {
-                val found = attempt { app.repo.backdrops.episodeMinutes(show, eps.map { it.seasonNo }.toSet()) }.getOrNull()
+                val found = attempt { app.repo.backdrops.episodes.episodeMinutes(show, eps.map { it.seasonNo }.toSet()) }.getOrNull()
                 val mins = episodeMinutes(eps, found.orEmpty())
                 if (mins.isNotEmpty()) (_state.value as? Load.Ok<DetailsState>)?.let { cur ->
                     _state.value = Load.Ok(cur.data.copy(minutes = mins))
@@ -810,7 +810,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
 
     /** The episodes' lengths already known (no waiting). */
     private fun knownMinutes(show: Video, eps: List<Video>): Map<String, Int> =
-        app.repo.backdrops.cachedMinutes(show.id)?.let { episodeMinutes(eps, it) }.orEmpty()
+        app.repo.backdrops.episodes.cachedMinutes(show.id)?.let { episodeMinutes(eps, it) }.orEmpty()
 
     private fun episodeMinutes(eps: List<Video>, byKey: Map<String, Int>): Map<String, Int> = app.repo.episodeLooks.minutesById(eps, byKey)
 
@@ -818,9 +818,9 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
         if (castPhotosOf == show.id || runCatching { show.cast.isEmpty() }.getOrDefault(true)) return
         castPhotosOf = show.id
         viewModelScope.launch {
-            val photos = attempt { app.repo.backdrops.castPhotos(show, series) }.getOrNull() ?: return@launch
+            val photos = attempt { app.repo.backdrops.extras.castPhotos(show, series) }.getOrNull() ?: return@launch
             if (photos.isNotEmpty()) castPhotos.value = photos
-            app.repo.backdrops.castNames(show.showId)?.takeIf { it.isNotEmpty() }?.let { castNames.value = it }
+            app.repo.backdrops.extras.castNames(show.showId)?.takeIf { it.isNotEmpty() }?.let { castNames.value = it }
         }
     }
 

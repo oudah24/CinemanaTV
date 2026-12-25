@@ -30,4 +30,26 @@ class RepositoryLayersTest {
         for ((part, never) in above) for (other in never)
             assertTrue("$part must not use $other", !uses(part, other))
     }
+
+    @Test fun `what's learnt about titles - each part uses only those below it`() {
+        // (until 1.65 one class, Backdrops; now: the pure names and the client at the bottom, then the database, the
+        // languages, the matcher, and the parts each page uses; Backdrops wires them and none of them knows it)
+        val parts = listOf("Tmdb", "TitleNames", "KeptFacts", "TitleLanguages", "TmdbMatcher", "TitleBackgrounds", "CardLooks",
+            "PictureWriting", "EpisodesOnTmdb", "TitleExtras")
+        val classOf = mapOf("KeptFacts" to "FactKeeper")
+        val may = mapOf(
+            "Tmdb" to emptyList(), "TitleNames" to emptyList(), "KeptFacts" to emptyList(),
+            "TitleLanguages" to listOf("KeptFacts"),
+            "TmdbMatcher" to listOf("Tmdb", "TitleLanguages"),
+            "TitleBackgrounds" to listOf("Tmdb", "TmdbMatcher", "KeptFacts"),
+            "CardLooks" to listOf("Tmdb", "TmdbMatcher", "TitleLanguages", "TitleBackgrounds", "KeptFacts"),
+            "PictureWriting" to listOf("KeptFacts"),
+            "EpisodesOnTmdb" to listOf("Tmdb", "TmdbMatcher", "KeptFacts"),
+            "TitleExtras" to listOf("Tmdb", "TmdbMatcher"),
+        )
+        for (part in parts) for (other in parts + "Backdrops") {
+            if (other == part || other in may.getValue(part) || other == "TitleNames") continue
+            assertTrue("$part must not use $other", !uses(part, classOf[other] ?: other))
+        }
+    }
 }

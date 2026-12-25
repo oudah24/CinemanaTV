@@ -61,17 +61,17 @@ fun rememberCardArt(video: Video?): CardArt? {
     val on = PictureSettings.hdPosters
     val repo = CinemaApp.instance.repo
     val id = video?.showId.orEmpty()
-    val known = remember(id, on) { if (!on || video == null || id.isBlank()) NO_ART else repo.backdrops.cachedArt(video) }
+    val known = remember(id, on) { if (!on || video == null || id.isBlank()) NO_ART else repo.backdrops.cards.cachedArt(video) }
     val art by produceKeyedState(known, id, on) {
         if (value != null || video == null) return@produceKeyedState
-        repo.backdrops.cachedArt(video)?.let { value = it; return@produceKeyedState }
+        repo.backdrops.cards.cachedArt(video)?.let { value = it; return@produceKeyedState }
         delay(200)
         repeat(ART_TRIES) { n ->
-            val found = runCatching { repo.backdrops.cardArt(video) { repo.catalog.cachedInfo(id) ?: repo.catalog.info(id) } }.getOrNull()
+            val found = runCatching { repo.backdrops.cards.cardArt(video) { repo.catalog.cachedInfo(id) ?: repo.catalog.info(id) } }.getOrNull()
             if (found != null) { value = found; return@produceKeyedState }
             if (value == null) value = NO_ART
             // (not a failed lookup: none to be had, nothing to wait for)
-            val wait = repo.backdrops.artRetryIn(id) ?: return@produceKeyedState
+            val wait = repo.backdrops.cards.artRetryIn(id) ?: return@produceKeyedState
             if (n < ART_TRIES - 1) delay(wait + 500)
         }
     }
@@ -83,7 +83,7 @@ fun rememberCardArt(video: Video?): CardArt? {
  * titles, when TMDB has one), else Cinemana's. (Read where the card's pictures are read too, so it
  * changes to TMDB's as soon as they're known.)
  */
-fun cardName(video: Video, ar: Boolean): String = CinemaApp.instance.repo.backdrops.cleanName(video, ar)
+fun cardName(video: Video, ar: Boolean): String = CinemaApp.instance.repo.backdrops.cards.cleanName(video, ar)
 
 /**
  * The look of a title's card ([CardArt.decide]), checked by the text reader when it's on: the card
@@ -95,9 +95,9 @@ private fun rememberDecision(video: Video, art: CardArt?, arabic: Boolean, plain
     // a look chosen by hand (Change picture) comes first, when the card can show it (never a picture with the
     // title written on it on a card whose bottom says where you are)
     val backdrops = CinemaApp.instance.repo.backdrops
-    val looksChanged by backdrops.looksChanged.collectAsState()
+    val looksChanged by backdrops.cards.looksChanged.collectAsState()
     val chosen = remember(video.showId, plainOnly, looksChanged) {
-        backdrops.chosenLook(video.showId)?.let { ArtPick.fromKey(it) }?.takeIf { !(plainOnly && it.kind == ArtKind.TITLED) }
+        backdrops.cards.chosenLook(video.showId)?.let { ArtPick.fromKey(it) }?.takeIf { !(plainOnly && it.kind == ArtKind.TITLED) }
     }
     val automatic = rememberAutomaticDecision(video, art, arabic, plainOnly)
     return chosen?.let { Decision(it, null) } ?: automatic
@@ -122,7 +122,7 @@ private fun rememberCardPick(video: Video, art: CardArt?, arabic: Boolean, plain
 @Composable
 internal fun TitleCover(video: Video, ar: Boolean, cover: CardCover) {
     val art = rememberCardArt(video)
-    val arabic = ar || CinemaApp.instance.repo.backdrops.isArabicVersion(video)
+    val arabic = ar || CinemaApp.instance.repo.backdrops.languages.isArabicVersion(video)
     val picture = rememberCardPick(video, art, arabic, plainOnly = false)?.picture
     LaunchedEffect(picture) { if (!picture.isNullOrBlank()) cover.drawn(picture) }
 }
@@ -132,7 +132,7 @@ private fun rememberAutomaticDecision(video: Video, art: CardArt?, arabic: Boole
     val answers = TitleReader.answers()
     val reading = answers != null
     // a title made in Arabic: unreadable writing on its plain picture is its Arabic title (see CardArt.decide)
-    val ownArabic = CinemaApp.instance.repo.backdrops.isArabicOriginal(video)
+    val ownArabic = CinemaApp.instance.repo.backdrops.languages.isArabicOriginal(video)
     var decision by remember(art, arabic, reading, plainOnly, ownArabic) { mutableStateOf(art?.decide(arabic, answers, plainOnly, ownArabic)) }
     LaunchedEffect(art, arabic, reading, plainOnly, ownArabic) {
         if (art == null || answers == null) return@LaunchedEffect
@@ -170,7 +170,7 @@ private fun rememberAutomaticDecision(video: Video, art: CardArt?, arabic: Boole
 @Composable
 fun BannerArt(video: Video, ar: Boolean, name: String? = null, titleTop: Boolean = false) {
     val art = rememberCardArt(video)
-    val arabic = ar || CinemaApp.instance.repo.backdrops.isArabicVersion(video)
+    val arabic = ar || CinemaApp.instance.repo.backdrops.languages.isArabicVersion(video)
     val shown = name ?: cardName(video, ar)
     val pick = rememberCardPick(video, art, arabic, plainOnly = titleTop)
     val posters = remember(video.id) { listOf(video.imgMediumThumbObjUrl, video.imgObjUrl, video.imgThumbObjUrl) }
@@ -197,7 +197,7 @@ private fun PlaceBadge(place: BadgePlace, pick: ArtPick?, titleTop: Boolean, nam
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val picture = pick?.takeIf { it.kind != ArtKind.POSTER }?.picture.orEmpty()
     val wanted = place.wanted && picture.isNotEmpty()
-    val known = remember(picture) { if (picture.isEmpty()) null else CinemaApp.instance.repo.backdrops.cornersOf(picture) }
+    val known = remember(picture) { if (picture.isEmpty()) null else CinemaApp.instance.repo.backdrops.writing.cornersOf(picture) }
     val read by produceState<Int?>(null, picture, wanted) {
         value = null
         if (known == null && wanted && TitleReader.on) value = TitleReader.corners(picture, names())
@@ -361,7 +361,7 @@ fun EpisodeArt(still: String?, show: Video, ar: Boolean, known: Boolean = true) 
     // still being looked up: the name on a plain background meanwhile (no swap from the show's card)
     if (still.isNullOrBlank() && !known) { PendingArt(name, titleTop = true); return }
     if (still.isNullOrBlank()) { BannerArt(show, ar, titleTop = true); return }
-    val arabic = ar || CinemaApp.instance.repo.backdrops.isArabicVersion(show)
+    val arabic = ar || CinemaApp.instance.repo.backdrops.languages.isArabicVersion(show)
     val logo = art?.let { if (arabic) it.logoAr.ifEmpty { it.logo } else it.logo }.orEmpty()
     // the name until the show's logo is known (then the logo, if it has one)
     val pick = ArtPick(if (logo.isNotEmpty()) ArtKind.LOGO else ArtKind.SCENE, still, logo)
@@ -511,7 +511,7 @@ fun TitleLogo(
     spot: LogoSpot? = null,
 ) {
     val art = rememberCardArt(video.takeIf { text == null })
-    val arabic = ar || (video != null && CinemaApp.instance.repo.backdrops.isArabicVersion(video))
+    val arabic = ar || (video != null && CinemaApp.instance.repo.backdrops.languages.isArabicVersion(video))
     val url = if (text == null) art?.bigLogo(arabic).orEmpty() else ""
     val name = text ?: video?.let { cardName(it, ar) }.orEmpty()
     val titleKey = text ?: video?.showId

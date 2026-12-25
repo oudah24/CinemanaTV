@@ -117,11 +117,11 @@ object PosterWarmer {
         val repo = CinemaApp.instance.repo
         val cinemana = listOfNotNull(v.thumb)
         if (!PictureSettings.hdPosters) return cinemana
-        val art = repo.backdrops.cachedArt(v)
-            ?: attempt { repo.backdrops.cardArt(v, ahead = true) { repo.catalog.cachedInfo(v.showId) ?: repo.catalog.info(v.showId) } }.getOrNull()
+        val art = repo.backdrops.cards.cachedArt(v)
+            ?: attempt { repo.backdrops.cards.cardArt(v, ahead = true) { repo.catalog.cachedInfo(v.showId) ?: repo.catalog.info(v.showId) } }.getOrNull()
             ?: return cinemana
-        val arabic = PictureSettings.arabicTitles || repo.backdrops.isArabicVersion(v)
-        val ownArabic = repo.backdrops.isArabicOriginal(v)
+        val arabic = PictureSettings.arabicTitles || repo.backdrops.languages.isArabicVersion(v)
+        val ownArabic = repo.backdrops.languages.isArabicOriginal(v)
         // the text reader reads the pictures the card may show first, so the card has its final look at once
         val answers = TitleReader.answers()
         // (cards with the logo small in the top corner never use a picture with the title written on it)

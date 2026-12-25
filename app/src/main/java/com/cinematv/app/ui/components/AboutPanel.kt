@@ -76,12 +76,12 @@ internal fun AboutContent(start: Video, ar: Boolean, onClose: () -> Unit) {
         val stars = v.stars?.toDoubleOrNull()?.takeIf { it > 0 }?.let { Labels.stars(it) }
         listOfNotNull(stars, v.ageRating).takeIf { it.isNotEmpty() }?.let { add(t("Rating") to it.joinToString(Labels.SEP)) }
         when (v.languageNb?.trim()) {
-            "9" -> add(t("Audio") to if (repo.backdrops.isDubbed(v)) t("Dubbed into Arabic") else t("Arabic"))
+            "9" -> add(t("Audio") to if (repo.backdrops.languages.isDubbed(v)) t("Dubbed into Arabic") else t("Arabic"))
             "7" -> add(t("Audio") to t("English"))
         }
         // where the card's pictures came from (a card that looks wrong can be read off the TV): TMDB's entry, or that
         // it isn't there or didn't answer, and how many wide pictures the card has
-        repo.backdrops.artNote(v.showId)?.let { n ->
+        repo.backdrops.cards.artNote(v.showId)?.let { n ->
             val from = when {
                 n.failed != null -> t("TMDB didn't answer") + " (\u2066" + n.failed.take(40) + "\u2069)"
                 n.on == "" -> t("Not found on TMDB")
@@ -93,7 +93,7 @@ internal fun AboutContent(start: Video, ar: Boolean, onClose: () -> Unit) {
         }
     }
     val people = remember(v) {
-        com.cinematv.app.data.repo.joinSplitNames(v.cast.distinctBy { (it.id ?: "") + it.name + it.role }, repo.backdrops.castNames(v.showId))
+        com.cinematv.app.data.repo.joinSplitNames(v.cast.distinctBy { (it.id ?: "") + it.name + it.role }, repo.backdrops.extras.castNames(v.showId))
     }
     SidePanel(cardName(v, ar), subtitle = if (isShow) t("Series") else t("Movie"), onDismiss = onClose) {
         Column(

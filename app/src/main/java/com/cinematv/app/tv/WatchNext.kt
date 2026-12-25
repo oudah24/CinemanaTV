@@ -117,7 +117,7 @@ object WatchNext {
             .take(MAX_CARDS)
             .map { c ->
                 // the title's sharp background picture when the app has one, else its poster
-                val wide = attempt { app.repo.backdrops.saved(c.key) }.getOrNull()?.firstOrNull()
+                val wide = attempt { app.repo.backdrops.backgrounds.saved(c.key) }.getOrNull()?.firstOrNull()
                 if (wide != null) Card(
                     c.key, c.videoId, c.episode, c.title, c.season, c.number, c.kind, c.engagedAt, c.positionMs, c.durationMs,
                     wide.replace("/t/p/original/", "/t/p/w1280/"), true,

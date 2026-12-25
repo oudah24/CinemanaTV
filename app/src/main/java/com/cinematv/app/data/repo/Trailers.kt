@@ -57,14 +57,14 @@ class Trailers(private val backdrops: Backdrops, cacheDir: File?) {
     }
 
     private suspend fun lookUp(video: Video, isShow: Boolean, k: String): List<String>? {
-        val found = backdrops.trailerVideos(video, isShow) ?: return null
+        val found = backdrops.extras.trailerVideos(video, isShow) ?: return null
         val ids = best(found, arabicFirst(video))
         known[k] = System.currentTimeMillis() to ids
         saveSoon()
         return ids
     }
 
-    private fun arabicFirst(video: Video) = com.cinematv.app.ui.Strings.arabic || backdrops.isArabicVersion(video)
+    private fun arabicFirst(video: Video) = com.cinematv.app.ui.Strings.arabic || backdrops.languages.isArabicVersion(video)
 
     /** The language matters for the order, so a title is kept once per language it's shown in. */
     private fun keyOf(video: Video) = video.showId + (if (arabicFirst(video)) "|ar" else "")

@@ -53,7 +53,7 @@ object TitleReader {
      * An answer kept by an earlier version of the reader counts as not read: it's read again before a card
      * uses it (earlier versions missed a title written twice, or writing they can't read).
      */
-    fun known(url: String): Writing? = if (on && !backdrops.writingIsOld(url)) backdrops.writing(url) else null
+    fun known(url: String): Writing? = if (on && !backdrops.writing.writingIsOld(url)) backdrops.writing.writing(url) else null
 
     /** The reader's answers for [CardArt.decide] (null: the reader is off, TMDB's marks are trusted). */
     fun answers(): ((String) -> Writing?)? = if (on) ::known else null
@@ -105,10 +105,10 @@ object TitleReader {
      * if it was read before that was kept (behind the cards waiting for their looks). Null: not known.
      */
     suspend fun corners(url: String, names: List<String>): Int? {
-        backdrops.cornersOf(url)?.let { return it }
+        backdrops.writing.cornersOf(url)?.let { return it }
         if (!on || url.isBlank()) return null
         request(url, names, soon = false, again = true).await()
-        return backdrops.cornersOf(url)
+        return backdrops.writing.cornersOf(url)
     }
 
     private suspend fun work() {
@@ -120,7 +120,7 @@ object TitleReader {
             } ?: return
             val answer = if (!on) null else runCatching { readNow(job.url, job.names, job.soon) }.getOrNull()
             synchronized(lock) { waiting.remove(job.url) }
-            if (answer != null) backdrops.noteWriting(job.url, answer.first, answer.second)
+            if (answer != null) backdrops.writing.noteWriting(job.url, answer.first, answer.second)
             job.done.complete(answer?.first)
         }
     }

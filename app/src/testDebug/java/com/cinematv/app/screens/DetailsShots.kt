@@ -110,7 +110,7 @@ class DetailsShots {
         val title = Fake.video(4).copy(nb = "97004")
         val repo = CinemaApp.instance.repo
         repo.catalog.seedForTests(title)
-        repo.backdrops.answerForTests = { listOf(Fake.backdrop(4)) }
+        repo.backdrops.backgrounds.answerForTests = { listOf(Fake.backdrop(4)) }
         try {
             val told = mutableListOf<Boolean>()     // what the picture behind the page told it, in order
             compose.mainClock.autoAdvance = false
@@ -122,7 +122,7 @@ class DetailsShots {
             assertTrue("the picture behind the page said what it is", told.isNotEmpty())
             assertEquals("a wide picture is on show, so the page keeps its shading (told: $told)", false, told.last())
         } finally {
-            repo.backdrops.answerForTests = null
+            repo.backdrops.backgrounds.answerForTests = null
         }
     }
 
@@ -136,7 +136,7 @@ class DetailsShots {
     @Test fun sharpPicturePage() {
         val title = Fake.video(2).copy(nb = "97012")
         val repo = CinemaApp.instance.repo
-        repo.backdrops.answerForTests = { listOf(Fake.backdrop(2)) }
+        repo.backdrops.backgrounds.answerForTests = { listOf(Fake.backdrop(2)) }
         try {
             repo.catalog.seedForTests(title)
             compose.mainClock.autoAdvance = false
@@ -185,7 +185,7 @@ class DetailsShots {
             assertTrue("the wide picture shows (beside the poster's place ${"%.0f".format(sky)}, the room ${"%.0f".format(room)})", sky > room + 40)
             assertTrue("the picture fades into the room at its edge (snow there ${"%.0f".format(edge)}, the room ${"%.0f".format(room)})", edge < room + 30)
         } finally {
-            repo.backdrops.answerForTests = null
+            repo.backdrops.backgrounds.answerForTests = null
         }
     }
 }

@@ -58,7 +58,7 @@ class EpisodeLooks internal constructor(
         // lengths: Cinemana's, else TMDB's (kept on the TV, so this is quick after the first time)
         if (!episodeLengths.containsKey(videoId)) {
             val tmdb = if (eps.any { it.durationSeconds <= 0 }) {
-                (backdrops.cachedMinutes(show.id) ?: attempt { backdrops.episodeMinutes(show, eps.map { it.seasonNo }.toSet()) }.getOrNull())
+                (backdrops.episodes.cachedMinutes(show.id) ?: attempt { backdrops.episodes.episodeMinutes(show, eps.map { it.seasonNo }.toSet()) }.getOrNull())
                     ?.let { minutesById(eps, it) }.orEmpty()
             } else emptyMap()
             eps.forEach { e -> episodeLengths[e.id] = e.durationSeconds.takeIf { it > 0 } ?: tmdb[e.id]?.times(60L) ?: 0L }
@@ -179,21 +179,21 @@ class EpisodeLooks internal constructor(
      * or knows without pictures: TMDB is asked only then). Null when neither could answer.
      */
     suspend fun episodeExtras(show: Video, eps: List<Video>): EpisodeExtras? {
-        val mode = backdrops.episodeNames(show.id)
+        val mode = backdrops.episodes.episodeNames(show.id)
         val matcher = matcherFor(mode)
         val tv = attempt { episodeInfo.forShow(show, eps, matcher) }.getOrNull()
         val numbered = eps.count { it.episodeNo > 0 }
         val thin = tv == null || tv.images.size < numbered / 2 || tv.names.size < numbered / 2
         if (!thin) return tv.shownAs(mode)
-        val tmdb = attempt { backdrops.episodes(show, eps.map { it.seasonNo }.toSet()) }.getOrNull()
+        val tmdb = attempt { backdrops.episodes.episodes(show, eps.map { it.seasonNo }.toSet()) }.getOrNull()
         return withTmdb(tv, tmdb, eps, matcher).shownAs(mode)
     }
 
     /** The same, from what's already known (no waiting). */
     fun cachedEpisodeExtras(show: Video, eps: List<Video>): EpisodeExtras {
-        val mode = backdrops.episodeNames(show.id)
+        val mode = backdrops.episodes.episodeNames(show.id)
         val matcher = matcherFor(mode)
-        return withTmdb(episodeInfo.cached(show, eps, matcher), backdrops.cachedEpisodes(show.id), eps, matcher).shownAs(mode) ?: EpisodeExtras()
+        return withTmdb(episodeInfo.cached(show, eps, matcher), backdrops.episodes.cachedEpisodes(show.id), eps, matcher).shownAs(mode) ?: EpisodeExtras()
     }
 
     /** How episodes are lined up with TVmaze's and TMDB's (Episode names, chosen per show; null: automatic). */

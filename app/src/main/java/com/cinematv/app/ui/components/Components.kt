@@ -150,8 +150,8 @@ private val LayoutStep = Modifier.layout { measurable, constraints ->
 fun dubbedLabel(video: Video): String? {
     if (!video.isArabicAudio) return null
     val backdrops = com.cinematv.app.CinemaApp.instance.repo.backdrops
-    val learnt by backdrops.languagesChanged.collectAsState()
-    val dubbed = remember(video.id, learnt) { backdrops.isDubbed(video) }
+    val learnt by backdrops.languages.languagesChanged.collectAsState()
+    val dubbed = remember(video.id, learnt) { backdrops.languages.isDubbed(video) }
     return if (dubbed) com.cinematv.app.ui.t("DUBBED") else null
 }
 
