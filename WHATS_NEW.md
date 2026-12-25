@@ -1,9 +1,0 @@
-- Opening the app checks for updates every time (it checked only once until the TV closed the app, which could take days)
-- Opening the app again starts fresh, as after a restart
-- If the TV closes the app while a page is opening, the next opening starts clean
-- Leaving Settings during an update check no longer makes About say it couldn't check
-- A person's page shows the photo from the title's cast list
-- An Arabic name on a person's page no longer touches the line below it
-- A title you pass over while it loads ahead is loaded again next time, so it opens at once
-- Back in a Home row always lands on the row's first card (the highlight could stay hidden there, and Back stopped working)
-- Behind the scenes: the app's code reorganised by what each part does, ready for smarter playback

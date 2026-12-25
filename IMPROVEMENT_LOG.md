@@ -4,7 +4,23 @@ What was done, decided, tried and rejected, and how each was verified (newest fi
 notes. Facts here were checked; anything not checked says so. How work is done: CLAUDE.md; what's next: ROADMAP.md;
 known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
-## Current state (25 Dec 2026, 15:45)
+## Current state (25 Dec 2026, 22:45)
+
+- **1.65 released as v226** (the owner, 22:25: "I have completed physical TV testing of version 1.65-dev.220 and
+  approve the architectural refinement work"), from build 220's code (release commit c975bc6: `app/` back to 34adc87,
+  notes besides; the three changes made after 220 set aside for the next version: "The release" under 1.65).
+  Checked here: `releases/latest` = v226 ("Cinemana TV build 226", not a pre-release, tag v226 = c975bc6), its text
+  WHATS_NEW.md; the APK 1.65.226, versionCode 326 (1.64: 304; the last test build: 325), package com.cinematv.app,
+  "Cinemana TV"; v2 1c9ff4f6…603f87, v3 71545bc3…8060 with its rotation record (as 1.64: it installs over 1.64 and over
+  every test build); the four fonts stored and byte-identical to the source's (Google Fonts' files; the 3 KB library
+  one besides), the five licences; the text reader for both chips and its 21 model files, the same bytes as 1.64's;
+  29,960,288 bytes (1.64: 29,943,904), a different file. Against the tested build 220, entry by entry: only what the
+  channel and number change (manifest, signatures, `classes.dex`'s build constants, resources' app name, the start-up
+  profile). Before publishing: 264 unit tests here and in GitHub's builds 225 and 226; Screens 106 (the release
+  commit): the 80 render tests passed, 137 renders byte for byte the approved ones, 51 within its known 3 pixels,
+  render 80 new. Source backed up before (`/home/claude/CinemanaTV-v204-pre1.65`); `baseline` = 1.65's 139 renders
+  (Screens 106, on top of 1.64's). versionName stays 1.65 on dev until 1.66's first change. 1.66 not started (the
+  owner: "Do not begin version 1.66 until I provide its dedicated development instructions").
 
 - **1.64 released as v204** (the owner, 25 Dec 15:19: "I think we can publish the update, it is ready"), from build
   203's code (release commit e41ec7a: notes only on top of 52aef7f). Tried on his TV through the test builds 196–202
@@ -442,7 +458,7 @@ know the old key: nothing changes there (and nothing can, short of a reinstall).
 
 The owner-facing list for each release is WHATS_NEW.md (the release text). These are the full notes.
 
-## 1.65: architecture and codebase (phase 3; started 25 Dec 16:04; being published)
+## 1.65: architecture and codebase (phase 3; released 25 Dec 2026 as v226)
 
 The owner's brief (25 Dec 16:04): a deep architectural refinement, the product unchanged; no release, no merge to
 main, the approved screens untouched, no 1.66 work.
@@ -458,7 +474,11 @@ main, the approved screens untouched, no 1.66 work.
   and come back as the next version's first test build. Both faults are 1.64's too: not regressions of 1.65.
 - **Checked before publishing**: the code compiled here with no warnings and its 264 unit tests passed; GitHub's
   build 220 and Screens 101 had run them and the 80 render tests on the same code (138 renders as approved, render 80
-  new).
+  new); then the release commit itself: dev build 225 and Screens 106 (the same), and the main build 226. Android's
+  own build shows two warnings in this code (the audio tracks' `Locale(String)`, there since 1.64; a test's nullable
+  folder): both fixed among the changes set aside.
+- **Published**: main fast-forwarded from v204 (e41ec7a) to c975bc6; build 226 (3.7 min) made release v226. Its checks:
+  "Current state" above.
 
 ### Baseline (25 Dec 16:10, checked here)
 

@@ -8,7 +8,7 @@ Status words: **done** (released), **on dev** (built and checked, not released),
 | --- | --- | --- |
 | 1. Visual consolidation | 1.62, 1.63 (both released 24 Dec) | done; the owner's look at 1.63 on his TV pending |
 | 2. Data integrity and account reliability | 1.64 (released 25 Dec as v204) | done; two checks owed by the TV |
-| 3. Architecture and codebase refinement | 1.65 | done (25 Dec: first pass, its review, the second stage, an independent review); on the test channel, waiting for the owner's TV and his yes |
+| 3. Architecture and codebase refinement | 1.65 (released 25 Dec as v226) | done; tested on the owner's TV (1.65-dev.220) and approved |
 | 4. Intelligent playback | 1.66 | planned |
 | 5. Performance and resource intelligence | 1.67 | planned |
 | 6. Search and content discovery | 1.68 | planned |
@@ -116,7 +116,8 @@ show's current episode, ownership of the shared state, what nothing used removed
 owner's, on a person's page). **Acceptance met**: one file over 800 lines, with its reason (DesignSystem.kt, 808); no
 warnings; the 138 approved renders identical (one new: the person page); 264 tests. Then an independent review
 (IMPROVEMENT_LOG.md): no serious defect, four small findings acted on; and the owner's Back in a Home row (its first
-card refusing the app's ask on his TV) fixed with a fallback to ◀'s move. The report: "Cinemana TV 1.65: second stage report" (a doc). Left for later, with reasons:
+card refusing the app's ask on his TV) fixed with a fallback to ◀'s move. **Released 25 Dec as v226**, from build 220's
+code, the build the owner tested and approved; three later changes set aside for the next version's first test build. The report: "Cinemana TV 1.65: second stage report" (a doc). Left for later, with reasons:
 the facts behind a show's current episode (phase 7), I, Claudius's missing still (TECHNICAL_DEBT.md #20), speed and
 memory on the TV (owed measurements).
 

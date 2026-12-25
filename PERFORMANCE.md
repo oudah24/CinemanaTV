@@ -33,6 +33,7 @@ environment, and the owner's TV is the only one. Phase 5 (ROADMAP.md) works from
 | dev-build 188 | 1.64 (dev, last review) | 29,927,520 | the same: the file rounds up (`classes.dex` 7,372,720, +13,136) |
 | dev-build 218 | 1.65 (dev, second stage) | 29,960,288 | one 16 KB step more than 1.64's v204 (29,943,904): `classes.dex` 7,427,040, +14,676 on v204's |
 | dev-build 220 | 1.65 (dev, after the independent review) | 29,960,288 | the same: the file rounds up (`classes.dex` 7,429,780, +2,740) |
+| v226 | 1.65 | 29,960,288 | build 220's code released: one 16 KB step more than 1.64's v204 (`classes.dex` 7,429,768, +17,404 on v204's) |
 
 ### Code size (`classes.dex` in the release APK, measured here)
 
@@ -56,6 +57,7 @@ environment, and the owner's TV is the only one. Phase 5 (ROADMAP.md) works from
 | 1.65 (dev 218, second stage) | 261 (run here; GitHub's build ran them too) | 139 (79 render tests): 138 as approved, 1 new |
 | 1.65 (dev 220, after the review) | 264 (run here; GitHub's build ran them too) | 139 (80 render tests): 138 as approved, 1 new |
 | 1.65 (dev 224, the owner's TV checks of 25 Dec evening) | 265 (run here; GitHub's build ran them too) | 141 (84 render tests): 138 as approved, 3 new |
+| 1.65 (v226, released: build 220's code) | 264 (run here; GitHub's builds 225 and 226 ran them too) | 139 (80 render tests): 138 as approved, 1 new; now the baseline |
 
 ### Build times (GitHub runs, 24 Dec 2026)
 
@@ -130,8 +132,9 @@ With Playback details on, the owner's TV gives the first real numbers; later cha
 | 1.65-dev.209 (final review) | 29,943,904 B | 7,403,124 / 3,412,460 B | the same (byte for byte) | the same | the same | the same |
 | 1.65-dev.218 (second stage) | 29,960,288 B | 7,427,040 / 3,426,726 B | the same (byte for byte) | the same | the same | the same |
 | 1.65-dev.220 (after the review) | 29,960,288 B | 7,429,780 / 3,427,958 B | not compared again | not compared again | not compared again | not compared again |
+| 1.65 (v226, released) | 29,960,288 B | 7,429,768 / 3,428,007 B | the same as 1.64 (byte for byte) | the same (byte for byte) | the same (byte for byte) | the same (`resources.arsc` byte for byte) |
 
-GitHub's build (tests included): 1.64's release 5.5 min; 1.65's builds 3.7–4.9 min (209: 4.0). 1.65's first pass made
+GitHub's build (tests included): 1.65's release (#226) 3.7 min, its dev build (#225) 4.8 min, Screens 106 3.5 min; 1.64's release 5.5 min; 1.65's builds 3.7–4.9 min (209: 4.0). 1.65's first pass made
 the code 9.7 KB smaller unpacked (9.2 KB after the final review); the APK's size is unchanged to the byte (its entries are
 aligned, and the 3 KB fewer fall within the padding). The text reader is the largest part by far (TECHNICAL_DEBT.md #17).
 The second stage (dev.218 against v204, entry by entry): 9 of the 640 entries differ (the code, the version in the
