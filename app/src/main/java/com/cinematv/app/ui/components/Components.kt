@@ -823,7 +823,7 @@ fun SideRail(
      * is still on screen), else the page's top. False when the page has nothing to highlight yet.
      */
     fun backToPage(): Boolean =
-        FocusMemories.page.requestLast() || runCatching { controller?.page?.requestFocus() }.isSuccess
+        FocusMemories.page.requestLast() || controller?.page?.tryFocus() == true
     LaunchedEffect(railFocus) {
         if (!railFocus) { userOpened = false; return@LaunchedEffect }
         if (KeyLog.recent(towardMenu)) { userOpened = true; return@LaunchedEffect }
@@ -1056,12 +1056,16 @@ fun SideRail(
                 val isSel = item.key == selected
                 // the page you're on: a white icon and name; the others grey (dark on the highlight)
                 val tint = if (isSel) Color.White else C.TextDim
-                // closed, only the strip's icons show (and the page you're on). The page you're on fades in as it joins
-                // the strip and out as it leaves (#261), rather than popping.
+                // closed, only the strip's icons show (and the page you're on). The page you're on comes out from behind
+                // the strip's last icon as it joins the strip, and goes back behind it as it leaves (#261: it popped;
+                // then it faded where it was, which the owner found could be better, 25 Dec), as the menu's own
+                // entries come out from behind the strip when it opens.
                 val closedAlpha by androidx.compose.animation.core.animateFloatAsState(
                     if (item.strip || isSel) 1f else 0f,
-                    androidx.compose.animation.core.tween(if (item.strip || isSel) Motion.IN_MS else Motion.OUT_MS), label = "railShown",
+                    androidx.compose.animation.core.tween(if (item.bottom && !isSel) Motion.OUT_MS else Motion.IN_MS), label = "railShown",
                 )
+                // (the page you're on under the strip, joining it or leaving it: what tucks behind the strip's last icon)
+                val tucking = !item.strip && !item.bottom && (isSel || closedAlpha > 0f)
                 // the page you're on (when it isn't one of the strip's) sits right under the strip's last icon, no gap
                 val own = placedAt[item.key]
                 val anchor = lastStrip?.let { placedAt[it] }
@@ -1074,19 +1078,22 @@ fun SideRail(
                         .fillMaxWidth()
                         .height(MENU_ITEM)
                         .onGloballyPositioned { val y = it.positionInParent().y; if (placedAt[item.key] != y) placedAt[item.key] = y }
-                        // what the strip shows stays above what unfolds from behind it
-                        .zIndex(if (item.strip || isSel) 1f else 0f)
+                        // what the strip shows stays above what unfolds from behind it; the page you're on, under the
+                        // strip's icons (it comes out from behind them), above the rest
+                        .zIndex(if (item.strip) 1f else if (isSel || tucking) 0.5f else 0f)
                         .graphicsLayer {
                             val e = openState.value
                             val c = centred.value
                             val listY = placedAt[item.key] ?: 0f
                             // closed, the others wait behind the strip's last icon (the page you're on, when it's under it)
                             val behind = (anchor ?: listY) + c + (if (selectedOwn) pitchPx else 0f) - listY
+                            // joining or leaving, the page you're on is part way behind the strip's last icon (one place up)
+                            val tuck = if (tucking) (1f - closedAlpha) * pitchPx else 0f
                             val closedDy = when {
                                 item.bottom -> if (isSel) 0f else behind
                                 item.strip -> c
-                                isSel -> liftNow + c
-                                closedAlpha > 0f -> heldLift[0] + c
+                                isSel -> liftNow + c - tuck
+                                closedAlpha > 0f -> heldLift[0] + c - tuck
                                 else -> behind
                             }
                             translationY = closedDy * (1f - e)
@@ -1095,8 +1102,14 @@ fun SideRail(
                             // the others show once they've come apart from the strip (stacked behind it, their icons
                             // would show through one another), growing into place
                             alpha = maxOf(closedAlpha, ramp(0.45f, 0.8f, e))
-                            if (!(item.strip || isSel)) {
-                                val s = 0.8f + 0.2f * ramp(0.4f, 0.9f, e)
+                            val s = when {
+                                item.strip -> 1f
+                                // (smaller behind the strip, its full size once out: as the menu's entries)
+                                tucking -> 1f - 0.2f * (1f - closedAlpha) * (1f - e)
+                                !isSel -> 0.8f + 0.2f * ramp(0.4f, 0.9f, e)
+                                else -> 1f
+                            }
+                            if (s != 1f) {
                                 scaleX = s; scaleY = s
                                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (rtl) 1f else 0f, 0.5f)
                             }

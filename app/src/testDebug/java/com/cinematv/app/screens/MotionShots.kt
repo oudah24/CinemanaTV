@@ -182,6 +182,41 @@ class MotionShots {
         assertEquals("the page's own Back didn't answer", 0, pageBack)
     }
 
+    /**
+     * The strip on a page that isn't one of its own (My List: its icon under the strip), then Back to Home: the icon
+     * goes back behind the strip's last icon as the strip centres itself again (e-); then My List again: it comes out
+     * from behind it (f-). Every other frame, about 30 a second. (It faded where it was: the owner, 25 Dec.)
+     */
+    @Test fun menuPageLeaves() {
+        val hero = Fake.video(2)
+        var page by mutableStateOf("mylist")
+        compose.mainClock.autoAdvance = false
+        compose.activity.setContent {
+            CinemaTheme {
+                Box(Modifier.fillMaxSize().roomBackground()) {
+                    RoomLit(hero.poster)
+                    HeroBackdrop(hero)
+                    Box(Modifier.fillMaxHeight()) { SideRail(railItems, page, onSelect = {}, controller = RailController()) }
+                }
+            }
+        }
+        compose.settle(3_000)
+        frame("e-0000")
+        page = "home"
+        var at = 0L
+        for (t in (32L..480L step 32L)) {
+            run(t - at); at = t
+            frame("e-%04d".format(t))
+        }
+        run(400)
+        page = "mylist"
+        at = 0L
+        for (t in (32L..480L step 32L)) {
+            run(t - at); at = t
+            frame("f-%04d".format(t))
+        }
+    }
+
     /** ▶ pressed every 110 ms (a held key's pace), five times: a frame just before each press, then as it settles. */
     @Test fun fastSteps() {
         stage()

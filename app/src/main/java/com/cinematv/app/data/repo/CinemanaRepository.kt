@@ -609,7 +609,8 @@ class CinemanaRepository(
             val noShows = series && real.none { it.isSeries || it.isEpisode }
             val noFilms = movies && real.none { !(it.isSeries || it.isEpisode) }
             if (real.isNotEmpty() && (noShows || noFilms)) {
-                val finished = finishedPhrases(typedWords, real.flatMap { listOf(it.title(false), it.title(true)) }).take(2)
+                val finished = finishedPhrases(typedWords, real.flatMap { listOf(it.title(false), it.title(true)) }).take(2) +
+                    listOfNotNull(withoutShortWords(typedWords))
                 val more = finished.flatMap { p ->
                     buildList {
                         if (noFilms) add(async { safe { api.search(p, null, "movies", years, 0, lvl) } })
@@ -1221,11 +1222,17 @@ class CinemanaRepository(
         val names = listOfNotNull(card.enTitle, card.arTitle).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         var answered = false
         for (name in names) {
-            val found = runCatching { search(name) }.onSuccess { answered = true }.getOrNull().orEmpty()
-            for (v in sameTitleElsewhere(card, found).take(3)) {
-                val opened = runCatching { info(v.id) }.getOrNull() ?: continue
-                standIns[id] = opened.id
-                return opened
+            // the whole name; without its short words; its first three (Cinemana's search for shows didn't take a
+            // short word: The Last Man on Earth wasn't found by its whole name, 25 Dec). Only the whole name is taken.
+            val words = com.cinematv.app.ui.components.plainForSearch(name).split(' ').filter { it.isNotEmpty() }
+            val asked = listOfNotNull(name, withoutShortWords(words), words.take(3).joinToString(" ").takeIf { words.size > 3 }).distinct()
+            for (q in asked) {
+                val found = runCatching { search(q) }.onSuccess { answered = true }.getOrNull().orEmpty()
+                for (v in sameTitleElsewhere(card, found).take(3)) {
+                    val opened = runCatching { info(v.id) }.getOrNull() ?: continue
+                    standIns[id] = opened.id
+                    return opened
+                }
             }
         }
         if (answered) noStandIn += id

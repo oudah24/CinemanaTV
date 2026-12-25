@@ -44,6 +44,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.cinematv.app.CinemaApp
 import com.cinematv.app.data.model.UserListKind
 import com.cinematv.app.data.model.Video
+import com.cinematv.app.ui.components.tryFocus
 import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.Motion
@@ -222,7 +223,7 @@ fun VideoGrid(
             focusedId = null
             repeat(10) {
                 kotlinx.coroutines.delay(60)
-                if (runCatching { refocus.requestFocus() }.isSuccess && gridHasFocus) { refocusIndex = -1; return@LaunchedEffect }
+                if (refocus.tryFocus() && gridHasFocus) { refocusIndex = -1; return@LaunchedEffect }
             }
             refocusIndex = -1
         }
@@ -281,7 +282,7 @@ fun VideoGrid(
             try {
                 state.glideToTop(lead = if (header != null) 1 else 0, columns = firstRow, headerPx = top0.headerPx)
                 repeat(10) {
-                    if (runCatching { top.requestFocus() }.isSuccess) return@launch
+                    if (top.tryFocus()) return@launch
                     androidx.compose.runtime.withFrameNanos { }
                 }
             } finally {
@@ -581,7 +582,7 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
         // the field appears on the next frame: it takes the highlight as soon as it's there, then the keyboard opens
         repeat(20) {
             kotlinx.coroutines.delay(50)
-            if (runCatching { fieldFocus.requestFocus() }.isSuccess && fieldHadFocus) {
+            if (fieldFocus.tryFocus() && fieldHadFocus) {
                 keyboard?.show()
                 return@LaunchedEffect
             }

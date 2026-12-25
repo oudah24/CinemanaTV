@@ -437,11 +437,23 @@ fun HomeSection(
             // Back while browsing the rows below: back up to the top row (its own Back first takes a row
             // to its first card); the next Back asks to exit.
             var gliding by remember { mutableStateOf(false) }
-            androidx.activity.compose.BackHandler(enabled = focusedRow > 0 || gliding) {
+            // If the top row won't take the highlight, the page goes back to where the highlight is (not left above
+            // it, the highlight cut off at the bottom), and Back asks to exit instead of sliding up again, until the
+            // highlight is on another row. (Every Back slid up again, and nothing asked to exit: the owner's TV, 25 Dec.)
+            var topRefused by remember { mutableStateOf<String?>(null) }
+            androidx.activity.compose.BackHandler(enabled = (focusedRow > 0 && topRefused != focusedKey) || gliding) {
                 if (gliding) return@BackHandler
                 gliding = true
+                val from = focusedKey
+                val fromRow = focusedRow
                 scope.launch {
-                    try { listState.glideToTop(); focusTop() } finally { gliding = false }
+                    try {
+                        listState.glideToTop()
+                        if (!focusTop()) {
+                            topRefused = from
+                            runCatching { listState.followFocus(fromRow) }
+                        }
+                    } finally { gliding = false }
                 }
             }
             // The highlighted row stays at the top of the rows: once nothing moves (a page move over, a glide done),

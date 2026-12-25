@@ -16,6 +16,10 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import com.cinematv.app.ui.components.tryFocus
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -284,6 +288,31 @@ class PanelShots {
         compose.runOnIdle { back!!.onBackPressed() }
         compose.settle(300)
         assertEquals("with the menu closed, Back is the page's again", 1, pageBack)
+    }
+
+    /**
+     * Asking a card that won't take the highlight: Compose's `requestFocus()` (nothing in the brackets) says nothing, and
+     * "it didn't fail" was taken for "it came", so Home's Back believed its top row had the highlight and kept sliding
+     * up, the highlight left below, never asking to exit (the owner's TV, 25 Dec). [tryFocus] says whether it came.
+     */
+    @Test fun aRefusedHighlightIsNotTakenForOne() {
+        val refuses = androidx.compose.ui.focus.FocusRequester()
+        val takes = androidx.compose.ui.focus.FocusRequester()
+        compose.setContent {
+            Column {
+                Box(
+                    Modifier.height(40.dp).fillMaxWidth().focusRequester(refuses)
+                        .focusProperties { canFocus = false }.focusable(),
+                )
+                Box(Modifier.height(40.dp).fillMaxWidth().focusRequester(takes).focusable())
+            }
+        }
+        compose.settle(200)
+        compose.runOnIdle {
+            assertTrue("the old way calls a refusal a success", runCatching { refuses.requestFocus() }.isSuccess)
+            assertFalse("a refusal is said to be one", refuses.tryFocus())
+            assertTrue("a card that takes it says so", takes.tryFocus())
+        }
     }
 
     @Test fun sideMenuEnglish() = sideMenu(false, "15-side-menu")

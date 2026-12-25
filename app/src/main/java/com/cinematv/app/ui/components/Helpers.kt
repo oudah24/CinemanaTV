@@ -68,7 +68,7 @@ fun Modifier.restoreFocus(key: String?): Modifier {
         try {
             repeat(12) {
                 delay(50)
-                if (runCatching { requester.requestFocus() }.isSuccess) {
+                if (requester.tryFocus()) {
                     delay(60)
                     FocusRestore.clear(key)
                     return@LaunchedEffect
@@ -248,15 +248,24 @@ class FocusMemory(
     /** Highlights the remembered item if it is on screen. */
     fun requestLast(): Boolean {
         val r = last?.let { live[it] } ?: return false
-        return runCatching { r.requestFocus() }.isSuccess
+        return r.tryFocus()
     }
 
     /** Highlights the item [key] if it is on screen. */
     fun request(key: Any?): Boolean {
         val r = key?.let { live[it] } ?: return false
-        return runCatching { r.requestFocus() }.isSuccess
+        return r.tryFocus()
     }
 }
+
+/**
+ * Asks for the highlight and says whether it came. Compose's `requestFocus()` with nothing in the brackets returns
+ * nothing, and "it didn't fail" was taken for "it came": when a card didn't take the highlight, Home's Back believed
+ * the top row had it, and every Back after slid to the top again with the highlight left below, cut off, and never
+ * asked to exit (the owner's TV, 25 Dec). False too when the requester isn't on screen.
+ */
+fun FocusRequester.tryFocus(): Boolean =
+    runCatching { requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }.getOrDefault(false)
 
 /**
  * How much of what's coming a page makes before it's on screen, in the quiet moments between presses (their

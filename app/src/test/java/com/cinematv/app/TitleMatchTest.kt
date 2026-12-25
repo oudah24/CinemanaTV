@@ -3,6 +3,7 @@ package com.cinematv.app
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.data.repo.finishedPhrases
 import com.cinematv.app.data.repo.sameTitleElsewhere
+import com.cinematv.app.data.repo.withoutShortWords
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
@@ -73,6 +74,27 @@ class TitleMatchTest {
         assertTrue(sameTitleElsewhere(dead, listOf(title("2003", "The Office", "2001"))).isEmpty())
         // a year missing on either side doesn't rule it out
         assertEquals(listOf("2004"), sameTitleElsewhere(dead, listOf(title("2004", "The Office", null))).map { it.id })
+    }
+
+    /** A show's year may be its first season's or its last: within 3 years. A film's within 1. */
+    @Test fun aShowsYearMayDifferALittle() {
+        val dead = title("1201", "The Last Man on Earth", "2016")
+        assertEquals(listOf("5001"), sameTitleElsewhere(dead, listOf(title("5001", "The Last Man on Earth", "2015"))).map { it.id })
+        val film = title("1202", "Heat", "1995", series = false)
+        assertTrue(sameTitleElsewhere(film, listOf(title("5002", "Heat", "1993", series = false))).isEmpty())
+        assertEquals(listOf("5003"), sameTitleElsewhere(film, listOf(title("5003", "Heat", "1996", series = false))).map { it.id })
+        // the nearest year first
+        val two = listOf(title("5004", "The Last Man on Earth", "2018"), title("5005", "The Last Man on Earth", "2015"))
+        assertEquals(listOf("5005", "5004"), sameTitleElsewhere(dead, two).map { it.id })
+    }
+
+    /** Cinemana's search for shows didn't take a short word: it's asked without them too. */
+    @Test fun shortWordsLeftOut() {
+        assertEquals("the last man earth", withoutShortWords(listOf("the", "last", "man", "on", "earth")))
+        assertEquals("game thrones", withoutShortWords(listOf("game", "of", "thrones")))
+        // the last word stays (an unfinished one is finished instead), and nothing to leave out: nothing asked
+        assertEquals(null, withoutShortWords(listOf("the", "last", "ma")))
+        assertEquals(null, withoutShortWords(listOf("the", "office")))
     }
 
     /** "the last ma" found films and no show; the word finished by a film's name ("man") finds the shows. */

@@ -2,6 +2,7 @@
 
 package com.cinematv.app.player
 
+import com.cinematv.app.ui.components.tryFocus
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -170,7 +171,7 @@ fun TrailerScreen(file: String?, youtube: List<String>, title: String, picture: 
     LaunchedEffect(controls, opened, failed) {
         if (failed) return@LaunchedEffect
         if (!controls) {
-            repeat(10) { delay(if (it == 0) 16 else 60); if (runCatching { rootFocus.requestFocus() }.isSuccess) return@LaunchedEffect }
+            repeat(10) { delay(if (it == 0) 16 else 60); if (rootFocus.tryFocus()) return@LaunchedEffect }
             return@LaunchedEffect
         }
         val target = if (aim == "seek") seekFocus else playFocus

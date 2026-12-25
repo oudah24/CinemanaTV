@@ -580,6 +580,38 @@ highlight's top edge, 58,58,62, now the panel's own 30,30,35), 18/20 (About's fa
 (Up next's figures one width), Home, Search and the motion frames a/b (the cards' blur: the band left of Roots'
 poster gone), 58 (the version reads "1.x" in renders since earlier in 1.64). Unit tests: 187.
 
+### Build 198 on the TV (25 Dec, 13:13–13:22): the test list
+
+- **Seen right on the TV** (his answers to the list): search "the last ma" finds The Last Man on Earth and Y: The
+  Last Man (Series 2: his photo); the side menu's motion and one highlight width ("I liked it this way"); the darker
+  panels ("I liked it"); short lists; Search not freezing; the poster blur; titles opened for the first time; Up next
+  and the next episode; everything kept after the update; watched and not-watched marks kept. Not done yet: two
+  accounts, signing out (12, 13).
+- **The Last Man on Earth: "no other copy found"** (his photo): the fallback ran and searched, and recognised nothing.
+  The search that works for him says why, most likely (not verified): Cinemana's search for shows found nothing for
+  "the last ma" and both shows for "the last man", so it seems not to take a word under 3 letters; the show's whole
+  name has "on" in it. Now the fallback also asks for the name without its short words ("the last man earth") and
+  its first three words ("the last man"), still taking only the whole name; and a show's year may be 3 years off (its
+  first season's or its last), a film's 1, the nearest first (`withoutShortWords`, `sameTitleElsewhere`). Search does
+  the same for a kind that finds nothing while the other finds titles. Tests: `TitleMatchTest.aShowsYearMayDifferALittle`,
+  `shortWordsLeftOut`; three mistakes planted, caught; 199 unit tests.
+- **Home stuck: Back slid to the top again and again, the highlight left on Recently watched, cut off at the
+  bottom, and nothing asked to exit** (his photo). Back below the top row slides Home up and gives the top row the
+  highlight; until a row other than the top has it, that's what Back does, so the exit question can't come while the
+  highlight stays below. Giving a row the highlight asked its card with `requestFocus()`, whose form without
+  arguments returns nothing in Compose 1.10 (`javap`: `void requestFocus()`, `boolean requestFocus(int)`): "it didn't
+  fail" was taken for "it came" (`runCatching { … }.isSuccess`). A card that didn't take it counted as done, so the
+  tries stopped at the first, and Home believed the top row had the highlight. Why the card didn't take it on the TV
+  isn't known. Now `tryFocus()` asks with the form that answers, in the eight places that trusted the other (Home's
+  rows, the grids' Back to the top, a card's return, the side menu's hand-back, the search field, the trailer). And
+  Home's Back, if the top row still won't take it, puts the page back where the highlight is and lets the next Back
+  ask to exit. Test: `PanelShots.aRefusedHighlightIsNotTakenForOne` (a card that won't take it: the old way says it
+  came, `tryFocus` says it didn't); Home's own wiring: source.
+- **The side menu: the page's icon under the strip "can be better" as it leaves** (his words; Back from My List): it
+  faded where it was while the strip slid to centre itself. Now it goes back behind the strip's last icon (one place
+  up, smaller, fading), and comes out from behind it when you go to that page, as the menu's entries do when it
+  opens. Film: `MotionShots.menuPageLeaves` (e- leaving, f- joining).
+
 ### Build 197 on the TV (25 Dec, 09:49–09:50)
 
 - **Gravity Falls' dubbed copy on Kristen Schaal's page says DUBBED, with its Arabic logo** (his photo): TV.

@@ -10,25 +10,29 @@ import com.cinematv.app.ui.components.plainForSearch
 /**
  * Where else the same title is ([CinemanaRepository.standIn]): among what a search found, the other entries with the
  * card's name (English or Arabic, matched as search matches them), its kind (a show is never stood in for by a film),
- * its year when both say one, and its audio when the card says it (a dubbed copy for a dubbed one). Where the card
- * doesn't say its kind (a person's list may not: The Last Man on Earth's stand-in wasn't found as a film, 25 Dec),
- * the year has to be there and the same (the show of 2015, not the film of 1964). Those with the card's audio first
- * (an unknown one counts as the original's), then the most watched.
+ * its year when both say one (a show's within 3 years: it may be its first season's or its last; a film's within 1),
+ * and its audio when the card says it (a dubbed copy for a dubbed one). Where the card doesn't say its kind (a
+ * person's list may not: The Last Man on Earth's stand-in wasn't found as a film, 25 Dec), the year has to be there,
+ * within 1 (the show of 2015, not the film of 1964). Those with the card's audio first (an unknown one counts as the
+ * original's), then the nearest year, then the most watched.
  */
 internal fun sameTitleElsewhere(card: Video, found: List<Video>): List<Video> {
     val names = listOf(card.enTitle, card.arTitle).map { plainForSearch(it.orEmpty()) }.filter { it.isNotEmpty() }.toSet()
     if (names.isEmpty()) return emptyList()
-    val year = yearOf(card)
+    val year = yearOf(card)?.toIntOrNull()
     val kindKnown = card.kind?.trim() == "1" || card.kind?.trim() == "2"
+    val within = if (kindKnown && card.isSeries) 3 else 1
+    fun apart(v: Video): Int? = year?.let { c -> yearOf(v)?.toIntOrNull()?.let { kotlin.math.abs(it - c) } }
     val audioKnown = card.languageNb != null || card.saysDubbed
     return found.asSequence()
         .filter { !it.nb.isNullOrBlank() && it.id != card.id && !it.isEpisode && (!kindKnown || it.isSeries == card.isSeries) }
         .filter { v -> plainForSearch(v.enTitle.orEmpty()) in names || plainForSearch(v.arTitle.orEmpty()) in names }
-        .filter { v -> val y = yearOf(v); if (kindKnown) year == null || y == null || y == year else year != null && y == year }
+        .filter { v -> val d = apart(v); if (kindKnown) d == null || d <= within else d != null && d <= within }
         .filter { v -> !audioKnown || v.isArabicAudio == card.isArabicAudio }
         .distinctBy { it.id }
         .sortedWith(
             compareBy<Video> { if (it.isArabicAudio == card.isArabicAudio) 0 else 1 }
+                .thenBy { apart(it) ?: 0 }
                 .thenByDescending { it.views?.toLongOrNull() ?: 0L }
         )
         .toList()
@@ -55,6 +59,18 @@ internal fun finishedPhrases(typed: List<String>, titles: List<String>): List<St
         }
     }
     return counts.entries.sortedByDescending { it.value }.map { it.key }
+}
+
+/**
+ * What's typed without its short words (fewer than 3 letters) before the last: "the last man on earth" → "the last man
+ * earth". Cinemana's search for shows seems not to take them (the shows were found by "the last man", not by "the last
+ * ma", 25 Dec). Null when there's none to leave out or fewer than 2 words would be left; the last word is left as it
+ * is (an unfinished one is [finishedPhrases]' to finish).
+ */
+internal fun withoutShortWords(typed: List<String>): String? {
+    if (typed.size < 3) return null
+    val kept = typed.dropLast(1).filter { it.length >= 3 } + typed.last()
+    return if (kept.size == typed.size || kept.size < 2) null else kept.joinToString(" ")
 }
 
 private fun yearOf(v: Video): String? = v.year?.trim()?.takeIf { it.isNotEmpty() && it != "0" }
