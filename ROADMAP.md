@@ -7,7 +7,7 @@ Status words: **done** (released), **on dev** (built and checked, not released),
 | Phase | Version | Status |
 | --- | --- | --- |
 | 1. Visual consolidation | 1.62, 1.63 (both released 24 Dec) | done; the owner's look at 1.63 on his TV pending |
-| 2. Data integrity and account reliability | 1.64 | being published (the owner's yes, 25 Dec 15:19) |
+| 2. Data integrity and account reliability | 1.64 (released 25 Dec as v204) | done; two checks owed by the TV |
 | 3. Architecture and codebase refinement | 1.65 | planned |
 | 4. Intelligent playback | 1.66 | planned |
 | 5. Performance and resource intelligence | 1.67 | planned |
@@ -73,7 +73,8 @@ Home's Back getting stuck (fixed in 199) and the strip's page icon leaving (rewo
 icon right; The Last Man on Earth's report showed the cause (an episode, turned down) and Home's Back reached the top
 too slowly: both done again in 201, and both seen right on the TV (14:28). Build 202's checks without signing out
 (14:55): right but for "Remove from Continue watching" deleting the show's places, and Line spacing's lowest steps
-doing nothing: both fixed in 203. Waiting on him: 203's two checks, then two accounts and signing out (12, 13).
+doing nothing: both fixed in 203. Released as v204 on his yes (15:19). Owed by the TV: 203's two fixes (removing from
+Continue watching keeps the place, Line spacing from ×1.15), and two accounts with signing out and in (12, 13).
 What isn't guaranteed (TECHNICAL_DEBT.md 13h): while writes keep failing, a change is lost if the app is closed before
 one succeeds; switched off within seconds of a change, that change can be lost (an older one never, half a file never).
 Left for the TV: the checklist in the phase report (two accounts on the TV).
@@ -131,10 +132,11 @@ upgrade from 1.x checked, release notes, the stable release for the owner's appr
 
 ## Open items
 
-- **Waiting on the owner** (latest first): the next test build on his TV (his 1.63 reports fixed; the side menu's new
-  motion, which he liked from its animation, 21:54; the darker panels he chose to try, 22:08); the reason line under
-  "Can't reach Cinemana" if it still shows before an episode.
-- **Waiting on the owner's TV** (latest first): 1.63 (v183: the phase 1 checklist: cards beside posters and badges;
+- **Waiting on the owner** (latest first): his word to start 1.65 (phase 3; his prompt of 24 Dec 13:45 is kept until
+  then; "Do not begin version 1.65 yet", 24 Dec 15:22).
+- **Waiting on the owner's TV** (latest first): 1.64 (v204: removing from Continue watching keeps the place and the
+  title comes back when played; Line spacing from ×1.15, each step moving the lines; two accounts with signing out
+  and in); 1.63 (v183: the phase 1 checklist: cards beside posters and badges;
   Settings → About → Test builds turned on, which every later version needs); 1.62's looks (fonts, subtitle edges
   and backgrounds, floating panels, the side menu, one colour per title).
 - **Owed measurements** (PERFORMANCE.md): time to picture, dropped frames, stalls, startup, memory.

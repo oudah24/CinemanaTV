@@ -4,12 +4,18 @@ What was done, decided, tried and rejected, and how each was verified (newest fi
 notes. Facts here were checked; anything not checked says so. How work is done: CLAUDE.md; what's next: ROADMAP.md;
 known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
-## Current state (25 Dec 2026, 15:25)
+## Current state (25 Dec 2026, 15:45)
 
-- **1.64 being published** (the owner, 25 Dec 15:19: "I think we can publish the update, it is ready"), from build
-  203's code. Tried on his TV through the test builds 196–202 (his reports under "New in 1.64"); not tried there:
-  203's two fixes (removing from Continue watching keeps the place; Line spacing from ×1.15), and two accounts with
-  signing out and in (tests here only). 1.65 not started.
+- **1.64 released as v204** (the owner, 25 Dec 15:19: "I think we can publish the update, it is ready"), from build
+  203's code (release commit e41ec7a: notes only on top of 52aef7f). Tried on his TV through the test builds 196–202
+  (his reports under "New in 1.64"); not tried there: 203's two fixes (removing from Continue watching keeps the
+  place; Line spacing from ×1.15), and two accounts with signing out and in (tests here only). Checked here:
+  `releases/latest` = v204, not a pre-release, its text WHATS_NEW.md; the APK 1.64.204, "Cinemana TV", v2 1c9ff4f6…
+  603f87, v3 71545bc3…8060 with its rotation record; the four fonts stored and byte-identical to the source's
+  (Google Fonts' files; the same five font files as 1.63, the 3 KB library one besides), the five licences; the text
+  reader for both chips and its 21 model files, the same as 1.63's; 29,943,904 bytes (1.63: 29,894,752), a different
+  file. Source backed up before (`/home/claude/CinemanaTV-v183-pre164`); `baseline` = 1.64's 138 renders (Screens
+  85, on top of 1.63's). versionName stays 1.64 on dev until 1.65's first change. 1.65 not started.
 - **The owner's first look at 1.63 on his TV** (18:29–22:42: his reports with photos): fixed on dev, each in a test
   build; he chose the darker panels (B, 22:08). Details: "1.63 on the TV" under "New in 1.64".
 - **1.64 on dev: data integrity, account isolation and the app's logic** (the owner's brief of 12:29, which named it
@@ -436,7 +442,7 @@ know the old key: nothing changes there (and nothing can, short of a reinstall).
 
 The owner-facing list for each release is WHATS_NEW.md (the release text). These are the full notes.
 
-## New in 1.64 (being published, 25 Dec)
+## New in 1.64 (released 25 Dec 2026 as v204)
 
 Each finding says how it was established (source: read in the code; tests: a test that fails on the old code).
 
