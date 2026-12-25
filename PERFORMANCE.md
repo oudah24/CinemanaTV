@@ -55,6 +55,7 @@ environment, and the owner's TV is the only one. Phase 5 (ROADMAP.md) works from
 | 1.64 (dev 188) | 170 (run here 7 times; GitHub's build ran them too) | 79 (68 render tests) |
 | 1.65 (dev 218, second stage) | 261 (run here; GitHub's build ran them too) | 139 (79 render tests): 138 as approved, 1 new |
 | 1.65 (dev 220, after the review) | 264 (run here; GitHub's build ran them too) | 139 (80 render tests): 138 as approved, 1 new |
+| 1.65 (dev 224, the owner's TV checks of 25 Dec evening) | 265 (run here; GitHub's build ran them too) | 141 (84 render tests): 138 as approved, 3 new |
 
 ### Build times (GitHub runs, 24 Dec 2026)
 

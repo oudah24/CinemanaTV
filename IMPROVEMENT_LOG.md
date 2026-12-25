@@ -820,7 +820,8 @@ again in each new file).
 - **Android's own build had one warning the local check couldn't see** (`Locale(String)`, deprecated, moved with the
   player's tracks): now `Locale.forLanguageTag`, which also names a tag like "en-US" as English (tested; the old call
   planted: caught). And one in the new layers test (a nullable folder): fixed. The build now has none.
-- Checked: Screens 104: 138 the same, 80–82 new; 265 unit tests.
+- Checked: Screens 104: 138 the same, 80–82 new; 265 unit tests. Build 224 (1.65-dev.224, v2 1c9ff4f6…603f87, v3
+  71545bc3…8060 with its rotation record): no warnings in Android's own build; Screens 105 the same as 104.
 
 ### Final review of 1.65 against 1.64 (25 Dec 17:06, the owner: "assume you have inherited this project")
 
