@@ -591,7 +591,8 @@ poster gone), 58 (the version reads "1.x" in renders since earlier in 1.64). Uni
   films, by each name the person's page gave; where the kind isn't said, the year has to be there and the same
   (`sameTitleElsewhere`). When it runs and finds nothing, the line under the message now begins "no other copy found",
   so a photo tells the two cases apart. Tests: `TitleMatchTest.withNoKindSaidTheYearDecides` (build 197's rule put
-  back, a kind required: fails; the year rule taken out: fails). 197 unit tests.
+  back, a kind required: fails; the year rule taken out: fails). 197 unit tests. Checked: build 198 is the test build
+  (1.64-dev.198, both keys; `releases/latest` still v183); Screens 79 as run 78 but 51 by 3 pixels (its noise).
 
 ### Build 196 on the TV (25 Dec, 08:20–08:37): a person's page, search
 
