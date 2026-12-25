@@ -586,6 +586,14 @@ poster gone), 58 (the version reads "1.x" in renders since earlier in 1.64). Uni
 - **The stand-in's report trimmed** (TECHNICAL_DEBT.md 4a1, done): a title page whose entry has no other copy says
   "no other copy found" and what failed, as before the report; the names, entries and what the search brought are
   gone (`standInReport`, `standInSeen`, `standInFacts`). Compiles (17 warnings, the baseline); 200 unit tests.
+- Checked (25 Dec, 14:50): build 202 is the test build (1.64-dev.202, "Cinemana TV dev", v2 1c9ff4f6…603f87, v3
+  71545bc3…8060 with its rotation record; `releases/latest` still v183). Screens 83 drew three screens differently
+  from every run since 72 (33/34: an episode's picture at another quality, its thin lines broken, 307 px; 17: 62 px),
+  which the trim can't reach; run 84, started again on the same commit, is the same as 82 in all 174 files: the test
+  machine's noise, once, not the app.
+- Asked for checks without signing out (14:28): sent 7 (a glance at a watched episode, "not watched" after removing
+  from Continue watching, Back inside a row, holding the arrows, the clock after a restart, an alert going, changes
+  made offline). Two accounts and signing out remain, asked for before release.
 
 ### Build 200 on the TV (25 Dec, 14:05)
 
