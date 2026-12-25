@@ -600,6 +600,10 @@ poster gone), 58 (the version reads "1.x" in renders since earlier in 1.64). Uni
   (TECHNICAL_DEBT.md).
 - **No actors on the show's working entry**: Cinemana lists no cast for it. TMDB's cast is already fetched for the
   photos of Cinemana's cast; showing it where Cinemana has none, and whether its people open a page, is asked of him.
+- Checked (25 Dec, 14:30): 199 unit tests; build 200 is the test build (1.64-dev.200, both keys; `releases/latest`
+  still v183). Screens 81 passed: only the strip's film changed (20 frames); looked at frame by frame: leaving, the
+  icon shrinks and fades in place (0–160 ms) and the strip settles after (190–450 ms); joining, the strip makes room
+  (to 190 ms) and the icon grows in (190–350 ms); nothing crosses anything.
 
 ### Build 198 on the TV (25 Dec, 13:13–13:22): the test list
 
