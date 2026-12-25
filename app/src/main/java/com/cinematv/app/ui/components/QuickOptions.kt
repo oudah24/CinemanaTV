@@ -54,6 +54,8 @@ object Toaster {
     var durationMs = 2_200L
         private set
     fun show(text: String, durationMs: Long = 2_200L) { message = text; isError = false; this.durationMs = durationMs; stamp = System.currentTimeMillis() }
+    /** A new window: no message left over ([UiSession]). */
+    internal fun reset() { message = null; isError = false }
     fun error(text: String, durationMs: Long = 3_000L) { message = text; isError = true; this.durationMs = durationMs; stamp = System.currentTimeMillis() }
     fun hide() { message = null }
 }
@@ -74,6 +76,8 @@ object QuickOptions {
 
     /** The list page that is open (My List / Favourites): its titles are obviously in it. */
     var onListPage: UserListKind? = null
+    /** A new window: no card's options open, no OK held ([UiSession]). */
+    internal fun reset() { request = null; holdingOk = false; onListPage = null }
 
     /** Taken off Home's Recently watched only (nothing else changes; it comes back once watched again). */
     fun hideFromRecent(v: Video) = DialogAction(t("Remove from Recently watched"), Icons.Default.VisibilityOff) {

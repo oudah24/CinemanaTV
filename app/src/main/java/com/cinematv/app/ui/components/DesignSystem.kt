@@ -90,6 +90,8 @@ object PanelFocus {
     }
     /** At once (before the panel closes), so the highlight is never left without a place. */
     fun giveBack() { runCatching { opener?.requestFocus() } }
+    /** A new window: the last one's opener (a part of a closed window) let go ([UiSession]). */
+    internal fun reset() { opener = null; openerFocused = null; openerOnRight = false }
     suspend fun restore() {
         repeat(20) { i ->
             delay(if (i == 0) 60 else 80)
@@ -553,6 +555,8 @@ object OpenDialogs {
     private val list = java.util.concurrent.CopyOnWriteArrayList<Entry>()
     fun open(e: Entry) { list += e }
     fun close(e: Entry) { list -= e }
+    /** A new window: none of the last one's pop-ups is open ([UiSession]). */
+    internal fun reset() { list.clear() }
     fun isTop(e: Entry) = list.lastOrNull() === e
     /** True when the key was caught: a pop-up is open but doesn't have the highlight; it takes it back. */
     fun reclaim(): Boolean {

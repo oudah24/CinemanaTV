@@ -633,6 +633,19 @@ object PageMove {
     }
 
     /** What a move carried is gone (the pages' own show). */
+    /**
+     * A new window ([UiSession]): no move under way, nothing carried. A window closed by Android in the middle of a move
+     * (its scope gone with it, so the move's end never came) left `running` on, which keeps the app's background work
+     * waiting ([Quiet]), and its carried picture drawn over the next window's first page.
+     */
+    internal fun reset() {
+        fading?.cancel(); handing?.cancel()
+        fading = null; handing = null; landing = null
+        running = false; switching = false; opening = false; backAfter = false; wordsFrom = null
+        curtain.floatValue = 0f; leave.floatValue = 0f; arrival.floatValue = 1f
+        release()
+    }
+
     private fun release() {
         logo = null
         picture = null

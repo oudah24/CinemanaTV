@@ -87,7 +87,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as CinemaApp
-        if (savedInstanceState == null) link = WatchNext.linkFrom(intent)
+        if (savedInstanceState == null) {
+            // a window opened fresh starts as the app does (not one Android recreates with its state)
+            com.cinematv.app.ui.components.UiSession.start()
+            link = WatchNext.linkFrom(intent)
+        }
         // Read the settings once before the first frame, so an Arabic app is right-to-left from the
         // start (no first frame in English layout that is then drawn all over again).
         val initial = kotlinx.coroutines.runBlocking { runCatching { app.stores.currentSettings() }.getOrDefault(AppSettings()) }

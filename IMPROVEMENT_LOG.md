@@ -522,6 +522,30 @@ main, the approved screens untouched, no 1.66 work.
   mistake planted (no check of the coroutine): caught, with the test compiled against it (`attempt` is inline, so the
   mutation tool, which recompiles only the app's file, can't plant it: noted for the tool). 207 tests.
 
+- Checked: build 206 passed GitHub's build and tests (`AttemptTest` among them); Screens 87: 138 the same.
+
+### State kept in objects: whose, how long (source, tests)
+
+- **Audit** (34 objects with mutable state): what belongs to the app stays an app-wide object: settings mirrors
+  (`PictureSettings`, `Strings.arabic`), caches (`SeasonMatch`, `BrokenImages`, `MorePictures`, `ArtTone`), the
+  connection (`Connection`), the updater, the warmers, the crash note, the input log (`KeyLog`), the renders' clock
+  (`WallClock`). What belongs to one window of the app was kept the same way: the card's options (`QuickOptions`),
+  the toast, the About panel, pop-ups (`OpenDialogs`, `PanelFocus`), focus memories and returns (`FocusMemories`,
+  `FocusRestore`, `PageEntry`), page moves (`PageMove`), the room's cover (`Covers`), the launch update check.
+- **The defect**: on Android TV, Back on Home closes the window and the app stays in memory; the next window found the
+  last one's state. Seen in the source: the update check "at each start" (README) was made only once per process
+  (`checkedOnLaunch`), so opening the app again never looked for an update until Android had ended it, which on a
+  Fire TV can take days. Also a closed window's opener (`PanelFocus`) and pop-up held, rows remembering the last
+  window's cards (a cold start begins at the first), and a page move cut short by Android closing the window left
+  `PageMove.running` on (the app's background work waits while it is: `Quiet`) and its carried picture drawn over
+  the next window.
+- **Now**: each window-level object can be reset (`reset()` beside its state), and `UiSession.start()` resets them all
+  when a window opens fresh (`MainActivity.onCreate` without saved state); a window Android recreates keeps its
+  state. Not reset, on purpose: Home's hero zoom and picture (`HeroZoom`, `ShownPicture`: private to Home, only ever
+  for the same title), the grids' registry (`PageEntry.grids`).
+- Tests: `UiSessionTest` (each part set through its own functions, then cleared by a fresh window); three resets left
+  out in turn (the update check's, the focus memories', the opener's): each caught. 208 tests.
+
 ## New in 1.64 (released 25 Dec 2026 as v204)
 
 Each finding says how it was established (source: read in the code; tests: a test that fails on the old code).

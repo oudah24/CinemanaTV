@@ -32,11 +32,18 @@ object UpdateUi {
     var showing by mutableStateOf(false)
     var checking by mutableStateOf(false)
     var lastResult by mutableStateOf<String?>(null)   // shown in Settings after a manual check
-    private var checkedOnLaunch = false
+    /** The check made when this window opened ([reset]). */
+    internal var checkedThisWindow = false
+    /**
+     * A new window: checked again when it opens. The app stays in memory after Back closes it on Home, so until 1.65 a
+     * second opening found the check done and never looked ("a check at each start" happened only after Android had
+     * ended the app); the prompt shown then is shown again if the update is still there ([UiSession]).
+     */
+    internal fun reset() { checkedThisWindow = false; showing = false }
 
     suspend fun check(manual: Boolean) {
-        if (!manual && checkedOnLaunch) return
-        checkedOnLaunch = true
+        if (!manual && checkedThisWindow) return
+        checkedThisWindow = true
         checking = true
         val result = runCatching { Updater.check() }
         checking = false

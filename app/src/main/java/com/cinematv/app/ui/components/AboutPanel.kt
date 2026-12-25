@@ -41,6 +41,8 @@ object AboutPanel {
         private set
 
     fun show(v: Video, ar: Boolean) { arabic = ar; video = v }
+    /** A new window: closed ([UiSession]). */
+    internal fun reset() { video = null }
     fun close() { video = null }
 }
 

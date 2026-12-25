@@ -50,6 +50,8 @@ object FocusRestore {
     fun pendingFor(screen: String): Boolean = targets.containsKey(screen)
     fun isTarget(key: String): Boolean = targets[screenOf(key)] == key
     fun clear(key: String) { if (targets[screenOf(key)] == key) targets.remove(screenOf(key)) }
+    /** A new window: nothing to return to ([UiSession]). */
+    internal fun reset() { targets.clear(); restoring = false }
 }
 
 /**
@@ -393,6 +395,8 @@ object FocusMemories {
     fun get(id: String): FocusMemory = all.getOrPut(id) { FocusMemory() }
     /** The item highlighted last anywhere on the main pages (leaving the side menu returns to it). */
     val page = FocusMemory(userOnly = true)
+    /** A new window: every row, list and keyboard starts at its first item, as when the app starts ([UiSession]). */
+    internal fun reset() { all.clear(); page.last = null }
 }
 
 @Composable
@@ -524,6 +528,8 @@ object PageEntry {
     internal val grids = HashSet<String>()
     fun request(section: String) { target = section; stamp = System.currentTimeMillis() }
     fun done() { stamp = 0L }
+    /** A new window: no section chosen ([UiSession]); the grids pages said they are stay known. */
+    internal fun reset() { stamp = 0L; target = null }
     fun pending(): Boolean = stamp > 0L && System.currentTimeMillis() - stamp < 15_000
     fun pendingFor(section: String?): Boolean = pending() && section != null && section == target
     fun isGrid(section: String): Boolean = section in grids
