@@ -617,6 +617,9 @@ poster gone), 58 (the version reads "1.x" in renders since earlier in 1.64). Uni
   write-up says the web app's simple search sends its words encoded (Base64URL), while the app's second search
   request (`titleSearch`, from the first upload) sends them as typed: whether it finds anything isn't known
   (TECHNICAL_DEBT.md).
+- Checked (25 Dec, 09:00): 196 unit tests; four mistakes planted in the new rules, each caught. Build 197 is the test
+  build (1.64-dev.197, "Cinemana TV dev", both keys; `releases/latest` still v183). Screens 78 passed, every render as
+  in run 77 but 51 by 3 pixels (its known noise): the made-up titles touch none of this.
 
 ### 1.64's last review (24 Dec, 15:22–16:10): writes that fail, moves between two files
 
