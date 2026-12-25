@@ -1,7 +1,7 @@
 package com.cinematv.app.data.repo
 
 /**
- * Saved positions after saving [entries] over [saved] (see [Stores.saveProgress]): an older save never replaces a newer
+ * Saved positions after saving [entries] over [saved] (see [Stores.saveProgressFor]): an older save never replaces a newer
  * one; an episode finished in a playback session stays finished for the rest of it (a late background save can't undo
  * it); an "up next" placeholder never replaces a real position, and a few seconds of the episode it points at never
  * replace it; a title under way and then back near its start stays in Continue watching ([ProgressEntry.kept]); a

@@ -742,6 +742,21 @@ again in each new file).
   one fails (`personPhotos`; a test of the order, each once; the card's dropped and the order swapped: caught).
 - 260 tests.
 
+#### 8. What nothing used, and the dependencies (source, tests)
+
+- Every declaration in the app looked up by name across the app and its tests: two were used by nothing, both in
+  `Stores`: `progressFor`, and `saveProgress`, which saved places for whoever was on show. Removed: the player saves
+  for the account it opened with (`saveProgressFor`, the only way left), so a sign-in in between can't take its save.
+  The rest that looked unused are called by Android or the libraries (a receiver named in the manifest, overrides,
+  fields filled from Cinemana's answers).
+- The dependencies, each checked against what imports it: all used. Media3's HLS has no import: Media3 loads it
+  itself when a stream is HLS, so it stays.
+- Files: 1.64 had 64, nine over 800 lines (Backdrops 1,915, CinemanaRepository 1,463, Components 1,244,
+  PlayerViewModel 1,231, MainScreen 1,110…). Now 100, one at 808 (DesignSystem.kt: the design system's parts, kept
+  together on purpose). Lines 23,787 → 25,357: the new files' headers, the decisions written as functions, and their
+  notes.
+- 261 tests.
+
 ### Final review of 1.65 against 1.64 (25 Dec 17:06, the owner: "assume you have inherited this project")
 
 Read again: all 35 changed files (+457 −210 before this review), with Compose's classes for the replaced APIs.

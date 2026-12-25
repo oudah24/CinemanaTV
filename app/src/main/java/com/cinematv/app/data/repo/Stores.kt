@@ -457,19 +457,16 @@ class Stores(private val context: Context) {
     /** The saved positions as last read, for a menu that must answer at once (empty until read once). */
     fun progressNow(): Map<String, ProgressEntry> = accounts.data.value?.progress ?: emptyMap()
 
-    suspend fun progressFor(videoId: String): ProgressEntry? = progress.first()[videoId]
-
     /** [owner]'s places (another account's too: a save of theirs that lands after they signed out). */
     suspend fun progressOf(owner: String): Map<String, ProgressEntry> { ready(); return accounts.read(owner).progress }
 
     /**
-     * Saves playback positions (several in one step, e.g. "E19 finished" + "E20 is next") for whoever is on show,
-     * or for [owner]'s (the player saves for the account that was signed in when it started).
+     * Saves playback positions (several in one step, e.g. "E19 finished" + "E20 is next") for [owner]'s: always named
+     * (the player saves for the account that was signed in when it started; nothing saves for "whoever is on show",
+     * which a sign-in can change in between).
      * An older save never replaces a newer one, and an episode finished during a playback session
      * stays finished for the rest of that session (a late background save can't undo it). See [mergeProgress].
      */
-    suspend fun saveProgress(vararg entries: ProgressEntry) = saveProgressFor(ownerNow(), *entries)
-
     suspend fun saveProgressFor(owner: String, vararg entries: ProgressEntry) {
         if (entries.isEmpty()) return
         ready()
