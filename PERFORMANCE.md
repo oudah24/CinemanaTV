@@ -115,3 +115,13 @@ With Playback details on, the owner's TV gives the first real numbers; later cha
 - Grid stutter came from 2–3 lines being made in the middle of one long glide (1.50's fix): judged from the code.
 - `LazyLayoutCacheWindow` behaves on Android 1.10.6 as on the 1.10.3 desktop build checked here (it compiled on
   GitHub; behaviour on the TV not measured).
+
+## APK contents (measured on the release files)
+
+| Build | APK | Code (dex, unpacked / in APK) | Text reader native (both chips) | Fonts | Reader models | Resources |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1.64 (v204) | 29,943,904 B | 7,412,364 / 3,415,571 B | 17.85 MB (60 %) | 6.17 MB | 1.27 MB | 0.92 MB |
+| 1.65-dev.207 | 29,943,904 B | 7,402,636 / 3,412,347 B | the same | the same | the same | the same |
+
+1.65's first pass made the code 9.7 KB smaller unpacked; the APK's size is unchanged to the byte (its entries are
+aligned, and the 3 KB fewer fall within the padding). The text reader is the largest part by far (TECHNICAL_DEBT.md #17).

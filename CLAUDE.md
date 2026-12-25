@@ -62,7 +62,8 @@ Each fact lives in one document:
   Test builds on, then Check for updates offers it like any update. It's released (pushed to `main`) only after he
   has tried it and said yes. Not by hand (no Downloader): 1.62 can't see test builds, so 1.63 itself, the version
   that brings the switch, comes as a normal release once he says yes.
-- Keep a recovery point before a large change: the last release is on `main`; before structural work, tag `dev`.
+- Keep a recovery point before a large change: the last release is on `main`; before structural work, tag `dev`
+  (this session can't push tags, 403: when `dev`'s app code is the release's, the release tag is the point).
 - Leftover branches `build-node24`, `check-room`: this session can't delete branches (403); the owner can.
 
 ### Release routine (after the owner says yes)
@@ -89,9 +90,9 @@ measured; never invent a number; never weaken a test to make code pass; add a re
 
 | Check | How | Limit |
 | --- | --- | --- |
-| Compiles | `/tmp/tc110/check.sh <src> <log>`: Kotlin 2.3.21 + Compose compiler against Compose 1.10.3 desktop jars and stand-ins (17 deprecation warnings is the baseline) | Not Android's build: Google's Maven is unreachable here |
+| Compiles | `/tmp/tc110/check.sh <src> <log>`: Kotlin 2.3.21 + Compose compiler against Compose 1.10.3 desktop jars and stand-ins (no warnings since 1.65: a new one is a regression unless its reason is written beside it) | Not Android's build: Google's Maven is unreachable here |
 | Unit tests | `/tmp/ut/run.sh skip-main` (JUnit 4 against a stub android.jar) | JVM only |
-| Tests catch bugs | `/tmp/ut/mutate.sh <file> '<old>' '<new>'`: plant the mistake, the new test must fail | — |
+| Tests catch bugs | `/tmp/ut/mutate.sh <file> '<old>' '<new>'`: plant the mistake, the new test must fail | Recompiles only the app's file: for an `inline` function compile the test against it by hand |
 | Real build and tests | `build.yml` on every push (tests run first; a failure publishes nothing) | — |
 | Renders | `screens.yml` on dev pushes touching `app/**`: Robolectric draws the real composables at 1920×1080; read `CHANGES.md`, investigate every unexpected change | Made-up titles and pictures; not the TV's fonts or speed |
 | On the TV | Only the owner | Feel, speed, playback, memory |
@@ -110,6 +111,15 @@ measured; never invent a number; never weaken a test to make code pass; add a re
   again. This session can't read secrets.
 - No paid services, nothing destructive (branches, releases, data) without the owner. Cinemana's servers are
   unreachable from here: don't route around it.
+
+## Code conventions (1.65)
+
+- In a coroutine, `attempt { }` (Attempt.kt), not `runCatching`: it lets the coroutine's own cancellation through.
+  `runCatching` stays outside coroutines and in `finally` blocks (cleanup that must run while cancelled).
+- State a window of the app shares through an object (a pop-up, a toast, a focus memory) gets a `reset()` beside it and
+  a line in `UiSession.start()`; what belongs to the app (settings, caches) doesn't.
+- A list that places its items its own way implements `GlidingSpec` (the app's glide, set once); a focus group that
+  redirects uses `onEnter`/`onExit` with `goTo` (Helpers.kt), as Compose runs them.
 
 ## Design standards
 

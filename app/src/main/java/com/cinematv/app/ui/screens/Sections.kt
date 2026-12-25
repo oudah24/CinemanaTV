@@ -122,15 +122,18 @@ private val GRID_PAD_TOP = 12.dp
  * where there's nothing to move). Without it the grid parked the buttons or the first row like any
  * other card, a little higher than where they start, and the title stayed cut off.
  */
-private class FromPageTop(var pageTop: () -> Float, var park: () -> Float) :
-    androidx.compose.ui.Modifier.Node(), androidx.compose.ui.relocation.BringIntoViewModifierNode {
+private class FromPageTop(var pageTop: () -> Float, var park: () -> Float) : androidx.compose.ui.Modifier.Node(),
+    androidx.compose.ui.relocation.BringIntoViewModifierNode, androidx.compose.ui.node.LayoutAwareModifierNode {
     // Nothing to scroll here: the grid above does it, asked for the page's top instead of the item (done as Compose's
-    // own `BringIntoViewResponderNode` passed a responder's rect on, which this was until 1.65: the item's rect in
-    // this node's space, its top and bottom replaced; read in the 1.10.3 classes).
+    // own `BringIntoViewResponderNode` passed a responder's rect on, which this was until 1.65: nothing before it's
+    // first placed, then the item's rect in this node's space, its top and bottom replaced; read in the 1.10.3 classes).
+    override val shouldAutoInvalidate: Boolean get() = false
+    private var placed = false
+    override fun onPlaced(coordinates: androidx.compose.ui.layout.LayoutCoordinates) { placed = true }
     override suspend fun bringIntoView(
         childCoordinates: androidx.compose.ui.layout.LayoutCoordinates, boundsProvider: () -> androidx.compose.ui.geometry.Rect?,
     ) = askParentToShow bounds@{
-        if (!isAttached || !childCoordinates.isAttached) return@bounds null
+        if (!isAttached || !placed || !childCoordinates.isAttached) return@bounds null
         val rect = boundsProvider() ?: return@bounds null
         val own = rect.translate(requireLayoutCoordinates().localBoundingBoxOf(childCoordinates, false).topLeft)
         val top = pageTop() + park()

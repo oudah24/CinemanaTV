@@ -8,7 +8,7 @@ Status words: **done** (released), **on dev** (built and checked, not released),
 | --- | --- | --- |
 | 1. Visual consolidation | 1.62, 1.63 (both released 24 Dec) | done; the owner's look at 1.63 on his TV pending |
 | 2. Data integrity and account reliability | 1.64 (released 25 Dec as v204) | done; two checks owed by the TV |
-| 3. Architecture and codebase refinement | 1.65 | planned |
+| 3. Architecture and codebase refinement | 1.65 | under way: first pass done (25 Dec), test build 1.65-dev |
 | 4. Intelligent playback | 1.66 | planned |
 | 5. Performance and resource intelligence | 1.67 | planned |
 | 6. Search and content discovery | 1.68 | planned |
@@ -99,6 +99,13 @@ dead code, clearer state ownership (the global UI singletons, #2), concurrency r
 (#3), dependency simplification. **Before starting:** tag `dev`; renders must come out unchanged (the baseline
 comparison proves a refactor changed nothing visible). **Acceptance:** no file over ~800 lines without reason; zero
 deprecation warnings; every render identical to the baseline; all tests pass.
+**First pass (25 Dec, the owner's brief of 16:04)**: baseline measured; no deprecated API left (17 warnings to none,
+each replacement what Compose itself ran); cancellation goes through in coroutines (`attempt`, one way instead of
+three); a window's state reset when a window opens fresh (`UiSession`: the update check at each opening again).
+Every render identical to the approved 138; 208 tests. **Next**: regroup `CinemanaRepository` by responsibility and
+take out its narrow-edged groups (TECHNICAL_DEBT.md #1), then Backdrops, then PlayerViewModel's seams for phase 4;
+the two cancellation styles (#4d) and the "current episode" rules (#4e) when their screens are touched. Not 1.65's
+end: the file-size acceptance isn't met yet.
 
 ## 4. Intelligent playback (1.66)
 

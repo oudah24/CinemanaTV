@@ -546,6 +546,23 @@ main, the approved screens untouched, no 1.66 work.
 - Tests: `UiSessionTest` (each part set through its own functions, then cleared by a fresh window); three resets left
   out in turn (the update check's, the focus memories', the opener's): each caught. 208 tests.
 
+- Checked: build 207 passed GitHub's build and tests; Screens 88: 138 the same (no pixel changed at all this time);
+  the APK 1.65-dev.207, both keys, code 9.7 KB smaller unpacked, the APK the same size (PERFORMANCE.md).
+
+### Second review of the first pass (as another team's work)
+
+- **Found**: `FromPageTop`, the node replacing the grid's responder, answered requests before it had been placed;
+  Compose's responder node ignored them until then (`hasBeenPlaced`, set in `onPlaced`). A grid's very first layout
+  could have been measured from unplaced coordinates. Now the same gate (and, as there, no redraw when its settings
+  change: `shouldAutoInvalidate` false). Found by reading Compose's class again, not by a render (the renders matched
+  without it): the kind of difference only the TV would have shown.
+- **Checked, kept**: `goTo` does what Compose's adapter does (one requester asked with Enter); `GlidingSpec` changes no
+  glide (the same `Motion.Glide` every list had); `attempt`'s 139 places: none skips a cleanup outside `finally`;
+  `UiSession` touches only a window's state (settings, caches and the crash note stay). No new dependency, no new
+  interface but `GlidingSpec` (it replaced six copies), two new small files (Attempt.kt, UiSession.kt) with one job each.
+- **Not done in this pass, on purpose** (TECHNICAL_DEBT.md #1, #4d, #4e): splitting the large files; measured first,
+  the repository's sections reach into each other too much to cut along today's lines without making it worse.
+
 ## New in 1.64 (released 25 Dec 2026 as v204)
 
 Each finding says how it was established (source: read in the code; tests: a test that fails on the old code).

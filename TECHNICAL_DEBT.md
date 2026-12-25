@@ -10,15 +10,29 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
    chosen looks, episode-name modes, card pictures, caches and their files); `CinemanaRepository.kt` 1,318;
    `player/PlayerViewModel.kt` 1,146; `ui/components/Components.kt` 1,083 (cards, the side menu, rows, states);
    `ui/screens/MainScreen.kt` 1,072 (Home, Continue watching, the header, the exit pop-up). Hard to review and to
-   test in parts. → Phase 3: split by responsibility, renders unchanged.
+   test in parts. → Phase 3: split by responsibility, renders unchanged. Measured in 1.65's first pass (sections by
+   what they declare and use): `CinemanaRepository`'s 12 sections each use 2 to 6 others, and the one headed "saved
+   copy of Home" holds 457 lines of Home's rows, categories, search and episodes; a cut along today's lines would make
+   small files that all reach into each other. First regroup it by responsibility (content: titles, rows, search,
+   episodes; the account's library and its sync: lists, waiting changes, watched episodes, history; alerts and
+   subscriptions; people and stand-ins), then take out the groups with narrow edges. Then Backdrops (discovery, TMDB
+   matching, selection, the owner's choices, persistence), then PlayerViewModel's seams for phase 4.
 2. **Screen state in global singletons** (source). `Covers`, `QuickOptions.request`, `AboutPanel`, `PanelFocus`,
    `UpdateUi`, `Toaster`, `RoomLight`, `KeyLog`, `WallClock`, `PictureSettings`, `Strings.arabic`. Simple and fast,
    but any screen can change any other's state, and tests must reset them by hand (`Covers.reset()` and the like).
-   → Phase 3: give each an owner; keep the ones that are truly app-wide.
+   → Phase 3: give each an owner; keep the ones that are truly app-wide. **1.65, first pass**: sorted into the app's
+   (settings mirrors, caches, the connection, the updater, the input log) and a window's (pop-ups, the toast, focus
+   memories and returns, page moves, the cover, the launch update check); a window's are reset when a window opens
+   fresh (`UiSession`), which fixed the update check made once per process. Left: they are still objects any screen can
+   write; moving them into a holder the window owns and passes down is the larger step, when a screen is next reworked.
 3. **Deprecated focus and scrolling APIs** (compiler: the 17 warnings). `FocusProperties.enter/exit` (use
    `onEnter/onExit`), `BringIntoViewResponder` (use `BringIntoViewModifierNode`), in `Components.kt`, `Helpers.kt`,
    `DesignSystem.kt`, `TvRow.kt`, `Sections.kt`, `DetailsScreen.kt`. They work in Compose 1.10; a future Compose
    update may remove them, and focus is the app's most delicate behaviour. → Phase 3, with the renders and the TV.
+   **Done in 1.65** (none left): each replaced by what Compose 1.10 itself ran the old one through (read in its
+   classes). One deprecated hook stays on purpose, in one place: `GlidingSpec`'s scroll animation, deprecated with no
+   replacement and still used by Compose (dropping it would change every list's glide). The TV still has to confirm
+   the focus moves.
 4. **Next-episode downloads (1.49) have no automated test** (source: Media3's cache classes aren't available to the
    JVM tests). Only daily use covers them. → Phase 4.
 
@@ -106,6 +120,15 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
     default), so a power cut just after a change can bring back the one before. Android's own safe files
     (`AtomicFile`, SharedPreferences) promise no more. → Only if it matters in use: sync the folder after each move.
 
+4d. **Two ways of letting cancellation through** (1.65): `attempt` (the coroutine's own state) in the data layer and the
+   view models' loads; the view models' own `try`/`catch` (by the exception's type) in five places. They differ only
+   for a timeout inside a view model's `try`: it ends that load quietly instead of showing an error. Align them when
+   those loads are next touched.
+4e. **Three rules for "the show's current episode"** (source, 1.65): a card's signs (`Sections`), a title page's Play
+   (`DetailsScreen.nextUp`) and Recently watched's "up next" (`MainScreen.upNextCard`) each pick it a little
+   differently (the page also skips an "up next" Cinemana already has as watched; the cards don't have Cinemana's
+   history at hand). One rule, fed the same facts, when those screens are reworked; not as a side change.
+
 ## Low
 
 - **Renders 50/51 move a little on their own** (seen 24 Dec, runs 67–71): the lit windows of one made-up poster (Neon
@@ -124,3 +147,11 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
 15. **One version counter for all branches** (`run + 100`): a development build can't be swapped for an older release
     without uninstalling. Accepted: the next release always installs over it.
 16. **Leftover branches** `build-node24`, `check-room` (the owner can delete them).
+17. **The text reader is 60 % of the APK** (1.65, measured): `libmlkit_google_ocr_pipeline.so` for 64-bit and 32-bit
+   chips, 17.9 of 29.9 MB. One APK per chip type would about halve the download, but the updater would have to pick
+   the right file and the release publish two: it touches how every fix reaches the TV, so it's the owner's decision.
+18. **Plain-HTTP allowed for every host** (`network_security_config.xml`): some of Cinemana's media and subtitle hosts
+   are plain HTTP. Narrow it to those hosts once they're known (they aren't from here).
+19. **Tools' limits** (1.65): the mutation tool recompiles only the app's file, so a mistake planted in an `inline`
+   function (as `attempt`) needs the test compiled against it by hand; tags can't be pushed from this session (403),
+   so a recovery point is the release tag or a branch.
