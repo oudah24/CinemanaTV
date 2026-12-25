@@ -60,6 +60,9 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
    is a stand-in). Back now walks the highlight up as ▲ does, which works there, so it doesn't show. The same request
    puts the highlight on the top row when Home opens and when Home starts over (`focusTop`): if those ever miss on
    the TV, this is why. The cause isn't found from the source (`TvRowHandle.focus`, `FocusMemory.request`).
+   A row's own Back met it too (25 Dec 20:06: its first card refused, the highlight stayed out of sight and Back then
+   did nothing): it now falls back to ◀'s move the same way (1.65). Any other place that asks a card directly can
+   miss on his TV for the same unknown reason.
 4b. **The app's second search request may find nothing** (found 25 Dec): `titleSearch` sends the words as typed,
    while a public write-up of Cinemana's API (SANDRO00O/Xmana) says the web app's simple search sends them encoded
    (Base64URL), on a route of another shape. It came with the first upload; whether it ever answers isn't known from
@@ -181,3 +184,12 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
    "No image yet"; TMDB lists 12, the first night's double-length broadcast as one, so its episode 2 is "Waiting in the
    Wings"). A fill needs the two numberings to agree first (the names both give, compared). A later phase, or sooner
    if the owner asks (it changes what pages show).
+
+21. **What the final review of 1.65 left, on purpose** (25 Dec). The app's words (`ui/Strings.kt`: `t()`,
+    `Strings.arabic`) are used by the data layer too: they're every layer's, and moving them would touch every file.
+    `Library`, `Catalog` and `EpisodeLooks` launch on the app's own scope (`CinemaApp.instance.appScope`) rather than
+    one given to them: fine on the TV, a hook for tests later. A title's details note its cast for the languages, and
+    the languages ask for a title's details, through a hook (`Backdrops.details`), by design. `Backdrops.languages`
+    is open to the whole app (a screen could write to the small database through it), and three test hooks are
+    writable (`Prefetch.load`/`scope`, `UpdateUi.checker`; `FocusMemory.ask`): nothing in the app writes them.
+    → When those parts are next worked on.

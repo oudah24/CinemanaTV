@@ -2,7 +2,7 @@ package com.cinematv.app
 
 import com.cinematv.app.ui.components.AR_KEYS
 import com.cinematv.app.ui.components.EN_KEYS
-import com.cinematv.app.ui.components.normalizeForSearch
+import com.cinematv.app.data.repo.normalizeForSearch
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

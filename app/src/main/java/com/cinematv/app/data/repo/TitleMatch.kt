@@ -1,14 +1,13 @@
 package com.cinematv.app.data.repo
 
 import com.cinematv.app.data.model.Video
-import com.cinematv.app.ui.components.plainForSearch
 
 /*
  * How titles are matched to one another by their names: rules with no network, kept apart to be tested.
  */
 
 /**
- * Where else the same title is ([CinemanaRepository.standIn]): among what a search found, the other entries with the
+ * Where else the same title is ([People.standIn]): among what a search found, the other entries with the
  * card's name (English or Arabic, matched as search matches them), its kind (a show is never stood in for by a film),
  * its year when both say one (a show's within 3 years: it may be its first season's or its last; a film's within 1),
  * and its audio when the card says it (a dubbed copy for a dubbed one). Where the card doesn't say its kind (a
@@ -39,7 +38,7 @@ internal fun sameTitleElsewhere(card: Video, found: List<Video>): List<Video> {
 }
 
 /**
- * What to open for an entry Cinemana answers with nothing ([CinemanaRepository.standIn]), in turn: an episode's own
+ * What to open for an entry Cinemana answers with nothing ([People.standIn]), in turn: an episode's own
  * show (a person's page can list an episode: The Last Man on Earth's on Kristen Schaal's page was one, 25 Dec), then
  * each copy found, as search opens it (its own entry: the copy search found was marked an episode too, and it opens),
  * then that copy's show. Never the dead entry itself.

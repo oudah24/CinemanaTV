@@ -87,8 +87,13 @@ private val RowSpring: AnimationSpec<Float> = Motion.Glide
  * far in (off the ring, and with a sliver of the card before it showing). [widthPx]: the card's
  * picture at its normal size. Works in the row's own coordinates (left to right in either language).
  */
-private class PinToStart(private val startPx: Float, private val widthPx: Float, private val rtl: Boolean) : GlidingSpec {
+private class PinToStart(
+    private val startPx: Float, private val widthPx: Float, private val rtl: Boolean,
+    /** The row stays where it is (Back walking the highlight back to the first card, the row already there). */
+    private val still: () -> Boolean,
+) : GlidingSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        if (still()) return 0f
         val middle = offset + size / 2
         val wanted = if (rtl) containerSize - startPx - widthPx / 2 else startPx + widthPx / 2
         return middle - wanted
@@ -186,6 +191,8 @@ fun <T> TvRow(
     val rowFocused = remember { mutableStateOf(false) }
     val focusedAt = remember { mutableIntStateOf(0) }
     val returning = remember { mutableStateOf(false) }
+    val stepping = remember { mutableStateOf(false) }      // Back's walk to the first card (see Back below)
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val ringAt = remember { mutableFloatStateOf(Float.NaN) }   // NaN: not placed since the row was entered
     val ringGrow = remember { Animatable(0f) }                // 0..1: grows with the card you enter on
     val lastStep = remember { LongArray(1) }
@@ -242,7 +249,7 @@ fun <T> TvRow(
             }
         }
         // the card itself starts at the row's start (its picture [CardFrame.inset] further in)
-        val pin = remember(edgePx, insetPx, pictureWidthPx, rtl) { PinToStart(edgePx + insetPx, pictureWidthPx, rtl) }
+        val pin = remember(edgePx, insetPx, pictureWidthPx, rtl) { PinToStart(edgePx + insetPx, pictureWidthPx, rtl) { stepping.value } }
 
         // Going round: the row holds its cards in rounds, one after another, so the first card simply
         // comes again after the last. Once the row stands still on a card of a later round, it quietly
@@ -353,6 +360,29 @@ fun <T> TvRow(
                         if (memory.request(first)) return@launch
                         withFrameNanos { }
                     }
+                    // The first card didn't take the highlight when asked: the row stood at its start while the
+                    // highlight stayed on the card Back was pressed on, out of sight, and every Back after it did
+                    // nothing (the owner's TV, 25 Dec; why it refuses the app's own requests isn't known: TECHNICAL_DEBT.md
+                    // 4c). So it goes back as ◀ takes it (which works there), a card a frame, the row staying where it
+                    // is meanwhile; from a card out of sight the first ◀ lands on the last one on screen.
+                    val toStart = if (rtl) androidx.compose.ui.focus.FocusDirection.Right else androidx.compose.ui.focus.FocusDirection.Left
+                    stepping.value = true
+                    try {
+                        var stuck = 0
+                        var steps = 0
+                        while (rowFocused.value && focusedAt.intValue > 0 && stuck < 3 && steps++ < countNow.value + 3) {
+                            val before = focusedAt.intValue
+                            KeyLog.moving()
+                            focusManager.moveFocus(toStart)
+                            withFrameNanos { }
+                            if (focusedAt.intValue < before) stuck = 0 else stuck++
+                        }
+                    } finally {
+                        stepping.value = false
+                    }
+                    // still not there: the row goes back to the highlight, never left out of sight (the next Back
+                    // tries again from there)
+                    if (rowFocused.value && focusedAt.intValue > 0) attempt { st.animateScrollToItem(focusedAt.intValue) }
                 } finally {
                     returning.value = false
                 }

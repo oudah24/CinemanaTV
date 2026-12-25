@@ -8,7 +8,7 @@ Status words: **done** (released), **on dev** (built and checked, not released),
 | --- | --- | --- |
 | 1. Visual consolidation | 1.62, 1.63 (both released 24 Dec) | done; the owner's look at 1.63 on his TV pending |
 | 2. Data integrity and account reliability | 1.64 (released 25 Dec as v204) | done; two checks owed by the TV |
-| 3. Architecture and codebase refinement | 1.65 | first pass and its final review done (25 Dec); test build 1.65-dev |
+| 3. Architecture and codebase refinement | 1.65 | done (25 Dec: first pass, its review, the second stage, an independent review); on the test channel, waiting for the owner's TV and his yes |
 | 4. Intelligent playback | 1.66 | planned |
 | 5. Performance and resource intelligence | 1.67 | planned |
 | 6. Search and content discovery | 1.68 | planned |
@@ -109,6 +109,15 @@ end: the file-size acceptance isn't met yet.
 **Final review (25 Dec 17:06, the owner: "as if inherited")**: four weaknesses of the first pass corrected (below in
 IMPROVEMENT_LOG.md: a second window clearing the first's state, two cancellation rules left side by side, UiSession's
 dependency pointing upward, a state reset written twice); 210 tests; the renders compared again.
+**Second stage (25 Dec 17:32, the owner: "move from investigation into implementation")**: the repository regrouped
+into seven parts, Backdrops into eleven, the player's decisions, recovery, tracks, the TV's copy and its record made
+parts for phase 4, the screens' big files split, the cancellation rule applied everywhere (49 places), one rule for a
+show's current episode, ownership of the shared state, what nothing used removed; six faults found and fixed (two the
+owner's, on a person's page). **Acceptance met**: one file over 800 lines, with its reason (DesignSystem.kt, 808); no
+warnings; the 138 approved renders identical (one new: the person page); 261 tests. Then an independent review
+(IMPROVEMENT_LOG.md). The report: "Cinemana TV 1.65: second stage report" (a doc). Left for later, with reasons:
+the facts behind a show's current episode (phase 7), I, Claudius's missing still (TECHNICAL_DEBT.md #20), speed and
+memory on the TV (owed measurements).
 
 ## 4. Intelligent playback (1.66)
 
@@ -142,9 +151,11 @@ upgrade from 1.x checked, release notes, the stable release for the owner's appr
 
 ## Open items
 
-- **Waiting on the owner** (latest first): his word to start 1.65 (phase 3; his prompt of 24 Dec 13:45 is kept until
-  then; "Do not begin version 1.65 yet", 24 Dec 15:22).
-- **Waiting on the owner's TV** (latest first): 1.64 (v204: removing from Continue watching keeps the place and the
+- **Waiting on the owner** (latest first): his yes to release 1.65 once he has tried the test build; his word to start
+  1.66 (phase 4: "Do not begin the intelligent playback phase yet").
+- **Waiting on the owner's TV** (latest first): 1.65 (the report's checklist: Ahmed Zaki's page from Land of Fear,
+  resuming, Continue watching's place, subtitles and audio switched, the next episode, the pictures and badges, a card's
+  More info and Mark as watched); 1.64 (v204: removing from Continue watching keeps the place and the
   title comes back when played; Line spacing from ×1.15, each step moving the lines; two accounts with signing out
   and in); 1.63 (v183: the phase 1 checklist: cards beside posters and badges;
   Settings → About → Test builds turned on, which every later version needs); 1.62's looks (fonts, subtitle edges

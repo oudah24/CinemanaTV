@@ -146,6 +146,12 @@ object PageMove {
     /** The title page that has its details to show (its id). */
     private var readyPage by mutableStateOf<String?>(null)
     private var scope: CoroutineScope? = null
+    /** A window's [Layer] takes the moves' scope when it starts... */
+    internal fun claim(s: CoroutineScope) { scope = s }
+    /** ...and gives it back when it goes, only if it's still its own (another window may have taken it since). */
+    internal fun release(s: CoroutineScope) { if (scope === s) scope = null }
+    /** (tests) */
+    internal val scopeNow: CoroutineScope? get() = scope
     private var fading: Job? = null
     /** After a move: the carried logo and picture giving way to the page's own ([handOver]; keys free meanwhile). */
     private var handing: Job? = null
@@ -557,10 +563,15 @@ object PageMove {
     @Composable
     fun Layer() {
         val s = rememberCoroutineScope()
-        DisposableEffect(s) {
-            scope = s
-            onDispose { if (scope === s) scope = null }
+        // The moves run in the window in front: taken each time this window starts (in front again after a second
+        // window of the app, opened over it, closed), given back only if still its own. (Until 1.65 it was taken once,
+        // so after a second window closed none was left, and titles opened without the move until this window was made
+        // again: found by the final review, 25 Dec.)
+        androidx.lifecycle.compose.LifecycleStartEffect(s) {
+            claim(s)
+            onStopOrDispose { }
         }
+        DisposableEffect(s) { onDispose { release(s) } }
         // (the screen's own direction: the layer itself is laid out left to right)
         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         SideEffect { appRtl = rtl }

@@ -88,4 +88,11 @@ class NamesTest {
         assertEquals(listOf("https://t/p.jpg"), com.cinematv.app.ui.screens.personPhotos(com.cinematv.app.data.model.StaffPage(), listOf("https://t/p.jpg", " ")))
         assertEquals(listOf("https://t/p.jpg"), com.cinematv.app.ui.screens.personPhotos(null, listOf("https://t/p.jpg")))
     }
+
+    @Test fun `a person's photos reach the page whole, spaces and all`() {
+        val photos = listOf("https://c/a b.jpg", "//cdn/x.jpg", " ", "https://t/p.jpg")
+        assertEquals(listOf("https://c/a b.jpg", "//cdn/x.jpg", "https://t/p.jpg"), Routes.photosFrom(Routes.photosArg(photos)))
+        assertEquals(null, Routes.photosArg(listOf("", " ")))                  // none: no photos in the address
+        assertEquals(emptyList<String>(), Routes.photosFrom(null))
+    }
 }

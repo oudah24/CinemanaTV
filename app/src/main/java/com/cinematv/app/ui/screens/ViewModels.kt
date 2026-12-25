@@ -282,7 +282,7 @@ class SearchViewModel : ViewModel() {
     fun submit() = run(debounce = false)
 
     /** Tests only (the screens' pictures): what Cinemana finds for [query], as if it had been searched. */
-    internal fun seedForTests(query: String, found: List<Video>) { cache[com.cinematv.app.ui.components.normalizeForSearch(query)] = found }
+    internal fun seedForTests(query: String, found: List<Video>) { cache[com.cinematv.app.data.repo.normalizeForSearch(query)] = found }
 
     /** Shorter searches found for a search with no results (kept like the results). */
     private val shorterFound = HashMap<String, List<String>>()
@@ -292,7 +292,7 @@ class SearchViewModel : ViewModel() {
     private fun run(debounce: Boolean) {
         val q = query.value.trim()
         if (q.isBlank()) { job?.cancel(); lastRun = ""; _results.value = Results(); return }
-        val key = com.cinematv.app.ui.components.normalizeForSearch(q)
+        val key = com.cinematv.app.data.repo.normalizeForSearch(q)
         if (key == lastRun && _results.value.error == null) return
         cache[key]?.let { hit ->
             job?.cancel(); lastRun = key
@@ -339,7 +339,7 @@ class SearchViewModel : ViewModel() {
             n--
             if (shorter.length < 2) continue
             tries++
-            val k = com.cinematv.app.ui.components.normalizeForSearch(shorter)
+            val k = com.cinematv.app.data.repo.normalizeForSearch(shorter)
             val hits = cache[k] ?: attempt { app.repo.titleSearch.search(shorter, "all", wordsToo = false).distinctBy { it.id } }
                 .getOrNull()?.also { if (it.isNotEmpty()) cache[k] = it } ?: continue
             if (hits.isNotEmpty()) out += shorter

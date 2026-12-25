@@ -46,7 +46,7 @@ class TitleSearch internal constructor(
         val years = "1900," + (java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) + 1)
         val movies = type != "series"
         val series = type != "movies"
-        val q = com.cinematv.app.ui.components.normalizeForSearch(query)
+        val q = normalizeForSearch(query)
         val short = q.length <= 3
         // every call failing (a bad connection) is an error, not "nothing found"
         val failed = java.util.concurrent.atomic.AtomicInteger(0)
@@ -75,12 +75,12 @@ class TitleSearch internal constructor(
 
         // Titles are matched without punctuation (the keyboard has none): "spider man" and "spiderman"
         // both find "Spider-Man", "greys" finds "Grey's Anatomy".
-        val plain = com.cinematv.app.ui.components.plainForSearch(query)
+        val plain = plainForSearch(query)
         val joined = plain.replace(" ", "")
         val typedWords = plain.split(' ').filter { it.isNotEmpty() }
         fun matchScore(v: Video): Int {
             val titles = listOf(v.title(false), v.title(true), v.enTitle.orEmpty(), v.arTitle.orEmpty())
-                .filter { it.isNotBlank() }.map { com.cinematv.app.ui.components.plainForSearch(it) }.distinct()
+                .filter { it.isNotBlank() }.map { plainForSearch(it) }.distinct()
             if (plain.isEmpty()) return 9
             return when {
                 titles.any { it == plain } -> 0
@@ -121,7 +121,7 @@ class TitleSearch internal constructor(
         }
         val byKnownName = if (plain.length < 3) emptyList() else attempt {
             backdrops.cards.knownNames().mapNotNull { (id, names) ->
-                names.minOfOrNull { nameScore(com.cinematv.app.ui.components.plainForSearch(it)) }?.takeIf { it < 9 }?.let { id to it }
+                names.minOfOrNull { nameScore(plainForSearch(it)) }?.takeIf { it < 9 }?.let { id to it }
             }.sortedWith(
                 compareBy<Pair<String, Int>> { it.second }
                     .thenByDescending { backdrops.languages.votesOf(it.first) ?: 0 }
@@ -152,7 +152,7 @@ class TitleSearch internal constructor(
             (v.takeIf { it.actorsInfo != null || it.directorsInfo != null } ?: catalog.cachedInfo(v.id))?.cast?.map { it.name }
         }.getOrNull()
         fun isTyped(person: String) = plain.isNotEmpty() &&
-            com.cinematv.app.ui.components.plainForSearch(person).let { n -> n.isNotEmpty() && nameScore(n) < 9 }
+            plainForSearch(person).let { n -> n.isNotEmpty() && nameScore(n) < 9 }
         fun merged(): List<Video> {
             val people = synchronized(personFound) { ArrayList(personFound) }
             val real = realMatches()

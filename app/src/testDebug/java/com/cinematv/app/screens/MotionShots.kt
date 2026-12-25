@@ -17,7 +17,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -180,6 +182,52 @@ class MotionShots {
         }
         assertFalse("Back closed the menu", rail.isOpen)
         assertEquals("the page's own Back didn't answer", 0, pageBack)
+    }
+
+    /**
+     * Back in a Home row on a TV that refuses the app's own asks for the highlight (the owner's TV, 25 Dec: Back slid
+     * the row to its first card while the highlight stayed out of sight on the card Back was pressed on, and every
+     * Back after it did nothing). The row's Back then takes the highlight back as ◀ does: it ends on the first card,
+     * and the next Back goes on to the page.
+     */
+    @Test fun rowBackWhenACardRefusesTheAppsAsk() {
+        var pageBack = 0
+        val titles = Fake.videos(0, 8)
+        compose.mainClock.autoAdvance = false
+        compose.activity.setContent {
+            val input = LocalInputModeManager.current
+            SideEffect { input.requestInputMode(InputMode.Keyboard) }
+            // the page's own Back (on Home: up to the top row, or "Exit Cinemana?")
+            androidx.activity.compose.BackHandler { pageBack++ }
+            CinemaTheme {
+                Box(Modifier.fillMaxSize().roomBackground()) {
+                    Column(Modifier.padding(top = 200.dp)) {
+                        MediaRow(t("Recently added"), titles, false, onFocus = {}, onClick = {}, focusKeyPrefix = "refusing", home = true)
+                    }
+                }
+            }
+        }
+        compose.settle(3_000)
+        fun card(i: Int) = compose.onAllNodes(hasText(titles[i].enTitle!!, substring = true) and hasClickAction())[0]
+        card(0).performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.settle(1_000)
+        // along the row, past the cards on screen (the one Back is pressed on is then out of sight at the row's start)
+        repeat(6) { KeyLog.record(KeyEvent.KEYCODE_DPAD_RIGHT); key(KeyEvent.KEYCODE_DPAD_RIGHT); run(400) }
+        card(6).assertIsFocused()
+        val memory = com.cinematv.app.ui.components.FocusMemories.get("row:refusing")
+        val asks = memory.ask
+        memory.ask = { false }                  // as on the TV: a card the app asks doesn't take the highlight
+        try {
+            compose.activity.onBackPressedDispatcher.onBackPressed()
+            run(2_000)
+            card(0).assertIsFocused()
+            assertEquals("the row's Back went on to the page", 0, pageBack)
+            compose.activity.onBackPressedDispatcher.onBackPressed()
+            run(400)
+            assertEquals("the next Back went on to the page", 1, pageBack)
+        } finally {
+            memory.ask = asks
+        }
     }
 
     /**

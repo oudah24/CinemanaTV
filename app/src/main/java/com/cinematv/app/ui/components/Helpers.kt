@@ -251,6 +251,9 @@ class FocusMemory(
     var rowShift = 0
     var rowRestart = 0
 
+    /** How an item is asked for the highlight ([tryFocus]; tests stand in for a TV that refuses the app's own asks). */
+    internal var ask: (FocusRequester) -> Boolean = { it.tryFocus() }
+
     internal fun register(key: Any, r: FocusRequester) { live[key] = r }
     internal fun unregister(key: Any, r: FocusRequester) { if (live[key] === r) live.remove(key) }
 
@@ -261,13 +264,13 @@ class FocusMemory(
     /** Highlights the remembered item if it is on screen. */
     fun requestLast(): Boolean {
         val r = last?.let { live[it] } ?: return false
-        return r.tryFocus()
+        return ask(r)
     }
 
     /** Highlights the item [key] if it is on screen. */
     fun request(key: Any?): Boolean {
         val r = key?.let { live[it] } ?: return false
-        return r.tryFocus()
+        return ask(r)
     }
 }
 

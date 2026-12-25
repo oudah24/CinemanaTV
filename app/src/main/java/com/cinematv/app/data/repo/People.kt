@@ -64,7 +64,7 @@ class People internal constructor(
         for (name in names) {
             // the whole name; without its short words; its first three (Cinemana's search for shows didn't take a
             // short word: The Last Man on Earth wasn't found by its whole name, 25 Dec). Only the whole name is taken.
-            val words = com.cinematv.app.ui.components.plainForSearch(name).split(' ').filter { it.isNotEmpty() }
+            val words = plainForSearch(name).split(' ').filter { it.isNotEmpty() }
             val asked = listOfNotNull(name, withoutShortWords(words), words.take(3).joinToString(" ").takeIf { words.size > 3 }).distinct()
             for (q in asked) {
                 val found = attempt { titles.search(q) }.onSuccess { answered = true }.getOrNull().orEmpty()

@@ -219,5 +219,5 @@ class EpisodeLooks internal constructor(
     }
 }
 
-/** How many episode looks are kept between starts (see CinemanaRepository.readKeptLooks): Continue watching and more. */
+/** How many episode looks are kept between starts (see [EpisodeLooks.readKeptLooks]): Continue watching and more. */
 private const val KEPT_LOOKS = 300

@@ -757,6 +757,46 @@ again in each new file).
   notes.
 - 261 tests.
 
+#### 9. The independent review (a reviewer that hadn't seen the work; source)
+
+- Its verdict: no serious defect; every moved function matches its original (compared one by one by script), and
+  nothing writes places, history or alerts for another account than the one named before. Checked sound: locks,
+  `@Volatile` fields, one `Tmdb` (one pair of gates), one database, the 11 stores' owners, the old files read and
+  deleted, `Recovery` against the old chain, `WatchRecord`'s owner taken at the player's start, the resets, the flags
+  that must end in `finally` (Home's `walking`/`gliding`, `UpdateUi.checking`), `AppNav`.
+- Four small findings, and what was done:
+  - **The page moves' scope stayed with the window that drew last** (older than 1.65; 6bf0147 had fixed the two other
+    hooks): after a second window of the app closed, titles in the first opened without the move until it was made
+    again. Now the window takes it each time it starts (`LifecycleStartEffect`) and gives back only its own
+    (`PageMoveScopeTest`; a release that ignores the owner planted: caught).
+  - **A person's photos were split at spaces** on the way to the page: an address with a space (Cinemana's have them)
+    was lost, and one without "http" dropped. Now a line each, whole (`Routes.photosArg`/`photosFrom`, tested; the
+    old split planted: caught). The name decoded twice is older and stays (a name with "%" is unlikely).
+  - **The data layer reached up for the search's text rules** (`plainForSearch`, `normalizeForSearch`, in the
+    keyboard's file): moved to `data/repo/SearchText.kt`, and `RepositoryLayersTest` now holds that the data layer
+    uses no screen, no part of one and not the player (a reach planted in the real file: caught). Left, and why
+    (TECHNICAL_DEBT.md #21): the app's words (`ui/Strings.kt`) are every layer's; three parts use the app's own scope;
+    a title's details and its cast's languages call each other through a hook, by design.
+  - **One `runCatching` missed** (a picture fetched for Home's slideshow: an expression-bodied function the scan
+    couldn't see): `attempt` now; nothing after it relied on the old way. And `Backdrops.languages` is open to the
+    whole app, and three test hooks are writable: noted in #21.
+- Also fixed by it: two doc links still naming `CinemanaRepository` after the split.
+
+#### 10. Back in a Home row on the owner's TV (25 Dec 20:06: "it took me to the first card, Back again does nothing")
+
+- **Cause** (source; the TV's side not seen here): a row's Back glides the row to its first card, then asks that card
+  for the highlight. His TV refuses some of the app's own asks (TECHNICAL_DEBT.md 4c: the top row refuses them
+  always). Then the row stood at its start with the highlight left on the card Back was pressed on, out of sight;
+  the ring is drawn at the row's start either way, so it looked right. That card still counted as "along the row",
+  so every Back after it was the row's again, with nothing left to do: Back did nothing.
+- **Now**: when the first card refuses, the highlight goes back as ◀ takes it (◀ works on his TV), a card a frame,
+  the row staying where it is meanwhile (its pin paused); from a card out of sight the first step lands on the last
+  card on screen. If even that stops short, the row goes back to where the highlight is, so it's never hidden.
+  When the first card takes it, nothing changes.
+- Test: `MotionShots.rowBackWhenACardRefusesTheAppsAsk` (a render test: the TV's refusal stood in for through the
+  row's `FocusMemory.ask`; six cards along, Back must end on the first card and the next Back go on to the page).
+  It runs on GitHub (Robolectric), not here.
+
 ### Final review of 1.65 against 1.64 (25 Dec 17:06, the owner: "assume you have inherited this project")
 
 Read again: all 35 changed files (+457 −210 before this review), with Compose's classes for the replaced APIs.

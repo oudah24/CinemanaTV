@@ -52,4 +52,15 @@ class RepositoryLayersTest {
             assertTrue("$part must not use $other", !uses(part, classOf[other] ?: other))
         }
     }
+
+    @Test fun `the data layer uses no screen, no part of one, and not the player`() {
+        // The app's words (ui/Strings.kt: t(), Strings.arabic) are every layer's; nothing else above the data layer.
+        val data = dir.parentFile
+        val above = listOf("com.cinematv.app.ui.components", "com.cinematv.app.ui.screens", "com.cinematv.app.ui.theme",
+            "com.cinematv.app.player")
+        for (f in data.walkTopDown().filter { it.extension == "kt" }) {
+            val code = f.readText().replace(Regex("""//[^\n]*|/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL), "")
+            for (a in above) assertTrue("${f.name} must not use $a", a !in code)
+        }
+    }
 }

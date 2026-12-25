@@ -40,6 +40,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.ui.components.tryFocus
 import com.cinematv.app.ui.components.*
+import com.cinematv.app.data.repo.normalizeForSearch
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.Motion
 import com.cinematv.app.ui.theme.Ui

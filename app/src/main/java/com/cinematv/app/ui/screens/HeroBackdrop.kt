@@ -267,7 +267,7 @@ private fun Slideshow(titleId: String, list: List<String>, modifier: Modifier, s
     // Settings → Pictures: one picture, or several taking turns every N seconds
     val turns = PictureSettings.backdropTurns
     val seconds = PictureSettings.backdropSeconds
-    suspend fun fetch(url: String): Boolean = runCatching {
+    suspend fun fetch(url: String): Boolean = attempt {
         val screen = ctx.resources.displayMetrics
         loader.execute(
             coil.request.ImageRequest.Builder(ctx).data(url).size(screen.widthPixels, screen.heightPixels).build()

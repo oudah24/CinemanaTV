@@ -63,7 +63,14 @@ object Routes {
     fun group(id: String, title: String) = "group/$id/${Uri.encode(title.ifBlank { " " })}"
     /** [photos]: the ones the card that opened it had (the page tries them after Cinemana's; read back as they are). */
     fun person(id: String, name: String, photos: List<String> = emptyList()) = "person/$id/${Uri.encode(name.ifBlank { " " })}" +
-        (photos.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { "?photos=" + Uri.encode(it.joinToString(" ")) } ?: "")
+        (photosArg(photos)?.let { "?photos=" + Uri.encode(it) } ?: "")
+    /**
+     * The photos as one value, a line each: an address may hold a space (Cinemana's do, see `cleanUrl`), never a line
+     * break (they were split at spaces, losing such an address, the reviewer's find, 25 Dec). Null: none.
+     */
+    internal fun photosArg(photos: List<String>): String? = photos.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.joinToString("\n")
+    /** The photos back from the page's address (decoded once by the navigation already). */
+    internal fun photosFrom(arg: String?): List<String> = arg.orEmpty().split('\n').filter { it.isNotBlank() }
     /**
      * A title's trailer, with the title's picture (shown while a YouTube trailer is paused). The values
      * come back decoded, so they're read as they are; empty ones are left out.
@@ -248,7 +255,7 @@ class MainActivity : ComponentActivity() {
                                     personId = e.arguments?.getString("id").orEmpty(),
                                     name = Uri.decode(e.arguments?.getString("name").orEmpty()).trim(),
                                     openDetails = openTitlePlain,
-                                    photos = e.arguments?.getString("photos").orEmpty().split(' ').filter { it.startsWith("http") },
+                                    photos = Routes.photosFrom(e.arguments?.getString("photos")),
                                 )
                             }
                             composable(
