@@ -1,5 +1,6 @@
 package com.cinematv.app.ui.screens
 
+import com.cinematv.app.attempt
 import com.cinematv.app.stopIfCancelled
 
 import androidx.compose.foundation.background
@@ -68,7 +69,7 @@ class PersonViewModel(private val id: String) : ViewModel() {
                 .filter { !it.nb.isNullOrBlank() && it.languageNb == null && it.categories == null }
                 .distinctBy { it.id }.sortedByDescending { it.year?.toIntOrNull() ?: 0 }.take(80)
             for (some in unsaid.chunked(8)) {
-                val got = some.map { v -> async { runCatching { repo.catalog.info(v.id) }.getOrNull() } }.awaitAll()
+                val got = some.map { v -> async { attempt { repo.catalog.info(v.id) }.getOrNull() } }.awaitAll()
                     .filterNotNull().associateBy { it.id }
                 if (got.isEmpty()) continue
                 val now = (state.value as? Load.Ok<*>)?.data as? StaffPage ?: return@launch

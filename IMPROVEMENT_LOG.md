@@ -694,6 +694,13 @@ again in each new file).
   reader's worker**, if it were ever cancelled, would have answered "nothing found" for its whole queue in a loop; it
   runs on the app's scope, so it wasn't happening, and it now follows the rule. The convention in CLAUDE.md now says
   it for every coroutine.
+- **A second pass** (after 6 below): the script had cut each block's opening line before its brace, so blocks opened on
+  the line of their `launch {` / `async {` were missed: 14 more, all now `attempt` (the quick options' marks, the
+  accounts' write on leaving, a person's titles, three glides). One fault among them: **loading ahead of a highlighted
+  title**, cut short because the highlight moved on, still counted the title as loaded, so it was never loaded ahead
+  again in that run of the app; its page then opened at the normal speed. Now it's loaded the next time its card is
+  highlighted (`PrefetchTest`; the old line planted: caught). The 22 left wrap nothing that suspends; the data layer
+  has none.
 - **#4e**: the show's current episode had one rule written five ways (`inContinue || upNext`, in a title page's Play,
   Recently watched's card, History's card, the quick options and the page's "under way" check; the page's with "unless
   Cinemana has it as watched"). Now one: `ProgressEntry.standsForShow`, the watched check asked only of an up next as

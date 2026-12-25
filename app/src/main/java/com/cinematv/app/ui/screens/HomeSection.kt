@@ -424,7 +424,7 @@ fun HomeSection(
                                 if (it.hasFocus) {
                                     focusedKey = rowKey
                                     // glides for a press; while ▲/▼ is held the list goes straight to the row
-                                    if (!walking) scope.launch { runCatching { listState.followFocus(i) } }
+                                    if (!walking) scope.launch { attempt { listState.followFocus(i) } }
                                 }
                             }) {
                                 // rows still follow focus horizontally; they go back to their first card when Home starts over

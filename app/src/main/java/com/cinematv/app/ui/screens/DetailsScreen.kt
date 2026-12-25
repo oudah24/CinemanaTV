@@ -373,7 +373,7 @@ fun DetailsScreen(
                     // nothing moves at all.
                     val sectionModifier: (Int) -> Modifier = { index ->
                         Modifier.padding(bottom = Ui.RowSpace).onFocusChanged { f ->
-                            if (f.hasFocus) scope.launch { runCatching { lowerState.followFocus(index) } }
+                            if (f.hasFocus) scope.launch { attempt { lowerState.followFocus(index) } }
                         }
                     }
                     // a section that arrives after the page shows (the episodes after their placeholders, the cast)
@@ -519,7 +519,7 @@ fun DetailsScreen(
                                                 val i = eps.indexOfFirst { it.seasonNo == s }
                                                 if (i >= 0) {
                                                     epMem.last = eps[i].id
-                                                    scope.launch { runCatching { rowState.animateScrollToItem(i) } }
+                                                    scope.launch { attempt { rowState.animateScrollToItem(i) } }
                                                 }
                                             }
                                         }

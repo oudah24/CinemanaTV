@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.cinematv.app.CinemaApp
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.ui.theme.C
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -93,15 +94,24 @@ object Prefetch {
     private var job: Job? = null
     private val done = LinkedHashSet<String>()
 
+    /** Loads a title's details (tests put their own). */
+    internal var load: suspend (id: String, isSeries: Boolean) -> Unit = { id, series -> CinemaApp.instance.repo.prefetchDetails(id, series) }
+    /** Where the loads run: the app's scope (tests put their own). */
+    internal var scope: () -> CoroutineScope = { CinemaApp.instance.appScope }
+
+    /** Its details were loaded (or failed to): not loaded again while the card is highlighted. */
+    internal fun loaded(id: String) = synchronized(done) { id in done }
+
     fun onFocus(detailsId: String?, isSeries: Boolean) {
         val id = detailsId?.takeIf { it.isNotBlank() } ?: return
         job?.cancel()
         // read here (main thread) and written by the background job: always under the same lock
-        if (synchronized(done) { id in done }) return
-        val app = CinemaApp.instance
-        job = app.appScope.launch {
+        if (loaded(id)) return
+        job = scope().launch {
             delay(550)
-            runCatching { app.repo.prefetchDetails(id, isSeries) }
+            // Cut short (the highlight moved on): the job ends here, the title not counted as loaded (until 1.65 it
+            // was, and it wasn't loaded ahead again)
+            attempt { load(id, isSeries) }
             synchronized(done) {
                 done += id
                 if (done.size > 300) done.remove(done.first())

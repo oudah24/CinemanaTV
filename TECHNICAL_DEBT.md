@@ -136,8 +136,11 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
    changes (an interrupted scroll stays a failure the glide carries on after: `AttemptTest`); once it has left, they
    stop instead of carrying on to their next steps. Found on the way: the update check cut short (Settings closed
    during it) was reported as failed (fixed: `UpdaterTest`); the text reader's worker, if ever cancelled, would have
-   answered "nothing" for its whole queue (it runs on the app's scope, so it wasn't happening). The other 22 wrap only
-   calls that don't suspend (focus requests, a parse): they can't swallow a cancellation, and stay.
+   answered "nothing" for its whole queue (it runs on the app's scope, so it wasn't happening). A second pass found 14
+   more the first had missed (blocks opened on the same line as their `launch {`), now `attempt` too: among them the
+   loading ahead of a highlighted title, which, cut short by the highlight moving on, counted the title as loaded and
+   never loaded it ahead again (fixed: `PrefetchTest`). The other 22 wrap only calls that don't suspend (focus
+   requests, a parse, an install, a `remember`): they can't swallow a cancellation, and stay. The data layer: none left.
 4e. **"The show's current episode": one rule, not yet the same facts** (1.65's second stage). The rule is one now
    (`ProgressEntry.standsForShow`: under way, or up next unless already watched), used by a title page's Play
    (`nextUp`), Recently watched's and History's cards, the quick options and the page's "under way" check. What still

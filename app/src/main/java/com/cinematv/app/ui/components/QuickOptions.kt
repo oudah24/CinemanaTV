@@ -2,6 +2,7 @@
 
 package com.cinematv.app.ui.components
 
+import com.cinematv.app.attempt
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -153,7 +154,7 @@ object QuickOptions {
         val shown = mutableStateOf(label())
         // the title's other pictures, looked up as the menu opens: the line then counts them too
         if (art.hasWide && backdrops.cards.cachedCardPictures(showId) == null) app.appScope.launch {
-            runCatching { backdrops.cards.cardPictures(v) }
+            attempt { backdrops.cards.cardPictures(v) }
             shown.value = label()
         }
         val step: (Int) -> Unit = { d ->
@@ -176,7 +177,7 @@ object QuickOptions {
         )
         app.appScope.launch {
             app.stores.markEpisode(entry, watched, next = null)
-            if (watched) runCatching { app.repo.library.logWatched(v.id) }
+            if (watched) attempt { app.repo.library.logWatched(v.id) }
         }
         Toaster.show(t(if (watched) "Marked as watched" else "Marked as not watched"))
     }
@@ -191,7 +192,7 @@ object QuickOptions {
                     app.stores.clearProgressWhere { p ->
                         p.videoId == e.videoId || (e.seriesId != null && p.seriesId == e.seriesId && p.standsForShow())
                     }
-                    runCatching { app.repo.subscriptions.clearNewEpisode(e.videoId, showId = e.seriesId, season = e.season, episode = e.episode) }
+                    attempt { app.repo.subscriptions.clearNewEpisode(e.videoId, showId = e.seriesId, season = e.season, episode = e.episode) }
                 }
                 Toaster.show(t("Removed from Continue watching"))
             },
@@ -241,8 +242,8 @@ object QuickOptions {
             request = null
             app.appScope.launch {
                 app.stores.markEpisode(entry, watched = true, next = nextEntry)
-                runCatching { app.repo.subscriptions.clearNewEpisode(ep.id, showId = show.id, season = ep.seasonNo, episode = ep.episodeNo) }
-                runCatching { app.repo.library.logWatched(ep.id) }
+                attempt { app.repo.subscriptions.clearNewEpisode(ep.id, showId = show.id, season = ep.seasonNo, episode = ep.episodeNo) }
+                attempt { app.repo.library.logWatched(ep.id) }
             }
             Toaster.show(t("Marked as watched"))
         }
@@ -309,8 +310,8 @@ object QuickOptions {
         app.appScope.launch {
             app.stores.markEpisodes(entries, watched, nextEntry)
             if (watched) {
-                eps.forEach { runCatching { app.repo.subscriptions.clearNewEpisode(it.id, showId = show.id, season = it.seasonNo, episode = it.episodeNo) } }
-                runCatching { app.repo.library.logWatchedAll(eps.map { it.id }) }
+                eps.forEach { attempt { app.repo.subscriptions.clearNewEpisode(it.id, showId = show.id, season = it.seasonNo, episode = it.episodeNo) } }
+                attempt { app.repo.library.logWatchedAll(eps.map { it.id }) }
             }
         }
         Toaster.show("\u2066${eps.size}\u2069 " + t(if (watched) "episodes marked as watched" else "episodes marked as not watched"))
@@ -320,7 +321,7 @@ object QuickOptions {
     private fun markSeriesWatched(show: Video, ar: Boolean) {
         request = null
         app.appScope.launch {
-            val eps = runCatching { app.repo.catalog.episodes(show.id) }.getOrDefault(emptyList())
+            val eps = attempt { app.repo.catalog.episodes(show.id) }.getOrDefault(emptyList())
                 .filter { it.episodeNo > 0 }.distinctBy { it.id }.sortedWith(compareBy({ it.seasonNo }, { it.episodeNo }))
             if (eps.isEmpty()) { Toaster.error(t("Couldn't update, try again")); return@launch }
             markAll(app.repo.catalog.cachedInfo(show.id) ?: show, eps, watched = true, next = null, ar = ar)

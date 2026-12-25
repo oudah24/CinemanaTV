@@ -322,6 +322,6 @@ class MainActivity : ComponentActivity() {
         runCatching { (application as CinemaApp).repo.backdrops.saveNow() }
         // the app may be closed in the background: anything of the accounts' own not written yet goes now (in the
         // background; a write that failed is tried again here)
-        (application as CinemaApp).let { app -> app.appScope.launch { runCatching { app.stores.accounts.flush() } } }
+        (application as CinemaApp).let { app -> app.appScope.launch { attempt { app.stores.accounts.flush() } } }
     }
 }
