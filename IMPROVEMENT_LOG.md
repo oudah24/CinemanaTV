@@ -605,6 +605,9 @@ poster gone), 58 (the version reads "1.x" in renders since earlier in 1.64). Uni
   Back was pressed on: 200 kept sliding again from a row part way up). Not tried here: the renders' Home is a
   stand-in. Why the top row won't take the highlight when asked is still unknown (TECHNICAL_DEBT.md 4c).
 - **Actors**: he rarely uses the actors section (14:05): TMDB's cast is not added.
+- Checked (25 Dec, 14:25): 200 unit tests; build 201 is the test build (1.64-dev.201, "Cinemana TV dev", v2
+  1c9ff4f6…603f87, v3 71545bc3…8060 with its rotation record; `releases/latest` still v183). Screens 82 passed:
+  against run 81 only 50 changed, by 2 pixels (its known noise): nothing drawn changed, as expected.
 
 ### Build 199 on the TV (25 Dec, 13:45)
 
