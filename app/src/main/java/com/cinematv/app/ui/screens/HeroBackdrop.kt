@@ -2,6 +2,7 @@
 
 package com.cinematv.app.ui.screens
 
+import com.cinematv.app.attempt
 import com.cinematv.app.CinemaApp
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
@@ -158,11 +159,11 @@ fun ShowBackdrop(
     var knownBefore by remember(titleId) { mutableStateOf(inMemory != null) }
     val pics by com.cinematv.app.ui.components.produceKeyedState(inMemory, titleId, isShow) {
         if (titleId == null || value != null) return@produceKeyedState
-        val saved = runCatching { repo.backdrops.backgrounds.saved(titleId) }.getOrNull()
+        val saved = attempt { repo.backdrops.backgrounds.saved(titleId) }.getOrNull()
         if (!saved.isNullOrEmpty()) { knownBefore = true; value = saved; checked = true; return@produceKeyedState }
         checked = true
-        val video = runCatching { repo.catalog.cachedInfo(titleId) ?: repo.catalog.info(titleId) }.getOrNull() ?: return@produceKeyedState
-        value = runCatching { repo.backdrops.backgrounds.forTitle(video, isShow) }.getOrNull()?.takeIf { it.isNotEmpty() }
+        val video = attempt { repo.catalog.cachedInfo(titleId) ?: repo.catalog.info(titleId) }.getOrNull() ?: return@produceKeyedState
+        value = attempt { repo.backdrops.backgrounds.forTitle(video, isShow) }.getOrNull()?.takeIf { it.isNotEmpty() }
     }
     Box(modifier) {
         val list = pics

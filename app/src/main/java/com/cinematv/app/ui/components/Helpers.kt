@@ -2,6 +2,7 @@
 
 package com.cinematv.app.ui.components
 
+import com.cinematv.app.attempt
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -342,7 +343,7 @@ private const val LIST_GLIDE_FROM = 3
  * the top however tall the items it passes turn out to be.
  */
 suspend fun androidx.compose.foundation.lazy.LazyListState.glideToTop() {
-    if (firstVisibleItemIndex > LIST_GLIDE_MAX) runCatching { scrollToItem(LIST_GLIDE_FROM) }
+    if (firstVisibleItemIndex > LIST_GLIDE_MAX) attempt { scrollToItem(LIST_GLIDE_FROM) }
     val items = firstVisibleItemIndex
     fun stillToGo(): Float {
         val info = layoutInfo
@@ -350,7 +351,7 @@ suspend fun androidx.compose.foundation.lazy.LazyListState.glideToTop() {
         val average = if (seen.isEmpty()) 0f else seen.sumOf { it.size }.toFloat() / seen.size
         return firstVisibleItemIndex * (average + info.mainAxisItemSpacing) + firstVisibleItemScrollOffset
     }
-    if (stillToGo() > 0.5f) runCatching {
+    if (stillToGo() > 0.5f) attempt {
         val progress = androidx.compose.animation.core.Animatable(0f)
         var done = 0f
         scroll {
@@ -364,7 +365,7 @@ suspend fun androidx.compose.foundation.lazy.LazyListState.glideToTop() {
             }
         }
     }
-    runCatching { scrollToItem(0) }
+    attempt { scrollToItem(0) }
 }
 
 /** ▲ and ▼ (see [steadyHold]). */

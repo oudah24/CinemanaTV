@@ -2,6 +2,7 @@
 
 package com.cinematv.app.ui.screens
 
+import com.cinematv.app.attempt
 import androidx.compose.foundation.background
 import com.cinematv.app.ui.t
 import androidx.compose.foundation.layout.*
@@ -304,7 +305,7 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
         if (!kbMemory.requestLast()) runCatching { firstKey.requestFocus() }
     }
     val gridState = rememberGridState()
-    LaunchedEffect(tab, typed) { runCatching { gridState.scrollToItem(0) } }
+    LaunchedEffect(tab, typed) { attempt { gridState.scrollToItem(0) } }
     // Before anything is typed: what's popular on Cinemana now (its Featured titles, then its first row)
     val home: HomeViewModel = viewModel()
     val homeRows by home.rows.collectAsStateWithLifecycle()

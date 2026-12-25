@@ -1,5 +1,7 @@
 package com.cinematv.app.ui.components
 
+import com.cinematv.app.attempt
+
 import com.cinematv.app.stopIfCancelled
 
 import com.cinematv.app.ui.theme.linesFor
@@ -67,7 +69,7 @@ fun rememberCardArt(video: Video?): CardArt? {
         repo.backdrops.cards.cachedArt(video)?.let { value = it; return@produceKeyedState }
         delay(200)
         repeat(ART_TRIES) { n ->
-            val found = runCatching { repo.backdrops.cards.cardArt(video) { repo.catalog.cachedInfo(id) ?: repo.catalog.info(id) } }.getOrNull()
+            val found = attempt { repo.backdrops.cards.cardArt(video) { repo.catalog.cachedInfo(id) ?: repo.catalog.info(id) } }.getOrNull()
             if (found != null) { value = found; return@produceKeyedState }
             if (value == null) value = NO_ART
             // (not a failed lookup: none to be had, nothing to wait for)

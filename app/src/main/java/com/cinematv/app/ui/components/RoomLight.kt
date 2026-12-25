@@ -1,5 +1,7 @@
 package com.cinematv.app.ui.components
 
+import com.cinematv.app.attempt
+
 import android.content.Context
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.animation.Animatable
@@ -269,7 +271,7 @@ fun rememberArtTone(url: String?): Color? {
     val context = LocalContext.current
     val tone by produceKeyedState(url?.let { ArtTone.cached(it) }, url) {
         if (url == null || value != null) return@produceKeyedState
-        value = withContext(Dispatchers.IO) { runCatching { ArtTone.of(context, url) }.getOrNull() }
+        value = withContext(Dispatchers.IO) { attempt { ArtTone.of(context, url) }.getOrNull() }
     }
     return tone
 }

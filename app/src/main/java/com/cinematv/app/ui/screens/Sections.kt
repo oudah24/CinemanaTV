@@ -162,7 +162,7 @@ private fun historyState(v: Video, showId: String, progress: Map<String, com.cin
         }
     }
     val entries = progress.values.filter { it.seriesId == showId }
-    val latest = entries.filter { it.inContinue || it.upNext }.maxByOrNull { it.updatedAt }
+    val latest = entries.filter { it.standsForShow() }.maxByOrNull { it.updatedAt }
     // the same signs as the Continue watching cards: the episode at the start, the bar and the time left
     return when {
         // nothing under way on this TV: the episode watched last

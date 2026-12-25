@@ -2,6 +2,7 @@
 
 package com.cinematv.app.ui.screens
 
+import com.cinematv.app.attempt
 import com.cinematv.app.ui.t
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -134,7 +135,7 @@ private suspend fun androidx.compose.foundation.lazy.grid.LazyGridState.glideToT
     val cols = columns.coerceAtLeast(1)
     fun lineOf(index: Int) = if (index < lead) index else lead + (index - lead) / cols
     fun firstOf(line: Int) = if (line < lead) line else lead + (line - lead) * cols
-    if (lineOf(firstVisibleItemIndex) > GLIDE_LINES_MAX) runCatching { scrollToItem(firstOf(GLIDE_FROM_LINE)) }
+    if (lineOf(firstVisibleItemIndex) > GLIDE_LINES_MAX) attempt { scrollToItem(firstOf(GLIDE_FROM_LINE)) }
     val info = layoutInfo
     val spacing = info.mainAxisItemSpacing
     val cardH = info.visibleItemsInfo.firstOrNull { it.index >= lead }?.size?.height ?: 0
@@ -142,13 +143,13 @@ private suspend fun androidx.compose.foundation.lazy.grid.LazyGridState.glideToT
     // everything above the first line on screen, and the part of that line already scrolled past
     val above = (if (lead > 0 && line >= lead) headerPx + spacing else 0) + (line - lead).coerceAtLeast(0) * (cardH + spacing)
     val distance = above + firstVisibleItemScrollOffset
-    if (distance > 0) runCatching {
+    if (distance > 0) attempt {
         animateScrollBy(
             -distance.toFloat(),
             androidx.compose.animation.core.tween((260 + line * 40).coerceAtMost(600), easing = androidx.compose.animation.core.FastOutSlowInEasing),
         )
     }
-    runCatching { scrollToItem(0) }
+    attempt { scrollToItem(0) }
 }
 
 /** A grid's sizes its top needs (the header's height, the grid's size), kept as they're measured. */
@@ -189,7 +190,7 @@ fun VideoGrid(
     LaunchedEffect(items) { PosterWarmer.warm(items, cardLogos = signsOf != null) }
     var seenReplaced by remember { mutableIntStateOf(replaced) }
     LaunchedEffect(replaced) {
-        if (replaced != seenReplaced) { seenReplaced = replaced; runCatching { state.scrollToItem(0) } }
+        if (replaced != seenReplaced) { seenReplaced = replaced; attempt { state.scrollToItem(0) } }
     }
     val count by rememberUpdatedState(items.size)
     // When the highlighted card disappears (removed from My List…), the highlight moves to its neighbour.
@@ -227,7 +228,7 @@ fun VideoGrid(
             kotlinx.coroutines.delay(if (i == 0) 60 else 100)
             if (!PageEntry.pendingFor(section)) return@LaunchedEffect      // you went back to the menu meanwhile
             if (gridHasFocus) { PageEntry.done(); return@LaunchedEffect }
-            runCatching { state.scrollToItem(0) }
+            attempt { state.scrollToItem(0) }
             runCatching { top.requestFocus() }
         }
     }

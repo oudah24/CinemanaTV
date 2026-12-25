@@ -2,6 +2,7 @@
 
 package com.cinematv.app.ui.screens
 
+import com.cinematv.app.attempt
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -44,8 +45,9 @@ object UpdateUi {
         if (!manual && checkedThisWindow) return
         checkedThisWindow = true
         checking = true
-        val result = runCatching { Updater.check() }
-        checking = false
+        // (cut short, as when Settings closes during a check: nothing is concluded, and "checking" ends; until 1.65 a
+        // check cut short was taken for a failed one, and About then said it couldn't check)
+        val result = try { attempt { Updater.check() } } finally { checking = false }
         val found = result.getOrNull()
         if (found != null) { info = found; showing = true }
         lastResult = when {

@@ -114,12 +114,13 @@ measured; never invent a number; never weaken a test to make code pass; add a re
 
 ## Code conventions (1.65)
 
-- One rule for cancellation (Attempt.kt): in the data layer, the view models and background work, catch with
-  `attempt { }`, and in a `try`'s `catch` call `stopIfCancelled()` first. The coroutine's own cancellation goes on;
-  anything else, a timeout inside included, is a failure to handle. Never check a `CancellationException`'s type (only
-  in a non-suspend helper, as Backdrops' `unlessOffline`). `runCatching` stays outside coroutines, in `finally` blocks
-  (cleanup that must run while cancelled) and, for now, in screens' own coroutines (TECHNICAL_DEBT.md #4d): convert
-  one there only after reading what runs after it when the screen leaves.
+- One rule for cancellation (Attempt.kt): in any coroutine (the data layer, view models, background work, screens),
+  a block that suspends is caught with `attempt { }`, and in a `try`'s `catch` call `stopIfCancelled()` first. The
+  coroutine's own cancellation goes on; anything else, a timeout or an interrupted scroll inside included, is a failure
+  to handle. Never check a `CancellationException`'s type (only in a non-suspend helper, as TmdbMatcher's
+  `unlessOffline`). `runCatching` stays for blocks that don't suspend (a focus request, a parse), outside coroutines,
+  and in `finally` blocks (cleanup that must run while cancelled). State that must end however a step ends (a
+  "checking" flag) is reset in a `finally`.
 - State a window of the app shares through an object (a pop-up, a toast, a focus memory) gets a `reset()` beside it and
   a line in `UiSession.start()` (UiSession.kt, beside MainActivity, which reports each window opened and closed); what
   belongs to the app (settings, caches) doesn't.

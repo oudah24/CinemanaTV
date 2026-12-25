@@ -2,6 +2,7 @@
 
 package com.cinematv.app.ui.components
 
+import com.cinematv.app.attempt
 import android.view.KeyEvent as K
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
@@ -302,7 +303,7 @@ fun <T> TvRow(
         // More cards arrived (or the row now goes round) while the highlight was on its last cards: the
         // highlighted card slides to the start, where the ring now is.
         LaunchedEffect(count) {
-            if (rowFocused.value && !returning.value) runCatching { st.animateScrollToItem(focusedAt.intValue) }
+            if (rowFocused.value && !returning.value) attempt { st.animateScrollToItem(focusedAt.intValue) }
         }
         // the rest of the category is asked for as the highlight nears the end
         if (!complete) LaunchedEffect(n) {
@@ -310,13 +311,13 @@ fun <T> TvRow(
         }
         /** Glides the row back to its first card (over at most [GLIDE_MAX] cards: from further along it jumps first). */
         suspend fun glideToStart() {
-            if (st.firstVisibleItemIndex > GLIDE_MAX) runCatching { st.scrollToItem(GLIDE_FROM) }
+            if (st.firstVisibleItemIndex > GLIDE_MAX) attempt { st.scrollToItem(GLIDE_FROM) }
             val cards = st.firstVisibleItemIndex
             val distance = cards * stepPx + st.firstVisibleItemScrollOffset
-            if (distance > 0.5f) runCatching {
+            if (distance > 0.5f) attempt {
                 st.animateScrollBy(-distance, tween((260 + cards * 20).coerceAtMost(600), easing = FastOutSlowInEasing))
             }
-            runCatching { st.scrollToItem(0) }
+            attempt { st.scrollToItem(0) }
         }
         // Home starting over: the row goes back to its first card (gliding there if it's on screen; a row
         // that comes on screen later is simply there), and entering it lands on that card.
@@ -330,7 +331,7 @@ fun <T> TvRow(
             restartSeen.intValue = restart
             memory.last = null
             focusedAt.intValue = 0
-            if (onScreen && !bothWays) glideToStart() else runCatching { st.scrollToItem(home0) }
+            if (onScreen && !bothWays) glideToStart() else attempt { st.scrollToItem(home0) }
         }
         // Back in a Home row: the row glides back to its first card and the highlight lands on it (also
         // from the first card met again by going round). On the real first card Back goes on up the page.

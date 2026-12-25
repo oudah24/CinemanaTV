@@ -2,6 +2,7 @@
 
 package com.cinematv.app.ui.screens
 
+import com.cinematv.app.attempt
 import com.cinematv.app.ui.theme.linesFor
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -205,7 +206,7 @@ private fun ListNote(text: String) {
 @Composable
 private fun AccountPane(name: String?, signedIn: Boolean, first: SafeRequester, rowMod: Modifier, signIn: () -> Unit, signOut: () -> Unit) {
     // a session saved without a name asks Shabakaty for it again (then it shows here)
-    LaunchedEffect(signedIn) { if (signedIn) runCatching { com.cinematv.app.CinemaApp.instance.auth.ensureName() } }
+    LaunchedEffect(signedIn) { if (signedIn) attempt { com.cinematv.app.CinemaApp.instance.auth.ensureName() } }
     if (signedIn) {
         OptionRow(t("Signed in as"), icon = Icons.Default.Person, value = name?.takeIf { it.isNotBlank() } ?: "…")
         OptionRow(t("Sign out"), rowMod.safeRequester(first), icon = Icons.AutoMirrored.Filled.Logout, chevron = true, onClick = signOut)
@@ -359,7 +360,7 @@ private fun PicturesPane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
     var nonce by remember { mutableIntStateOf(0) }
     val status by produceState<String?>(null, nonce) {
         value = null
-        value = runCatching { repo.backdrops.check() }.getOrElse { "net:" + it.javaClass.simpleName }
+        value = attempt { repo.backdrops.check() }.getOrElse { "net:" + it.javaClass.simpleName }
     }
     val st = status
     OptionRow(

@@ -1,5 +1,7 @@
 package com.cinematv.app.ui.components
 
+import com.cinematv.app.attempt
+
 import android.graphics.Bitmap
 import com.cinematv.app.CinemaApp
 import com.cinematv.app.data.model.Video
@@ -118,7 +120,7 @@ object TitleReader {
             val job = synchronized(lock) {
                 urgent.removeFirstOrNull() ?: later.removeFirstOrNull() ?: run { running = false; null }
             } ?: return
-            val answer = if (!on) null else runCatching { readNow(job.url, job.names, job.soon) }.getOrNull()
+            val answer = if (!on) null else attempt { readNow(job.url, job.names, job.soon) }.getOrNull()
             synchronized(lock) { waiting.remove(job.url) }
             if (answer != null) backdrops.writing.noteWriting(job.url, answer.first, answer.second)
             job.done.complete(answer?.first)

@@ -5,7 +5,11 @@ import com.cinematv.app.ui.screens.releaseNotes
 import com.cinematv.app.ui.screens.updateSubtitle
 import com.cinematv.app.update.UpdateInfo
 import com.cinematv.app.update.Updater
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -33,6 +37,18 @@ class UpdaterTest {
         val release = UpdateInfo(versionCode = 283, build = 183, apkUrl = "", notes = "")
         assertEquals("1.62.175  →  build 183", updateSubtitle("1.62.175", release))
         assertEquals("1.62.175  →  build 183  ·  not a release", updateSubtitle("1.62.175", release.copy(testBuild = true)))
+    }
+
+    @Test fun `a check cut short (Settings closed during it) ends checking and concludes nothing`() = kotlinx.coroutines.runBlocking {
+        val ui = com.cinematv.app.ui.screens.UpdateUi
+        ui.lastResult = "earlier"
+        val job = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { ui.check(manual = true) }
+        assertTrue(ui.checking)
+        job.cancelAndJoin()
+        assertFalse(ui.checking)
+        // until 1.65 it said "Couldn't check for updates" though nothing had failed
+        assertEquals("earlier", ui.lastResult)
+        ui.lastResult = null
     }
 }
 

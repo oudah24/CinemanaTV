@@ -2,6 +2,7 @@
 
 package com.cinematv.app.ui.screens
 
+import com.cinematv.app.attempt
 import com.cinematv.app.ui.theme.linesFor
 import com.cinematv.app.CinemaApp
 import android.view.KeyEvent as AndroidKeyEvent
@@ -133,10 +134,10 @@ fun HomeSection(
                 var show = h.video
                 // a saved card often lacks some of the title's details (its genres, its story): the full ones are asked for
                 if (h.showId.isNotBlank() && (show == null || show.id != h.showId || show.categories == null || show.description(ar).isBlank()))
-                    runCatching { repo.catalog.info(h.showId) }.getOrNull()?.let { show = it }
+                    attempt { repo.catalog.info(h.showId) }.getOrNull()?.let { show = it }
                 var year = h.year
                 if (h.episodeId != null && year.isNullOrBlank())
-                    runCatching { repo.catalog.info(h.episodeId) }.getOrNull()?.year?.takeIf { it.isNotBlank() && it != "0" }?.let { year = it }
+                    attempt { repo.catalog.info(h.episodeId) }.getOrNull()?.year?.takeIf { it.isNotBlank() && it != "0" }?.let { year = it }
                 if (header?.key == h.key) header = h.copy(video = show ?: h.video, year = year, resolved = true)
             }
 
@@ -310,7 +311,7 @@ fun HomeSection(
             LaunchedEffect(topKey) {
                 if (returning || FocusRestore.pendingFor("home")) return@LaunchedEffect
                 if (focusedRow < 0) { delay(80); focusTop() }
-                else if (!moved && rowsFocused) { runCatching { listState.scrollToItem(0) }; focusTop() }
+                else if (!moved && rowsFocused) { attempt { listState.scrollToItem(0) }; focusTop() }
             }
             // Back while browsing the rows below: back up to the top row (its own Back first takes a row
             // to its first card); the next Back asks to exit.
@@ -334,7 +335,7 @@ fun HomeSection(
                         // (asking the top row for it never worked on the owner's TV, and waiting for that left the
                         // highlight out of sight for seconds; ▲ works there; 25 Dec, why the row won't take it isn't
                         // known). The highlight is on the top row by the time it slides in.
-                        val glide = launch { runCatching { listState.glideToTop() } }
+                        val glide = launch { attempt { listState.glideToTop() } }
                         var steps = 0
                         var stuck = 0
                         while (rowNow > 0 && stuck < 3 && steps++ < fromRow + 3) {
@@ -352,7 +353,7 @@ fun HomeSection(
                         // and the next Back asks to exit
                         if (rowNow > 0 && !focusTop()) {
                             topRefused = focusedKey
-                            runCatching { listState.followFocus(rowNow) }
+                            attempt { listState.followFocus(rowNow) }
                         }
                     } finally { walking = false; gliding = false }
                 }
@@ -366,7 +367,7 @@ fun HomeSection(
                 snapshotFlow { listState.isScrollInProgress }.first { !it }
                 if (!rowsFocused || gliding) return@LaunchedEffect
                 if (listState.firstVisibleItemIndex != focusedRow || listState.firstVisibleItemScrollOffset != 0)
-                    runCatching { listState.followFocus(focusedRow) }
+                    attempt { listState.followFocus(focusedRow) }
             }
 
             // Home chosen again in the side menu: Home starts over. Everything loads fresh, every row goes
@@ -583,7 +584,7 @@ private fun upNextCard(
     val v = w.video
     if (!v.isEpisode) return v to false
     val next = (alerts.map { it.first }.filter { it.seriesId == w.showId } +
-        progress.values.filter { it.seriesId == w.showId && (it.inContinue || it.upNext) }.sortedByDescending { it.updatedAt })
+        progress.values.filter { it.seriesId == w.showId && it.standsForShow() }.sortedByDescending { it.updatedAt })
         .firstOrNull()
         ?.takeIf { e ->
             e.upNext && e.videoId != v.id && (e.season > 0 || e.episode > 0) &&
@@ -680,7 +681,7 @@ fun ContinueRow(
                     // a look kept from the last start shows at once, and is checked again a moment later, once
                     // Home's own pictures have had their turn
                     if (value.name != null && app.repo.episodeLooks.stillKnown(e.videoId)) delay(4_000)
-                    runCatching { app.repo.episodeLooks.episodeLook(e.seriesId, e.videoId, ar) }.getOrNull()?.let { value = it }
+                    attempt { app.repo.episodeLooks.episodeLook(e.seriesId, e.videoId, ar) }.getOrNull()?.let { value = it }
                 }
                 lookedUp = true
             }

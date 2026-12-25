@@ -2,6 +2,7 @@
 
 package com.cinematv.app.ui.screens
 
+import com.cinematv.app.attempt
 import com.cinematv.app.ui.theme.linesFor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -147,7 +148,7 @@ fun DetailsScreen(
             }
             // "Play" only points at an episode once we know what was watched (never the wrong one).
             val ready = d.complete && (d.episodes.isEmpty() || d.watchedLoaded || d.focusEpisodeId != null ||
-                hintId != null || d.episodes.any { progress[it.id]?.let { p -> p.inContinue || p.upNext } == true })
+                hintId != null || d.episodes.any { progress[it.id]?.standsForShow() == true })
             val targetProgress = progress[target.id]
             val seasons = remember(d.episodes) { d.episodes.map { it.seasonNo }.distinct().sorted() }
             // until a season is picked, show the one holding the episode "Play" points at
@@ -414,7 +415,7 @@ fun DetailsScreen(
                                 LaunchedEffect(ready, target.id) {
                                     if (ready && !FocusRestore.pendingFor(screen)) {
                                         val i = eps.indexOfFirst { it.id == target.id }
-                                        if (i >= 0) runCatching { rowState.scrollToItem(i) }
+                                        if (i >= 0) attempt { rowState.scrollToItem(i) }
                                     }
                                 }
                                 // Entering the row lands on the card you left, else on the episode "Play" points at.
@@ -477,7 +478,7 @@ fun DetailsScreen(
                                         if (i < 0) return@LaunchedEffect
                                         // just opened (or back from the player): it's simply there; later it glides
                                         val fresh = android.os.SystemClock.uptimeMillis() - openedAt < 1_500
-                                        runCatching { if (fresh) chipState.scrollToItem(i) else chipState.animateScrollToItem(i) }
+                                        attempt { if (fresh) chipState.scrollToItem(i) else chipState.animateScrollToItem(i) }
                                     }
                                     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
                                     val chipStart = with(LocalDensity.current) { Ui.Edge.toPx() }
@@ -749,7 +750,7 @@ fun nextUp(
     focusEpisodeId?.let { f -> episodes.firstOrNull { it.id == f }?.let { return it } }
     val local = episodes.mapNotNull { e -> progress[e.id]?.let { e to it } }
     // the episode Continue watching shows for this show: the latest one under way or "up next" here
-    local.filter { (e, p) -> p.inContinue || (p.upNext && !isWatched(e)) }.maxByOrNull { it.second.updatedAt }?.let { return it.first }
+    local.filter { (e, p) -> p.standsForShow { isWatched(e) } }.maxByOrNull { it.second.updatedAt }?.let { return it.first }
     val lastWatchedIndex = episodes.indexOfLast { e -> isWatched(e) }
     if (lastWatchedIndex >= 0) return episodes.getOrNull(lastWatchedIndex + 1) ?: episodes[lastWatchedIndex]
     return episodes.first()

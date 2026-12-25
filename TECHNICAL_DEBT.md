@@ -122,16 +122,18 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
     default), so a power cut just after a change can bring back the one before. Android's own safe files
     (`AtomicFile`, SharedPreferences) promise no more. → Only if it matters in use: sync the folder after each move.
 
-4d. **Screens' own coroutines still use `runCatching`** (1.65's final review). The data layer, the view models and
-   background work have one rule (`attempt`, `stopIfCancelled`; the 15 by-type checks there were aligned in the final
-   review). In screens' code 100 `runCatching` remain, many in coroutines that end with the screen; there, a cancelled
-   one carries on to its next wait, and some then write shared state (a focus return, a page move), so converting one
-   changes what runs when a screen leaves. Each needs reading before it changes: done screen by screen as they're
-   reworked, with the renders and the TV.
-4e. **Three rules for "the show's current episode"** (source, 1.65): a card's signs (`Sections`), a title page's Play
-   (`DetailsScreen.nextUp`) and Recently watched's "up next" (`MainScreen.upNextCard`) each pick it a little
-   differently (the page also skips an "up next" Cinemana already has as watched; the cards don't have Cinemana's
-   history at hand). One rule, fed the same facts, when those screens are reworked; not as a side change.
+4d. **Done (1.65's second stage): screens' coroutines follow the one rule.** Of the screens' 57 `runCatching` inside
+   coroutines, 35 wrapped suspending calls (loads, scrolls): each read, now `attempt`. While the screen is there nothing
+   changes (an interrupted scroll stays a failure the glide carries on after: `AttemptTest`); once it has left, they
+   stop instead of carrying on to their next steps. Found on the way: the update check cut short (Settings closed
+   during it) was reported as failed (fixed: `UpdaterTest`); the text reader's worker, if ever cancelled, would have
+   answered "nothing" for its whole queue (it runs on the app's scope, so it wasn't happening). The other 22 wrap only
+   calls that don't suspend (focus requests, a parse): they can't swallow a cancellation, and stay.
+4e. **"The show's current episode": one rule, not yet the same facts** (1.65's second stage). The rule is one now
+   (`ProgressEntry.standsForShow`: under way, or up next unless already watched), used by a title page's Play
+   (`nextUp`), Recently watched's and History's cards, the quick options and the page's "under way" check. What still
+   differs is what each knows: the page has Cinemana's history (an up next it counts as watched is passed over), the
+   cards don't. Giving them those facts changes their badges: phase 7 (Continue watching intelligence).
 
 ## Low
 

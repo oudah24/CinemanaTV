@@ -681,6 +681,30 @@ again in each new file).
 - 101 imports the split left unused, removed. No file of the app over 800 lines now (the largest: DesignSystem 808,
   PlayerViewModel 757, DetailsScreen 759).
 
+#### 5. The screens' cancellation, and "the show's current episode" (TECHNICAL_DEBT.md #4d, #4e) (source, tests)
+
+- **#4d**: the screens' `runCatching` inside coroutines, each one read (57; a script found them by the blocks around
+  them). 35 wrapped a suspending call (a title's details, a card's pictures, the update check, a list's glide): now
+  `attempt`, so a screen that has left stops there instead of carrying on into its next steps. While it's there,
+  nothing changes: Compose cancels an interrupted scroll's own scope, not the coroutine that asked, so the glides still
+  carry on after one (a test holds it). The other 22 wrap only calls that don't suspend (focus requests, a parse) and
+  stay: they can't swallow a cancellation. Two faults found: **the update check cut short** (leaving Settings during
+  "Check for updates") was taken for a failed one, and About then said it couldn't check; now nothing is concluded and
+  "checking" ends however it ends (`UpdaterTest`: the old code and a half fix each planted, both caught). **The text
+  reader's worker**, if it were ever cancelled, would have answered "nothing found" for its whole queue in a loop; it
+  runs on the app's scope, so it wasn't happening, and it now follows the rule. The convention in CLAUDE.md now says
+  it for every coroutine.
+- **#4e**: the show's current episode had one rule written five ways (`inContinue || upNext`, in a title page's Play,
+  Recently watched's card, History's card, the quick options and the page's "under way" check; the page's with "unless
+  Cinemana has it as watched"). Now one: `ProgressEntry.standsForShow`, the watched check asked only of an up next as
+  before. What each place knows still differs (the cards don't have Cinemana's history): that's phase 7's, as it
+  changes badges. Test: the rule's table, and that the history isn't asked for an episode under way; the rule
+  loosened in the real file (an inline function): two tests failed.
+- Also noted (TECHNICAL_DEBT.md #20): the owner's I, Claudius, its second episode with a numbered tile. No source has
+  a picture for it (TVmaze: "No image yet"; TMDB counts the first night's double episode as one, so it has no entry of
+  its own); and TMDB isn't asked to fill a few gaps of TVmaze's, which would need the two numberings compared first.
+- 258 tests.
+
 ### Final review of 1.65 against 1.64 (25 Dec 17:06, the owner: "assume you have inherited this project")
 
 Read again: all 35 changed files (+457 −210 before this review), with Compose's classes for the replaced APIs.

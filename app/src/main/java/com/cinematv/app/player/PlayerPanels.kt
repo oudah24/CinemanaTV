@@ -3,6 +3,7 @@
 
 package com.cinematv.app.player
 
+import com.cinematv.app.attempt
 import com.cinematv.app.ui.theme.linesFor
 import com.cinematv.app.ui.t
 import android.view.KeyEvent as AndroidKeyEvent
@@ -135,7 +136,7 @@ internal fun EpisodesPanel(
     val server by app.repo.library.watchedList.collectAsStateWithLifecycle()
     // and exactly which of this show's episodes Cinemana counts as watched
     val inShow by com.cinematv.app.ui.components.produceKeyedState(app.repo.library.cachedWatchedInShow(showId), showId) { value = app.repo.library.watchedInShow(showId) }
-    LaunchedEffect(Unit) { runCatching { app.repo.library.watchedServer() } }
+    LaunchedEffect(Unit) { attempt { app.repo.library.watchedServer() } }
     val watched = remember(episodes, progress, server, inShow) {
         val showTitle = current?.title(false).orEmpty()
         runCatching { app.repo.library.watchedEpisodeIds(showId, showTitle, episodes, progress, server) }.getOrDefault(emptySet())

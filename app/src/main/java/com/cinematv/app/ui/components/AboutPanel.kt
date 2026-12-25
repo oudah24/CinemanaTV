@@ -1,5 +1,7 @@
 package com.cinematv.app.ui.components
 
+import com.cinematv.app.attempt
+
 import com.cinematv.app.ui.theme.linesFor
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -51,10 +53,10 @@ object AboutPanel {
 internal fun AboutContent(start: Video, ar: Boolean, onClose: () -> Unit) {
     val repo = CinemaApp.instance.repo
     val id = start.showId.ifBlank { start.id }
-    val v by produceKeyedState(repo.catalog.cachedInfo(id) ?: start, id) { runCatching { repo.catalog.info(id) }.getOrNull()?.let { value = it } }
+    val v by produceKeyedState(repo.catalog.cachedInfo(id) ?: start, id) { attempt { repo.catalog.info(id) }.getOrNull()?.let { value = it } }
     val isShow = v.isSeries || v.isEpisode
     val episodes by produceKeyedState(if (isShow) repo.catalog.cachedEpisodes(id) else null, id) {
-        if (isShow && value == null) value = runCatching { repo.catalog.episodes(id) }.getOrNull()
+        if (isShow && value == null) value = attempt { repo.catalog.episodes(id) }.getOrNull()
     }
     val story = storyOf(v, isShow, ar)
     val scroll = rememberScrollState()

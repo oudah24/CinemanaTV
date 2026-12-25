@@ -197,6 +197,12 @@ data class ProgressEntry(
     /** On the Continue watching row: under way or up next, and not taken off it ([offRow]). */
     val onRow: Boolean get() = (inContinue || upNext) && !offRow
     /**
+     * Stands for its show now (the show's current episode is the latest entry that does): under way, or up next unless
+     * it's [watched] already (asked only of an up next; a title page knows Cinemana's history, the cards don't yet:
+     * TECHNICAL_DEBT.md #4e). One rule for a title page's Play, Recently watched's and History's cards.
+     */
+    inline fun standsForShow(watched: () -> Boolean = { false }): Boolean = inContinue || (upNext && !watched())
+    /**
      * Only glanced at: opened and left within its first half minute, nothing more (no place to resume, not finished,
      * not marked). It says nothing about whether the title was watched, and never replaces what was known of it.
      */

@@ -236,4 +236,20 @@ class ProgressRulesTest {
         assertEquals(1_000, runs.toSet().size)
         assertTrue(runs.all { it > 0 })
     }
+
+    @Test fun `a show's current episode - under way, or up next unless already watched (one rule for Play and the cards)`() {
+        val underWay = ProgressEntry(videoId = "e1", positionMs = 600_000, durationMs = 2_400_000, seriesId = "s")
+        val upNext = ProgressEntry(videoId = "e2", seriesId = "s", upNext = true)
+        val finished = ProgressEntry(videoId = "e0", positionMs = 2_400_000, durationMs = 2_400_000, seriesId = "s")
+        val glanced = ProgressEntry(videoId = "e3", positionMs = 10_000, durationMs = 2_400_000, seriesId = "s")
+        assertTrue(underWay.standsForShow())
+        assertTrue(upNext.standsForShow())
+        assertFalse(upNext.standsForShow { true })                 // Cinemana has it as watched: passed over
+        assertTrue(underWay.standsForShow { true })                // (asked only of an up next)
+        assertFalse(finished.standsForShow())
+        assertFalse(glanced.standsForShow())
+        var asked = 0
+        underWay.standsForShow { asked++; true }
+        assertEquals(0, asked)
+    }
 }

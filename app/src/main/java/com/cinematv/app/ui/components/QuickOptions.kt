@@ -173,7 +173,7 @@ object QuickOptions {
                 request = null
                 app.appScope.launch {
                     app.stores.clearProgressWhere { p ->
-                        p.videoId == e.videoId || (e.seriesId != null && p.seriesId == e.seriesId && (p.inContinue || p.upNext))
+                        p.videoId == e.videoId || (e.seriesId != null && p.seriesId == e.seriesId && p.standsForShow())
                     }
                     runCatching { app.repo.subscriptions.clearNewEpisode(e.videoId, showId = e.seriesId, season = e.season, episode = e.episode) }
                 }

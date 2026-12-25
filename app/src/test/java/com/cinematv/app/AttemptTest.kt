@@ -65,4 +65,13 @@ class AttemptTest {
         val shown = try { withTimeout(10) { delay(60_000); "late" } } catch (e: Exception) { stopIfCancelled(); "failed" }
         assertEquals("failed", shown)
     }
+
+    @Test fun `a step cut short by another (a scroll interrupted by the next one) is a failure the caller survives`() = runBlocking {
+        // Compose cancels an interrupted scroll's own scope, not the coroutine that asked for it: the screens' glides
+        // rely on carrying on after it (1.65: their runCatching became attempt, which keeps that)
+        val r = attempt { coroutineScope { coroutineContext[kotlinx.coroutines.Job]!!.cancel(); kotlinx.coroutines.awaitCancellation() } }
+        assertTrue(r.isFailure)
+        assertTrue(r.exceptionOrNull() is CancellationException)
+        assertTrue(kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]!!.isActive)
+    }
 }
