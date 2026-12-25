@@ -32,6 +32,7 @@ environment, and the owner's TV is the only one. Phase 5 (ROADMAP.md) works from
 | dev-build 187 | 1.64 (dev, second review) | 29,927,520 | the same: the file rounds up (`classes.dex` 7,359,584, +8,980) |
 | dev-build 188 | 1.64 (dev, last review) | 29,927,520 | the same: the file rounds up (`classes.dex` 7,372,720, +13,136) |
 | dev-build 218 | 1.65 (dev, second stage) | 29,960,288 | one 16 KB step more than 1.64's v204 (29,943,904): `classes.dex` 7,427,040, +14,676 on v204's |
+| dev-build 220 | 1.65 (dev, after the independent review) | 29,960,288 | the same: the file rounds up (`classes.dex` 7,429,780, +2,740) |
 
 ### Code size (`classes.dex` in the release APK, measured here)
 
@@ -53,6 +54,7 @@ environment, and the owner's TV is the only one. Phase 5 (ROADMAP.md) works from
 | 1.64 (dev 187) | 155 (run here; GitHub's build ran them too) | 77 (66 render tests) |
 | 1.64 (dev 188) | 170 (run here 7 times; GitHub's build ran them too) | 79 (68 render tests) |
 | 1.65 (dev 218, second stage) | 261 (run here; GitHub's build ran them too) | 139 (79 render tests): 138 as approved, 1 new |
+| 1.65 (dev 220, after the review) | 264 (run here; GitHub's build ran them too) | 139 (80 render tests): 138 as approved, 1 new |
 
 ### Build times (GitHub runs, 24 Dec 2026)
 
@@ -126,6 +128,7 @@ With Playback details on, the owner's TV gives the first real numbers; later cha
 | 1.65-dev.207 | 29,943,904 B | 7,402,636 / 3,412,347 B | the same | the same | the same | the same |
 | 1.65-dev.209 (final review) | 29,943,904 B | 7,403,124 / 3,412,460 B | the same (byte for byte) | the same | the same | the same |
 | 1.65-dev.218 (second stage) | 29,960,288 B | 7,427,040 / 3,426,726 B | the same (byte for byte) | the same | the same | the same |
+| 1.65-dev.220 (after the review) | 29,960,288 B | 7,429,780 / 3,427,958 B | not compared again | not compared again | not compared again | not compared again |
 
 GitHub's build (tests included): 1.64's release 5.5 min; 1.65's builds 3.7–4.9 min (209: 4.0). 1.65's first pass made
 the code 9.7 KB smaller unpacked (9.2 KB after the final review); the APK's size is unchanged to the byte (its entries are

@@ -17,6 +17,9 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
    episodes; the account's library and its sync: lists, waiting changes, watched episodes, history; alerts and
    subscriptions; people and stand-ins), then take out the groups with narrow edges. Then Backdrops (discovery, TMDB
    matching, selection, the owner's choices, persistence), then PlayerViewModel's seams for phase 4.
+   **Done (1.65's second stage)**: the repository in seven parts, Backdrops in eleven, the player's decisions,
+   recovery, tracks, the TV's copy and its record in parts of their own, the screens' big files split; one file over
+   800 lines left, on purpose (DesignSystem.kt, 808: the design system's one home). IMPROVEMENT_LOG.md, "Second stage".
 2. **Screen state in global singletons** (source). `Covers`, `QuickOptions.request`, `AboutPanel`, `PanelFocus`,
    `UpdateUi`, `Toaster`, `RoomLight`, `KeyLog`, `WallClock`, `PictureSettings`, `Strings.arabic`. Simple and fast,
    but any screen can change any other's state, and tests must reset them by hand (`Covers.reset()` and the like).
@@ -74,19 +77,26 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
 
 5. **Arabic line spacing is applied text by text** (source, 1.62). Each text that can wrap calls `linesFor(text)`;
    a new one that forgets it lets Arabic lines touch, and nothing checks automatically. Renders catch it only where a
-   screen is drawn with long Arabic text. → Phase 3: one text component for wrapping text.
+   screen is drawn with long Arabic text. → Phase 3: one text component for wrapping text. **Not done in 1.65, and
+   why**: a person's page showed (25 Dec) that `linesFor` gives no room under a single line at all (Compose trims a
+   line height's extra at the top of the first line and the bottom of the last), so the right component would also
+   change how one-line Arabic sits everywhere: a visual change, the owner's to see first. → Phase 8, with renders of
+   it for the owner.
 6. **In-memory lookups without a size limit** (source): `Backdrops.arts` and similar maps. Small entries, a few MB in
    a very long session. → Phase 2/5.
 7. **Arabic text direction is handled place by place** (source): isolate marks in `Labels`, `SubtitleChoices`,
    `AboutPanel`, the details panel. A new line of numbers and Latin units without them comes out reordered in
-   Arabic. → Phase 3 (one helper) and 8 (a test that scans for it).
+   Arabic. → Phase 3 (one helper) and 8 (a test that scans for it). **Not done in 1.65**: the second stage went to the
+   owner's list (17:32), and the helper belongs with its test. → Phase 8, both together.
 8. **Startup reads two settings files on the main thread** (source; deliberate). The first screen needs the language
    and the account (no flash of the wrong direction). → Phase 5: measure before changing.
 9. **4K relies on the TV decoding it well** (source, 1.50): a box that decodes 4K but drops frames isn't detected;
    only a decode failure falls back. → Phase 4, with Playback details' dropped-frame count.
 10. **The local verification tools aren't in the repository** (`/tmp/tc110`, `/tmp/ut`, `/tmp/sigcheck`: built by
     earlier sessions in this container). A new container must rely on the workflows. → Phase 3: commit the scripts
-    and stand-ins with a note on fetching their libraries, or accept the workflows as the only path.
+    and stand-ins with a note on fetching their libraries, or accept the workflows as the only path. **Not done in
+    1.65**: the scripts need a hand-fetched compiler and 62 MB of libraries; committed alone they wouldn't run in a new
+    container. The workflows stay the path there. → When a new container is needed.
 11. **Renders wait on real loading** (renders): `settle()` gives pictures, and the settings stored on the TV, time to
     load on real threads; a slow runner can catch a screen before they arrive. Seen once (Screens 59): the subtitle
     settings drawn with the default font instead of the stored "TV default"; that render now waits until the page
@@ -99,7 +109,8 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
     (from the picture), whether a poster takes the card's end (from `PosterBanner`) and how wide the badge is (from
     the card), so the name, the badge and the bottom line keep clear of each other. It works and is tested by the
     renders, but its name says less than it does and the picture writes into it while being drawn up.
-    → Phase 3: one card layout that places name, badge, poster and bottom line itself.
+    → Phase 3: one card layout that places name, badge, poster and bottom line itself. **Not done in 1.65**: it
+    redraws every card, so it wants the owner's eye on its renders, outside an engineering phase. → Phase 8.
 
 13a. **The pool from before 1.64 is still in the settings file** (1.64): frozen, read once to move it, kept in case
     it's ever needed (≈75 KB on the owner's TV, expected). → Remove in 1.66, once the owner has seen 1.64 keep his

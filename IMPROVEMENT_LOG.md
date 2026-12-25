@@ -795,7 +795,11 @@ again in each new file).
   When the first card takes it, nothing changes.
 - Test: `MotionShots.rowBackWhenACardRefusesTheAppsAsk` (a render test: the TV's refusal stood in for through the
   row's `FocusMemory.ask`; six cards along, Back must end on the first card and the next Back go on to the page).
-  It runs on GitHub (Robolectric), not here.
+  It runs on GitHub (Robolectric), not here: passed in Screens 101 (2.8 s), with the 138 renders the same. Without
+  the walk it can't pass: the refused asks are then the only way the highlight could reach the first card (source;
+  not run that way, as a build without the fix would have gone to the TV's test channel).
+- Checked: build 220 passed (1.65-dev.220, "Cinemana TV dev", v2 1c9ff4f6…603f87, v3 71545bc3…8060 with its rotation
+  record); Screens 101: 138 the same, 80 new (the person page). 264 tests.
 
 ### Final review of 1.65 against 1.64 (25 Dec 17:06, the owner: "assume you have inherited this project")
 

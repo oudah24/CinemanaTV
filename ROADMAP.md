@@ -114,8 +114,9 @@ into seven parts, Backdrops into eleven, the player's decisions, recovery, track
 parts for phase 4, the screens' big files split, the cancellation rule applied everywhere (49 places), one rule for a
 show's current episode, ownership of the shared state, what nothing used removed; six faults found and fixed (two the
 owner's, on a person's page). **Acceptance met**: one file over 800 lines, with its reason (DesignSystem.kt, 808); no
-warnings; the 138 approved renders identical (one new: the person page); 261 tests. Then an independent review
-(IMPROVEMENT_LOG.md). The report: "Cinemana TV 1.65: second stage report" (a doc). Left for later, with reasons:
+warnings; the 138 approved renders identical (one new: the person page); 264 tests. Then an independent review
+(IMPROVEMENT_LOG.md): no serious defect, four small findings acted on; and the owner's Back in a Home row (its first
+card refusing the app's ask on his TV) fixed with a fallback to ◀'s move. The report: "Cinemana TV 1.65: second stage report" (a doc). Left for later, with reasons:
 the facts behind a show's current episode (phase 7), I, Claudius's missing still (TECHNICAL_DEBT.md #20), speed and
 memory on the TV (owed measurements).
 
