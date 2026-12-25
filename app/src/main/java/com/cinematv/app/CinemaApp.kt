@@ -43,25 +43,25 @@ class CinemaApp : Application(), ImageLoaderFactory {
         // The typeface (one file, its weights set from it), read here in the background: the first screen's words
         // don't wait for it (Android keeps a loaded font, so the screens find it ready). Older TVs use their own.
         appScope.launch {
-            if (android.os.Build.VERSION.SDK_INT >= 26) runCatching { resources.getFont(R.font.google_sans) }
+            if (android.os.Build.VERSION.SDK_INT >= 26) attempt { resources.getFont(R.font.google_sans) }
         }
         appScope.launch {
             // the connections' clients are made here, in the background (the first screen never waits for them)
-            runCatching { network.cinemana; network.mediaHttp }
-            runCatching { if (stores.cachedSession != null) repo.watchedServer() }
+            attempt { network.cinemana; network.mediaHttp }
+            attempt { if (stores.cachedSession != null) repo.watchedServer() }
         }
         // Settings → Pictures follow the saved settings; the cards' saved pictures are ready for the first cards
         appScope.launch { stores.settings.collect { com.cinematv.app.ui.components.PictureSettings.apply(it) } }
-        appScope.launch { runCatching { repo.backdrops.loadSaved() } }
+        appScope.launch { attempt { repo.backdrops.loadSaved() } }
         // Continue watching's episode names and pictures from the last time: its cards have them at once
-        appScope.launch { runCatching { repo.readKeptLooks() } }
+        appScope.launch { attempt { repo.readKeptLooks() } }
         // (once: the qualities kept for shows from before 1.50 are cleared: titles start at their highest)
-        appScope.launch { runCatching { stores.clearShowQualitiesOnce() } }
+        appScope.launch { attempt { stores.clearShowQualitiesOnce() } }
         // the videos kept on the TV: opened now, so the first video doesn't wait for it
         com.cinematv.app.player.MediaCache.warm()
         // changes made without internet (history, My List) go to Cinemana now, and whenever the
         // connection comes back
-        appScope.launch { kotlinx.coroutines.delay(5_000); runCatching { repo.flushOutbox() } }
+        appScope.launch { kotlinx.coroutines.delay(5_000); attempt { repo.flushOutbox() } }
         // another account signed in (or none): what's held of the one before goes (see CinemanaRepository.accountChanged)
         appScope.launch { stores.accounts.owner.collect { o -> if (o != null) repo.accountChanged(o) } }
         // Shabakaty ended the sign-in itself: the screen says so (the account's Continue watching went with it)
@@ -83,13 +83,13 @@ class CinemaApp : Application(), ImageLoaderFactory {
                     override fun onAvailable(network: android.net.Network) {
                         // what couldn't load is asked again (lists, pages: see Connection)
                         com.cinematv.app.data.repo.Connection.cameBack()
-                        appScope.launch { kotlinx.coroutines.delay(3_000); runCatching { repo.flushOutbox() } }
+                        appScope.launch { kotlinx.coroutines.delay(3_000); attempt { repo.flushOutbox() } }
                     }
                 },
             )
         }
         appScope.launch {
-            runCatching {
+            attempt {
                 Class.forName("androidx.media3.exoplayer.ExoPlayer")
                 Class.forName("androidx.media3.ui.PlayerView")
                 Class.forName("com.cinematv.app.player.PlayerViewModel")

@@ -1,5 +1,7 @@
 package com.cinematv.app.data.repo
 
+import com.cinematv.app.attempt
+
 import com.cinematv.app.data.model.Video
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -90,8 +92,8 @@ class Trailers(private val backdrops: Backdrops, cacheDir: File?) {
         readLock.withLock {
             if (read) return
             withContext(Dispatchers.IO + NonCancellable) {
-                runCatching {
-                    val j = JSONObject(file?.takeIf { it.exists() }?.readText() ?: return@runCatching)
+                attempt {
+                    val j = JSONObject(file?.takeIf { it.exists() }?.readText() ?: return@attempt)
                     j.keys().forEach { k ->
                         val o = j.optJSONObject(k) ?: return@forEach
                         val a = o.optJSONArray("ids") ?: JSONArray()
@@ -108,7 +110,7 @@ class Trailers(private val backdrops: Backdrops, cacheDir: File?) {
         if (saveJob?.isActive == true) return
         saveJob = scope.launch {
             delay(3_000)
-            runCatching {
+            attempt {
                 val m = JSONObject()
                 known.entries.sortedByDescending { it.value.first }.take(1500).forEach { (k, v) ->
                     m.put(k, JSONObject().put("at", v.first).put("ids", JSONArray(v.second)))

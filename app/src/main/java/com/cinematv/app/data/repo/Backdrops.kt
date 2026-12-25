@@ -1,5 +1,7 @@
 package com.cinematv.app.data.repo
 
+import com.cinematv.app.attempt
+
 import com.cinematv.app.BuildConfig
 import com.cinematv.app.data.model.Video
 import kotlinx.coroutines.CoroutineScope
@@ -95,9 +97,9 @@ class Backdrops(
     }
 
     private suspend fun fetchAndSave(video: Video, isShow: Boolean, f: File?): List<String>? {
-        val fromTvmaze: List<Pic>? = if (isShow) runCatching { tvmaze.backdrops(video) }.getOrNull() else emptyList()
+        val fromTvmaze: List<Pic>? = if (isShow) attempt { tvmaze.backdrops(video) }.getOrNull() else emptyList()
         // null: no key in this build, or TMDB not reachable
-        val fromTmdb: List<Pic>? = if (key.isBlank()) null else gate.withPermit { runCatching { tmdb(video, isShow) }.getOrNull() }
+        val fromTmdb: List<Pic>? = if (key.isBlank()) null else gate.withPermit { attempt { tmdb(video, isShow) }.getOrNull() }
         // nothing could be asked: nothing is remembered, it's asked again next time
         if (fromTmdb == null && fromTvmaze.isNullOrEmpty()) return null
         // TMDB's pictures without writing first (sharpest first); TVmaze's when TMDB has few of those (some
@@ -112,10 +114,10 @@ class Backdrops(
         // A check that finds nothing now (TMDB's search no longer brings the title up: The Message) keeps the
         // pictures found before: they're still the title's (looked at again in two weeks, as any).
         if (list.isEmpty()) {
-            val before = runCatching { read(f)?.first }.getOrNull()
+            val before = attempt { read(f)?.first }.getOrNull()
             if (!before.isNullOrEmpty()) {
                 memory[video.id] = before
-                runCatching {
+                attempt {
                     f?.writeText(
                         JSONObject().put("at", System.currentTimeMillis()).put("urls", JSONArray(before)).put("partial", false)
                             .put("tmdb", before.size).toString()
@@ -127,7 +129,7 @@ class Backdrops(
         memory[video.id] = list
         // one of the two couldn't be asked: kept, but asked again the next time it's shown
         val partial = fromTmdb == null || fromTvmaze == null
-        runCatching {
+        attempt {
             f?.writeText(
                 JSONObject().put("at", System.currentTimeMillis()).put("urls", JSONArray(list)).put("partial", partial)
                     .put("tmdb", fromTmdb?.size ?: 0).toString()
@@ -198,7 +200,7 @@ class Backdrops(
     init {
         // copies kept by earlier versions
         scope.launch {
-            runCatching {
+            attempt {
                 cacheDir?.resolve("backdrops")?.deleteRecursively(); cacheDir?.resolve("backdrops2")?.deleteRecursively()
                 cacheDir?.resolve("posters.json")?.delete()
             }
@@ -290,11 +292,11 @@ class Backdrops(
         if (key.isBlank() || !checking.add(v.showId)) return
         scope.launch {
             aheadGate.withPermit {
-                if (v.showId !in castChecked) runCatching { details?.invoke(v.showId) }
+                if (v.showId !in castChecked) attempt { details?.invoke(v.showId) }
                 if (v.showId in checked && votes.containsKey(v.showId)) return@withPermit
                 withContext(Dispatchers.IO) {
-                    runCatching {
-                        val (kind, id) = findOnTmdb(v, v.isSeries || v.isEpisode) ?: return@runCatching
+                    attempt {
+                        val (kind, id) = findOnTmdb(v, v.isSeries || v.isEpisode) ?: return@attempt
                         if (kind != "collection") get("https://api.themoviedb.org/3/$kind/$id")?.let { noteLanguage(v, JSONObject(it), full = true) }
                     }
                 }
@@ -345,7 +347,7 @@ class Backdrops(
     suspend fun loadSaved() {
         if (readStarted.compareAndSet(false, true)) {
             try {
-                withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { runCatching { readSaved() } }
+                withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { attempt { readSaved() } }
             } finally { savedRead.complete(Unit) }
         } else savedRead.await()
     }
@@ -418,10 +420,10 @@ class Backdrops(
         cardPictureCache[video.showId]?.let { return it }
         if (key.isBlank()) return emptyList()
         val found = withContext(Dispatchers.IO) {
-            runCatching {
-                val (kind, id) = findOnTmdb(video, video.isSeries || video.isEpisode) ?: return@runCatching emptyList()
-                val body = get("https://api.themoviedb.org/3/$kind/$id/images?include_image_language=null,xx") ?: return@runCatching emptyList()
-                val a = JSONObject(body).optJSONArray("backdrops") ?: return@runCatching emptyList()
+            attempt {
+                val (kind, id) = findOnTmdb(video, video.isSeries || video.isEpisode) ?: return@attempt emptyList()
+                val body = get("https://api.themoviedb.org/3/$kind/$id/images?include_image_language=null,xx") ?: return@attempt emptyList()
+                val a = JSONObject(body).optJSONArray("backdrops") ?: return@attempt emptyList()
                 (0 until a.length()).mapNotNull { a.optJSONObject(it) }
                     .filter { it.optInt("width") >= 780 && it.optString("file_path").startsWith("/") }
                     .sortedWith(
@@ -433,7 +435,7 @@ class Backdrops(
             }.getOrNull()
         } ?: return emptyList()
         // (TMDB doesn't find the title now: the title page's pictures saved on the TV, when there are some)
-        val pics = found.ifEmpty { pagePicturesForCard(runCatching { saved(video.showId) }.getOrNull().orEmpty()) }
+        val pics = found.ifEmpty { pagePicturesForCard(attempt { saved(video.showId) }.getOrNull().orEmpty()) }
         cardPictureCache[video.showId] = pics
         return pics
     }
@@ -477,7 +479,7 @@ class Backdrops(
     private suspend fun lookUpArt(video: Video, turn: Semaphore, show: (suspend () -> Video?)?): CardArt? {
         suspend fun ask(v: Video, asShow: Boolean): CardArt? = turn.withPermit {
             withContext(Dispatchers.IO) {
-                runCatching { tmdbArt(v, asShow) }.getOrElse { e ->
+                attempt { tmdbArt(v, asShow) }.getOrElse { e ->
                     if (artFailures.size > 500) artFailures.clear()
                     artFailures[video.showId] = System.currentTimeMillis() to (e.message ?: e.javaClass.simpleName)
                     return@withContext null
@@ -486,10 +488,10 @@ class Backdrops(
         }
         // A card that came without its IMDb id (Continue watching's, some rows'): its full details (or its
         // show's) find it on TMDB surely, rather than by name.
-        val full = if (imdbOf(video) == null && show != null) runCatching { show() }.getOrNull() else null
+        val full = if (imdbOf(video) == null && show != null) attempt { show() }.getOrNull() else null
         var found = ask(full ?: video, video.isSeries || video.isEpisode || full?.isSeries == true) ?: return null
         if (found.isEmpty && video.isEpisode && show != null && full == null) {
-            val root = runCatching { show() }.getOrNull()
+            val root = attempt { show() }.getOrNull()
             if (root != null) found = ask(root, true) ?: return null
         }
         // no wide picture of its own (not found on TMDB now, or none there): the title page's, saved on the TV
@@ -513,7 +515,7 @@ class Backdrops(
      * is its picture, all of them are Change picture's ([borrowedArt]). Null: none saved.
      */
     private suspend fun borrowed(showId: String, art: CardArt): CardArt? {
-        val pics = pagePicturesForCard(runCatching { saved(showId) }.getOrNull().orEmpty())
+        val pics = pagePicturesForCard(attempt { saved(showId) }.getOrNull().orEmpty())
         val card = borrowedArt(pics, art) ?: return null
         cardPictureCache[showId] = pics
         noteFoundOn(showId, FROM_PAGE)
@@ -625,8 +627,8 @@ class Backdrops(
         stories[k]?.let { return it.ifEmpty { null } }
         val found = gate.withPermit {
             withContext(Dispatchers.IO) {
-                runCatching {
-                    val (kind, id) = findOnTmdb(video, isShow) ?: return@runCatching ""
+                attempt {
+                    val (kind, id) = findOnTmdb(video, isShow) ?: return@attempt ""
                     fun overview(lang: String) = get("https://api.themoviedb.org/3/$kind/$id?language=$lang")
                         ?.let { JSONObject(it).optString("overview").trim().takeIf { o -> o != "null" } }.orEmpty()
                     overview(if (arabic) "ar" else "en").ifEmpty { if (arabic) overview("en") else "" }
@@ -785,7 +787,7 @@ class Backdrops(
                         if (!savePending) { saveJob = null; return@launch }
                         savePending = false
                     }
-                    runCatching { save() }
+                    attempt { save() }
                 }
             }
         }
@@ -793,7 +795,7 @@ class Backdrops(
 
     /** Saves what changed, now (the app goes to the background, where it may be closed). */
     fun saveNow() {
-        scope.launch { runCatching { save() } }
+        scope.launch { attempt { save() } }
     }
 
     /** Writes what changed in one go; false when it couldn't (tried again with the next change). */
@@ -894,9 +896,9 @@ class Backdrops(
             return@withContext if ("HTTP 401" in m || "HTTP 403" in m) "badkey"
                 else "net:" + (e.message ?: e.javaClass.simpleName).take(90)
         }
-        val path = body?.let { runCatching { JSONObject(it).optString("poster_path") }.getOrNull() }
+        val path = body?.let { attempt { JSONObject(it).optString("poster_path") }.getOrNull() }
             ?.takeIf { it.startsWith("/") } ?: return@withContext "ok"
-        val pictures = runCatching {
+        val pictures = attempt {
             http.newCall(Request.Builder().url("https://image.tmdb.org/t/p/w92$path").build()).execute().use { it.isSuccessful }
         }.getOrDefault(false)
         if (pictures) "ok" else "images"
@@ -1240,7 +1242,7 @@ class Backdrops(
         episodeData[show.id]?.let { return it }
         return withContext(Dispatchers.IO) {
             val f = minutesDir?.resolve("${show.id}.json")
-            val saved = runCatching { f?.takeIf { it.exists() }?.let { JSONObject(it.readText()) } }.getOrNull()
+            val saved = attempt { f?.takeIf { it.exists() }?.let { JSONObject(it.readText()) } }.getOrNull()
             val asked = saved?.optJSONArray("s")?.let { a -> (0 until a.length()).map { a.optInt(it) }.toSet() }.orEmpty()
             fun map(name: String) = saved?.optJSONObject(name)?.let { o -> o.keys().asSequence().associateWith { o.optString(it) } }.orEmpty()
             val savedData = TmdbEpisodes(
@@ -1251,10 +1253,10 @@ class Backdrops(
             // asked too, are asked again once)
             val fresh = saved != null && saved.optInt("v") >= 4 && System.currentTimeMillis() - saved.optLong("at") < 7 * 24 * 3600_000L
             if (fresh && asked.containsAll(wanted)) { episodeData[show.id] = savedData; return@withContext savedData }
-            val got = runCatching { fetchEpisodes(show, wanted) }.getOrNull()
+            val got = attempt { fetchEpisodes(show, wanted) }.getOrNull()
                 ?: return@withContext savedData.takeIf { saved != null }
             episodeData[show.id] = got
-            runCatching {
+            attempt {
                 f?.writeText(
                     JSONObject().put("at", System.currentTimeMillis()).put("v", 4).put("s", JSONArray(wanted.toList()))
                         .put("m", JSONObject(got.minutes as Map<*, *>)).put("n", JSONObject(got.names as Map<*, *>))
@@ -1279,7 +1281,7 @@ class Backdrops(
         if (kind == "collection") return@coroutineScope gate.withPermit { collectionEpisodes(tmdbId) }
         if (kind != "tv") return@coroutineScope none
         val listed = gate.withPermit { get("https://api.themoviedb.org/3/tv/$tmdbId") }
-            ?.let { body -> runCatching { JSONObject(body).optJSONArray("seasons") }.getOrNull() }
+            ?.let { body -> attempt { JSONObject(body).optJSONArray("seasons") }.getOrNull() }
             ?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optInt("season_number", -1) }.filter { it > 0 } }
         val low = seasons.min() - 3
         val high = seasons.max() + 3
@@ -1289,7 +1291,7 @@ class Backdrops(
         ask.sorted().take(40).map { s ->
             async(Dispatchers.IO) {
                 val body = gate.withPermit { get("https://api.themoviedb.org/3/tv/$tmdbId/season/$s") }
-                s to body?.let { runCatching { JSONObject(it).optJSONArray("episodes") }.getOrNull() }
+                s to body?.let { attempt { JSONObject(it).optJSONArray("episodes") }.getOrNull() }
             }
         }.forEach { part ->
             val (s, arr) = part.await()
@@ -1307,8 +1309,8 @@ class Backdrops(
         // Arabic names, when TMDB has them
         count.filter { (s, n) -> names.keys.count { it.startsWith("$s:") } * 2 < n }.keys.map { s ->
             async(Dispatchers.IO) {
-                val body = gate.withPermit { runCatching { get("https://api.themoviedb.org/3/tv/$tmdbId/season/$s?language=ar") }.getOrNull() }
-                s to body?.let { runCatching { JSONObject(it).optJSONArray("episodes") }.getOrNull() }
+                val body = gate.withPermit { attempt { get("https://api.themoviedb.org/3/tv/$tmdbId/season/$s?language=ar") }.getOrNull() }
+                s to body?.let { attempt { JSONObject(it).optJSONArray("episodes") }.getOrNull() }
             }
         }.forEach { part ->
             val (s, arr) = part.await()
@@ -1350,14 +1352,14 @@ class Backdrops(
         return gate.withPermit {
             withContext(Dispatchers.IO) {
                 val names = HashMap<String, String>()
-                runCatching {
-                    val (kind, id) = findOnTmdb(video, isShow) ?: return@runCatching emptyMap<String, String>()
+                attempt {
+                    val (kind, id) = findOnTmdb(video, isShow) ?: return@attempt emptyMap<String, String>()
                     val url = when (kind) {
                         "tv" -> "https://api.themoviedb.org/3/tv/$id/aggregate_credits"
                         "movie" -> "https://api.themoviedb.org/3/movie/$id/credits"
-                        else -> return@runCatching emptyMap<String, String>()
+                        else -> return@attempt emptyMap<String, String>()
                     }
-                    val j = JSONObject(get(url) ?: return@runCatching emptyMap<String, String>())
+                    val j = JSONObject(get(url) ?: return@attempt emptyMap<String, String>())
                     val out = HashMap<String, String>()
                     for (part in listOf("cast", "crew")) {
                         val a = j.optJSONArray(part) ?: continue
@@ -1427,7 +1429,7 @@ class Backdrops(
      */
     suspend fun trailerVideos(video: Video, isShow: Boolean): List<TmdbVideo>? {
         if (key.isBlank()) return null
-        return gate.withPermit { withContext(Dispatchers.IO) { runCatching { tmdbVideos(video, isShow) }.getOrNull() } }
+        return gate.withPermit { withContext(Dispatchers.IO) { attempt { tmdbVideos(video, isShow) }.getOrNull() } }
     }
 
     private fun tmdbVideos(video: Video, isShow: Boolean): List<TmdbVideo> {
@@ -1607,6 +1609,8 @@ class Backdrops(
         block()
     } catch (e: java.io.IOException) {
         throw e
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e         // the lookup stopped: nothing known about the title either (until 1.65 kept as "not there")
     } catch (e: Exception) {
         null
     }

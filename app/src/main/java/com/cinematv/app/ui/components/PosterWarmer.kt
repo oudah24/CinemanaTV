@@ -1,5 +1,7 @@
 package com.cinematv.app.ui.components
 
+import com.cinematv.app.attempt
+
 import com.cinematv.app.CinemaApp
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.data.repo.ArtKind
@@ -81,7 +83,7 @@ object PosterWarmer {
                     done += task.key
                     if (done.size > 5_000) done.remove(done.first())
                 }
-                runCatching { prepare(task.item) }
+                attempt { prepare(task.item) }
             }
         }
     }
@@ -116,7 +118,7 @@ object PosterWarmer {
         val cinemana = listOfNotNull(v.thumb)
         if (!PictureSettings.hdPosters) return cinemana
         val art = repo.backdrops.cachedArt(v)
-            ?: runCatching { repo.backdrops.cardArt(v, ahead = true) { repo.cachedInfo(v.showId) ?: repo.info(v.showId) } }.getOrNull()
+            ?: attempt { repo.backdrops.cardArt(v, ahead = true) { repo.cachedInfo(v.showId) ?: repo.info(v.showId) } }.getOrNull()
             ?: return cinemana
         val arabic = PictureSettings.arabicTitles || repo.backdrops.isArabicVersion(v)
         val ownArabic = repo.backdrops.isArabicOriginal(v)

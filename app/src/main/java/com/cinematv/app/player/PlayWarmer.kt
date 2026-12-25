@@ -1,5 +1,7 @@
 package com.cinematv.app.player
 
+import com.cinematv.app.attempt
+
 import com.cinematv.app.CinemaApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -25,12 +27,12 @@ object PlayWarmer {
         }
         SubtitleFiles.warmFor(videoId)
         app.appScope.launch(Dispatchers.IO) {
-            runCatching {
+            attempt {
                 val streams = app.repo.freshStreams(videoId) ?: app.repo.streams(videoId)
-                if (streams.isEmpty()) return@runCatching
+                if (streams.isEmpty()) return@attempt
                 val video = app.repo.info(videoId)
                 val prefs = if (video.isSeries || video.isEpisode) app.stores.showPrefs(video.showId) else null
-                val stream = streams.getOrNull(pickStream(streams, prefs?.qualityHeight, maxStartHeight)) ?: return@runCatching
+                val stream = streams.getOrNull(pickStream(streams, prefs?.qualityHeight, maxStartHeight)) ?: return@attempt
                 val url = cleanUrl(stream.videoUrl.orEmpty())
                 val key = MediaCache.key(videoId, stream)
                 // one byte of the file: the connection is opened (the player reuses it) and its size noted

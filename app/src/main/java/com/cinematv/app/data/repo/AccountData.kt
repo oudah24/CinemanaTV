@@ -1,5 +1,7 @@
 package com.cinematv.app.data.repo
 
+import com.cinematv.app.attempt
+
 /**
  * Whose saved things they are: an account's ("u:" and its Shabakaty user id) or this TV's when no one is signed in
  * ([GUEST]). Until 1.64 everything below was one pool for the whole TV: a second account signing in saw the first

@@ -494,6 +494,34 @@ main, the approved screens untouched, no 1.66 work.
   toolkit's layout): the screens and the TV are their check.
 - versionName 1.65 (dev builds "1.65-dev.N").
 
+- Checked (25 Dec): build 205 (1.65-dev.205) passed GitHub's build and tests; Screens 86 against the approved 138:
+  "0 changed or new, 138 the same" (the workflow's comparison); by the stricter local one only 51 by 3 pixels (its
+  known noise).
+
+### Cancellation goes through (source, tests)
+
+- **The problem**: `runCatching` catches a coroutine's own cancellation like any failure, and the coroutine carries on.
+  A load no longer wanted (its page closed, newer work replacing it) could post "empty" or an error over the newer
+  one; a loop of lookups went on through the rest. The repository had met this (a private helper for lists, "so stale
+  loads can't post empty"), the view models by hand (`catch (CancellationException) { throw e }`), the other 300-odd
+  places not at all: three ways for one thing.
+- **One way now**: `attempt { }` (Attempt.kt): `runCatching`'s result, except that when the coroutine running it has
+  been cancelled, the cancellation goes on. A cancellation of only something inside while the coroutine goes on (a
+  scroll cut short by another, a timeout) stays a failure, as before: behaviour changes only for work already
+  cancelled. Used in the data layer, the view models, the player's background work and the app's start: 139 places
+  (the compiler placed them: every one outside a coroutine went back to `runCatching`); the repository's own helper
+  folded into it. Kept as `runCatching` (179): outside coroutines, in `finally` blocks (where the cleanup after it must
+  run even while cancelled), and in screens' own code (their coroutines end with them).
+- **Checked for cleanup skipped**: no "busy" flag is cleared after an `attempt` outside a `finally`; the markers
+  cleared after one are all in the app-wide scope, cancelled only when the app ends.
+- **Found on the way** (source, expected on the TV): a card's picture lookup that was cancelled counted as failed:
+  the card asked again only after a minute (`ART_RETRY_MS`) and its note said it failed. And `unlessOffline`
+  (Backdrops) kept a cancelled lookup's part as "not there", the 1.41 defect's way; it now passes it on.
+- Tests: `AttemptTest` (a value or a failure as before; a cancelled coroutine stops and posts nothing, where
+  `runCatching` posted "empty"; a timeout and a cut-short inner job stay failures and the coroutine goes on). The
+  mistake planted (no check of the coroutine): caught, with the test compiled against it (`attempt` is inline, so the
+  mutation tool, which recompiles only the app's file, can't plant it: noted for the tool). 207 tests.
+
 ## New in 1.64 (released 25 Dec 2026 as v204)
 
 Each finding says how it was established (source: read in the code; tests: a test that fails on the old code).

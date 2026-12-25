@@ -1,5 +1,7 @@
 package com.cinematv.app.update
 
+import com.cinematv.app.attempt
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -37,7 +39,7 @@ object Updater {
      */
     suspend fun check(): UpdateInfo? = withContext(Dispatchers.IO) {
         val release = fetch(LATEST, testBuild = false)
-        val test = if (CinemaApp.instance.stores.settings.first().testBuilds) runCatching { fetch(TEST_BUILD, testBuild = true) }.getOrNull() else null
+        val test = if (CinemaApp.instance.stores.settings.first().testBuilds) attempt { fetch(TEST_BUILD, testBuild = true) }.getOrNull() else null
         listOfNotNull(release, test).filter { it.versionCode > BuildConfig.VERSION_CODE }.maxByOrNull { it.versionCode }
     }
 

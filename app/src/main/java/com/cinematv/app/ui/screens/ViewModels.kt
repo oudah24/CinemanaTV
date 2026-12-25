@@ -1,5 +1,7 @@
 package com.cinematv.app.ui.screens
 
+import com.cinematv.app.attempt
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cinematv.app.CinemaApp
@@ -138,14 +140,14 @@ class HomeViewModel : ViewModel() {
         if (reset || (_rows.value !is Load.Ok && !(quietly && _rows.value is Load.Err))) {
             // the saved copy of Home and the cards' saved pictures are read side by side (a moment each); the
             // first cards show their pictures at once
-            val saved = async { runCatching { app.repo.cachedHome() }.getOrNull() }
-            runCatching { app.repo.backdrops.loadSaved() }
+            val saved = async { attempt { app.repo.cachedHome() }.getOrNull() }
+            attempt { app.repo.backdrops.loadSaved() }
             val cached = saved.await()
             _rows.value = if (cached != null) Load.Ok(cached) else Load.Loading
             cached?.let { prefetchImages(it) }
         }
         if (reset) dropMore { false }
-        runCatching { app.repo.home() }
+        attempt { app.repo.home() }
             .onSuccess { fresh ->
                 val cur = (_rows.value as? Load.Ok<List<Row>>)?.data
                 if (cur == null || signature(cur) != signature(fresh)) {
@@ -163,7 +165,7 @@ class HomeViewModel : ViewModel() {
             }
         refreshHistory()
         // new season / new episode alerts (cheap: at most every 6 hours per show)
-        app.appScope.launch { runCatching { app.repo.checkNewEpisodes() } }
+        app.appScope.launch { attempt { app.repo.checkNewEpisodes() } }
     }
 
     // ---------------- Home rows that load the rest of their category ----------------
@@ -271,13 +273,13 @@ class HomeViewModel : ViewModel() {
     }
 
     fun refreshHistory() = viewModelScope.launch {
-        allHistory = runCatching { app.repo.groupByShow(app.repo.watchHistory()) }.getOrDefault(allHistory)
+        allHistory = attempt { app.repo.groupByShow(app.repo.watchHistory()) }.getOrDefault(allHistory)
         showHistory()
         // Recommendations follow the two most recent titles; only rebuilt when those change.
         val head = _history.value.take(3).joinToString(",") { it.showId }
         if (head.isNotBlank() && head != becauseFor) {
             becauseFor = head
-            val recs = runCatching { app.repo.becauseYouWatched(_history.value) }.getOrDefault(emptyList())
+            val recs = attempt { app.repo.becauseYouWatched(_history.value) }.getOrDefault(emptyList())
             because.value = recs
         }
     }
@@ -538,7 +540,7 @@ class SearchViewModel : ViewModel() {
             if (shorter.length < 2) continue
             tries++
             val k = com.cinematv.app.ui.components.normalizeForSearch(shorter)
-            val hits = cache[k] ?: runCatching { app.repo.search(shorter, "all", wordsToo = false).distinctBy { it.id } }
+            val hits = cache[k] ?: attempt { app.repo.search(shorter, "all", wordsToo = false).distinctBy { it.id } }
                 .getOrNull()?.also { if (it.isNotEmpty()) cache[k] = it } ?: continue
             if (hits.isNotEmpty()) out += shorter
         }
@@ -677,7 +679,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
                 if (cur.episodes.isEmpty()) return@collect
                 val show = cur.video
                 _state.value = Load.Ok(cur.copy(extras = app.repo.cachedEpisodeExtras(show, cur.episodes)))
-                runCatching { app.repo.episodeExtras(show, cur.episodes) }.getOrNull()?.let { found ->
+                attempt { app.repo.episodeExtras(show, cur.episodes) }.getOrNull()?.let { found ->
                     (_state.value as? Load.Ok<DetailsState>)?.let { now -> _state.value = Load.Ok(now.data.copy(extras = found)) }
                 }
             }
@@ -744,7 +746,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
             val v = opened()
             val rootId = v.rootSeries?.takeIf { it.isNotBlank() && it != "0" }
             val isEpisode = rootId != null && rootId != v.id
-            val show = if (isEpisode) runCatching { app.repo.info(rootId) }.getOrDefault(v) else v
+            val show = if (isEpisode) attempt { app.repo.info(rootId) }.getOrDefault(v) else v
             val series = v.isSeries || show.isSeries || isEpisode
             // episode names / stills start loading now, alongside Cinemana's own episode list
             if (series) app.repo.episodeInfo.warm(show)
@@ -752,7 +754,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
             findCastPhotos(show, series)
             val prev = (_state.value as? Load.Ok<DetailsState>)?.data
             // episodes that didn't come: the ones already shown stay (else the page waits for them), asked again
-            val loaded = if (series) runCatching { app.repo.episodes(rootId ?: v.id) }.getOrNull() else emptyList()
+            val loaded = if (series) attempt { app.repo.episodes(rootId ?: v.id) }.getOrNull() else emptyList()
             val eps = loaded ?: prev?.episodes?.takeIf { prev.video.id == show.id }.orEmpty()
             if (loaded == null) retry.failed() else retry.worked()
             val focusEp = if (isEpisode) v.id else null
@@ -765,28 +767,28 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
             )
             // Episode names and pictures (looked up once per show, kept on the TV); the page doesn't wait for them.
             if (eps.isNotEmpty()) launch {
-                val found = runCatching { app.repo.episodeExtras(show, eps) }.getOrNull()
+                val found = attempt { app.repo.episodeExtras(show, eps) }.getOrNull()
                 if (found != null && !found.isEmpty()) (_state.value as? Load.Ok<DetailsState>)?.let { cur ->
                     _state.value = Load.Ok(cur.data.copy(extras = found))
                 }
             }
             // How long the episodes run, when Cinemana doesn't say (TMDB, by season); not waited for either.
             if (eps.any { it.durationSeconds <= 0 }) launch {
-                val found = runCatching { app.repo.backdrops.episodeMinutes(show, eps.map { it.seasonNo }.toSet()) }.getOrNull()
+                val found = attempt { app.repo.backdrops.episodeMinutes(show, eps.map { it.seasonNo }.toSet()) }.getOrNull()
                 val mins = episodeMinutes(eps, found.orEmpty())
                 if (mins.isNotEmpty()) (_state.value as? Load.Ok<DetailsState>)?.let { cur ->
                     _state.value = Load.Ok(cur.data.copy(minutes = mins))
                 }
             }
             // Lists come afterwards (from a recent copy when possible) so the page shows instantly.
-            launch { similar.value = runCatching { app.repo.similar(show) }.getOrDefault(emptyList()) }
+            launch { similar.value = attempt { app.repo.similar(show) }.getOrDefault(emptyList()) }
             val lists = kotlinx.coroutines.coroutineScope {
-                val myList = async { runCatching { app.repo.userListCached(UserListKind.WATCH_LATER, 3) }.getOrDefault(emptyList()) }
-                val fav = async { runCatching { app.repo.userListCached(UserListKind.FAVORITES, 3) }.getOrDefault(emptyList()) }
-                val watched = async { runCatching { app.repo.watchedServer() }.getOrDefault(emptyList()) }
+                val myList = async { attempt { app.repo.userListCached(UserListKind.WATCH_LATER, 3) }.getOrDefault(emptyList()) }
+                val fav = async { attempt { app.repo.userListCached(UserListKind.FAVORITES, 3) }.getOrDefault(emptyList()) }
+                val watched = async { attempt { app.repo.watchedServer() }.getOrDefault(emptyList()) }
                 // a show: exactly which of its episodes Cinemana counts as watched
                 val inShow = async { if (series) app.repo.watchedInShow(rootId ?: show.id) else emptySet() }
-                val subs = async { if (series) runCatching { app.repo.subscriptions() }.getOrNull() else null }
+                val subs = async { if (series) attempt { app.repo.subscriptions() }.getOrNull() else null }
                 Triple(myList.await(), fav.await(), watched.await()) to (inShow.await() to subs.await())
             }
             (_state.value as? Load.Ok<DetailsState>)?.let { cur ->
@@ -816,7 +818,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
         if (castPhotosOf == show.id || runCatching { show.cast.isEmpty() }.getOrDefault(true)) return
         castPhotosOf = show.id
         viewModelScope.launch {
-            val photos = runCatching { app.repo.backdrops.castPhotos(show, series) }.getOrNull() ?: return@launch
+            val photos = attempt { app.repo.backdrops.castPhotos(show, series) }.getOrNull() ?: return@launch
             if (photos.isNotEmpty()) castPhotos.value = photos
             app.repo.backdrops.castNames(show.showId)?.takeIf { it.isNotEmpty() }?.let { castNames.value = it }
         }
@@ -831,7 +833,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
         trailerOf = show.id
         app.repo.trailers.cached(show)?.let { trailer.value = it }
         viewModelScope.launch {
-            runCatching { app.repo.trailers.forTitle(show, series) }.getOrNull()?.let { trailer.value = it }
+            attempt { app.repo.trailers.forTitle(show, series) }.getOrNull()?.let { trailer.value = it }
         }
     }
 

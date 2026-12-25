@@ -1,5 +1,7 @@
 package com.cinematv.app.data.repo
 
+import com.cinematv.app.attempt
+
 import com.cinematv.app.data.model.*
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -93,21 +95,21 @@ class CinemanaRepository(
         readKeptLooks()
         val key = nameKey(videoId, ar)
         if (key in looksChecked && stills.containsKey(videoId) && episodeNames.containsKey(key) && episodeLengths.containsKey(videoId)) return cachedEpisodeLook(videoId, ar)
-        val show = runCatching { info(showId) }.getOrNull() ?: return cachedEpisodeLook(videoId, ar)
+        val show = attempt { info(showId) }.getOrNull() ?: return cachedEpisodeLook(videoId, ar)
         episodeInfo.warm(show)
-        val eps = runCatching { episodes(showId) }.getOrNull().orEmpty()
+        val eps = attempt { episodes(showId) }.getOrNull().orEmpty()
         if (eps.isEmpty()) return cachedEpisodeLook(videoId, ar)
         // lengths: Cinemana's, else TMDB's (kept on the TV, so this is quick after the first time)
         if (!episodeLengths.containsKey(videoId)) {
             val tmdb = if (eps.any { it.durationSeconds <= 0 }) {
-                (backdrops.cachedMinutes(show.id) ?: runCatching { backdrops.episodeMinutes(show, eps.map { it.seasonNo }.toSet()) }.getOrNull())
+                (backdrops.cachedMinutes(show.id) ?: attempt { backdrops.episodeMinutes(show, eps.map { it.seasonNo }.toSet()) }.getOrNull())
                     ?.let { minutesById(eps, it) }.orEmpty()
             } else emptyMap()
             eps.forEach { e -> episodeLengths[e.id] = e.durationSeconds.takeIf { it > 0 } ?: tmdb[e.id]?.times(60L) ?: 0L }
         }
         // Nothing from TVmaze or TMDB (yet): Cinemana's own names for now, kept only once they have
         // answered (it's asked again next time, as the stills always were).
-        val found = runCatching { episodeExtras(show, eps) }.getOrNull()
+        val found = attempt { episodeExtras(show, eps) }.getOrNull()
         val showTitle = show.title(ar)
         val names = eps.associate { e -> e.id to episodeName(e.title(ar).takeIf { it != showTitle }, found?.names?.get(e.id), ar).orEmpty() }
         if (found == null || (found.names.isEmpty() && found.images.isEmpty())) {
@@ -219,11 +221,11 @@ class CinemanaRepository(
     suspend fun episodeExtras(show: Video, eps: List<Video>): EpisodeExtras? {
         val mode = backdrops.episodeNames(show.id)
         val matcher = matcherFor(mode)
-        val tv = runCatching { episodeInfo.forShow(show, eps, matcher) }.getOrNull()
+        val tv = attempt { episodeInfo.forShow(show, eps, matcher) }.getOrNull()
         val numbered = eps.count { it.episodeNo > 0 }
         val thin = tv == null || tv.images.size < numbered / 2 || tv.names.size < numbered / 2
         if (!thin) return tv.shownAs(mode)
-        val tmdb = runCatching { backdrops.episodes(show, eps.map { it.seasonNo }.toSet()) }.getOrNull()
+        val tmdb = attempt { backdrops.episodes(show, eps.map { it.seasonNo }.toSet()) }.getOrNull()
         return withTmdb(tv, tmdb, eps, matcher).shownAs(mode)
     }
 
@@ -266,13 +268,13 @@ class CinemanaRepository(
         // The sign-in is renewed alongside, holding Home up 4 seconds at most: a slow account server never keeps
         // Home waiting (its rows don't need the sign-in, and a request refused for an old one is renewed and
         // asked again by itself).
-        val renewing = com.cinematv.app.CinemaApp.instance.appScope.async { runCatching { auth.ensureFresh() } }
+        val renewing = com.cinematv.app.CinemaApp.instance.appScope.async { attempt { auth.ensureFresh() } }
         kotlinx.coroutines.withTimeoutOrNull(4_000) { renewing.await() }
         val s = stores.currentSettings()
-        val banner = async { runCatching { api.banner(s.parentalLevel) }.getOrDefault(emptyList()) }
-        val groups = async { runCatching { api.homeGroups(s.contentLang, s.parentalLevel).groups } }
-        val recent = async { runCatching { api.recentlyAdded(s.parentalLevel) }.getOrDefault(emptyList()) }
-        val collections = async { runCatching { api.collections(s.parentalLevel) }.getOrDefault(emptyList()) }
+        val banner = async { attempt { api.banner(s.parentalLevel) }.getOrDefault(emptyList()) }
+        val groups = async { attempt { api.homeGroups(s.contentLang, s.parentalLevel).groups } }
+        val recent = async { attempt { api.recentlyAdded(s.parentalLevel) }.getOrDefault(emptyList()) }
+        val collections = async { attempt { api.collections(s.parentalLevel) }.getOrDefault(emptyList()) }
         val rows = mutableListOf<Row>()
         banner.await().takeIf { it.isNotEmpty() }?.let { rows += Row("banner", "Featured", it, wide = true) }
         val groupRows = mutableListOf<Row>()
@@ -427,16 +429,12 @@ class CinemanaRepository(
         sort.local(parts.flatMap { it.getOrDefault(emptyList()) }.distinctBy { it.id })
     }
 
-    /** Like runCatching, but lets coroutine cancellation through (so stale loads can't post "empty"). */
-    private suspend fun <T> safe(block: suspend () -> List<T>): List<T> = attempt(block).getOrDefault(emptyList())
-
-    /** The answer, or what went wrong (coroutine cancellation goes through). */
-    private suspend fun <T> attempt(block: suspend () -> List<T>): Result<List<T>> =
-        try { Result.success(block()) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+    /** The list, or none when it can't be had (a cancelled load stops instead of posting "empty": [attempt]). */
+    private suspend inline fun <T> safe(block: () -> List<T>): List<T> = attempt(block).getOrDefault(emptyList())
 
     /** Genres, biggest first (the server lists tiny niche tags before Action, Drama, …). */
     suspend fun categories(): List<Category> =
-        runCatching { api.categories() }.getOrDefault(emptyList())
+        attempt { api.categories() }.getOrDefault(emptyList())
             .sortedByDescending { c -> c.langs.sumOf { it.langFreq?.toLongOrNull() ?: 0L } }
 
     /**
@@ -469,7 +467,7 @@ class CinemanaRepository(
         val failed = java.util.concurrent.atomic.AtomicInteger(0)
         var firstError: Exception? = null
         suspend fun safe(block: suspend () -> List<Video>): List<Video> =
-            attempt(block).onFailure { e -> if (failed.getAndIncrement() == 0) firstError = e as? Exception }.getOrDefault(emptyList())
+            attempt { block() }.onFailure { e -> if (failed.getAndIncrement() == 0) firstError = e as? Exception }.getOrDefault(emptyList())
         val titleCalls = buildList {
             if (movies) {
                 add(async { safe { api.search(query, null, "movies", years, 0, lvl) } })
@@ -536,7 +534,7 @@ class CinemanaRepository(
             typedWords.size >= 2 && allWordsIn(typedWords, n) -> 3
             else -> 9
         }
-        val byKnownName = if (plain.length < 3) emptyList() else runCatching {
+        val byKnownName = if (plain.length < 3) emptyList() else attempt {
             backdrops.knownNames().mapNotNull { (id, names) ->
                 names.minOfOrNull { nameScore(com.cinematv.app.ui.components.plainForSearch(it)) }?.takeIf { it < 9 }?.let { id to it }
             }.sortedWith(
@@ -593,7 +591,7 @@ class CinemanaRepository(
                     // a name of two words or more (an actor's): the people of a few titles found are looked up, when
                     // the search didn't give them
                     if (typedWords.size >= 2) found.filter { peopleOf(it) == null }.take(8)
-                        .map { v -> async { runCatching { info(v.id) } } }.forEach { it.await() }
+                        .map { v -> async { attempt { info(v.id) } } }.forEach { it.await() }
                     personFound.addAll(found)
                     onPartial(merged())
                 }
@@ -711,8 +709,8 @@ class CinemanaRepository(
 
     private suspend fun knownEpisodeCount(rootId: String): Int {
         if (!episodeCountsRead) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching {
-                val j = org.json.JSONObject(episodeCountFile()?.takeIf { it.exists() }?.readText() ?: return@runCatching)
+            attempt {
+                val j = org.json.JSONObject(episodeCountFile()?.takeIf { it.exists() }?.readText() ?: return@attempt)
                 j.keys().forEach { k -> episodeCounts.putIfAbsent(k, j.optInt(k)) }
             }
             episodeCountsRead = true
@@ -725,7 +723,7 @@ class CinemanaRepository(
         if (episodeCounts.size > 600) episodeCounts.keys.take(100).forEach { if (it != rootId) episodeCounts.remove(it) }
         val copy = HashMap(episodeCounts)
         com.cinematv.app.CinemaApp.instance.appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { episodeCountFile()?.writeText(org.json.JSONObject(copy as Map<*, *>).toString()) }
+            attempt { episodeCountFile()?.writeText(org.json.JSONObject(copy as Map<*, *>).toString()) }
         }
     }
 
@@ -733,22 +731,22 @@ class CinemanaRepository(
      * Other pictures of a title, from its full details: used when every picture a card was given
      * fails (some rows list addresses that don't exist, while the title's own page has a working one).
      */
-    suspend fun picturesOf(id: String): List<String> = runCatching { info(id) }.getOrNull()
+    suspend fun picturesOf(id: String): List<String> = attempt { info(id) }.getOrNull()
         ?.let { listOfNotNull(it.imgMediumThumbObjUrl, it.imgObjUrl, it.imgThumbObjUrl) }
         ?.filter { it.isNotBlank() }.orEmpty()
 
     /** Warm everything a show page needs while its card is highlighted. */
     suspend fun prefetchDetails(id: String, isSeries: Boolean) = coroutineScope {
-        val v = async { runCatching { info(id) }.getOrNull()?.also { if (isSeries) episodeInfo.warm(it) } }
-        val eps = if (isSeries) async { runCatching { episodes(id) } } else null
-        val w = async { runCatching { watchedServer() } }
+        val v = async { attempt { info(id) }.getOrNull()?.also { if (isSeries) episodeInfo.warm(it) } }
+        val eps = if (isSeries) async { attempt { episodes(id) } } else null
+        val w = async { attempt { watchedServer() } }
         // sharp background pictures too, so the page opens with them
         val video = v.await()
-        video?.let { launch { runCatching { backdrops.forTitle(it, isSeries) } } }
+        video?.let { launch { attempt { backdrops.forTitle(it, isSeries) } } }
         // and the episodes' lengths, where Cinemana gives none (the cards show them as the page opens)
         val list = eps?.await()?.getOrNull()
         if (video != null && list != null && list.any { it.durationSeconds <= 0 }) launch {
-            runCatching { backdrops.episodeMinutes(video, list.map { it.seasonNo }.toSet()) }
+            attempt { backdrops.episodeMinutes(video, list.map { it.seasonNo }.toSet()) }
         }
         w.await()
     }
@@ -826,7 +824,7 @@ class CinemanaRepository(
         before?.let { cur -> flow.value = if (add) listOf(entry) + cur.filter { it.id != id } else cur.filter { it.id != id } }
         val change = PendingChange(
             PendingChange.LIST, id, kind.code, add, uid, System.currentTimeMillis(),
-            video = if (add) runCatching { gson.toJson(entry) }.getOrNull() else null,
+            video = if (add) attempt { gson.toJson(entry) }.getOrNull() else null,
         )
         stores.outboxPut(change)                    // kept first: never lost, even if the app closes now
         val sent = send(change)
@@ -927,13 +925,13 @@ class CinemanaRepository(
     /** My List / Favourites as Cinemana sent them, with the changes not sent yet applied on top. */
     private suspend fun withPending(kind: UserListKind, list: List<Video>, uid: String): List<Video> {
         if (kind == UserListKind.WATCHED) return list
-        val pending = runCatching { stores.outbox(Owner.of(uid)) }.getOrDefault(emptyList())
+        val pending = attempt { stores.outbox(Owner.of(uid)) }.getOrDefault(emptyList())
             .filter { it.user == uid && it.what == PendingChange.LIST && it.list == kind.code }
         if (pending.isEmpty()) return list
         var out = list
         for (c in pending) {
             if (!c.add) { out = out.filter { it.id != c.videoId }; continue }
-            val v = c.video?.let { runCatching { gson.fromJson(it, Video::class.java) }.getOrNull() } ?: continue
+            val v = c.video?.let { attempt { gson.fromJson(it, Video::class.java) }.getOrNull() } ?: continue
             out = listOf(v) + out.filter { it.id != c.videoId }
         }
         return out
@@ -1018,7 +1016,7 @@ class CinemanaRepository(
             refreshWatched(uid)                      // stale: show it, refresh behind the scenes
             return c.items
         }
-        val disk = runCatching {
+        val disk = attempt {
             watchedFile(uid)?.takeIf { it.exists() }?.let { gson.fromJson<List<Video>>(it.readText(), historyListType) }
         }.getOrNull()
         if (!disk.isNullOrEmpty()) {
@@ -1029,7 +1027,7 @@ class CinemanaRepository(
         }
         return userListCached(UserListKind.WATCHED, 25).also { list ->
             if (userId() == uid) watchedList.value = list
-            runCatching { watchedFile(uid)?.writeText(gson.toJson(list)) }
+            attempt { watchedFile(uid)?.writeText(gson.toJson(list)) }
         }
     }
 
@@ -1049,7 +1047,7 @@ class CinemanaRepository(
                 }
                 if (fresh.isNotEmpty()) {
                     listCache[uid + ":" + UserListKind.WATCHED.code] = Cached(fresh, System.currentTimeMillis(), 25)
-                    runCatching { watchedFile(uid)?.writeText(gson.toJson(fresh)) }
+                    attempt { watchedFile(uid)?.writeText(gson.toJson(fresh)) }
                     // (an answer for the account before, when another signed in meanwhile, is only kept for it)
                     if (userId() == uid) {
                         watchedList.value = fresh
@@ -1216,14 +1214,14 @@ class CinemanaRepository(
      * year and audio ([sameTitleElsewhere]). Null when there's none, or nothing to go by.
      */
     suspend fun standIn(id: String): Video? {
-        standIns[id]?.let { known -> return runCatching { info(known) }.getOrNull() }
+        standIns[id]?.let { known -> return attempt { info(known) }.getOrNull() }
         if (id in noStandIn) return null
         val card = listed[id] ?: return null
         val tried = HashSet<String>()
         suspend fun open(targets: List<String>): Video? {
             for (t in targets) {
                 if (!tried.add(t)) continue
-                val opened = runCatching { info(t) }.getOrNull() ?: continue
+                val opened = attempt { info(t) }.getOrNull() ?: continue
                 standIns[id] = opened.id
                 return opened
             }
@@ -1239,7 +1237,7 @@ class CinemanaRepository(
             val words = com.cinematv.app.ui.components.plainForSearch(name).split(' ').filter { it.isNotEmpty() }
             val asked = listOfNotNull(name, withoutShortWords(words), words.take(3).joinToString(" ").takeIf { words.size > 3 }).distinct()
             for (q in asked) {
-                val found = runCatching { search(q) }.onSuccess { answered = true }.getOrNull().orEmpty()
+                val found = attempt { search(q) }.onSuccess { answered = true }.getOrNull().orEmpty()
                 open(standInTargets(card, sameTitleElsewhere(card, found).take(3)))?.let { return it }
             }
         }
@@ -1257,7 +1255,7 @@ class CinemanaRepository(
     suspend fun similar(v: Video, limit: Int = 20): List<Video> {
         val showId = v.showId
         similarCache[showId]?.let { return it.take(limit) }
-        val src = if (v.id == showId) v else runCatching { info(showId) }.getOrDefault(v)
+        val src = if (v.id == showId) v else attempt { info(showId) }.getOrDefault(v)
         val result = withTimeoutOrNull(20_000) { buildSimilar(src) } ?: return emptyList()
         if (result.isNotEmpty()) similarCache[showId] = result
         return result.take(limit)
@@ -1288,8 +1286,8 @@ class CinemanaRepository(
             src.genreIds.take(2).map { g -> async { safe { api.search(null, null, type, years, 0, lvl, g) } } }.flatMap { it.await() }
         }
         val watched = async {
-            val server = runCatching { watchedServer() }.getOrDefault(emptyList()).map { it.showId }
-            val local = runCatching { stores.historyLog.first().keys }.getOrDefault(emptySet())
+            val server = attempt { watchedServer() }.getOrDefault(emptyList()).map { it.showId }
+            val local = attempt { stores.historyLog.first().keys }.getOrDefault(emptySet())
             (server + local).toHashSet()
         }
 
@@ -1308,7 +1306,7 @@ class CinemanaRepository(
 
         // Candidates without genre information get their details (in parallel, cached, capped).
         val needInfo = candidates.filter { (it.genres.isEmpty() && it.showId !in fromGenre) || it.id != it.showId }.take(24)
-        val filled = needInfo.map { c -> async { c.showId to runCatching { info(c.showId) }.getOrNull() } }
+        val filled = needInfo.map { c -> async { c.showId to attempt { info(c.showId) }.getOrNull() } }
             .associate { it.await() }
         val full = candidates.map { c -> filled[c.showId] ?: c }.filter { it.id == it.showId }   // shows, not single episodes
 
@@ -1356,8 +1354,8 @@ class CinemanaRepository(
         val out = mutableListOf<Pair<Video, List<Video>>>()
         for (item in history.distinctBy { it.showId }.take(4)) {
             if (out.size >= 2) break
-            val show = runCatching { info(item.showId) }.getOrNull() ?: continue
-            val recs = runCatching { similar(show, 15) }.getOrDefault(emptyList())
+            val show = attempt { info(item.showId) }.getOrNull() ?: continue
+            val recs = attempt { similar(show, 15) }.getOrDefault(emptyList())
             if (recs.size >= 3) out += show to recs
         }
         return out
@@ -1379,7 +1377,7 @@ class CinemanaRepository(
         val now = System.currentTimeMillis()
         // for the account signed in now: what it finds is its own, also if another signs in meanwhile
         val owner = stores.ownerNow()
-        runCatching { watchFollowedAndRecent(now, owner) }
+        attempt { watchFollowedAndRecent(now, owner) }
         // the 12 checked longest ago first (until 1.64 the 12 checked most lately: with more than 12 finished shows,
         // the same 12 were checked every time and the others never again)
         val due = dueForCheck(stores.seriesWatchOf(owner).values, now)
@@ -1419,7 +1417,7 @@ class CinemanaRepository(
         for ((id, reason) in wanted) {
             val eps = safe { episodes(id) }
             if (eps.isEmpty()) continue
-            val show = runCatching { info(id) }.getOrNull() ?: continue
+            val show = attempt { info(id) }.getOrNull() ?: continue
             stores.updateSeriesWatch(id, owner) { cur ->
                 cur ?: SeriesWatch(
                     id, show.enTitle ?: show.title(false), show.thumb, eps.last().id, eps.size, checkedAt = now, reason = reason,
@@ -1453,8 +1451,8 @@ class CinemanaRepository(
         subscribedFor = null; subscribedAt = 0L; lastSubscriptions = null; subscribedShows.value = null
         historyVersion.value = System.currentTimeMillis()
         com.cinematv.app.CinemaApp.instance.appScope.launch {
-            if (userId() != null) runCatching { watchedServer() }
-            runCatching { flushOutbox() }
+            if (userId() != null) attempt { watchedServer() }
+            attempt { flushOutbox() }
         }
     }
 }

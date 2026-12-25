@@ -1,5 +1,7 @@
 package com.cinematv.app.data.model
 
+import com.cinematv.app.attempt
+
 import com.google.gson.JsonElement
 import com.google.gson.annotations.SerializedName
 

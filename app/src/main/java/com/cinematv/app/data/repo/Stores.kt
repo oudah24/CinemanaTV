@@ -1,5 +1,7 @@
 package com.cinematv.app.data.repo
 
+import com.cinematv.app.attempt
+
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -500,14 +502,14 @@ class Stores(private val context: Context) {
 
     /** Every show's player choices (Settings lists the shows that skip intros). */
     val allShowPrefs: Flow<Map<String, ShowPrefs>> = context.prefs.data.map { it[K.showPrefs] }.distinctUntilChanged().map { json ->
-        json?.let { runCatching { gson.fromJson<Map<String, ShowPrefs>>(it, showPrefsType) }.getOrNull() } ?: emptyMap()
+        json?.let { attempt { gson.fromJson<Map<String, ShowPrefs>>(it, showPrefsType) }.getOrNull() } ?: emptyMap()
     }.shared()
 
     suspend fun showPrefs(seriesId: String): ShowPrefs? = allShowPrefs.first()[seriesId]
 
     suspend fun saveShowPrefs(seriesId: String, transform: (ShowPrefs) -> ShowPrefs) {
         context.prefs.edit { p ->
-            val map = p[K.showPrefs]?.let { runCatching { gson.fromJson<Map<String, ShowPrefs>>(it, showPrefsType) }.getOrNull() }
+            val map = p[K.showPrefs]?.let { attempt { gson.fromJson<Map<String, ShowPrefs>>(it, showPrefsType) }.getOrNull() }
                 ?.toMutableMap() ?: mutableMapOf()
             // the show just changed moves to the end (newest); old entries are dropped first, but a show
             // that skips intros is never forgotten
@@ -528,7 +530,7 @@ class Stores(private val context: Context) {
         context.prefs.edit { p ->
             if (p[K.qualitiesCleared] == true) return@edit
             p[K.qualitiesCleared] = true
-            val map = p[K.showPrefs]?.let { runCatching { gson.fromJson<Map<String, ShowPrefs>>(it, showPrefsType) }.getOrNull() }
+            val map = p[K.showPrefs]?.let { attempt { gson.fromJson<Map<String, ShowPrefs>>(it, showPrefsType) }.getOrNull() }
             if (map == null || map.values.none { it.qualityHeight > 0 }) return@edit
             // (the order is kept: the newest show last)
             p[K.showPrefs] = gson.toJson(map.mapValues { it.value.copy(qualityHeight = 0) })
@@ -640,9 +642,9 @@ class Stores(private val context: Context) {
     init {
         scope.launch {
             // this TV's things from before 1.64 go to their owners first (once); then the one signed in shows
-            runCatching { moveLegacyOnce() }.onFailure { runCatching { moveLegacyOnce() } }
+            attempt { moveLegacyOnce() }.onFailure { attempt { moveLegacyOnce() } }
             // a move between the guest's file and an account's cut short last time is finished first
-            runCatching { accounts.finishMoves() }
+            attempt { accounts.finishMoves() }
             accounts.show(ownerNow())
             accountsReady.complete(Unit)
         }

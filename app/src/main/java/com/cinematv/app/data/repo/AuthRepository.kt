@@ -1,5 +1,7 @@
 package com.cinematv.app.data.repo
 
+import com.cinematv.app.attempt
+
 import android.os.Build
 import com.cinematv.app.data.model.TokenResponse
 import com.google.gson.Gson
@@ -30,7 +32,7 @@ class AuthRepository(private val stores: Stores) {
      * Tries every known app client and scope combination (the server answers a plain
      * HTTP 400 for a scope or client it doesn't like). Stops early on wrong credentials.
      */
-    suspend fun login(username: String, password: String): Result<Unit> = runCatching {
+    suspend fun login(username: String, password: String): Result<Unit> = attempt {
         val scopes = listOf(
             Endpoints.SCOPE,
             "openid email offline_access earthlink.profile fileservice songster", // official app's full scope
@@ -45,10 +47,10 @@ class AuthRepository(private val stores: Stores) {
                 if (resp.isSuccessful && body?.accessToken != null) {
                     persist(body, fallbackName = username.trim(), clientId = client.id)
                     registerDevice()
-                    return@runCatching
+                    return@attempt
                 }
                 val raw = resp.errorBody()?.string().orEmpty()
-                val parsed = runCatching { Gson().fromJson(raw, TokenResponse::class.java) }.getOrNull()
+                val parsed = attempt { Gson().fromJson(raw, TokenResponse::class.java) }.getOrNull()
                 val code = parsed?.error ?: ""
                 val desc = parsed?.errorDescription?.takeIf { it.isNotBlank() }
                 if (code == "invalid_grant") {
@@ -88,14 +90,14 @@ class AuthRepository(private val stores: Stores) {
         // than was granted is refused ("invalid_scope"), so the second try leaves the scope out.
         var refused: String? = null
         for (scope in listOf(Endpoints.SCOPE, null)) {
-            val resp = runCatching {
+            val resp = attempt {
                 network.account.refreshToken(client.basic, s.refreshToken, scope)
             }.getOrNull() ?: return false            // no connection: keep the session, try again later
             val body = resp.body()
             if (resp.isSuccessful && body?.accessToken != null) {
                 return persistRefreshed(body, s)
             }
-            val error = runCatching {
+            val error = attempt {
                 Gson().fromJson(resp.errorBody()?.string().orEmpty(), TokenResponse::class.java)?.error
             }.getOrNull()
             refused = error
@@ -130,19 +132,19 @@ class AuthRepository(private val stores: Stores) {
 
     suspend fun logout() {
         // (told to Cinemana if it answers quickly: signing out never waits on a bad connection)
-        runCatching { kotlinx.coroutines.withTimeoutOrNull(4_000) { network.cinemana.unregisterDevice(stores.deviceId()) } }
+        attempt { kotlinx.coroutines.withTimeoutOrNull(4_000) { network.cinemana.unregisterDevice(stores.deviceId()) } }
         stores.saveSession(null)
     }
 
     private suspend fun registerDevice() {
-        runCatching {
+        attempt {
             network.cinemana.registerDevice(stores.deviceId(), "${Build.MANUFACTURER} ${Build.MODEL}", "")
         }
     }
 
     private suspend fun persist(t: TokenResponse, fallbackName: String, clientId: String, keepUserId: String? = null, onlyIf: Session? = null) {
         val access = t.accessToken!!
-        val info = runCatching { network.account.userInfo("Bearer $access") }.getOrNull()
+        val info = attempt { network.account.userInfo("Bearer $access") }.getOrNull()
         // a refresh keeps its account (the name asked for may only fill in what it lacked)
         val userId = keepUserId ?: info?.sub ?: jwtSub(access).orEmpty()
         val name = nameOf(info) ?: fallbackName.trim()
@@ -173,7 +175,7 @@ class AuthRepository(private val stores: Stores) {
         if (s.displayName.isNotBlank()) return s.displayName
         ensureFresh()
         val token = stores.cachedSession?.accessToken ?: return null
-        val name = nameOf(runCatching { network.account.userInfo("Bearer $token") }.getOrNull()) ?: return null
+        val name = nameOf(attempt { network.account.userInfo("Bearer $token") }.getOrNull()) ?: return null
         // (only the same account's: another one signed in meanwhile keeps its own name)
         stores.cachedSession?.takeIf { it.userId == s.userId }?.let { now -> stores.saveSession(now.copy(displayName = name)) }
         return name

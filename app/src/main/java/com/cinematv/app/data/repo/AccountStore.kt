@@ -1,5 +1,7 @@
 package com.cinematv.app.data.repo
 
+import com.cinematv.app.attempt
+
 import com.google.gson.Gson
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -202,7 +204,7 @@ class AccountStore internal constructor(
         if (owner !in _unsaved.value) return true                                   // (written with a later change)
         val (d, count) = editLock.withLock { memory[owner] to (changes[owner] ?: 0L) }
         val f = fileOf(owner)
-        val ok = d == null || f == null || runCatching { SafeFile(f, steps).write(gson.toJson(Saved(owner = owner, data = d))) }.isSuccess
+        val ok = d == null || f == null || attempt { SafeFile(f, steps).write(gson.toJson(Saved(owner = owner, data = d))) }.isSuccess
         if (!ok) return false
         // written; a change made meanwhile isn't in it (its own write follows)
         editLock.withLock { if ((changes[owner] ?: 0L) == count) _unsaved.update { it - owner } }

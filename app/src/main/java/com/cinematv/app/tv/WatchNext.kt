@@ -1,5 +1,7 @@
 package com.cinematv.app.tv
 
+import com.cinematv.app.attempt
+
 import android.content.BroadcastReceiver
 import android.content.ContentResolver
 import android.content.ContentValues
@@ -55,7 +57,7 @@ object WatchNext {
     /** Brings the TV's row up to date (in the background). */
     fun sync(app: CinemaApp) {
         if (Build.VERSION.SDK_INT < 26 || !onTvHomeScreen(app)) return
-        app.appScope.launch { lock.withLock { runCatching { update(app) } } }
+        app.appScope.launch { lock.withLock { attempt { update(app) } } }
     }
 
     private fun onTvHomeScreen(context: Context): Boolean =
@@ -115,7 +117,7 @@ object WatchNext {
             .take(MAX_CARDS)
             .map { c ->
                 // the title's sharp background picture when the app has one, else its poster
-                val wide = runCatching { app.repo.backdrops.saved(c.key) }.getOrNull()?.firstOrNull()
+                val wide = attempt { app.repo.backdrops.saved(c.key) }.getOrNull()?.firstOrNull()
                 if (wide != null) Card(
                     c.key, c.videoId, c.episode, c.title, c.season, c.number, c.kind, c.engagedAt, c.positionMs, c.durationMs,
                     wide.replace("/t/p/original/", "/t/p/w1280/"), true,

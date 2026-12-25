@@ -1,5 +1,7 @@
 package com.cinematv.app.data.repo
 
+import com.cinematv.app.attempt
+
 import com.cinematv.app.data.model.Video
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -89,7 +91,7 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
      */
     fun warm(show: Video) {
         if (memory.containsKey(show.id)) return
-        scope.launch { runCatching { byNumber(show) } }
+        scope.launch { attempt { byNumber(show) } }
     }
 
     /** For the episodes whose numbering matches. Empty when nothing reliable is found. */
@@ -206,7 +208,7 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
     }
 
     private suspend fun refresh(show: Video, file: File?, knownTvId: Int): ShowEpisodes? {
-        val fetched = gate.withPermit { runCatching { fetch(show, knownTvId) }.getOrNull() } ?: return null
+        val fetched = gate.withPermit { attempt { fetch(show, knownTvId) }.getOrNull() } ?: return null
         memory[show.id] = fetched
         writeFile(file, fetched)
         return fetched

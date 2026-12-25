@@ -2,6 +2,8 @@
 
 package com.cinematv.app.player
 
+import com.cinematv.app.attempt
+
 import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.common.PriorityTaskManager
@@ -61,7 +63,7 @@ object MediaCache {
     }
 
     /** Opens the cache in the background (the first video then doesn't wait for it). */
-    fun warm() { app.appScope.launch(Dispatchers.IO) { runCatching { cache } } }
+    fun warm() { app.appScope.launch(Dispatchers.IO) { attempt { cache } } }
 
     /**
      * What the player reads through: the TV's copy where there is one, else the internet. The player
@@ -171,7 +173,7 @@ class Filler(
         val after = next
         run = Run(url, key, fraction.coerceIn(0.0, 1.0)).also { r ->
             r.job = scope.launch {
-                runCatching {
+                attempt {
                     if (runInterruptible(Dispatchers.IO) { r.fill() }) withContext(Dispatchers.IO) { r.fillNext(after, fileFor) }
                 }
             }

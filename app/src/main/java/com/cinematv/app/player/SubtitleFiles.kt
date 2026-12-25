@@ -1,5 +1,7 @@
 package com.cinematv.app.player
 
+import com.cinematv.app.attempt
+
 import android.net.Uri
 import com.cinematv.app.CinemaApp
 import com.cinematv.app.data.model.Subtitle
@@ -35,7 +37,7 @@ object SubtitleFiles {
 
     /** The file on the TV (downloaded first if need be); its web address when it can't be downloaded. */
     suspend fun local(sub: Subtitle): Uri? = withContext(Dispatchers.IO) {
-        runCatching {
+        attempt {
             val file = file(sub)
             if (!file.exists()) {
                 val bytes = app.network.mediaHttp.newCall(Request.Builder().url(cleanUrl(sub.url)).build()).execute().use { r ->
@@ -54,7 +56,7 @@ object SubtitleFiles {
 
     /** Downloads [subs] ahead (those already on the TV are skipped), quietly. */
     suspend fun warm(subs: List<Subtitle>) = coroutineScope {
-        subs.filter { it.url.isNotBlank() && !file(it).exists() }.map { async { runCatching { local(it) } } }.awaitAll()
+        subs.filter { it.url.isNotBlank() && !file(it).exists() }.map { async { attempt { local(it) } } }.awaitAll()
     }
 
     private val warmed = LinkedHashSet<String>()
@@ -67,7 +69,7 @@ object SubtitleFiles {
             if (warmed.size > 200) warmed.remove(warmed.first())
         }
         app.appScope.launch(Dispatchers.IO) {
-            val v = runCatching { app.repo.info(videoId) }.getOrNull()
+            val v = attempt { app.repo.info(videoId) }.getOrNull()
             if (v == null) { synchronized(warmed) { warmed.remove(videoId) }; return@launch }
             warm(v.subtitles)
         }

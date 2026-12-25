@@ -2,6 +2,8 @@
 
 package com.cinematv.app.player
 
+import com.cinematv.app.attempt
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
@@ -494,7 +496,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         retryJob?.cancel()
         netRetries = 0
         loadJob = viewModelScope.launch {
-            runCatching {
+            attempt {
                 settings = app.stores.currentSettings()
                 // the title's details and its files at the same time (one wait instead of two)
                 // (its files usually got ready while its page was open: see [PlayWarmer])
@@ -513,8 +515,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                     if (episodes.isEmpty() || episodes.none { it.id == id }) {
                         // the show's details and its episodes at the same time
                         kotlinx.coroutines.coroutineScope {
-                            val r = async { runCatching { repo.info(root) }.getOrNull() }
-                            val e = async { runCatching { repo.episodes(root) }.getOrDefault(emptyList()) }
+                            val r = async { attempt { repo.info(root) }.getOrNull() }
+                            val e = async { attempt { repo.episodes(root) }.getOrDefault(emptyList()) }
                             seriesRoot = r.await()?.also { repo.episodeInfo.warm(it) }
                             episodes = e.await()
                         }
@@ -565,7 +567,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 )
                 // episode names arrive in the background (looked up once per show)
                 if (root != null && isEpisode && known.isEmpty()) launch {
-                    val found = runCatching { repo.episodeExtras(root, eps) }.getOrNull()
+                    val found = attempt { repo.episodeExtras(root, eps) }.getOrNull()
                     if (found != null && !found.isEmpty() && currentId == id) _ui.value = _ui.value.copy(extras = found, subtitleLine = line(found))
                 }
                 val mine = app.stores.progressOf(owner)
@@ -718,7 +720,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
      * The file episode [id] will play when its turn comes, picked as [load] picks it (the quality picked for this
      * show, else the highest the screen shows), to get it ready on the TV (#121). [fresh]: asked from Cinemana again.
      */
-    private suspend fun fileToKeep(id: String, fresh: Boolean): FileToKeep? = runCatching {
+    private suspend fun fileToKeep(id: String, fresh: Boolean): FileToKeep? = attempt {
         val streams = (if (fresh) null else repo.freshStreams(id)) ?: repo.streams(id)
         val prefs = seriesRoot?.let { app.stores.showPrefs(it.id) }
         val stream = streams.getOrNull(pickStream(streams, prefs?.qualityHeight, maxStartHeight)) ?: return null
@@ -910,9 +912,9 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
 
     /** The subtitle file's lines (the copy kept on the TV, downloaded if need be); null = not a .srt / .vtt. */
     private suspend fun readLines(sub: Subtitle): List<TimedText>? = withContext(Dispatchers.IO) {
-        runCatching {
-            val uri = SubtitleFiles.local(sub) ?: return@runCatching null
-            if (uri.scheme != "file") return@runCatching null
+        attempt {
+            val uri = SubtitleFiles.local(sub) ?: return@attempt null
+            if (uri.scheme != "file") return@attempt null
             SubtitleLines.parse(File(uri.path!!).readText(Charsets.UTF_8))
         }.getOrNull()
     }
