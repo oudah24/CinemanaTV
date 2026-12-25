@@ -1204,33 +1204,31 @@ class CinemanaRepository(
     /** The entry found earlier for one Cinemana answers with nothing ([standIn]), if any. */
     fun standInFor(id: String): String? = standIns[id]
 
+    /** A person's page listed this entry: there's a name to look for it by ([standIn]). */
+    fun isListed(id: String): Boolean = listed.containsKey(id)
+
     /**
      * The same title under another entry, for one Cinemana answers with nothing: it still lists entries it no longer
      * has (Kristen Schaal's page names an entry of The Last Man on Earth that comes back empty, 24–25 Dec, while search
-     * finds the show's other entry, which opens). Found by search from what the person's page called it: the same
-     * name, kind, year and audio ([sameTitleElsewhere]). Null when there's none, or nothing to go by.
+     * finds the show's other entry, which opens). Found as search finds it (the search page's own, shows and films:
+     * a person's list may not say which a title is) by each name the person's page gave it, then picked by name, kind,
+     * year and audio ([sameTitleElsewhere]). Null when there's none, or nothing to go by.
      */
     suspend fun standIn(id: String): Video? {
         standIns[id]?.let { known -> return runCatching { info(known) }.getOrNull() }
         if (id in noStandIn) return null
         val card = listed[id] ?: return null
-        val name = card.enTitle?.takeIf { it.isNotBlank() } ?: card.arTitle?.takeIf { it.isNotBlank() } ?: return null
-        val type = if (card.isSeries) "series" else "movies"
-        val years = "1900," + (java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) + 1)
-        val lvl = level()
-        val answers = coroutineScope {
-            listOf(
-                async { attempt { api.search(name, null, type, years, 0, lvl) } },
-                async { attempt { api.titleSearch(if (card.isSeries) "2" else "1", name) } },
-            ).map { it.await() }
+        val names = listOfNotNull(card.enTitle, card.arTitle).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        var answered = false
+        for (name in names) {
+            val found = runCatching { search(name) }.onSuccess { answered = true }.getOrNull().orEmpty()
+            for (v in sameTitleElsewhere(card, found).take(3)) {
+                val opened = runCatching { info(v.id) }.getOrNull() ?: continue
+                standIns[id] = opened.id
+                return opened
+            }
         }
-        val candidates = sameTitleElsewhere(card, answers.flatMap { it.getOrDefault(emptyList()) }).take(3)
-        for (v in candidates) {
-            val opened = runCatching { info(v.id) }.getOrNull() ?: continue
-            standIns[id] = opened.id
-            return opened
-        }
-        if (candidates.isEmpty() && answers.any { it.isSuccess }) noStandIn += id
+        if (answered) noStandIn += id
         return null
     }
 

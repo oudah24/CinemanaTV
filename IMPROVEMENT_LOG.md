@@ -580,6 +580,19 @@ highlight's top edge, 58,58,62, now the panel's own 30,30,35), 18/20 (About's fa
 (Up next's figures one width), Home, Search and the motion frames a/b (the cards' blur: the band left of Roots'
 poster gone), 58 (the version reads "1.x" in renders since earlier in 1.64). Unit tests: 187.
 
+### Build 197 on the TV (25 Dec, 09:49–09:50)
+
+- **Gravity Falls' dubbed copy on Kristen Schaal's page says DUBBED, with its Arabic logo** (his photo): TV.
+- **The Last Man on Earth still didn't open from her page** (his photo: the same empty answer, no line about another
+  copy). The fallback ran (build 197 can't show a page error any other way for that entry) and found nothing. Most
+  likely (not verified): Cinemana's list for a person doesn't say whether a title is a show (`kind`), as it doesn't
+  say its language, so the fallback searched films, found the 1964 film, and rightly didn't take it (another year).
+  Now it searches as the search page does (the search that found the show for him: its fallbacks too), shows and
+  films, by each name the person's page gave; where the kind isn't said, the year has to be there and the same
+  (`sameTitleElsewhere`). When it runs and finds nothing, the line under the message now begins "no other copy found",
+  so a photo tells the two cases apart. Tests: `TitleMatchTest.withNoKindSaidTheYearDecides` (build 197's rule put
+  back, a kind required: fails; the year rule taken out: fails). 197 unit tests.
+
 ### Build 196 on the TV (25 Dec, 08:20–08:37): a person's page, search
 
 - **The Last Man on Earth still didn't open from Kristen Schaal's page**, ten hours on (his photo: "Cinemana sent an

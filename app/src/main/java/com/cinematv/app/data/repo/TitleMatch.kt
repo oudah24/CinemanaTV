@@ -10,18 +10,21 @@ import com.cinematv.app.ui.components.plainForSearch
 /**
  * Where else the same title is ([CinemanaRepository.standIn]): among what a search found, the other entries with the
  * card's name (English or Arabic, matched as search matches them), its kind (a show is never stood in for by a film),
- * its year when both say one, and its audio when the card says it (a dubbed copy for a dubbed one). Those with the
- * card's audio first (an unknown one counts as the original's), then the most watched.
+ * its year when both say one, and its audio when the card says it (a dubbed copy for a dubbed one). Where the card
+ * doesn't say its kind (a person's list may not: The Last Man on Earth's stand-in wasn't found as a film, 25 Dec),
+ * the year has to be there and the same (the show of 2015, not the film of 1964). Those with the card's audio first
+ * (an unknown one counts as the original's), then the most watched.
  */
 internal fun sameTitleElsewhere(card: Video, found: List<Video>): List<Video> {
     val names = listOf(card.enTitle, card.arTitle).map { plainForSearch(it.orEmpty()) }.filter { it.isNotEmpty() }.toSet()
     if (names.isEmpty()) return emptyList()
     val year = yearOf(card)
+    val kindKnown = card.kind?.trim() == "1" || card.kind?.trim() == "2"
     val audioKnown = card.languageNb != null || card.saysDubbed
     return found.asSequence()
-        .filter { !it.nb.isNullOrBlank() && it.id != card.id && !it.isEpisode && it.isSeries == card.isSeries }
+        .filter { !it.nb.isNullOrBlank() && it.id != card.id && !it.isEpisode && (!kindKnown || it.isSeries == card.isSeries) }
         .filter { v -> plainForSearch(v.enTitle.orEmpty()) in names || plainForSearch(v.arTitle.orEmpty()) in names }
-        .filter { v -> val y = yearOf(v); year == null || y == null || y == year }
+        .filter { v -> val y = yearOf(v); if (kindKnown) year == null || y == null || y == year else year != null && y == year }
         .filter { v -> !audioKnown || v.isArabicAudio == card.isArabicAudio }
         .distinctBy { it.id }
         .sortedWith(

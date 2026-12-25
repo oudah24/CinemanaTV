@@ -22,10 +22,10 @@ class TitleMatchTest {
 
     private fun title(
         id: String, name: String, year: String?, series: Boolean = true, lang: String? = null, views: String? = null,
-        categories: JsonElement? = null, ar: String? = null,
+        categories: JsonElement? = null, ar: String? = null, kindSaid: Boolean = true,
     ) = Video(
-        nb = id, enTitle = name, arTitle = ar, year = year, kind = if (series) "2" else "1", languageNb = lang,
-        views = views, categories = categories,
+        nb = id, enTitle = name, arTitle = ar, year = year, kind = if (!kindSaid) null else if (series) "2" else "1",
+        languageNb = lang, views = views, categories = categories,
     )
 
     /** Kristen Schaal's page names an entry of The Last Man on Earth that comes back empty: the show's other entry opens. */
@@ -41,6 +41,22 @@ class TitleMatchTest {
         )
         // the original's audio first (the dubbed copy only after it, however watched)
         assertEquals(listOf("5001", "4001"), sameTitleElsewhere(dead, found).map { it.id })
+    }
+
+    /**
+     * The same, where the person's list doesn't say whether it's a show (build 197 searched films for it, found the
+     * 1964 film, and rightly didn't open it, 25 Dec): its year decides.
+     */
+    @Test fun withNoKindSaidTheYearDecides() {
+        val dead = title("1101", "The Last Man on Earth", "2015", kindSaid = false)
+        val found = listOf(
+            title("2001", "The Last Man on Earth", "1964", series = false),
+            title("5001", "The Last Man on Earth", "2015"),
+            title("3001", "Y: The Last Man", "2021"),
+        )
+        assertEquals(listOf("5001"), sameTitleElsewhere(dead, found).map { it.id })
+        // no year either: nothing to tell the show from the film by, so neither opens
+        assertTrue(sameTitleElsewhere(title("1102", "The Last Man on Earth", null, kindSaid = false), found).isEmpty())
     }
 
     @Test fun aDubbedEntryOpensAsTheDubbedCopy() {
