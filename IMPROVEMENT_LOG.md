@@ -580,6 +580,13 @@ highlight's top edge, 58,58,62, now the panel's own 30,30,35), 18/20 (About's fa
 (Up next's figures one width), Home, Search and the motion frames a/b (the cards' blur: the band left of Roots'
 poster gone), 58 (the version reads "1.x" in renders since earlier in 1.64). Unit tests: 187.
 
+### Build 201 on the TV (25 Dec, 14:28)
+
+- **Back on Home: "worked"; The Last Man on Earth from Kristen Schaal's page: "finally worked"** (TV).
+- **The stand-in's report trimmed** (TECHNICAL_DEBT.md 4a1, done): a title page whose entry has no other copy says
+  "no other copy found" and what failed, as before the report; the names, entries and what the search brought are
+  gone (`standInReport`, `standInSeen`, `standInFacts`). Compiles (17 warnings, the baseline); 200 unit tests.
+
 ### Build 200 on the TV (25 Dec, 14:05)
 
 - **The strip's page icon**: "good now" (TV).

@@ -71,7 +71,8 @@ entry, a person's page says which copy is dubbed, and search finds shows while t
 Build 198 on the TV (25 Dec 13:22): his list 1–11 seen right but for The Last Man on Earth (fixed again in 199), plus
 Home's Back getting stuck (fixed in 199) and the strip's page icon leaving (reworked). Build 200 (25 Dec 14:05): the
 icon right; The Last Man on Earth's report showed the cause (an episode, turned down) and Home's Back reached the top
-too slowly: both done again in 201. Waiting on him: build 201's two checks, and two accounts and signing out (12, 13).
+too slowly: both done again in 201, and both seen right on the TV (14:28). Waiting on him: the checks that don't need
+signing out (25 Dec 14:28: his request), then two accounts and signing out (12, 13).
 What isn't guaranteed (TECHNICAL_DEBT.md 13h): while writes keep failing, a change is lost if the app is closed before
 one succeeds; switched off within seconds of a change, that change can be lost (an older one never, half a file never).
 Left for the TV: the checklist in the phase report (two accounts on the TV).

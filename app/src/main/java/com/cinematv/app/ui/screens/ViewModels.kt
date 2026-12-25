@@ -733,7 +733,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
         } catch (e: java.io.IOException) {
             if (!com.cinematv.app.player.emptyAnswer(e)) throw e
             // when it was looked for and isn't there, the line under the message says so
-            app.repo.standIn(id) ?: throw app.repo.standInReport(id)?.let { com.cinematv.app.player.LoadFailed("no other copy found · $it", e) } ?: e
+            app.repo.standIn(id) ?: throw if (app.repo.isListed(id)) com.cinematv.app.player.LoadFailed("no other copy found", e) else e
         }
     }
 
