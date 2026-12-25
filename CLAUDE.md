@@ -114,10 +114,15 @@ measured; never invent a number; never weaken a test to make code pass; add a re
 
 ## Code conventions (1.65)
 
-- In a coroutine, `attempt { }` (Attempt.kt), not `runCatching`: it lets the coroutine's own cancellation through.
-  `runCatching` stays outside coroutines and in `finally` blocks (cleanup that must run while cancelled).
+- One rule for cancellation (Attempt.kt): in the data layer, the view models and background work, catch with
+  `attempt { }`, and in a `try`'s `catch` call `stopIfCancelled()` first. The coroutine's own cancellation goes on;
+  anything else, a timeout inside included, is a failure to handle. Never check a `CancellationException`'s type (only
+  in a non-suspend helper, as Backdrops' `unlessOffline`). `runCatching` stays outside coroutines, in `finally` blocks
+  (cleanup that must run while cancelled) and, for now, in screens' own coroutines (TECHNICAL_DEBT.md #4d): convert
+  one there only after reading what runs after it when the screen leaves.
 - State a window of the app shares through an object (a pop-up, a toast, a focus memory) gets a `reset()` beside it and
-  a line in `UiSession.start()`; what belongs to the app (settings, caches) doesn't.
+  a line in `UiSession.start()` (UiSession.kt, beside MainActivity, which reports each window opened and closed); what
+  belongs to the app (settings, caches) doesn't.
 - A list that places its items its own way implements `GlidingSpec` (the app's glide, set once); a focus group that
   redirects uses `onEnter`/`onExit` with `goTo` (Helpers.kt), as Compose runs them.
 

@@ -18,3 +18,11 @@ suspend inline fun <T> attempt(block: () -> T): Result<T> = try {
     currentCoroutineContext().ensureActive()
     Result.failure(e)
 }
+
+/**
+ * The same rule in a `catch` of a coroutine's own `try`: when the coroutine running it has been cancelled, stop here
+ * (the cancellation goes on); anything else is the `catch`'s to handle. Until 1.65 those `try`s let a
+ * [kotlinx.coroutines.CancellationException] through by its type instead, so a timeout or a job cut short inside, the
+ * coroutine itself going on, ended a load without a word (a page left loading) instead of showing it failed.
+ */
+suspend inline fun stopIfCancelled() = currentCoroutineContext().ensureActive()

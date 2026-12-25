@@ -51,4 +51,18 @@ class AttemptTest {
         assertTrue("the coroutine itself wasn't cancelled: it goes on", after)
         assertFalse(timedOut.isSuccess)
     }
+
+    /** [stopIfCancelled] in a `try`'s `catch`: the same rule as [attempt] (1.65's final review, one rule everywhere). */
+    @Test fun `stopIfCancelled - a cancelled coroutine stops, a timeout inside is the catch's`() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        var posted: String? = null
+        val job = launch {
+            posted = try { started.complete(Unit); delay(60_000); "the answer" } catch (e: Exception) { stopIfCancelled(); "failed" }
+        }
+        started.await(); job.cancel(); job.join()
+        assertEquals("nothing posted after it was cancelled", null, posted)
+        // a timeout inside, the coroutine going on: shown as failed (a by-type check ended the load without a word)
+        val shown = try { withTimeout(10) { delay(60_000); "late" } } catch (e: Exception) { stopIfCancelled(); "failed" }
+        assertEquals("failed", shown)
+    }
 }

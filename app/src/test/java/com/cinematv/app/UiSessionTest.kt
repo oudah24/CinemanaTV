@@ -10,7 +10,6 @@ import com.cinematv.app.ui.components.PanelFocus
 import com.cinematv.app.ui.components.QuickOptions
 import com.cinematv.app.ui.components.QuickRequest
 import com.cinematv.app.ui.components.Toaster
-import com.cinematv.app.ui.components.UiSession
 import com.cinematv.app.ui.screens.UpdateUi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,5 +45,30 @@ class UiSessionTest {
         assertNull(FocusMemories.page.last)
         assertNull("the closed window's opener let go", PanelFocus.opener); assertFalse(PanelFocus.openerOnRight)
         assertEquals(false, com.cinematv.app.ui.components.PageMove.running)
+    }
+
+    /**
+     * Only a window opening while no other of the app's is open starts afresh (1.65's final review): a link from the
+     * TV's own Continue watching row can open a second window over the first, which still owns the state below it; and
+     * a window Android recreates keeps its own.
+     */
+    @Test fun `a window over another, or recreated, keeps the state`() {
+        val first = android.app.Activity()
+        UiSession.opened(first, fresh = true)
+        QuickOptions.holdingOk = true; FocusMemories.page.last = "card"
+        val second = android.app.Activity()
+        UiSession.opened(second, fresh = true)
+        assertTrue("the first window's state stays", QuickOptions.holdingOk); assertEquals("card", FocusMemories.page.last)
+        UiSession.closed(second)
+        // Android recreating the first window: the old one closes, the new one opens with its state
+        UiSession.closed(first)
+        val recreated = android.app.Activity()
+        UiSession.opened(recreated, fresh = false)
+        assertEquals("a recreated window keeps it", "card", FocusMemories.page.last)
+        UiSession.closed(recreated)
+        val again = android.app.Activity()
+        UiSession.opened(again, fresh = true)
+        assertFalse("the app opened again, alone: afresh", QuickOptions.holdingOk); assertNull(FocusMemories.page.last)
+        UiSession.closed(again)
     }
 }

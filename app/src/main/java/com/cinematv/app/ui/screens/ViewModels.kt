@@ -1,5 +1,7 @@
 package com.cinematv.app.ui.screens
 
+import com.cinematv.app.stopIfCancelled
+
 import com.cinematv.app.attempt
 
 import androidx.lifecycle.ViewModel
@@ -63,7 +65,7 @@ class AppStateViewModel : ViewModel() {
     /** The subscribed series for Settings → Subscriptions, asked fresh from Cinemana. */
     suspend fun subscriptionList(): Load<List<Video>> = try {
         Load.Ok(app.repo.subscriptionList())
-    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Load.Err(e.friendly()) }
+    } catch (e: Exception) { stopIfCancelled(); Load.Err(e.friendly()) }
 
     private val changingSubscription = HashSet<String>()
 
@@ -161,7 +163,7 @@ class HomeViewModel : ViewModel() {
             }
             .onFailure {
                 if (_rows.value !is Load.Ok) _rows.value = Load.Err(it.friendly())
-                if (it !is kotlinx.coroutines.CancellationException) retry.failed()
+                retry.failed()
             }
         refreshHistory()
         // new season / new episode alerts (cheap: at most every 6 hours per show)
@@ -219,9 +221,8 @@ class HomeViewModel : ViewModel() {
                     if (list.isEmpty()) complete = true
                     else { page++; list.forEach { v -> if (known.add(v.id)) added += v } }
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
             } catch (e: Exception) {
+                stopIfCancelled()
                 failed = true
             }
             if (gen != moreGeneration) return@launch
@@ -351,9 +352,8 @@ class PagedViewModel(private val loader: suspend (page: Int) -> List<Video>, pri
                 page++
                 _state.value = Load.Ok(Unit)
                 retry.worked()
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
             } catch (e: Exception) {
+                stopIfCancelled()
                 if (gen != generation) return@launch
                 if (_items.value.isEmpty()) _state.value = Load.Err(e.friendly())
                 retry.failed()
@@ -385,9 +385,8 @@ class PagedViewModel(private val loader: suspend (page: Int) -> List<Video>, pri
                 if (newOrder) replaced.value++
                 reloadFailed = false
                 retry.worked()
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
             } catch (e: Exception) {
+                stopIfCancelled()
                 if (gen != generation) return@launch
                 if (_items.value.isEmpty() || newOrder) { _items.value = emptyList(); _state.value = Load.Err(e.friendly()) }
                 reloadFailed = true
@@ -515,9 +514,8 @@ class SearchViewModel : ViewModel() {
                 val shorter = shorterSearches(q)
                 shorterFound[key] = shorter
                 _results.value = Results(shorter = shorter)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
             } catch (e: Exception) {
+                stopIfCancelled()
                 lastRun = ""
                 _results.value = Results(_results.value.items, error = e.friendly())
                 retry.failed()
@@ -800,9 +798,8 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
                     subscribed = if (series && subs != null) d.video.id in subs || show.id in subs else d.subscribed,
                 ))
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
         } catch (e: Exception) {
+            stopIfCancelled()
             if (_state.value !is Load.Ok) _state.value = Load.Err(e.friendly())
             retry.failed()
         }

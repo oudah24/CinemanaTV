@@ -1,5 +1,7 @@
 package com.cinematv.app.ui.screens
 
+import com.cinematv.app.stopIfCancelled
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -42,9 +44,8 @@ class PersonViewModel(private val id: String) : ViewModel() {
         if (!quietly) state.value = Load.Loading
         state.value = try {
             Load.Ok(CinemaApp.instance.repo.person(id)).also { retry.worked(); fill(it.data) }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
         } catch (e: Exception) {
+            stopIfCancelled()
             retry.failed()
             Load.Err(e.friendly())
         }

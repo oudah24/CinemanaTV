@@ -23,8 +23,10 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
    → Phase 3: give each an owner; keep the ones that are truly app-wide. **1.65, first pass**: sorted into the app's
    (settings mirrors, caches, the connection, the updater, the input log) and a window's (pop-ups, the toast, focus
    memories and returns, page moves, the cover, the launch update check); a window's are reset when a window opens
-   fresh (`UiSession`), which fixed the update check made once per process. Left: they are still objects any screen can
-   write; moving them into a holder the window owns and passes down is the larger step, when a screen is next reworked.
+   fresh (`UiSession`), which fixed the update check made once per process; only when no other window of the app is
+   open (final review: a second window opened over the first by a link from the TV's row must not clear the first's).
+   Left: they are still objects any screen can write; moving them into a holder the window owns and passes down is
+   the larger step, when a screen is next reworked.
 3. **Deprecated focus and scrolling APIs** (compiler: the 17 warnings). `FocusProperties.enter/exit` (use
    `onEnter/onExit`), `BringIntoViewResponder` (use `BringIntoViewModifierNode`), in `Components.kt`, `Helpers.kt`,
    `DesignSystem.kt`, `TvRow.kt`, `Sections.kt`, `DetailsScreen.kt`. They work in Compose 1.10; a future Compose
@@ -120,10 +122,12 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
     default), so a power cut just after a change can bring back the one before. Android's own safe files
     (`AtomicFile`, SharedPreferences) promise no more. → Only if it matters in use: sync the folder after each move.
 
-4d. **Two ways of letting cancellation through** (1.65): `attempt` (the coroutine's own state) in the data layer and the
-   view models' loads; the view models' own `try`/`catch` (by the exception's type) in five places. They differ only
-   for a timeout inside a view model's `try`: it ends that load quietly instead of showing an error. Align them when
-   those loads are next touched.
+4d. **Screens' own coroutines still use `runCatching`** (1.65's final review). The data layer, the view models and
+   background work have one rule (`attempt`, `stopIfCancelled`; the 15 by-type checks there were aligned in the final
+   review). In screens' code 100 `runCatching` remain, many in coroutines that end with the screen; there, a cancelled
+   one carries on to its next wait, and some then write shared state (a focus return, a page move), so converting one
+   changes what runs when a screen leaves. Each needs reading before it changes: done screen by screen as they're
+   reworked, with the renders and the TV.
 4e. **Three rules for "the show's current episode"** (source, 1.65): a card's signs (`Sections`), a title page's Play
    (`DetailsScreen.nextUp`) and Recently watched's "up next" (`MainScreen.upNextCard`) each pick it a little
    differently (the page also skips an "up next" Cinemana already has as watched; the cards don't have Cinemana's

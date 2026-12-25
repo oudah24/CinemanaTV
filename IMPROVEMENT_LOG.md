@@ -549,6 +549,36 @@ main, the approved screens untouched, no 1.66 work.
 - Checked: build 207 passed GitHub's build and tests; Screens 88: 138 the same (no pixel changed at all this time);
   the APK 1.65-dev.207, both keys, code 9.7 KB smaller unpacked, the APK the same size (PERFORMANCE.md).
 
+### Final review of 1.65 against 1.64 (25 Dec 17:06, the owner: "assume you have inherited this project")
+
+Read again: all 35 changed files (+457 −210 before this review), with Compose's classes for the replaced APIs.
+- **Lifecycle: a second window cleared the first's state** (source). `UiSession.start()` ran on every fresh window.
+  MainActivity is `singleTop`, so a link from the TV's own Continue watching row opens a second window when something
+  else is on top of the first (the YouTube app, for a trailer): it would have cleared state the first window, still
+  open below, was using (its pop-ups, focus memories, a page move). Now MainActivity reports each window opened and
+  closed (`UiSession.opened`/`closed`), and the reset runs only when no other window of the app is open; a closing one
+  (Back on Home, its end not yet reported) doesn't count. Test: a second window keeps the first's state, a recreated
+  one keeps its own, the app opened again alone starts afresh; the reset made unconditional again: caught.
+- **Two cancellation rules side by side** (source). `attempt` decides by the coroutine's own state; 15 `try`s in the view
+  models, the repository, a person's page, the banners and the update download still let a `CancellationException`
+  through by its type, and the player's load re-checked the type after `attempt`. By type, a timeout or a job cut
+  short inside, the coroutine going on, ended a load without a word (a page left loading); and it was two rules for
+  one thing. Now all use `stopIfCancelled()` (Attempt.kt) in their `catch`: one rule; the player's extra check is
+  gone. Only Backdrops' `unlessOffline` keeps the type (it isn't a coroutine). Found besides: Home's rows load, a
+  cancelled one, still set an error and asked for a retry until `attempt`; its leftover type check removed. Test:
+  `stopIfCancelled` stops a cancelled coroutine and leaves a timeout inside to the `catch`; made to do nothing (the
+  test compiled against it, as it's inline): caught.
+- **A dependency pointing upward** (source). `UiSession` was in `ui.components` (the shared pieces) yet reached into
+  `ui.screens` for the update check. It is the window's own business: now beside MainActivity (the app's package).
+- **A state reset written twice** (source). `PageMove.reset()` repeated, field by field, what a move's end sets;
+  both now go through one `atRest()`.
+- **Kept, after challenging them**: `attempt`'s 139 places (none skips a cleanup outside `finally`; sign-in, sign-out's
+  4-second limit, the account files' writes and the player's load read again); `GlidingSpec` and `goTo` (one place
+  each instead of six and nine, doing what Compose did); the explicit list in `UiSession.start()` (each window-level
+  object registering itself would hide what a window owns); `UpdateUi.checkedThisWindow` settable within the module
+  (for its test; nothing outside the module sees it). Not converted: screens' own `runCatching` (TECHNICAL_DEBT.md #4d).
+- Tests: 210 (2 new), all passing; three mistakes planted for the new parts, each caught.
+
 ### Second review of the first pass (as another team's work)
 
 - **Found**: `FromPageTop`, the node replacing the grid's responder, answered requests before it had been placed;

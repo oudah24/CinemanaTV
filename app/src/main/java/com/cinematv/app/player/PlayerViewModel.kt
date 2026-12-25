@@ -589,7 +589,6 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                     else -> begin(saved ?: keptAt ?: 0L)
                 }
             }.onFailure {
-                if (it is kotlinx.coroutines.CancellationException) throw it
                 _ui.value = _ui.value.copy(
                     loading = false,
                     // (what failed under it, as under a playback error: for reporting)

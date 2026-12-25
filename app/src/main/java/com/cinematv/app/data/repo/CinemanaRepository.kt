@@ -1,5 +1,7 @@
 package com.cinematv.app.data.repo
 
+import com.cinematv.app.stopIfCancelled
+
 import com.cinematv.app.attempt
 
 import com.cinematv.app.data.model.*
@@ -682,13 +684,14 @@ class CinemanaRepository(
         val cached = episodesCache[rootId]
         if (!force) cached?.let { (at, list) -> if (System.currentTimeMillis() - at < episodesMaxAge) return list }
         // no answer (a bad connection): the list from earlier as it was, if there is one (asked again next time)
-        val first = try { loadEpisodes(rootId) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+        val first = try { loadEpisodes(rootId) } catch (e: Exception) {
+            stopIfCancelled()
             return cached?.second ?: throw e
         }
         val known = maxOf(cached?.second?.size ?: 0, knownEpisodeCount(rootId))
         val list = if (first.size >= known) first else {
             kotlinx.coroutines.delay(3_000)
-            val again = try { loadEpisodes(rootId) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+            val again = try { loadEpisodes(rootId) } catch (e: Exception) { stopIfCancelled(); null }
             again ?: cached?.second?.takeIf { it.size > first.size } ?: first
         }
         if (list.isNotEmpty()) {
@@ -857,12 +860,11 @@ class CinemanaRepository(
             else -> Unit
         }
         Sent.OK
-    } catch (e: kotlinx.coroutines.CancellationException) { throw e
     } catch (e: AccountChanged) { Sent.NOT_NOW
     } catch (e: retrofit2.HttpException) {
         val code = e.code()
         if (code in 400..499 && code != 401 && code != 408 && code != 429) Sent.DROP else Sent.LATER
-    } catch (e: Exception) { Sent.OFFLINE }
+    } catch (e: Exception) { stopIfCancelled(); Sent.OFFLINE }
 
     private val flushLock = Mutex()
     @Volatile private var flushAgain = false
@@ -959,7 +961,7 @@ class CinemanaRepository(
             api.subscriptions().mapNotNull { it.showId.takeIf { id -> id.isNotBlank() } }.toSet()
                 .also { if (subscribedFor == uid && userId() == uid) { subscribedShows.value = it; subscribedAt = now } }
                 .takeIf { subscribedFor == uid && userId() == uid } ?: subscribedShows.value
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { subscribedShows.value }
+        } catch (e: Exception) { stopIfCancelled(); subscribedShows.value }
     }
 
     /**
@@ -990,7 +992,7 @@ class CinemanaRepository(
         subscribedShows.value = (before.orEmpty() - showId) + (if (on) setOf(showId) else emptySet())
         val ok = try {
             if (on) api.subscribe(uid, showId) else api.unsubscribe(uid, showId); true
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }
+        } catch (e: Exception) { stopIfCancelled(); false }
         if (!ok && subscribedFor == uid) subscribedShows.value = before
         return ok
     }
@@ -1086,7 +1088,7 @@ class CinemanaRepository(
         before?.let { (at, ids) -> if (now - at < 2 * 60_000L) return ids }
         suspend fun ask(): Set<String>? = try {
             api.watchedEpisodes(showId).filter { it.isNotBlank() }.toSet()
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+        } catch (e: Exception) { stopIfCancelled(); null }
         var ids = ask() ?: return before?.second.orEmpty()
         // Fewer than before (and not through this TV: its own changes start the list afresh): Cinemana sometimes
         // sends part of it. Asked again in a few seconds; the second answer is kept (the fuller one meanwhile).

@@ -640,9 +640,8 @@ object PageMove {
      */
     internal fun reset() {
         fading?.cancel(); handing?.cancel()
-        fading = null; handing = null; landing = null
-        running = false; switching = false; opening = false; backAfter = false; wordsFrom = null
-        curtain.floatValue = 0f; leave.floatValue = 0f; arrival.floatValue = 1f
+        atRest()
+        handing = null; landing = null; backAfter = false
         release()
     }
 
@@ -663,7 +662,8 @@ object PageMove {
         return if (appRtl) Rect(0f, 0f, pw, h * PAGE_PICTURE_HEIGHT) else Rect(w - pw, 0f, w, h * PAGE_PICTURE_HEIGHT)
     }
 
-    private fun finish() {
+    /** No move under way: what a move's end and a new window ([reset]) both come to. */
+    private fun atRest() {
         wordsFrom = null
         switching = false
         fading = null
@@ -672,6 +672,10 @@ object PageMove {
         arrival.floatValue = 1f
         running = false
         opening = false
+    }
+
+    private fun finish() {
+        atRest()
         // what was carried gives way to the page's own once they're there (keys free meanwhile)
         val spots = landing
         landing = null

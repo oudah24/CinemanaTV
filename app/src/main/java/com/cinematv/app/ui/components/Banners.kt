@@ -1,5 +1,7 @@
 package com.cinematv.app.ui.components
 
+import com.cinematv.app.stopIfCancelled
+
 import com.cinematv.app.ui.theme.linesFor
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
@@ -143,9 +145,8 @@ private fun rememberAutomaticDecision(video: Video, art: CardArt?, arabic: Boole
                 // couldn't be read (no picture, reader off): the look TMDB's marks give
                 if (TitleReader.read(next, names, soon = true) == null) { decision = Decision(d.pick, null); break }
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
         } catch (e: Exception) {
+            stopIfCancelled()
             // something unexpected: the look TMDB's marks give (never a closed app)
             decision = art.decide(arabic, null, plainOnly, ownArabic)
         }

@@ -21,7 +21,6 @@ import com.cinematv.app.ui.components.*
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.update.UpdateInfo
 import com.cinematv.app.update.Updater
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -87,11 +86,9 @@ fun UpdatePrompt() {
                 runCatching { Updater.install(context, apk) }
                     .onSuccess { UpdateUi.showing = false }
                     .onFailure { error = t("Couldn't open the installer") }
-            } catch (e: CancellationException) {
-                progress = null
-                throw e
             } catch (e: Throwable) {
                 progress = null
+                com.cinematv.app.stopIfCancelled()
                 error = e.message?.let { t(it) } ?: t("Download failed")
             } finally {
                 job = null
