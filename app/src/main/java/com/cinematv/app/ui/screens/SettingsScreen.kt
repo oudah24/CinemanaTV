@@ -248,7 +248,7 @@ private fun SubscriptionsPane(
         return
     }
     val repo = com.cinematv.app.CinemaApp.instance.repo
-    var listed by remember { mutableStateOf(repo.cachedSubscriptions().orEmpty()) }
+    var listed by remember { mutableStateOf(repo.subscriptions.cachedSubscriptions().orEmpty()) }
     var state by remember { mutableStateOf<Load<Unit>>(if (listed.isEmpty()) Load.Loading else Load.Ok(Unit)) }
     var nonce by remember { mutableIntStateOf(0) }
     LaunchedEffect(nonce) {
@@ -259,7 +259,7 @@ private fun SubscriptionsPane(
             Load.Loading -> Unit
         }
     }
-    val on by repo.subscribedShows.collectAsStateWithLifecycle()
+    val on by repo.subscriptions.subscribedShows.collectAsStateWithLifecycle()
     when (val st = state) {
         Load.Loading -> ListNote(t("Loading…"))
         is Load.Err -> OptionRow(

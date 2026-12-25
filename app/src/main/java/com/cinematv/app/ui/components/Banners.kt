@@ -67,7 +67,7 @@ fun rememberCardArt(video: Video?): CardArt? {
         repo.backdrops.cachedArt(video)?.let { value = it; return@produceKeyedState }
         delay(200)
         repeat(ART_TRIES) { n ->
-            val found = runCatching { repo.backdrops.cardArt(video) { repo.cachedInfo(id) ?: repo.info(id) } }.getOrNull()
+            val found = runCatching { repo.backdrops.cardArt(video) { repo.catalog.cachedInfo(id) ?: repo.catalog.info(id) } }.getOrNull()
             if (found != null) { value = found; return@produceKeyedState }
             if (value == null) value = NO_ART
             // (not a failed lookup: none to be had, nothing to wait for)

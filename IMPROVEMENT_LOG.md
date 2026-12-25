@@ -549,6 +549,37 @@ main, the approved screens untouched, no 1.66 work.
 - Checked: build 207 passed GitHub's build and tests; Screens 88: 138 the same (no pixel changed at all this time);
   the APK 1.65-dev.207, both keys, code 9.7 KB smaller unpacked, the APK the same size (PERFORMANCE.md).
 
+### Second stage (25 Dec 17:32, the owner's brief: "move from investigation into implementation")
+
+#### 1. CinemanaRepository, regrouped by responsibility (source, tests, renders: below)
+
+- **How it was cut**: by members, not sections. Each of its 145 members, what it declares and which others it uses
+  (/tmp/arch: a script over the source). Seen that way, most of the old sections' "uses" were false: a parameter
+  named `episodes` (`watchedEpisodeIds`), a parameter named `person` (`search`), a local helper named `safe`. The real
+  edges between groups were few; every one is now a call through a small contract.
+- **The parts** (data/repo), each owning its state, arrows only downward:
+  - `Library` (411 lines): My List, Favourites, the history lists, their live copies, changes waiting for the internet
+    (the outbox), one show's watched episodes, the history shown. Uses nothing above it.
+  - `Catalog` (317): a title's details, episodes, files, Home's rows and their saved copy, pages, categories. Uses
+    nothing above it.
+  - `Recommendations` (144): titles like one, "because you watched" (uses Catalog's details, Library's history).
+  - `TitleSearch` (246): search (uses Catalog, and the titles Library and Recommendations hold, through
+    `knownTitles()`, in the order the old method read them, so the first copy of a title kept is the same).
+  - `People` (85): a person's page and stand-ins (uses Catalog, TitleSearch).
+  - `Subscriptions` (167): subscriptions and new-episode alerts (uses Catalog).
+  - `EpisodeLooks` (229): Continue watching's episode looks kept between starts, a show's episode names and stills.
+  - `CinemanaRepository` (now about 120 lines): builds and wires them, and keeps the two jobs that span parts: a title
+    page made ready (`prefetchDetails`) and another account shown (`accountChanged`: each part forgets its own state,
+    `forgetAccount()`, then the new account's history and waiting changes are asked for).
+- **Moved verbatim**: every member's code and comments as they were, but the calls into another part, qualified
+  (`catalog.info`, `library.watchedServer`, `titles.search`), and three one-line helpers every part shared, now one
+  each (`Stores.contentLevel()`, `Stores.signedInUserId()`, `listOrNone`). Callers (18 files, about 120 calls) now
+  name the part (`repo.catalog.info`): no layer of forwarding functions left behind. Two members only used inside
+  became private (`cachedStill`, `cachedEpisodeLength`).
+- Tests: the 210 ran unchanged in what they check (the repository tests reach the parts through the fake server:
+  search, Home, details, episodes, people, files); new `RepositoryLayersTest` holds the direction (a part reaching up
+  fails it: planted, caught). 211.
+
 ### Final review of 1.65 against 1.64 (25 Dec 17:06, the owner: "assume you have inherited this project")
 
 Read again: all 35 changed files (+457 −210 before this review), with Compose's classes for the replaced APIs.

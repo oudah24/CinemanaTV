@@ -137,17 +137,17 @@ internal fun EpisodesPanel(
     val list = remember(episodes, season) { episodes.filter { it.seasonNo == season } }
     // Same "watched" rule and the same history as the show page, so both always agree. The history is
     // loaded here if it isn't yet (e.g. after opening the app straight into an episode).
-    val server by app.repo.watchedList.collectAsStateWithLifecycle()
+    val server by app.repo.library.watchedList.collectAsStateWithLifecycle()
     // and exactly which of this show's episodes Cinemana counts as watched
-    val inShow by com.cinematv.app.ui.components.produceKeyedState(app.repo.cachedWatchedInShow(showId), showId) { value = app.repo.watchedInShow(showId) }
-    LaunchedEffect(Unit) { runCatching { app.repo.watchedServer() } }
+    val inShow by com.cinematv.app.ui.components.produceKeyedState(app.repo.library.cachedWatchedInShow(showId), showId) { value = app.repo.library.watchedInShow(showId) }
+    LaunchedEffect(Unit) { runCatching { app.repo.library.watchedServer() } }
     val watched = remember(episodes, progress, server, inShow) {
         val showTitle = current?.title(false).orEmpty()
-        runCatching { app.repo.watchedEpisodeIds(showId, showTitle, episodes, progress, server) }.getOrDefault(emptySet())
+        runCatching { app.repo.library.watchedEpisodeIds(showId, showTitle, episodes, progress, server) }.getOrDefault(emptySet())
     }
     // Cinemana often gives every episode the show's picture: then a clean numbered tile reads better.
     // Pictures: TVmaze still, else the episode's own (not one shared with other episodes), else a numbered tile.
-    val showVideo = remember(showId) { app.repo.cachedInfo(showId) }
+    val showVideo = remember(showId) { app.repo.catalog.cachedInfo(showId) }
     val shared = remember(episodes, showVideo) { com.cinematv.app.data.repo.sharedPictures(showVideo, episodes) }
     // Most episodes just carry the show's name; that name is never repeated on each row.
     val commonTitle = remember(episodes, ar) { episodes.groupingBy { it.title(ar) }.eachCount().maxByOrNull { it.value }?.key }

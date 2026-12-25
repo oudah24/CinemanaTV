@@ -255,10 +255,10 @@ fun HomeSection(
                 var show = h.video
                 // a saved card often lacks some of the title's details (its genres, its story): the full ones are asked for
                 if (h.showId.isNotBlank() && (show == null || show.id != h.showId || show.categories == null || show.description(ar).isBlank()))
-                    runCatching { repo.info(h.showId) }.getOrNull()?.let { show = it }
+                    runCatching { repo.catalog.info(h.showId) }.getOrNull()?.let { show = it }
                 var year = h.year
                 if (h.episodeId != null && year.isNullOrBlank())
-                    runCatching { repo.info(h.episodeId) }.getOrNull()?.year?.takeIf { it.isNotBlank() && it != "0" }?.let { year = it }
+                    runCatching { repo.catalog.info(h.episodeId) }.getOrNull()?.year?.takeIf { it.isNotBlank() && it != "0" }?.let { year = it }
                 if (header?.key == h.key) header = h.copy(video = show ?: h.video, year = year, resolved = true)
             }
 
@@ -292,7 +292,7 @@ fun HomeSection(
             /** The top's words for a title's card in a row (an episode stands for its show, with its own year). */
             fun titleHeader(v: Video, prefix: String, badge: String? = null, line: String? = null) = HeaderInfo(
                 key = prefix + v.id + ":" + v.seasonNo + ":" + v.episodeNo,
-                video = if (v.isEpisode) repo.cachedInfo(v.showId) ?: v else v,
+                video = if (v.isEpisode) repo.catalog.cachedInfo(v.showId) ?: v else v,
                 showId = v.showId, isShow = v.isSeries || v.isEpisode,
                 episodeId = v.id.takeIf { v.isEpisode },
                 badge = badge,
@@ -306,10 +306,10 @@ fun HomeSection(
                     ContinueRow(continueWatching, badges, ar = ar, handle = handleFor(HOME_CONTINUE), onFocus = { e, badge, line ->
                         val sid = e.seriesId ?: e.videoId
                         showHeader(HeaderInfo(
-                            key = "c:" + e.videoId, video = repo.cachedInfo(sid) ?: videoFromProgress(e), showId = sid,
+                            key = "c:" + e.videoId, video = repo.catalog.cachedInfo(sid) ?: videoFromProgress(e), showId = sid,
                             isShow = e.seriesId != null, episodeId = e.videoId.takeIf { e.seriesId != null },
                             badge = badge, line = line,
-                            year = if (e.seriesId != null) repo.cachedInfo(e.videoId)?.year?.takeIf { it.isNotBlank() && it != "0" } else null,
+                            year = if (e.seriesId != null) repo.catalog.cachedInfo(e.videoId)?.year?.takeIf { it.isNotBlank() && it != "0" } else null,
                         ))
                     }) {
                         // The show page underneath works out itself which episode is next (the card's episode is
@@ -325,7 +325,7 @@ fun HomeSection(
                         t("Recently watched"), cards.map { it.first }, ar,
                         onFocus = { v ->
                             val up = v.id in upNext
-                            val name = if (up) null else repo.cachedEpisodeName(v.id, ar)
+                            val name = if (up) null else repo.episodeLooks.cachedEpisodeName(v.id, ar)
                             showHeader(titleHeader(
                                 v, "r:", badge = if (up) t("UP NEXT") else null,
                                 line = if (v.isEpisode && v.episodeNo > 0)
@@ -858,7 +858,7 @@ fun ShowBackdrop(
         val saved = runCatching { repo.backdrops.saved(titleId) }.getOrNull()
         if (!saved.isNullOrEmpty()) { knownBefore = true; value = saved; checked = true; return@produceKeyedState }
         checked = true
-        val video = runCatching { repo.cachedInfo(titleId) ?: repo.info(titleId) }.getOrNull() ?: return@produceKeyedState
+        val video = runCatching { repo.catalog.cachedInfo(titleId) ?: repo.catalog.info(titleId) }.getOrNull() ?: return@produceKeyedState
         value = runCatching { repo.backdrops.forTitle(video, isShow) }.getOrNull()?.takeIf { it.isNotEmpty() }
     }
     Box(modifier) {
@@ -1055,7 +1055,7 @@ fun ContinueRow(
     var warming by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     // the titles' pictures and logos get ready (the episodes' cards show their show's logo)
     LaunchedEffect(unique) {
-        PosterWarmer.warm(unique.map { app.repo.cachedInfo(it.seriesId ?: it.videoId) ?: videoFromProgress(it) }, cardLogos = true)
+        PosterWarmer.warm(unique.map { app.repo.catalog.cachedInfo(it.seriesId ?: it.videoId) ?: videoFromProgress(it) }, cardLogos = true)
     }
     Column(Modifier.fillMaxWidth().padding(bottom = Ui.RowSpace)) {
         RowTitle(t("Continue watching"))
@@ -1065,13 +1065,13 @@ fun ContinueRow(
             // the episode's picture, name and length when known (TVmaze / TMDB)
             // (lookedUp: whether its picture is known by now; until then the card waits for it rather than
             // showing the show's card and swapping it)
-            var lookedUp by remember(e.videoId) { mutableStateOf(e.seriesId == null || app.repo.stillKnown(e.videoId)) }
-            val look by com.cinematv.app.ui.components.produceKeyedState(app.repo.cachedEpisodeLook(e.videoId, ar), e.videoId, ar) {
-                if (e.seriesId != null && !app.repo.episodeLookChecked(e.videoId, ar)) {
+            var lookedUp by remember(e.videoId) { mutableStateOf(e.seriesId == null || app.repo.episodeLooks.stillKnown(e.videoId)) }
+            val look by com.cinematv.app.ui.components.produceKeyedState(app.repo.episodeLooks.cachedEpisodeLook(e.videoId, ar), e.videoId, ar) {
+                if (e.seriesId != null && !app.repo.episodeLooks.episodeLookChecked(e.videoId, ar)) {
                     // a look kept from the last start shows at once, and is checked again a moment later, once
                     // Home's own pictures have had their turn
-                    if (value.name != null && app.repo.stillKnown(e.videoId)) delay(4_000)
-                    runCatching { app.repo.episodeLook(e.seriesId, e.videoId, ar) }.getOrNull()?.let { value = it }
+                    if (value.name != null && app.repo.episodeLooks.stillKnown(e.videoId)) delay(4_000)
+                    runCatching { app.repo.episodeLooks.episodeLook(e.seriesId, e.videoId, ar) }.getOrNull()?.let { value = it }
                 }
                 lookedUp = true
             }
@@ -1079,7 +1079,7 @@ fun ContinueRow(
             val L = com.cinematv.app.ui.Labels
             val episodic = badges[e.videoId] != null || e.upNext || (e.seriesId != null && e.season > 0)
             val sid = e.seriesId ?: e.videoId
-            val show = remember(sid) { app.repo.cachedInfo(sid) ?: videoFromProgress(e) }
+            val show = remember(sid) { app.repo.catalog.cachedInfo(sid) ?: videoFromProgress(e) }
             // The one line under the card: the episode's number and name (a film: its name).
             val line = if (episodic) L.episode(e.season, e.episode) + (name?.let { L.SEP + it } ?: "") else cardName(show, ar)
             // At the bottom: a started one has its short bar and the time left beside it; one not started

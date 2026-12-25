@@ -80,7 +80,7 @@ class DetailsShots {
 
     private fun page(title: Video, episodes: List<Video>, arabic: Boolean, name: String) {
         Strings.arabic = arabic
-        CinemaApp.instance.repo.seedForTests(title, episodes)
+        CinemaApp.instance.repo.catalog.seedForTests(title, episodes)
         compose.mainClock.autoAdvance = false
         compose.activity.setContent {
             Page(arabic) {
@@ -109,7 +109,7 @@ class DetailsShots {
     @Test fun sharpPicturesKeepTheShading() {
         val title = Fake.video(4).copy(nb = "97004")
         val repo = CinemaApp.instance.repo
-        repo.seedForTests(title)
+        repo.catalog.seedForTests(title)
         repo.backdrops.answerForTests = { listOf(Fake.backdrop(4)) }
         try {
             val told = mutableListOf<Boolean>()     // what the picture behind the page told it, in order
@@ -138,7 +138,7 @@ class DetailsShots {
         val repo = CinemaApp.instance.repo
         repo.backdrops.answerForTests = { listOf(Fake.backdrop(2)) }
         try {
-            repo.seedForTests(title)
+            repo.catalog.seedForTests(title)
             compose.mainClock.autoAdvance = false
             compose.activity.setContent {
                 Page(false) {

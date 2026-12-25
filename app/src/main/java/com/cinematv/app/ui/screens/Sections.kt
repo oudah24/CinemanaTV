@@ -853,7 +853,7 @@ fun BrowseSection(kind: String, title: String, appState: AppStateViewModel, open
 fun GroupGridScreen(groupId: String, title: String, openDetails: (String) -> Unit) {
     val appState: AppStateViewModel = viewModel()
     val vm: PagedViewModel = viewModel(key = "group_$groupId") {
-        PagedViewModel({ p -> CinemaApp.instance.repo.groupPage(groupId, p) }, firstPage = 0)
+        PagedViewModel({ p -> CinemaApp.instance.repo.catalog.groupPage(groupId, p) }, firstPage = 0)
     }
     // (placed: the staged move back from a title's page opened here knows the page is there)
     Box(Modifier.fillMaxSize().background(C.Bg).onPlaced { com.cinematv.app.ui.components.PageMove.placed("group/$groupId") }) {
@@ -874,11 +874,11 @@ fun UserListSection(kind: UserListKind, title: String, appState: AppStateViewMod
         return
     }
     val vm: PagedViewModel = viewModel(key = "list_${kind.code}") {
-        PagedViewModel({ p -> if (p == 1) CinemaApp.instance.repo.userListCached(kind, maxPages = 10, maxAgeMs = 30_000L) else emptyList() })
+        PagedViewModel({ p -> if (p == 1) CinemaApp.instance.repo.library.userListCached(kind, maxPages = 10, maxAgeMs = 30_000L) else emptyList() })
     }
     LaunchedEffect(Unit) { vm.reload() }
     // The live copy: a title removed (here or anywhere else) disappears at once, an added one appears.
-    val live by CinemaApp.instance.repo.listFlow(kind).collectAsStateWithLifecycle()
+    val live by CinemaApp.instance.repo.library.listFlow(kind).collectAsStateWithLifecycle()
     DisposableEffect(kind) {
         QuickOptions.onListPage = kind
         onDispose { if (QuickOptions.onListPage == kind) QuickOptions.onListPage = null }

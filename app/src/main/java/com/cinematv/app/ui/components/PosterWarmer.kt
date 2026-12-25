@@ -118,7 +118,7 @@ object PosterWarmer {
         val cinemana = listOfNotNull(v.thumb)
         if (!PictureSettings.hdPosters) return cinemana
         val art = repo.backdrops.cachedArt(v)
-            ?: attempt { repo.backdrops.cardArt(v, ahead = true) { repo.cachedInfo(v.showId) ?: repo.info(v.showId) } }.getOrNull()
+            ?: attempt { repo.backdrops.cardArt(v, ahead = true) { repo.catalog.cachedInfo(v.showId) ?: repo.catalog.info(v.showId) } }.getOrNull()
             ?: return cinemana
         val arabic = PictureSettings.arabicTitles || repo.backdrops.isArabicVersion(v)
         val ownArabic = repo.backdrops.isArabicOriginal(v)

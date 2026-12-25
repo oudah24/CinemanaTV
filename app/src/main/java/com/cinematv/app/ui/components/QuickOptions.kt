@@ -106,7 +106,7 @@ object QuickOptions {
         // a film: watched elsewhere, marked by mistake, or to watch it again (the same rule as episodes)
         if (!v.isSeries && !v.isEpisode && v.id.isNotBlank()) {
             val own = app.stores.progressNow()[v.id]
-            val watched = com.cinematv.app.data.repo.WatchedRule.isWatched(own, app.repo.watchedList.value?.any { it.id == v.id } == true)
+            val watched = com.cinematv.app.data.repo.WatchedRule.isWatched(own, app.repo.library.watchedList.value?.any { it.id == v.id } == true)
             val started = own?.isInProgress == true
             if (!watched) actions += DialogAction(t("Mark as watched"), Icons.Default.Check) { markFilm(v, ar, watched = true) }
             if (watched || started) actions += DialogAction(t("Mark as not watched"), Icons.Default.RemoveDone) { markFilm(v, ar, watched = false) }
@@ -160,7 +160,7 @@ object QuickOptions {
         )
         app.appScope.launch {
             app.stores.markEpisode(entry, watched, next = null)
-            if (watched) runCatching { app.repo.logWatched(v.id) }
+            if (watched) runCatching { app.repo.library.logWatched(v.id) }
         }
         Toaster.show(t(if (watched) "Marked as watched" else "Marked as not watched"))
     }
@@ -175,17 +175,17 @@ object QuickOptions {
                     app.stores.clearProgressWhere { p ->
                         p.videoId == e.videoId || (e.seriesId != null && p.seriesId == e.seriesId && (p.inContinue || p.upNext))
                     }
-                    runCatching { app.repo.clearNewEpisode(e.videoId, showId = e.seriesId, season = e.season, episode = e.episode) }
+                    runCatching { app.repo.subscriptions.clearNewEpisode(e.videoId, showId = e.seriesId, season = e.season, episode = e.episode) }
                 }
                 Toaster.show(t("Removed from Continue watching"))
             },
         )
-        val show = app.repo.cachedInfo(showId) ?: com.cinematv.app.data.model.Video(
+        val show = app.repo.catalog.cachedInfo(showId) ?: com.cinematv.app.data.model.Video(
             nb = showId, enTitle = e.title, imgObjUrl = e.image, kind = if (e.seriesId != null) "2" else "1",
         )
         actions.add(1, DialogAction(t("About"), Icons.Default.Description) { request = null; AboutPanel.show(show, PictureSettings.arabicTitles) })
         // (an episode's card showing the episode's own picture doesn't show the show's: nothing to change there)
-        val ownPicture = e.seriesId != null && app.repo.cachedEpisodeLook(e.videoId, PictureSettings.arabicTitles).still != null
+        val ownPicture = e.seriesId != null && app.repo.episodeLooks.cachedEpisodeLook(e.videoId, PictureSettings.arabicTitles).still != null
         if (!ownPicture) changePicture(show, PictureSettings.arabicTitles || app.repo.backdrops.isArabicVersion(show), plainOnly = true)?.let { actions.add(2, it) }
         if (loggedIn()) {
             actions += listToggle(UserListKind.WATCH_LATER, show, t("Add to My List"), t("Remove from My List"), t("Added to My List"), t("Removed from My List"), Icons.Default.BookmarkAdd, Icons.Default.BookmarkRemove)
@@ -225,8 +225,8 @@ object QuickOptions {
             request = null
             app.appScope.launch {
                 app.stores.markEpisode(entry, watched = true, next = nextEntry)
-                runCatching { app.repo.clearNewEpisode(ep.id, showId = show.id, season = ep.seasonNo, episode = ep.episodeNo) }
-                runCatching { app.repo.logWatched(ep.id) }
+                runCatching { app.repo.subscriptions.clearNewEpisode(ep.id, showId = show.id, season = ep.seasonNo, episode = ep.episodeNo) }
+                runCatching { app.repo.library.logWatched(ep.id) }
             }
             Toaster.show(t("Marked as watched"))
         }
@@ -293,8 +293,8 @@ object QuickOptions {
         app.appScope.launch {
             app.stores.markEpisodes(entries, watched, nextEntry)
             if (watched) {
-                eps.forEach { runCatching { app.repo.clearNewEpisode(it.id, showId = show.id, season = it.seasonNo, episode = it.episodeNo) } }
-                runCatching { app.repo.logWatchedAll(eps.map { it.id }) }
+                eps.forEach { runCatching { app.repo.subscriptions.clearNewEpisode(it.id, showId = show.id, season = it.seasonNo, episode = it.episodeNo) } }
+                runCatching { app.repo.library.logWatchedAll(eps.map { it.id }) }
             }
         }
         Toaster.show("\u2066${eps.size}\u2069 " + t(if (watched) "episodes marked as watched" else "episodes marked as not watched"))
@@ -304,10 +304,10 @@ object QuickOptions {
     private fun markSeriesWatched(show: Video, ar: Boolean) {
         request = null
         app.appScope.launch {
-            val eps = runCatching { app.repo.episodes(show.id) }.getOrDefault(emptyList())
+            val eps = runCatching { app.repo.catalog.episodes(show.id) }.getOrDefault(emptyList())
                 .filter { it.episodeNo > 0 }.distinctBy { it.id }.sortedWith(compareBy({ it.seasonNo }, { it.episodeNo }))
             if (eps.isEmpty()) { Toaster.error(t("Couldn't update, try again")); return@launch }
-            markAll(app.repo.cachedInfo(show.id) ?: show, eps, watched = true, next = null, ar = ar)
+            markAll(app.repo.catalog.cachedInfo(show.id) ?: show, eps, watched = true, next = null, ar = ar)
         }
     }
 
@@ -317,12 +317,12 @@ object QuickOptions {
     ): DialogAction {
         val id = v.showId
         // The live copy of the list decides; on the list's own page the title is obviously in it.
-        val inList = onListPage == kind || app.repo.isInListNow(kind, id) == true
+        val inList = onListPage == kind || app.repo.library.isInListNow(kind, id) == true
         return DialogAction(if (inList) remove else add, if (inList) removeIcon else addIcon) {
             request = null
-            val item = if (v.id == id) v else (app.repo.cachedInfo(id) ?: v)
+            val item = if (v.id == id) v else (app.repo.catalog.cachedInfo(id) ?: v)
             app.appScope.launch {
-                val ok = app.repo.setInList(kind, item, add = !inList)
+                val ok = app.repo.library.setInList(kind, item, add = !inList)
                 if (ok) Toaster.show(if (inList) removed else added) else Toaster.error(t("Couldn't update, try again"))
             }
         }

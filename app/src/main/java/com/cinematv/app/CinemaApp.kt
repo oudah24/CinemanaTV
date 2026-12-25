@@ -48,20 +48,20 @@ class CinemaApp : Application(), ImageLoaderFactory {
         appScope.launch {
             // the connections' clients are made here, in the background (the first screen never waits for them)
             attempt { network.cinemana; network.mediaHttp }
-            attempt { if (stores.cachedSession != null) repo.watchedServer() }
+            attempt { if (stores.cachedSession != null) repo.library.watchedServer() }
         }
         // Settings → Pictures follow the saved settings; the cards' saved pictures are ready for the first cards
         appScope.launch { stores.settings.collect { com.cinematv.app.ui.components.PictureSettings.apply(it) } }
         appScope.launch { attempt { repo.backdrops.loadSaved() } }
         // Continue watching's episode names and pictures from the last time: its cards have them at once
-        appScope.launch { attempt { repo.readKeptLooks() } }
+        appScope.launch { attempt { repo.episodeLooks.readKeptLooks() } }
         // (once: the qualities kept for shows from before 1.50 are cleared: titles start at their highest)
         appScope.launch { attempt { stores.clearShowQualitiesOnce() } }
         // the videos kept on the TV: opened now, so the first video doesn't wait for it
         com.cinematv.app.player.MediaCache.warm()
         // changes made without internet (history, My List) go to Cinemana now, and whenever the
         // connection comes back
-        appScope.launch { kotlinx.coroutines.delay(5_000); attempt { repo.flushOutbox() } }
+        appScope.launch { kotlinx.coroutines.delay(5_000); attempt { repo.library.flushOutbox() } }
         // another account signed in (or none): what's held of the one before goes (see CinemanaRepository.accountChanged)
         appScope.launch { stores.accounts.owner.collect { o -> if (o != null) repo.accountChanged(o) } }
         // Shabakaty ended the sign-in itself: the screen says so (the account's Continue watching went with it)
@@ -83,7 +83,7 @@ class CinemaApp : Application(), ImageLoaderFactory {
                     override fun onAvailable(network: android.net.Network) {
                         // what couldn't load is asked again (lists, pages: see Connection)
                         com.cinematv.app.data.repo.Connection.cameBack()
-                        appScope.launch { kotlinx.coroutines.delay(3_000); attempt { repo.flushOutbox() } }
+                        appScope.launch { kotlinx.coroutines.delay(3_000); attempt { repo.library.flushOutbox() } }
                     }
                 },
             )

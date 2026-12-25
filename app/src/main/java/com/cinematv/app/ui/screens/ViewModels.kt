@@ -64,7 +64,7 @@ class AppStateViewModel : ViewModel() {
 
     /** The subscribed series for Settings → Subscriptions, asked fresh from Cinemana. */
     suspend fun subscriptionList(): Load<List<Video>> = try {
-        Load.Ok(app.repo.subscriptionList())
+        Load.Ok(app.repo.subscriptions.subscriptionList())
     } catch (e: Exception) { stopIfCancelled(); Load.Err(e.friendly()) }
 
     private val changingSubscription = HashSet<String>()
@@ -77,7 +77,7 @@ class AppStateViewModel : ViewModel() {
         if (!changingSubscription.add(showId)) return
         viewModelScope.launch {
             try {
-                val ok = app.repo.setSubscribed(showId, on)
+                val ok = app.repo.subscriptions.setSubscribed(showId, on)
                 com.cinematv.app.ui.components.Toaster.show(
                     when {
                         !ok -> com.cinematv.app.ui.t("Couldn't change the subscription. Try again.")
@@ -125,7 +125,7 @@ class HomeViewModel : ViewModel() {
 
     init {
         load()
-        viewModelScope.launch { app.repo.historyVersion.drop(1).collect { refreshHistory() } }
+        viewModelScope.launch { app.repo.library.historyVersion.drop(1).collect { refreshHistory() } }
         // a title taken off Recently watched goes at once (and comes back once it's watched again)
         viewModelScope.launch { app.stores.recentHidden.collect { hidden = it; showHistory() } }
     }
@@ -142,14 +142,14 @@ class HomeViewModel : ViewModel() {
         if (reset || (_rows.value !is Load.Ok && !(quietly && _rows.value is Load.Err))) {
             // the saved copy of Home and the cards' saved pictures are read side by side (a moment each); the
             // first cards show their pictures at once
-            val saved = async { attempt { app.repo.cachedHome() }.getOrNull() }
+            val saved = async { attempt { app.repo.catalog.cachedHome() }.getOrNull() }
             attempt { app.repo.backdrops.loadSaved() }
             val cached = saved.await()
             _rows.value = if (cached != null) Load.Ok(cached) else Load.Loading
             cached?.let { prefetchImages(it) }
         }
         if (reset) dropMore { false }
-        attempt { app.repo.home() }
+        attempt { app.repo.catalog.home() }
             .onSuccess { fresh ->
                 val cur = (_rows.value as? Load.Ok<List<Row>>)?.data
                 if (cur == null || signature(cur) != signature(fresh)) {
@@ -167,7 +167,7 @@ class HomeViewModel : ViewModel() {
             }
         refreshHistory()
         // new season / new episode alerts (cheap: at most every 6 hours per show)
-        app.appScope.launch { attempt { app.repo.checkNewEpisodes() } }
+        app.appScope.launch { attempt { app.repo.subscriptions.checkNewEpisodes() } }
     }
 
     // ---------------- Home rows that load the rest of their category ----------------
@@ -217,7 +217,7 @@ class HomeViewModel : ViewModel() {
                 var tries = 0
                 while (added.isEmpty() && !complete && tries < 3) {
                     tries++
-                    val list = app.repo.rowPage(r.id, page)
+                    val list = app.repo.catalog.rowPage(r.id, page)
                     if (list.isEmpty()) complete = true
                     else { page++; list.forEach { v -> if (known.add(v.id)) added += v } }
                 }
@@ -274,13 +274,13 @@ class HomeViewModel : ViewModel() {
     }
 
     fun refreshHistory() = viewModelScope.launch {
-        allHistory = attempt { app.repo.groupByShow(app.repo.watchHistory()) }.getOrDefault(allHistory)
+        allHistory = attempt { app.repo.library.groupByShow(app.repo.library.watchHistory()) }.getOrDefault(allHistory)
         showHistory()
         // Recommendations follow the two most recent titles; only rebuilt when those change.
         val head = _history.value.take(3).joinToString(",") { it.showId }
         if (head.isNotBlank() && head != becauseFor) {
             becauseFor = head
-            val recs = attempt { app.repo.becauseYouWatched(_history.value) }.getOrDefault(emptyList())
+            val recs = attempt { app.repo.recommendations.becauseYouWatched(_history.value) }.getOrDefault(emptyList())
             because.value = recs
         }
     }
@@ -409,12 +409,12 @@ class HistoryViewModel : ViewModel() {
     // One card per show everywhere (All and Series); movies as they are.
     val paged = PagedViewModel({ p ->
         if (p != 1) return@PagedViewModel emptyList()
-        val all = app.repo.watchHistory()
+        val all = app.repo.library.watchHistory()
         shows = all.associate { it.video.id to it.showId }
         when (filter.value) {
             "movies" -> all.filter { !it.video.isSeries && !it.video.isEpisode }
-            "series" -> app.repo.groupByShow(all.filter { it.video.isSeries || it.video.isEpisode })
-            else -> app.repo.groupByShow(all)
+            "series" -> app.repo.library.groupByShow(all.filter { it.video.isSeries || it.video.isEpisode })
+            else -> app.repo.library.groupByShow(all)
         }.map { it.video }
     })
 
@@ -423,7 +423,7 @@ class HistoryViewModel : ViewModel() {
     init {
         // A fresh copy of the history arrived in the background: update quietly (what's on screen stays).
         viewModelScope.launch {
-            app.repo.historyVersion.drop(1).collect { paged.reload() }
+            app.repo.library.historyVersion.drop(1).collect { paged.reload() }
         }
     }
 
@@ -504,7 +504,7 @@ class SearchViewModel : ViewModel() {
             _results.value = _results.value.copy(loading = true, error = null)
             try {
                 val all = showingFound({ partial: List<Video> -> if (partial.isNotEmpty()) _results.value = Results(partial, loading = true) }) { found ->
-                    app.repo.search(q, "all", onPartial = found)
+                    app.repo.titleSearch.search(q, "all", onPartial = found)
                 }.distinctBy { v -> v.id }
                 cache[key] = all
                 retry.worked()
@@ -538,7 +538,7 @@ class SearchViewModel : ViewModel() {
             if (shorter.length < 2) continue
             tries++
             val k = com.cinematv.app.ui.components.normalizeForSearch(shorter)
-            val hits = cache[k] ?: attempt { app.repo.search(shorter, "all", wordsToo = false).distinctBy { it.id } }
+            val hits = cache[k] ?: attempt { app.repo.titleSearch.search(shorter, "all", wordsToo = false).distinctBy { it.id } }
                 .getOrNull()?.also { if (it.isNotEmpty()) cache[k] = it } ?: continue
             if (hits.isNotEmpty()) out += shorter
         }
@@ -558,13 +558,13 @@ class BrowseViewModel(val kind: String) : ViewModel() {
 
     private suspend fun load(p: Int): List<Video> {
         val l = lang.value
-        if (l.isEmpty()) return app.repo.browse(kind, selected.value, p, sort.value)
+        if (l.isEmpty()) return app.repo.catalog.browse(kind, selected.value, p, sort.value)
         if (p == 0) serverPage = 0
         // enough titles in that language for a good part of a screen, or the end of the list
         val out = ArrayList<Video>()
         var asked = 0
         while (out.size < 12 && asked < 8) {
-            val raw = app.repo.browse(kind, selected.value, serverPage, sort.value, lang = l)
+            val raw = app.repo.catalog.browse(kind, selected.value, serverPage, sort.value, lang = l)
             serverPage++; asked++
             if (raw.isEmpty()) break
             out += raw.filter { it.isArabicAudio }
@@ -584,7 +584,7 @@ class BrowseViewModel(val kind: String) : ViewModel() {
         paged.resetAndLoad()
     }
 
-    init { viewModelScope.launch { categories.value = app.repo.categories() } }
+    init { viewModelScope.launch { categories.value = app.repo.catalog.categories() } }
 
     fun select(cat: String) {
         if (cat == selected.value) return
@@ -676,22 +676,22 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
                 val cur = (_state.value as? Load.Ok<DetailsState>)?.data ?: return@collect
                 if (cur.episodes.isEmpty()) return@collect
                 val show = cur.video
-                _state.value = Load.Ok(cur.copy(extras = app.repo.cachedEpisodeExtras(show, cur.episodes)))
-                attempt { app.repo.episodeExtras(show, cur.episodes) }.getOrNull()?.let { found ->
+                _state.value = Load.Ok(cur.copy(extras = app.repo.episodeLooks.cachedEpisodeExtras(show, cur.episodes)))
+                attempt { app.repo.episodeLooks.episodeExtras(show, cur.episodes) }.getOrNull()?.let { found ->
                     (_state.value as? Load.Ok<DetailsState>)?.let { now -> _state.value = Load.Ok(now.data.copy(extras = found)) }
                 }
             }
         }
         // the Subscribe button follows the shared list (also while a change is on its way)
         viewModelScope.launch {
-            app.repo.subscribedShows.collect { set ->
+            app.repo.subscriptions.subscribedShows.collect { set ->
                 val cur = (_state.value as? Load.Ok<DetailsState>)?.data ?: return@collect
                 if (set != null && cur.video.isSeries) _state.value = Load.Ok(cur.copy(subscribed = cur.video.id in set))
             }
         }
         // My List / Favourite buttons follow changes made anywhere (quick options, other pages).
         for (kind in listOf(UserListKind.WATCH_LATER, UserListKind.FAVORITES)) viewModelScope.launch {
-            app.repo.listFlow(kind).collect { list ->
+            app.repo.library.listFlow(kind).collect { list ->
                 val cur = (_state.value as? Load.Ok<DetailsState>)?.data ?: return@collect
                 val on = list?.any { it.id == cur.video.id } ?: return@collect
                 _state.value = Load.Ok(if (kind == UserListKind.WATCH_LATER) cur.copy(inMyList = on) else cur.copy(favorite = on))
@@ -701,14 +701,14 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
 
     /** Show the page instantly from what was already loaded (e.g. while the card was highlighted). */
     private fun seed() {
-        val v = app.repo.cachedInfo(app.repo.standInFor(id) ?: id) ?: return
+        val v = app.repo.catalog.cachedInfo(app.repo.people.standInFor(id) ?: id) ?: return
         val rootId = v.rootSeries?.takeIf { it.isNotBlank() && it != "0" }
         val isEpisode = rootId != null && rootId != v.id
-        val show = if (isEpisode) app.repo.cachedInfo(rootId) ?: return else v
+        val show = if (isEpisode) app.repo.catalog.cachedInfo(rootId) ?: return else v
         val series = v.isSeries || show.isSeries || isEpisode
-        val eps = if (series) app.repo.cachedEpisodes(rootId ?: v.id) else emptyList()
+        val eps = if (series) app.repo.catalog.cachedEpisodes(rootId ?: v.id) else emptyList()
         val loggedIn = app.stores.cachedSession != null
-        val watched = if (loggedIn) app.repo.cachedList(UserListKind.WATCHED) else emptyList()
+        val watched = if (loggedIn) app.repo.library.cachedList(UserListKind.WATCHED) else emptyList()
         findTrailer(show, series)
         val d = withLists(
             DetailsState(
@@ -717,9 +717,9 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
                 // the episodes' lengths, when already looked up (usually while the show's card was highlighted)
                 minutes = eps?.let { knownMinutes(show, it) }.orEmpty(),
             ),
-            rootId, watched, app.repo.cachedList(UserListKind.WATCH_LATER), app.repo.cachedList(UserListKind.FAVORITES),
+            rootId, watched, app.repo.library.cachedList(UserListKind.WATCH_LATER), app.repo.library.cachedList(UserListKind.FAVORITES),
         )
-        _state.value = Load.Ok(d.copy(watchedIds = d.watchedIds + app.repo.cachedWatchedInShow(rootId ?: v.id)))
+        _state.value = Load.Ok(d.copy(watchedIds = d.watchedIds + app.repo.library.cachedWatchedInShow(rootId ?: v.id)))
     }
 
     /**
@@ -727,13 +727,13 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
      * page named one of The Last Man on Earth, 24–25 Dec) opens as the same title's other entry, when there is one.
      */
     private suspend fun opened(): Video {
-        app.repo.standInFor(id)?.let { return app.repo.info(it) }
+        app.repo.people.standInFor(id)?.let { return app.repo.catalog.info(it) }
         return try {
-            app.repo.info(id)
+            app.repo.catalog.info(id)
         } catch (e: java.io.IOException) {
             if (!com.cinematv.app.player.emptyAnswer(e)) throw e
             // when it was looked for and isn't there, the line under the message says so
-            app.repo.standIn(id) ?: throw if (app.repo.isListed(id)) com.cinematv.app.player.LoadFailed("no other copy found", e) else e
+            app.repo.people.standIn(id) ?: throw if (app.repo.people.isListed(id)) com.cinematv.app.player.LoadFailed("no other copy found", e) else e
         }
     }
 
@@ -744,7 +744,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
             val v = opened()
             val rootId = v.rootSeries?.takeIf { it.isNotBlank() && it != "0" }
             val isEpisode = rootId != null && rootId != v.id
-            val show = if (isEpisode) attempt { app.repo.info(rootId) }.getOrDefault(v) else v
+            val show = if (isEpisode) attempt { app.repo.catalog.info(rootId) }.getOrDefault(v) else v
             val series = v.isSeries || show.isSeries || isEpisode
             // episode names / stills start loading now, alongside Cinemana's own episode list
             if (series) app.repo.episodeInfo.warm(show)
@@ -752,20 +752,20 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
             findCastPhotos(show, series)
             val prev = (_state.value as? Load.Ok<DetailsState>)?.data
             // episodes that didn't come: the ones already shown stay (else the page waits for them), asked again
-            val loaded = if (series) attempt { app.repo.episodes(rootId ?: v.id) }.getOrNull() else emptyList()
+            val loaded = if (series) attempt { app.repo.catalog.episodes(rootId ?: v.id) }.getOrNull() else emptyList()
             val eps = loaded ?: prev?.episodes?.takeIf { prev.video.id == show.id }.orEmpty()
             if (loaded == null) retry.failed() else retry.worked()
             val focusEp = if (isEpisode) v.id else null
             _state.value = Load.Ok(
                 (prev ?: DetailsState(show)).copy(
                     video = show, episodes = eps, focusEpisodeId = focusEp, complete = loaded != null || eps.isNotEmpty(), lastHint = lastHint,
-                    extras = prev?.extras?.takeIf { !it.isEmpty() } ?: app.repo.cachedEpisodeExtras(show, eps),
+                    extras = prev?.extras?.takeIf { !it.isEmpty() } ?: app.repo.episodeLooks.cachedEpisodeExtras(show, eps),
                     minutes = prev?.minutes?.takeIf { it.isNotEmpty() } ?: knownMinutes(show, eps),
                 )
             )
             // Episode names and pictures (looked up once per show, kept on the TV); the page doesn't wait for them.
             if (eps.isNotEmpty()) launch {
-                val found = attempt { app.repo.episodeExtras(show, eps) }.getOrNull()
+                val found = attempt { app.repo.episodeLooks.episodeExtras(show, eps) }.getOrNull()
                 if (found != null && !found.isEmpty()) (_state.value as? Load.Ok<DetailsState>)?.let { cur ->
                     _state.value = Load.Ok(cur.data.copy(extras = found))
                 }
@@ -779,14 +779,14 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
                 }
             }
             // Lists come afterwards (from a recent copy when possible) so the page shows instantly.
-            launch { similar.value = attempt { app.repo.similar(show) }.getOrDefault(emptyList()) }
+            launch { similar.value = attempt { app.repo.recommendations.similar(show) }.getOrDefault(emptyList()) }
             val lists = kotlinx.coroutines.coroutineScope {
-                val myList = async { attempt { app.repo.userListCached(UserListKind.WATCH_LATER, 3) }.getOrDefault(emptyList()) }
-                val fav = async { attempt { app.repo.userListCached(UserListKind.FAVORITES, 3) }.getOrDefault(emptyList()) }
-                val watched = async { attempt { app.repo.watchedServer() }.getOrDefault(emptyList()) }
+                val myList = async { attempt { app.repo.library.userListCached(UserListKind.WATCH_LATER, 3) }.getOrDefault(emptyList()) }
+                val fav = async { attempt { app.repo.library.userListCached(UserListKind.FAVORITES, 3) }.getOrDefault(emptyList()) }
+                val watched = async { attempt { app.repo.library.watchedServer() }.getOrDefault(emptyList()) }
                 // a show: exactly which of its episodes Cinemana counts as watched
-                val inShow = async { if (series) app.repo.watchedInShow(rootId ?: show.id) else emptySet() }
-                val subs = async { if (series) attempt { app.repo.subscriptions() }.getOrNull() else null }
+                val inShow = async { if (series) app.repo.library.watchedInShow(rootId ?: show.id) else emptySet() }
+                val subs = async { if (series) attempt { app.repo.subscriptions.subscriptions() }.getOrNull() else null }
                 Triple(myList.await(), fav.await(), watched.await()) to (inShow.await() to subs.await())
             }
             (_state.value as? Load.Ok<DetailsState>)?.let { cur ->
@@ -809,7 +809,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
     private fun knownMinutes(show: Video, eps: List<Video>): Map<String, Int> =
         app.repo.backdrops.cachedMinutes(show.id)?.let { episodeMinutes(eps, it) }.orEmpty()
 
-    private fun episodeMinutes(eps: List<Video>, byKey: Map<String, Int>): Map<String, Int> = app.repo.minutesById(eps, byKey)
+    private fun episodeMinutes(eps: List<Video>, byKey: Map<String, Int>): Map<String, Int> = app.repo.episodeLooks.minutesById(eps, byKey)
 
     private fun findCastPhotos(show: Video, series: Boolean) {
         if (castPhotosOf == show.id || runCatching { show.cast.isEmpty() }.getOrDefault(true)) return
@@ -860,7 +860,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
     fun toggleSubscription() = viewModelScope.launch {
         val cur = (_state.value as? Load.Ok<DetailsState>)?.data ?: return@launch
         val on = cur.subscribed != true
-        if (app.repo.setSubscribed(cur.video.id, on)) {
+        if (app.repo.subscriptions.setSubscribed(cur.video.id, on)) {
             com.cinematv.app.ui.components.Toaster.show(
                 if (on) com.cinematv.app.ui.t("Subscribed to new episodes") else com.cinematv.app.ui.t("Subscription cancelled"),
             )
@@ -872,7 +872,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
         val on = if (kind == UserListKind.WATCH_LATER) cur.inMyList else cur.favorite
         // optimistic update, reverted if the server call fails
         _state.value = Load.Ok(if (kind == UserListKind.WATCH_LATER) cur.copy(inMyList = !on) else cur.copy(favorite = !on))
-        val ok = app.repo.setInList(kind, cur.video, add = !on)
+        val ok = app.repo.library.setInList(kind, cur.video, add = !on)
         if (!ok) (_state.value as? Load.Ok<DetailsState>)?.let { now ->
             _state.value = Load.Ok(if (kind == UserListKind.WATCH_LATER) now.data.copy(inMyList = on) else now.data.copy(favorite = on))
         }

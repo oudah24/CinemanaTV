@@ -494,7 +494,7 @@ object MorePictures {
     private val found = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
     fun known(id: String): List<String>? = found[id]
     suspend fun lookUp(id: String): List<String> =
-        found[id] ?: com.cinematv.app.CinemaApp.instance.repo.picturesOf(id).also { found[id] = it }
+        found[id] ?: com.cinematv.app.CinemaApp.instance.repo.catalog.picturesOf(id).also { found[id] = it }
 }
 
 /** Numbered tile for an episode that has no picture of its own (Cinemana often repeats the show's). */

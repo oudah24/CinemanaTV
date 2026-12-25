@@ -129,14 +129,14 @@ class StatesShots {
         ) = Fake.video(i).let { f ->
             val v = if (long) f.copy(enTitle = LONG_SHOW_EN, arTitle = LONG_SHOW_AR) else f
             val id = "ep${i}x$e"
-            repo.seedForTests(v)        // the show, as Home has it by then
-            repo.seedLookForTests(id, arabic, still, if (arabic) ar else en, 2_700)
+            repo.catalog.seedForTests(v)        // the show, as Home has it by then
+            repo.episodeLooks.seedLookForTests(id, arabic, still, if (arabic) ar else en, 2_700)
             ProgressEntry(
                 videoId = id, positionMs = (at * 2_700_000).toLong(), durationMs = 2_700_000, updatedAt = now - i * 60_000,
                 title = if (arabic) v.arTitle!! else v.enTitle!!, image = Fake.poster(i), seriesId = v.id, season = s, episode = e, upNext = upNext,
             )
         }
-        val filmVideo = Fake.video(4).also { repo.seedForTests(it) }
+        val filmVideo = Fake.video(4).also { repo.catalog.seedForTests(it) }
         val film = ProgressEntry(videoId = filmVideo.id, positionMs = 3_100_000, durationMs = 6_840_000, updatedAt = now - 30 * 60_000,
             title = if (arabic) filmVideo.arTitle!! else filmVideo.enTitle!!, image = Fake.poster(4))
         val items = listOf(

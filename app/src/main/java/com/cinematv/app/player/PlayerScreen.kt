@@ -399,7 +399,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
         // from what was got here, and a moment's trouble at Cinemana is more likely to have passed.
         LaunchedEffect(showNext, ui.next?.id) { if (showNext) ui.next?.id?.let { PlayWarmer.warm(it) } }
         val sharedPictures = remember(ui.episodes) {
-            com.cinematv.app.data.repo.sharedPictures(CinemaApp.instance.repo.cachedInfo(ui.video?.showId.orEmpty()), ui.episodes)
+            com.cinematv.app.data.repo.sharedPictures(CinemaApp.instance.repo.catalog.cachedInfo(ui.video?.showId.orEmpty()), ui.episodes)
         }
         AnimatedVisibility(
             showNext,

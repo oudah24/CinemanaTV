@@ -504,8 +504,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 // at night isn't stopped by a moment's trouble)
                 val (video, streams) = triedAgain {
                     kotlinx.coroutines.coroutineScope {
-                        val v = async { asking("details") { repo.info(id) } }
-                        val f = async { asking("files") { repo.freshStreams(id) ?: repo.streams(id) } }
+                        val v = async { asking("details") { repo.catalog.info(id) } }
+                        val f = async { asking("files") { repo.catalog.freshStreams(id) ?: repo.catalog.streams(id) } }
                         v.await() to f.await()
                     }
                 }
@@ -515,8 +515,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                     if (episodes.isEmpty() || episodes.none { it.id == id }) {
                         // the show's details and its episodes at the same time
                         kotlinx.coroutines.coroutineScope {
-                            val r = async { attempt { repo.info(root) }.getOrNull() }
-                            val e = async { attempt { repo.episodes(root) }.getOrDefault(emptyList()) }
+                            val r = async { attempt { repo.catalog.info(root) }.getOrNull() }
+                            val e = async { attempt { repo.catalog.episodes(root) }.getOrDefault(emptyList()) }
                             seriesRoot = r.await()?.also { repo.episodeInfo.warm(it) }
                             episodes = e.await()
                         }
@@ -555,7 +555,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                     if (isEpisode) (com.cinematv.app.ui.Labels.episode(video.seasonNo, video.episodeNo) + "  " +
                         com.cinematv.app.data.repo.episodeName(video.title(ar).takeIf { it != showTitle }, x.names[id], ar).orEmpty()).trim()
                     else listOfNotNull(video.year).joinToString()
-                val known = if (root != null && isEpisode) repo.cachedEpisodeExtras(root, eps) else com.cinematv.app.data.repo.EpisodeExtras()
+                val known = if (root != null && isEpisode) repo.episodeLooks.cachedEpisodeExtras(root, eps) else com.cinematv.app.data.repo.EpisodeExtras()
                 _ui.value = _ui.value.copy(
                     video = video, title = showTitle, extras = known,
                     subtitleLine = line(known),
@@ -567,7 +567,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 )
                 // episode names arrive in the background (looked up once per show)
                 if (root != null && isEpisode && known.isEmpty()) launch {
-                    val found = attempt { repo.episodeExtras(root, eps) }.getOrNull()
+                    val found = attempt { repo.episodeLooks.episodeExtras(root, eps) }.getOrNull()
                     if (found != null && !found.isEmpty() && currentId == id) _ui.value = _ui.value.copy(extras = found, subtitleLine = line(found))
                 }
                 val mine = app.stores.progressOf(owner)
@@ -720,7 +720,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
      * show, else the highest the screen shows), to get it ready on the TV (#121). [fresh]: asked from Cinemana again.
      */
     private suspend fun fileToKeep(id: String, fresh: Boolean): FileToKeep? = attempt {
-        val streams = (if (fresh) null else repo.freshStreams(id)) ?: repo.streams(id)
+        val streams = (if (fresh) null else repo.catalog.freshStreams(id)) ?: repo.catalog.streams(id)
         val prefs = seriesRoot?.let { app.stores.showPrefs(it.id) }
         val stream = streams.getOrNull(pickStream(streams, prefs?.qualityHeight, maxStartHeight)) ?: return null
         val url = cleanUrl(stream.videoUrl.orEmpty())
@@ -1155,8 +1155,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         val show = seriesRoot?.id
         // appScope: the retries keep going even if the player is closed.
         app.appScope.launch {
-            repo.logWatched(id, owner)
-            repo.clearNewEpisode(id, owner, show, v?.seasonNo ?: 0, v?.episodeNo ?: 0)
+            repo.library.logWatched(id, owner)
+            repo.subscriptions.clearNewEpisode(id, owner, show, v?.seasonNo ?: 0, v?.episodeNo ?: 0)
         }
     }
 
@@ -1170,7 +1170,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         val title = _ui.value.title
         val count = episodes.size
         app.appScope.launch {
-            repo.rememberFinishedShow(root.id, title, root.thumb ?: v.thumb, v.id, count, season = v.seasonNo, episode = v.episodeNo, owner = owner)
+            repo.subscriptions.rememberFinishedShow(root.id, title, root.thumb ?: v.thumb, v.id, count, season = v.seasonNo, episode = v.episodeNo, owner = owner)
         }
     }
 

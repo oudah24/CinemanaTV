@@ -69,7 +69,7 @@ object SubtitleFiles {
             if (warmed.size > 200) warmed.remove(warmed.first())
         }
         app.appScope.launch(Dispatchers.IO) {
-            val v = attempt { app.repo.info(videoId) }.getOrNull()
+            val v = attempt { app.repo.catalog.info(videoId) }.getOrNull()
             if (v == null) { synchronized(warmed) { warmed.remove(videoId) }; return@launch }
             warm(v.subtitles)
         }
