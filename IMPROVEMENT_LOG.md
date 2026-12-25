@@ -607,6 +607,9 @@ poster gone), 58 (the version reads "1.x" in renders since earlier in 1.64). Uni
   saved under ×1.15 is a little looser). Test: `ArabicLinesTest` "every Line spacing step moves the lines" (each
   step further apart than the one before, by over a fiftieth of the size, Arabic, with marks and English, in every
   typeface); two mistakes planted (the old start, a saved value not brought into range), each caught. 204 tests.
+- Checked (25 Dec, 15:35): build 203 passed its tests on GitHub and is the test build (1.64-dev.203, "Cinemana TV
+  dev", v2 1c9ff4f6…603f87, v3 71545bc3…8060 with its rotation record; `releases/latest` still v183). Screens 85:
+  against run 84 only 50/51 by 2–3 pixels (their known noise).
 
 ### Build 201 on the TV (25 Dec, 14:28)
 
