@@ -11,7 +11,10 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.relocation.bringIntoViewResponder
+import androidx.compose.ui.node.requireLayoutCoordinates
+import androidx.compose.ui.relocation.bringIntoView as askParentToShow
+import com.cinematv.app.ui.components.GlidingSpec
+import com.cinematv.app.ui.components.goTo
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -78,10 +81,7 @@ private val NON_WORD = Regex("""[^\p{L}\p{N}]+""")
  * The first line and the header bring the page back to its very top ([FromPageTop]); at the end, where the grid
  * can't go further, the last lines stay as they are, whole (the grid's bottom padding).
  */
-private class GridPivot(private val roomAbove: Float) : androidx.compose.foundation.gestures.BringIntoViewSpec {
-    // the same glide as Home's rows (the toolkit's own was a quicker, stiffer one)
-    @Suppress("DEPRECATION")
-    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> get() = Motion.Glide
+private class GridPivot(private val roomAbove: Float) : GlidingSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
         offset - gridPark(containerSize, roomAbove)
 }
@@ -122,14 +122,26 @@ private val GRID_PAD_TOP = 12.dp
  * where there's nothing to move). Without it the grid parked the buttons or the first row like any
  * other card, a little higher than where they start, and the title stayed cut off.
  */
-private class FromPageTop(private val pageTop: () -> Float, private val park: () -> Float) : androidx.compose.foundation.relocation.BringIntoViewResponder {
-    override fun calculateRectForParent(localRect: androidx.compose.ui.geometry.Rect): androidx.compose.ui.geometry.Rect {
+private class FromPageTop(var pageTop: () -> Float, var park: () -> Float) :
+    androidx.compose.ui.Modifier.Node(), androidx.compose.ui.relocation.BringIntoViewModifierNode {
+    // Nothing to scroll here: the grid above does it, asked for the page's top instead of the item (done as Compose's
+    // own `BringIntoViewResponderNode` passed a responder's rect on, which this was until 1.65: the item's rect in
+    // this node's space, its top and bottom replaced; read in the 1.10.3 classes).
+    override suspend fun bringIntoView(
+        childCoordinates: androidx.compose.ui.layout.LayoutCoordinates, boundsProvider: () -> androidx.compose.ui.geometry.Rect?,
+    ) = askParentToShow bounds@{
+        if (!isAttached || !childCoordinates.isAttached) return@bounds null
+        val rect = boundsProvider() ?: return@bounds null
+        val own = rect.translate(requireLayoutCoordinates().localBoundingBoxOf(childCoordinates, false).topLeft)
         val top = pageTop() + park()
-        return androidx.compose.ui.geometry.Rect(localRect.left, top, localRect.right, top + 100_000f)
+        androidx.compose.ui.geometry.Rect(own.left, top, own.right, top + 100_000f)
     }
+}
 
-    // nothing to scroll here: the grid above does it
-    override suspend fun bringChildIntoView(localRect: () -> androidx.compose.ui.geometry.Rect?) {}
+private data class FromPageTopElement(val pageTop: () -> Float, val park: () -> Float) :
+    androidx.compose.ui.node.ModifierNodeElement<FromPageTop>() {
+    override fun create() = FromPageTop(pageTop, park)
+    override fun update(node: FromPageTop) { node.pageTop = pageTop; node.park = park }
 }
 
 /** Back glides over at most this many lines of cards; from further down the grid first jumps to [GLIDE_FROM_LINE]. */
@@ -258,12 +270,12 @@ fun VideoGrid(
     val top0 = remember { GridTop() }
     val headerTop = remember(density) {
         val park = { with(density) { gridPark(top0.heightPx.toFloat(), GRID_ROOM_ABOVE.toPx()) - GRID_PAD_TOP.toPx() } }
-        FromPageTop(pageTop = { 0f }, park = park)
+        FromPageTopElement(pageTop = { 0f }, park = park)
     }
     val rowTop = remember(density) {
         val park = { with(density) { gridPark(top0.heightPx.toFloat(), GRID_ROOM_ABOVE.toPx()) - GRID_PAD_TOP.toPx() } }
         // the page's top is the header and one gap above the first row
-        FromPageTop(pageTop = { -(top0.headerPx + with(density) { Ui.RowGap.toPx() }) }, park = park)
+        FromPageTopElement(pageTop = { -(top0.headerPx + with(density) { Ui.RowGap.toPx() }) }, park = park)
     }
     // as many cards in the first row as the grid has columns (the same sums as WideCells)
     val firstRow = remember(top0.widthPx, edgeStart, density) {
@@ -306,11 +318,11 @@ fun VideoGrid(
         verticalArrangement = Arrangement.spacedBy(Ui.RowGap),
     ) {
         if (header != null) item(span = { GridItemSpan(maxLineSpan) }) {
-            Box(Modifier.onSizeChanged { top0.headerPx = it.height }.bringIntoViewResponder(headerTop)) { header() }
+            Box(Modifier.onSizeChanged { top0.headerPx = it.height }.then(headerTop)) { header() }
         }
         itemsIndexed(items, key = { _, v -> v.id }) { i, v ->
             var m: Modifier = Modifier.animateItem(fadeInSpec = null)
-            if (header != null && i < firstRow) m = m.bringIntoViewResponder(rowTop)
+            if (header != null && i < firstRow) m = m.then(rowTop)
             m = m.onFocusChanged { if (it.hasFocus) { focusedId = v.id; focusedIndex = i } }
             if (i == 0) { m = m.focusRequester(top); if (firstFocus != null) m = m.focusRequester(firstFocus) }
             if (i == refocusIndex) m = m.focusRequester(refocus)
@@ -689,11 +701,11 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
         Column(
             Modifier.weight(1f).fillMaxHeight().onFocusChanged { resultsFocused = it.hasFocus }
                 .focusProperties {
-                    exit = { dir ->
-                        when (dir) {
-                            (if (rtl) FocusDirection.Right else FocusDirection.Left) -> kbMemory.target("K0:0")
-                            FocusDirection.Up, FocusDirection.Down -> FocusRequester.Cancel
-                            else -> FocusRequester.Default
+                    onExit = {
+                        when (requestedFocusDirection) {
+                            (if (rtl) FocusDirection.Right else FocusDirection.Left) -> goTo(kbMemory.target("K0:0"))
+                            FocusDirection.Up, FocusDirection.Down -> cancelFocusChange()
+                            else -> Unit
                         }
                     }
                 }

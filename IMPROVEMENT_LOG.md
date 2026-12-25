@@ -442,6 +442,58 @@ know the old key: nothing changes there (and nothing can, short of a reinstall).
 
 The owner-facing list for each release is WHATS_NEW.md (the release text). These are the full notes.
 
+## 1.65: architecture and codebase (phase 3, on dev; started 25 Dec 16:04)
+
+The owner's brief (25 Dec 16:04): a deep architectural refinement, the product unchanged; no release, no merge to
+main, the approved screens untouched, no 1.66 work.
+
+### Baseline (25 Dec 16:10, checked here)
+
+- **Start**: 1.64 released as v204 (main e41ec7a); dev 22cf8cc = main's app code plus notes (`git diff` of `app/`:
+  none). Recovery point: pushing a tag is refused from this session (HTTP 403, as deleting branches is), so it is the
+  release itself (v204, the same app code) and a copy of dev (`/home/claude/CinemanaTV-dev-pre165`).
+- **Code**: 64 Kotlin files, 23,787 lines (largest: Backdrops 1,915, CinemanaRepository 1,463, Components 1,244,
+  PlayerViewModel 1,231, MainScreen 1,110, Sections 940, ViewModels 898, PageMove 826, DesignSystem 810, DetailsScreen
+  762); tests 21 files, 3,135 lines, 204 unit tests (JVM) plus the screens (Robolectric).
+- **Warnings**: 17, all deprecations: `FocusProperties.enter/exit` 9 (Helpers 4, Components 2, DesignSystem 1,
+  Sections 1), `BringIntoViewResponder` 3 (Sections), overrides of `BringIntoViewSpec.scrollAnimationSpec` 6
+  (Helpers, TvRow, DesignSystem 2, Sections, DetailsScreen).
+- **Dependencies**: Compose BOM 2026.03.01 (1.10.6; Material3 1.4.0, icons-extended), activity-compose 1.9.2,
+  lifecycle 2.9.4, navigation-compose 2.9.7, datastore 1.1.1, Media3 1.10.1 (exoplayer, hls, ui, okhttp, database),
+  Retrofit 2.11.0, OkHttp 4.12.0, Gson 2.11.0, Coil 2.7.0, ML Kit text-recognition 16.0.1 (bundled), coroutines
+  1.9.0, profileinstaller 1.3.1; tests: JUnit 4.13.2, android-json; screens: Robolectric 4.18.1, Roborazzi 1.82.0.
+  Every library is used (HLS by Media3 itself for `.m3u8` sources, profileinstaller by the system).
+- **APK** (v204, 29,943,904 bytes): the text reader's native code 17.85 MB (arm64 11.08, armeabi-v7a 6.79: 60 %),
+  fonts 6.17 MB (21 %; Google Sans 4.97), code 3.42 MB (7.41 MB unpacked), the reader's models 1.27 MB,
+  resources 0.92 MB.
+- **Renders**: 138 approved (`baseline` 6bd4cd5, 1.64).
+- **Performance**: no measurement from the TV yet (PERFORMANCE.md "Owed by the TV").
+- **State and threads** (counted): 34 `object`s holding mutable state, 17 of them a screen's or the session's (open
+  panels and dialogs, focus memories and restores, page moves, the hero's picture); 325 `runCatching` (which also
+  catches a coroutine's own cancellation) and 21 broad `catch`es, 8 of them letting cancellation through; a private
+  cancellation-aware helper for lists in the repository only; `runBlocking` 3 (settings at start, the session at
+  start, the sign-in renewal on OkHttp's thread); `NonCancellable` 11 (1.64's durable writes); no logging at all.
+
+### Deprecated APIs: 17 warnings to none, behaviour kept (source, tests; the screens: below)
+
+- **How each was replaced, and why it behaves the same**: read in Compose 1.10.3's own classes (the compile check's).
+  - `FocusProperties.enter`/`exit` (9 places: the side menu, rows' remembered card, end stops, page stops, pop-ups,
+    the search keyboard): Compose 1.10 runs them through one adapter onto `onEnter`/`onExit` (`toUsingEnterExitScope`:
+    `Cancel` → `cancelFocusChange()`, `Default` → nothing, a requester → `requestFocus(Enter)`). The places now use
+    `onEnter`/`onExit` directly, with that same adapter as `goTo` (Helpers.kt): the same steps as before.
+  - `BringIntoViewResponder` (3: a category page's header and first line asking the grid for the page's top):
+    Compose 1.10 runs a responder through `BringIntoViewResponderNode`, a `BringIntoViewModifierNode` passing the
+    child's rect, in its own space, through `calculateRectForParent` to the parent. `FromPageTop` is now that node
+    itself (Sections.kt), reshaping the rect as before.
+  - `BringIntoViewSpec.scrollAnimationSpec` (6 overrides): deprecated upstream with no replacement ("customization is
+    no longer supported") but still read by Compose 1.10 (`ContentInViewNode.launchAnimation`), so dropping it would
+    change how every row and grid glides. The six lists each set the same glide (`Motion.Glide`); now one interface
+    sets it once (`GlidingSpec`, Helpers.kt), its override marked deprecated as the compiler asks, with the reason
+    (issue 403301605: Google means to bring it back). Not a suppression: the deprecation is passed on, documented.
+- Compiles with no warning (17 before); 204 tests. No unit test can hold a focus move or a scroll (they need the
+  toolkit's layout): the screens and the TV are their check.
+- versionName 1.65 (dev builds "1.65-dev.N").
+
 ## New in 1.64 (released 25 Dec 2026 as v204)
 
 Each finding says how it was established (source: read in the code; tests: a test that fails on the old code).

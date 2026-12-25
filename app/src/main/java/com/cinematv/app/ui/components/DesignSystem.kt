@@ -393,10 +393,7 @@ private class WantsWidthPolicy(private val px: Int) : androidx.compose.ui.layout
  * Keeps the highlighted row near the middle of a panel list (the list moves under it, like Fire TV's
  * own settings), quickly enough to keep up when a button is held. Lists stop exactly at their ends.
  */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-object CenterPivot : androidx.compose.foundation.gestures.BringIntoViewSpec {
-    @Suppress("DEPRECATION")
-    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> = Motion.Glide   // as the rows
+object CenterPivot : GlidingSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
         offset - (containerSize - size) / 2f
 }
@@ -406,10 +403,7 @@ object CenterPivot : androidx.compose.foundation.gestures.BringIntoViewSpec {
  * quicker, stiffer one. Given to the whole app (MainActivity), so every list and page that has no way
  * of its own (Settings' options, pop-ups…) moves like Home's rows.
  */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-class GlideInView(private val base: androidx.compose.foundation.gestures.BringIntoViewSpec) : androidx.compose.foundation.gestures.BringIntoViewSpec {
-    @Suppress("DEPRECATION")
-    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> get() = Motion.Glide
+class GlideInView(private val base: androidx.compose.foundation.gestures.BringIntoViewSpec) : GlidingSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
         base.calculateScrollDistance(offset, size, containerSize)
 }
@@ -638,7 +632,7 @@ fun AppDialog(
                     }
                     .onFocusChanged { holder.focused = it.hasFocus }
                     .focusProperties {
-                        exit = { if (OpenDialogs.isTop(holder) && !holder.closing) FocusRequester.Cancel else FocusRequester.Default }
+                        onExit = { if (OpenDialogs.isTop(holder) && !holder.closing) cancelFocusChange() }
                     }
                     .focusGroup()
                     .background(Ui.PanelBg, Ui.ShapeL).panelEdge(Ui.ShapeL).padding(horizontal = 16.dp, vertical = 26.dp),

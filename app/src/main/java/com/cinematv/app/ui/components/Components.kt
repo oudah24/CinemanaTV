@@ -1035,11 +1035,10 @@ fun SideRail(
                 // Entering the menu with the arrows lands straight on the section you're in (no other item
                 // lights up first); a request made by the app itself goes exactly where it was asked to.
                 .focusProperties {
-                    enter = { if (it == androidx.compose.ui.focus.FocusDirection.Enter) FocusRequester.Default else requesters[currentSelected] ?: FocusRequester.Default }
+                    onEnter = { if (requestedFocusDirection != androidx.compose.ui.focus.FocusDirection.Enter) goTo(requesters[currentSelected] ?: FocusRequester.Default) }
                     // ▲ on the first entry and ▼ on Settings stay there (never into the page beside the menu)
-                    exit = {
-                        if (it == androidx.compose.ui.focus.FocusDirection.Up || it == androidx.compose.ui.focus.FocusDirection.Down) FocusRequester.Cancel
-                        else FocusRequester.Default
+                    onExit = {
+                        if (requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Up || requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Down) cancelFocusChange()
                     }
                 }
                 .focusGroup()

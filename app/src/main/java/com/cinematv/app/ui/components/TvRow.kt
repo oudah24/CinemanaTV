@@ -87,8 +87,7 @@ private val RowSpring: AnimationSpec<Float> = Motion.Glide
  * far in (off the ring, and with a sliver of the card before it showing). [widthPx]: the card's
  * picture at its normal size. Works in the row's own coordinates (left to right in either language).
  */
-private class PinToStart(private val startPx: Float, private val widthPx: Float, private val rtl: Boolean) : BringIntoViewSpec {
-    override val scrollAnimationSpec: AnimationSpec<Float> get() = RowSpring
+private class PinToStart(private val startPx: Float, private val widthPx: Float, private val rtl: Boolean) : GlidingSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         val middle = offset + size / 2
         val wanted = if (rtl) containerSize - startPx - widthPx / 2 else startPx + widthPx / 2

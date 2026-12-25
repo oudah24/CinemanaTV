@@ -696,9 +696,7 @@ private object NoNudge : androidx.compose.foundation.gestures.BringIntoViewSpec 
  * The buttons' row slides only when the highlighted button would come closer than [margin] (the page's
  * edge) to either side of the screen, and then just enough (the same in Arabic: sides, not directions).
  */
-private class KeepClear(private val margin: Float) : androidx.compose.foundation.gestures.BringIntoViewSpec {
-    @Suppress("DEPRECATION")
-    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> get() = Motion.Glide   // as the rows
+private class KeepClear(private val margin: Float) : com.cinematv.app.ui.components.GlidingSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         val before = offset - margin                          // < 0: too close to the left side
         val after = offset + size + margin - containerSize    // > 0: too close to the right side

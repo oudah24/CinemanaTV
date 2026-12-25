@@ -302,12 +302,31 @@ suspend fun androidx.compose.foundation.lazy.LazyListState.followFocus(index: In
  * comes to the row's start, [startPx] in, as a row's cards do; at the end of the row, where it can't
  * slide further, the highlight moves on instead. The same either way round (Arabic).
  */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-class ItemPinToStart(private val startPx: Float, private val rtl: Boolean) : androidx.compose.foundation.gestures.BringIntoViewSpec {
-    @Suppress("DEPRECATION")
-    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> get() = com.cinematv.app.ui.theme.Motion.Glide
+class ItemPinToStart(private val startPx: Float, private val rtl: Boolean) : GlidingSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
         if (rtl) offset + size - (containerSize - startPx) else offset - startPx
+}
+
+/**
+ * How every list of the app scrolls when the highlight moves within it: the rows' glide ([com.cinematv.app.ui.theme.Motion.Glide])
+ * instead of the toolkit's quicker, stiffer spring. Compose deprecated this hook in 1.8 ("animation spec customization
+ * is no longer supported") yet 1.10 still uses it: `ContentInViewNode.launchAnimation` reads it (checked in the 1.10.3
+ * classes, 25 Dec 2026), and Google means to bring it back (issue 403301605). So it stays, set here once for the six
+ * lists that place their items their own way (until 1.65 each set it itself).
+ */
+interface GlidingSpec : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    @Deprecated("Compose's own hook: deprecated there, still used by Compose 1.10 (see GlidingSpec)")
+    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> get() = com.cinematv.app.ui.theme.Motion.Glide
+}
+
+/**
+ * Inside `onEnter`/`onExit`: where the highlight goes, said the way the old `enter`/`exit` said it, and done as Compose
+ * itself does with those (its adapter, read in its 1.10.3 classes): [FocusRequester.Cancel] stops the move,
+ * [FocusRequester.Default] lets it go its usual way, any other requester takes it there.
+ */
+fun androidx.compose.ui.focus.FocusEnterExitScope.goTo(to: FocusRequester) {
+    if (to === FocusRequester.Cancel) cancelFocusChange()
+    else if (to !== FocusRequester.Default) to.requestFocus(androidx.compose.ui.focus.FocusDirection.Enter)
 }
 
 /** Back glides over at most this many items of a list; from further down it first jumps to [LIST_GLIDE_FROM]. */
@@ -428,8 +447,8 @@ fun Modifier.pageSpot(): Modifier {
 fun Modifier.enterRemembered(mem: FocusMemory, fallback: () -> Any? = { null }): Modifier {
     val end = endDirection()
     return this.focusProperties {
-        enter = { if (it == androidx.compose.ui.focus.FocusDirection.Enter) FocusRequester.Default else mem.target(fallback()) }
-        exit = { if (it == end) FocusRequester.Cancel else FocusRequester.Default }
+        onEnter = { if (requestedFocusDirection != androidx.compose.ui.focus.FocusDirection.Enter) goTo(mem.target(fallback())) }
+        onExit = { if (requestedFocusDirection == end) cancelFocusChange() }
     }.focusGroup()
 }
 
@@ -437,7 +456,7 @@ fun Modifier.enterRemembered(mem: FocusMemory, fallback: () -> Any? = { null }):
 @Composable
 fun Modifier.endStop(): Modifier {
     val end = endDirection()
-    return this.focusProperties { exit = { if (it == end) FocusRequester.Cancel else FocusRequester.Default } }.focusGroup()
+    return this.focusProperties { onExit = { if (requestedFocusDirection == end) cancelFocusChange() } }.focusGroup()
 }
 
 /**
@@ -451,14 +470,14 @@ fun Modifier.endStop(): Modifier {
  */
 fun Modifier.verticalStop(start: (() -> FocusRequester)? = null, rtl: Boolean = false): Modifier =
     this.focusProperties {
-        exit = { dir ->
+        onExit = {
             val toStart = if (rtl) androidx.compose.ui.focus.FocusDirection.Right else androidx.compose.ui.focus.FocusDirection.Left
             val toEnd = if (rtl) androidx.compose.ui.focus.FocusDirection.Left else androidx.compose.ui.focus.FocusDirection.Right
-            when (dir) {
-                androidx.compose.ui.focus.FocusDirection.Up, androidx.compose.ui.focus.FocusDirection.Down -> FocusRequester.Cancel
-                toStart -> start?.invoke() ?: FocusRequester.Default
-                toEnd -> if (start != null) FocusRequester.Cancel else FocusRequester.Default
-                else -> FocusRequester.Default          // the app moving the highlight (never stopped)
+            when (requestedFocusDirection) {
+                androidx.compose.ui.focus.FocusDirection.Up, androidx.compose.ui.focus.FocusDirection.Down -> cancelFocusChange()
+                toStart -> start?.invoke()?.let { goTo(it) }
+                toEnd -> if (start != null) cancelFocusChange()
+                else -> Unit          // the app moving the highlight (never stopped)
             }
         }
     }.focusGroup()
