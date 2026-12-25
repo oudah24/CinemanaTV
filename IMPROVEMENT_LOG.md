@@ -4,8 +4,12 @@ What was done, decided, tried and rejected, and how each was verified (newest fi
 notes. Facts here were checked; anything not checked says so. How work is done: CLAUDE.md; what's next: ROADMAP.md;
 known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
-## Current state (24 Dec 2026, 23:00)
+## Current state (25 Dec 2026, 15:25)
 
+- **1.64 being published** (the owner, 25 Dec 15:19: "I think we can publish the update, it is ready"), from build
+  203's code. Tried on his TV through the test builds 196–202 (his reports under "New in 1.64"); not tried there:
+  203's two fixes (removing from Continue watching keeps the place; Line spacing from ×1.15), and two accounts with
+  signing out and in (tests here only). 1.65 not started.
 - **The owner's first look at 1.63 on his TV** (18:29–22:42: his reports with photos): fixed on dev, each in a test
   build; he chose the darker panels (B, 22:08). Details: "1.63 on the TV" under "New in 1.64".
 - **1.64 on dev: data integrity, account isolation and the app's logic** (the owner's brief of 12:29, which named it
@@ -432,7 +436,7 @@ know the old key: nothing changes there (and nothing can, short of a reinstall).
 
 The owner-facing list for each release is WHATS_NEW.md (the release text). These are the full notes.
 
-## New in 1.64 (on dev, not released)
+## New in 1.64 (being published, 25 Dec)
 
 Each finding says how it was established (source: read in the code; tests: a test that fails on the old code).
 
@@ -607,7 +611,7 @@ poster gone), 58 (the version reads "1.x" in renders since earlier in 1.64). Uni
   saved under ×1.15 is a little looser). Test: `ArabicLinesTest` "every Line spacing step moves the lines" (each
   step further apart than the one before, by over a fiftieth of the size, Arabic, with marks and English, in every
   typeface); two mistakes planted (the old start, a saved value not brought into range), each caught. 204 tests.
-- Checked (25 Dec, 15:35): build 203 passed its tests on GitHub and is the test build (1.64-dev.203, "Cinemana TV
+- Checked (25 Dec, 15:15): build 203 passed its tests on GitHub and is the test build (1.64-dev.203, "Cinemana TV
   dev", v2 1c9ff4f6…603f87, v3 71545bc3…8060 with its rotation record; `releases/latest` still v183). Screens 85:
   against run 84 only 50/51 by 2–3 pixels (their known noise).
 

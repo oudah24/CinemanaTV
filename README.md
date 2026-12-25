@@ -6,6 +6,8 @@ A native Android TV client for [cinemana.shabakaty.cc](https://cinemana.shabakat
 - **Shabakaty sign-in** (same login as the website / phone app), tokens refresh automatically.
 - **Synced lists**: Watch history, My List (watch later) and Favourites use the same server lists as the official app.
 - **Continue watching** with resume points (stored on the TV — Cinemana's API has no server-side resume endpoint).
+- **Accounts kept apart**: each account signed in on the TV, and the guest, has its own places to resume, Continue
+  watching, new-episode alerts and searches; signing in with another account never shows or changes them.
 - **Home**: the top follows the highlighted card (the title's logo, details and story over its big picture), then all
   of Cinemana's home rows. Every title is a wide card with its name on its picture (Prime Video-like), on every page.
   Rows keep the highlight in one spot while the cards slide into it, go round, and load the rest of their category
