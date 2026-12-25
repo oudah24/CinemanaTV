@@ -52,9 +52,19 @@ data class Video(
     val isSeries: Boolean get() = kind == "2"
     /** In Arabic: an Arabic film or show, or the Arabic-dubbed copy of a foreign one (listed as a title of its own). */
     val isArabicAudio: Boolean get() = languageNb?.trim() == "9" || saysDubbed
-    /** Its name says it's dubbed ("Steps DUBBED", "… مدبلج"): some dubbed copies keep the original's language number. */
+    /**
+     * It says it's dubbed: its name ("Steps DUBBED", "… مدبلج": some dubbed copies keep the original's language number),
+     * or Cinemana's own category for it ("Arabic dubbed": Gravity Falls' dubbed copy, whose name doesn't say it, 25 Dec).
+     */
     val saysDubbed: Boolean get() =
-        listOf(enTitle, arTitle).any { t -> t != null && (t.contains("dubbed", ignoreCase = true) || t.contains("مدبلج") || t.contains("دبلجة")) }
+        listOf(enTitle, arTitle).any { t -> t != null && namesDubbed(t) } || dubbedCategory
+
+    private val dubbedCategory: Boolean get() = runCatching {
+        categories?.takeIf { it.isJsonArray }?.asJsonArray?.any { el ->
+            val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@any false
+            listOf("en_title", "ar_title").any { k -> o.get(k)?.takeIf { it.isJsonPrimitive }?.asString?.let(::namesDubbed) == true }
+        } == true
+    }.getOrDefault(false)
 
     /**
      * The item's own title. "custom_*_title" is NOT used: in collection rows the server puts the
@@ -283,6 +293,9 @@ data class Person(val id: String?, val name: String, val role: String, val image
 private val NO_GENRE = Regex("""(?i)\s*(?:un-?categori[sz]ed|no\s+category|غير\s+مصنفة?|بدون\s+تصنيف)\s*""")
 
 private fun isNoGenre(name: String?) = name != null && NO_GENRE.matches(name)
+
+/** A name or a category that says "dubbed" ("Arabic dubbed", "… مدبلج", "دبلجة"). */
+private fun namesDubbed(t: String) = t.contains("dubbed", ignoreCase = true) || t.contains("مدبلج") || t.contains("دبلجة")
 
 /** Cinemana's stand-ins for a missing name ("Several Directors", "Unknown"…): not people. */
 private val NOT_A_PERSON = Regex(

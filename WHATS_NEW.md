@@ -22,3 +22,6 @@
 - Panels, the side menu and pop-ups are darker, near black with a faint light edge, and the page behind them dims a little more
 - A title opened for the first time has its picture fading into the page again (its edges could stay hard, as on every title opened from a person's page)
 - A page that can't load says when Cinemana sent back nothing (not "check the connection"), with what failed in small print under it; a person's page no longer shows Cinemana's raw error text
+- A title on a person's page that Cinemana no longer has under that entry (The Last Man on Earth on Kristen Schaal's page) opens as the same title's other entry
+- A person's page shows which copy is dubbed (DUBBED, and its Arabic logo), as every other page does
+- Search finds shows while the last word is still being typed ("the last ma" finds The Last Man on Earth)

@@ -27,6 +27,8 @@ import com.cinematv.app.ui.components.SkeletonGrid
 import com.cinematv.app.ui.t
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.Ui
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -34,16 +36,40 @@ class PersonViewModel(private val id: String) : ViewModel() {
     val state = MutableStateFlow<Load<StaffPage>>(Load.Loading)
     /** The page couldn't load (a bad connection): loaded again by itself (the message stays meanwhile). */
     private val retry: Retry = Retry(viewModelScope) { load(quietly = true) }
+    private var filling: kotlinx.coroutines.Job? = null
     init { load() }
     fun load(quietly: Boolean = false) = viewModelScope.launch {
         if (!quietly) state.value = Load.Loading
         state.value = try {
-            Load.Ok(CinemaApp.instance.repo.person(id)).also { retry.worked() }
+            Load.Ok(CinemaApp.instance.repo.person(id)).also { retry.worked(); fill(it.data) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             retry.failed()
             Load.Err(e.friendly())
+        }
+    }
+
+    /**
+     * Cinemana's list for a person doesn't say a title's language: on Kristen Schaal's page Gravity Falls' dubbed copy
+     * had neither DUBBED nor its Arabic logo, which every other page gives it (the owner's TV, 25 Dec). The titles it
+     * doesn't say it of are given their full details (which do: Cinemana's "Arabic dubbed"), newest first as shown, a
+     * few at a time, at most 80: the requests opening them would make, kept as those are.
+     */
+    private fun fill(page: StaffPage) {
+        filling?.cancel()
+        filling = viewModelScope.launch {
+            val repo = CinemaApp.instance.repo
+            val unsaid = page.items.orEmpty()
+                .filter { !it.nb.isNullOrBlank() && it.languageNb == null && it.categories == null }
+                .distinctBy { it.id }.sortedByDescending { it.year?.toIntOrNull() ?: 0 }.take(80)
+            for (some in unsaid.chunked(8)) {
+                val got = some.map { v -> async { runCatching { repo.info(v.id) }.getOrNull() } }.awaitAll()
+                    .filterNotNull().associateBy { it.id }
+                if (got.isEmpty()) continue
+                val now = (state.value as? Load.Ok<*>)?.data as? StaffPage ?: return@launch
+                state.value = Load.Ok(now.copy(items = now.items?.map { got[it.id] ?: it }))
+            }
         }
     }
 }

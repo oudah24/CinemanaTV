@@ -580,6 +580,44 @@ highlight's top edge, 58,58,62, now the panel's own 30,30,35), 18/20 (About's fa
 (Up next's figures one width), Home, Search and the motion frames a/b (the cards' blur: the band left of Roots'
 poster gone), 58 (the version reads "1.x" in renders since earlier in 1.64). Unit tests: 187.
 
+### Build 196 on the TV (25 Dec, 08:20–08:37): a person's page, search
+
+- **The Last Man on Earth still didn't open from Kristen Schaal's page**, ten hours on (his photo: "Cinemana sent an
+  empty answer", the line under it "EOFException: End of input at line 1 column 1 path $"); from search it opens.
+  So not passing trouble: her page names an entry Cinemana answers with nothing, every time. Cinemana entries carry
+  an `isDeleted` field (a public write-up of Cinemana's API, SANDRO00O/Xmana, API.md), and the show's entry that
+  opens has no cast at all (his photo: no actors on it): it fits the show being put up again as a new entry without
+  its cast, the old one, with her name on it, gone. Now a title page whose entry comes back empty, when a person's
+  page listed it, opens the same title's other entry: found by search from what the person's page called it, the
+  same name, kind, year and audio (`CinemanaRepository.standIn`, `sameTitleElsewhere`; once found, kept; Cinemana
+  answering with no other entry isn't searched again while the page retries). Tests: `TitleMatchTest` (the show's
+  other entry before a dubbed copy, never a film of that name and year, nor another year; a dubbed entry opens as
+  the dubbed copy); the kind and audio rules taken out: caught. The page's wiring (`DetailsViewModel.opened`):
+  source only (no screen test can make Cinemana answer with nothing).
+- **The working entry of The Last Man on Earth has no actors' row**: Cinemana lists no cast for it (the row comes
+  only from Cinemana's cast; TMDB adds photos to it). Cinemana's data; not changed.
+- **Gravity Falls twice on her page, neither saying which is dubbed**; on every other page the dubbed copy says
+  DUBBED and has its Arabic logo (his photos, 08:36: "The issue was only on the actress page"). Cinemana's list for a
+  person doesn't give a title's language, which the cards' badge and Arabic art go by; a title's full details give
+  Cinemana's own category for a dubbed copy ("Arabic dubbed": on the copy's page, in the line under its name; the
+  app has no such words of its own: source). Now that category counts as dubbed (`Video.saysDubbed`), and a person's
+  page gives the titles its list says no language of their full details, newest first, eight at a time, at most 80
+  (`PersonViewModel.fill`: the requests opening them would make, kept as those are). Tests: `TitleMatchTest`
+  (the category, not the name, says it; taken out: caught). Expected on the TV: the dubbed copy's card on her page
+  says DUBBED with its Arabic logo, and the copy's own page shows the Arabic logo too, as its card does elsewhere.
+  First built as a rule for every grid (cards of one name told apart); undone once he said the other pages were
+  right: only her page's data was short.
+- **"the last ma" found four films and no show; "the last man" finds both shows** (his photos). The films found
+  match each typed word by its start ("Making", "Black Man"), so Cinemana's answer for shows didn't take the
+  unfinished word, or failed (each search request's failure is passed over in silence: `attempt`). Now when one kind
+  finds nothing while the other finds titles, the last word is finished as the titles found finish it ("ma" → "man",
+  from the 1964 film) and that is asked for the missing kind; what it brings still has to match what's typed
+  (`finishedPhrases`; one request more, only then). Tests: `TitleMatchTest` (a whole word isn't finished again:
+  taken out, caught). Expected, not verified: Cinemana can't be reached from here. Found on the way: the same
+  write-up says the web app's simple search sends its words encoded (Base64URL), while the app's second search
+  request (`titleSearch`, from the first upload) sends them as typed: whether it finds anything isn't known
+  (TECHNICAL_DEBT.md).
+
 ### 1.64's last review (24 Dec, 15:22–16:10): writes that fail, moves between two files
 
 The owner passed on an external review's findings, to be verified, not assumed. Each was checked in the code and,

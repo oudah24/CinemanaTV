@@ -701,7 +701,7 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
 
     /** Show the page instantly from what was already loaded (e.g. while the card was highlighted). */
     private fun seed() {
-        val v = app.repo.cachedInfo(id) ?: return
+        val v = app.repo.cachedInfo(app.repo.standInFor(id) ?: id) ?: return
         val rootId = v.rootSeries?.takeIf { it.isNotBlank() && it != "0" }
         val isEpisode = rootId != null && rootId != v.id
         val show = if (isEpisode) app.repo.cachedInfo(rootId) ?: return else v
@@ -722,11 +722,25 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
         _state.value = Load.Ok(d.copy(watchedIds = d.watchedIds + app.repo.cachedWatchedInShow(rootId ?: v.id)))
     }
 
+    /**
+     * The title's details. An entry Cinemana answers with nothing (it still lists entries it no longer has: a person's
+     * page named one of The Last Man on Earth, 24–25 Dec) opens as the same title's other entry, when there is one.
+     */
+    private suspend fun opened(): Video {
+        app.repo.standInFor(id)?.let { return app.repo.info(it) }
+        return try {
+            app.repo.info(id)
+        } catch (e: java.io.IOException) {
+            if (!com.cinematv.app.player.emptyAnswer(e)) throw e
+            app.repo.standIn(id) ?: throw e
+        }
+    }
+
     fun load(quietly: Boolean = false) = viewModelScope.launch {
         // (tried again by itself: the message stays until the page comes)
         if (_state.value !is Load.Ok && !(quietly && _state.value is Load.Err)) _state.value = Load.Loading
         try {
-            val v = app.repo.info(id)
+            val v = opened()
             val rootId = v.rootSeries?.takeIf { it.isNotBlank() && it != "0" }
             val isEpisode = rootId != null && rootId != v.id
             val show = if (isEpisode) runCatching { app.repo.info(rootId) }.getOrDefault(v) else v

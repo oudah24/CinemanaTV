@@ -600,6 +600,25 @@ class CinemanaRepository(
             })
         jobs.forEach { it.join() }
         if (failed.get() == jobs.size && merged().isEmpty()) throw firstError ?: java.io.IOException("No connection")
+        // Films found, no show (or the other way round) while the last word is still being typed: Cinemana didn't
+        // take it ("the last ma": four films, no show; "the last man" finds the shows: the owner's TV, 25 Dec). The
+        // word finished as the titles found finish it ("ma" → "man", from a film) is asked for the missing kind; what
+        // it brings still has to match what's typed.
+        if (wordsToo && typedWords.size >= 2) {
+            val real = realMatches()
+            val noShows = series && real.none { it.isSeries || it.isEpisode }
+            val noFilms = movies && real.none { !(it.isSeries || it.isEpisode) }
+            if (real.isNotEmpty() && (noShows || noFilms)) {
+                val finished = finishedPhrases(typedWords, real.flatMap { listOf(it.title(false), it.title(true)) }).take(2)
+                val more = finished.flatMap { p ->
+                    buildList {
+                        if (noFilms) add(async { safe { api.search(p, null, "movies", years, 0, lvl) } })
+                        if (noShows) add(async { safe { api.search(p, null, "series", years, 0, lvl) } })
+                    }
+                }
+                more.map { d -> launch { titleFound.addAll(d.await()); onPartial(merged()) } }.forEach { it.join() }
+            }
+        }
         // The server found nothing for the whole phrase: its words are searched on their own as well (the
         // longest ones), and what has every word typed, in any order, is kept.
         if (wordsToo && realMatches().isEmpty() && typedWords.size >= 2) {
@@ -1170,7 +1189,50 @@ class CinemanaRepository(
     }
 
     // ---------------- people & recommendations ----------------
-    suspend fun person(id: String): StaffPage = api.staff(id, level())
+    suspend fun person(id: String): StaffPage = api.staff(id, level()).also { p ->
+        if (listed.size > 2_000) listed.clear()
+        p.items.orEmpty().forEach { v -> if (!v.nb.isNullOrBlank()) listed[v.id] = v }
+    }
+
+    /** The titles people's pages listed, as Cinemana's list for a person gave them: what each was called ([standIn]). */
+    private val listed = java.util.concurrent.ConcurrentHashMap<String, Video>()
+    /** Entries Cinemana answers with nothing → the entry of the same title that opens ([standIn]). */
+    private val standIns = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** Entries searched for with an answer and no other entry found: not searched again (the page retries by itself). */
+    private val noStandIn: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** The entry found earlier for one Cinemana answers with nothing ([standIn]), if any. */
+    fun standInFor(id: String): String? = standIns[id]
+
+    /**
+     * The same title under another entry, for one Cinemana answers with nothing: it still lists entries it no longer
+     * has (Kristen Schaal's page names an entry of The Last Man on Earth that comes back empty, 24–25 Dec, while search
+     * finds the show's other entry, which opens). Found by search from what the person's page called it: the same
+     * name, kind, year and audio ([sameTitleElsewhere]). Null when there's none, or nothing to go by.
+     */
+    suspend fun standIn(id: String): Video? {
+        standIns[id]?.let { known -> return runCatching { info(known) }.getOrNull() }
+        if (id in noStandIn) return null
+        val card = listed[id] ?: return null
+        val name = card.enTitle?.takeIf { it.isNotBlank() } ?: card.arTitle?.takeIf { it.isNotBlank() } ?: return null
+        val type = if (card.isSeries) "series" else "movies"
+        val years = "1900," + (java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) + 1)
+        val lvl = level()
+        val answers = coroutineScope {
+            listOf(
+                async { attempt { api.search(name, null, type, years, 0, lvl) } },
+                async { attempt { api.titleSearch(if (card.isSeries) "2" else "1", name) } },
+            ).map { it.await() }
+        }
+        val candidates = sameTitleElsewhere(card, answers.flatMap { it.getOrDefault(emptyList()) }).take(3)
+        for (v in candidates) {
+            val opened = runCatching { info(v.id) }.getOrNull() ?: continue
+            standIns[id] = opened.id
+            return opened
+        }
+        if (candidates.isEmpty() && answers.any { it.isSuccess }) noStandIn += id
+        return null
+    }
 
     /**
      * "More like this". Candidates come from four places — Shabakaty's own recommendations, the

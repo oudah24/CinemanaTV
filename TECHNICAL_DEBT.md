@@ -28,10 +28,14 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
    servers' trouble, which the app can't fix. It tries again (twice, after 2 and 5 s), gets the next episode ready
    while Up next shows, and says plainly that Cinemana sent an empty answer, naming the request (pages too, since
    22:40). If it keeps happening on one show only, a longer wait before giving up could be weighed with his TV's
-   numbers. → Phase 4 (playback). Open: a title that didn't open from a person's page and did from search (The Last
-   Man on Earth, 24 Dec 22:40) was either this trouble or another Cinemana entry for the show (a person's list holds
-   some shows twice: Gravity Falls on Kristen Schaal's page). The line under the message will tell next time; if it's
-   the entry, the person page could open the title search finds. → Phase 6.
+   numbers. → Phase 4 (playback). A title that didn't open from a person's page was an entry Cinemana answers with
+   nothing every time (The Last Man on Earth, 24–25 Dec): it now opens as the same title's other entry, found by
+   search (`standIn`); a person's titles with no other entry still can't open. → Phase 6 if more turn up.
+4b. **The app's second search request may find nothing** (found 25 Dec): `titleSearch` sends the words as typed,
+   while a public write-up of Cinemana's API (SANDRO00O/Xmana) says the web app's simple search sends them encoded
+   (Base64URL), on a route of another shape. It came with the first upload; whether it ever answers isn't known from
+   here. Search works through `AdvancedSearch` meanwhile. To settle it: a test build that counts each request's
+   titles (on the TV), or someone with Cinemana's answers at hand. → Phase 6 (search).
 4c. **Search still lays out its results each time more arrive** (1.64): the matching left the screen's thread and the
    finds are shown at most once per screen update, but up to ~10 partial lists can still each lay the grid out again.
    Expected to be light (not measured on the TV). → Phase 6 (search), with the TV's numbers.
