@@ -579,6 +579,51 @@ main, the approved screens untouched, no 1.66 work.
 - Tests: the 210 ran unchanged in what they check (the repository tests reach the parts through the fake server:
   search, Home, details, episodes, people, files); new `RepositoryLayersTest` holds the direction (a part reaching up
   fails it: planted, caught). 211.
+- Checked: build 210 passed GitHub's build and tests; Screens 91: "0 changed or new, 138 the same" (strict comparison:
+  only 50's and 51's known 2 and 3 pixels).
+
+#### 2. PlayerViewModel: its parts given owners, its decisions made plain (source, tests)
+
+Before: 1,232 lines, one class of 105 members (53 fields) doing everything a title's playing needs; above it, 15
+helpers of three kinds in one file (how failures are named, the player's decisions, the screen's state). After: the
+view model runs the player (759 lines: its lifecycle, Media3's player and listener, a title's load, the controls, the
+tick) and asks parts that each own their state:
+- `PlaybackRules.kt` (202): every decision as a plain function, until now inline in the tick, the load or the listener:
+  finished (93 % or the credits), a marked scene and where playing goes on after it, enough played for the history,
+  time to save again, still watching, the pause that closes the player, the place saved and the next episode's "up
+  next" entry, what a finished episode writes, the intros and credits from Cinemana's list, the subtitle a title starts
+  with, where it starts (or asks), the step back after a pause, a file cut short; with the stream choices that were
+  already functions. What 1.66 makes smarter changes there.
+- `Recovery.kt` (149): what a playback error leads to (`recoveryFor`: the order of the seven cases of the listener, the
+  TV's copy looked for only when it matters, as before), the dropped connection's tries again and waits, the slow
+  connection's stops (`ConnectionWatch`: the three state fields, the tries and the last jump that were the player's),
+  the error words.
+- `TvCopy.kt` (78): the TV's copy of the file playing and the background download (the six fields the player kept).
+- `WatchRecord.kt` (142): what's written down for the account the player was opened for: places, finished and up
+  next, the history, the show's last episode (seven fields and six functions of the player). It reads what's playing
+  through one narrow snapshot (`NowPlaying`) when it writes. The account rule now lives in one class.
+- `PlayerTracks.kt` (206): the subtitle tracks (attached at once, shown, moved in time) and the audio tracks: the
+  Media3 track handling that was spread through the listener, `prepare` and five functions.
+- `PlayerState.kt`: `PlayerUi` and `Start`, what the screens draw.
+- `Failures.kt` (app's package): how a failure is told apart and named (`emptyAnswer`, `asking`, `LoadFailed`,
+  `reasonLine`, `triedAgain`): pages and the data layer used them from the player's file; now neutral ground.
+- **One duplicated rule made one**: "finished" at 0.93 was written twice, in the player's tick and in the saved
+  places' `ProgressEntry`; now `FINISHED_AT` (Stores.kt), used by both; a test holds them equal.
+- **Moved verbatim**, each change of place read again in the diff: the same order of checks and writes (the load's
+  resets, the error cases, the tick's steps), the same moments for reading the player (snapshots taken on the main
+  thread, at the call, as before), the record declared before `init` as the old fields were (else the first title's
+  viewing number is overwritten: the bug the old comment named).
+- **Kept in the view model, deliberately**: the Media3 player itself and its listener (the parts are called from it),
+  the load and `prepare` (they sequence the parts), the controls (each a few lines on the player), the sleep timer and
+  the playback details (`stats`: it reads the parts; a class of its own would hold three numbers).
+- Also removed: 17 imports nothing used, 12 files (three were 1.65's own `attempt` imports).
+- Tests: `PlaybackRulesTest` (15) and `RecoveryTest` (9) pin today's behaviour for every moved decision; 26 mistakes
+  planted, each caught (one survived at first, the stops' two-minute window: a test added for it). `PlayerPartsTest`
+  holds the shape: no part uses the view model, the decisions use neither the player nor the screen state, and the
+  view model writes nothing about watching itself (each planted in the real file: caught). 238 tests.
+- Not verifiable here: playback itself (the renders draw the player's screen from made-up state, not the view model).
+  For the TV: a title starts where it was, subtitles switch and move, audio switches, the next episode follows, the
+  place is kept (the checklist in the report).
 
 ### Final review of 1.65 against 1.64 (25 Dec 17:06, the owner: "assume you have inherited this project")
 

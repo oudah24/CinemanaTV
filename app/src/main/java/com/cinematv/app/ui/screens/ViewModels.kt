@@ -3,6 +3,9 @@ package com.cinematv.app.ui.screens
 import com.cinematv.app.stopIfCancelled
 
 import com.cinematv.app.attempt
+import com.cinematv.app.emptyAnswer
+import com.cinematv.app.LoadFailed
+import com.cinematv.app.reasonLine
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -44,8 +47,8 @@ internal fun Throwable.friendly(): String = when (this) {
     is retrofit2.HttpException -> com.cinematv.app.ui.t("Cinemana isn't answering right now. Try again in a moment.") + " (\u2066${code()}\u2069)"
     // Cinemana answered, with nothing in it: its own trouble, not the connection (24 Dec: a title opened from a person's
     // page, Cinemana's entry for it; the same title found by search opened)
-    is java.io.IOException -> (if (com.cinematv.app.player.emptyAnswer(this)) com.cinematv.app.ui.t("Cinemana sent an empty answer. Try again in a moment.")
-        else com.cinematv.app.ui.t("Can't reach Cinemana. Check the connection and try again.")) + "\n" + com.cinematv.app.player.reasonLine(this)
+    is java.io.IOException -> (if (emptyAnswer(this)) com.cinematv.app.ui.t("Cinemana sent an empty answer. Try again in a moment.")
+        else com.cinematv.app.ui.t("Can't reach Cinemana. Check the connection and try again.")) + "\n" + reasonLine(this)
     // the app's own messages (wrong password, nothing loaded…) are already written for people
     is IllegalStateException -> message?.takeIf { it.isNotBlank() } ?: com.cinematv.app.ui.t("Something went wrong")
     else -> com.cinematv.app.ui.t("Something went wrong")
@@ -731,9 +734,9 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
         return try {
             app.repo.catalog.info(id)
         } catch (e: java.io.IOException) {
-            if (!com.cinematv.app.player.emptyAnswer(e)) throw e
+            if (!emptyAnswer(e)) throw e
             // when it was looked for and isn't there, the line under the message says so
-            app.repo.people.standIn(id) ?: throw if (app.repo.people.isListed(id)) com.cinematv.app.player.LoadFailed("no other copy found", e) else e
+            app.repo.people.standIn(id) ?: throw if (app.repo.people.isListed(id)) LoadFailed("no other copy found", e) else e
         }
     }
 

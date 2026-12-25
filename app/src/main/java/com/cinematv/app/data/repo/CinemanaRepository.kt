@@ -6,7 +6,6 @@ import com.cinematv.app.attempt
 import com.cinematv.app.data.model.*
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 

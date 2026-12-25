@@ -2,7 +2,6 @@
 
 package com.cinematv.app.ui.components
 
-import androidx.compose.animation.core.animateDpAsState
 import com.cinematv.app.ui.t
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween

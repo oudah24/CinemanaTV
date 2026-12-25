@@ -2,11 +2,6 @@ package com.cinematv.app
 
 import com.cinematv.app.data.repo.AccountChanged
 import com.cinematv.app.data.repo.RetryReads
-import com.cinematv.app.player.LoadFailed
-import com.cinematv.app.player.asking
-import com.cinematv.app.player.emptyAnswer
-import com.cinematv.app.player.failureName
-import com.cinematv.app.player.triedAgain
 import com.cinematv.app.ui.screens.friendly
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType

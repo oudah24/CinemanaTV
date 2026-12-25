@@ -40,12 +40,7 @@ import com.cinematv.app.ui.theme.Ui
 import com.cinematv.app.ui.theme.C as Palette
 import kotlinx.coroutines.delay
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDirection
 
 @Composable
 internal fun SubtitleOverlay(text: String, s: AppSettings, controls: Boolean, startPad: androidx.compose.ui.unit.Dp, endPad: androidx.compose.ui.unit.Dp, modifier: Modifier) {

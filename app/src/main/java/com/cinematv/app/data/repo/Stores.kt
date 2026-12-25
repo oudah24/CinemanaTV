@@ -150,6 +150,12 @@ data class PendingChange(
     }
 }
 
+
+/**
+ * Watched this far (of its length), a title is finished: one rule for the player deciding it as it plays
+ * (`finishedAt`) and the places saved ([ProgressEntry.isFinished]). Until 1.65 each had its own 0.93.
+ */
+const val FINISHED_AT = 0.93f
 data class ProgressEntry(
     val videoId: String = "",
     val positionMs: Long = 0,
@@ -183,9 +189,9 @@ data class ProgressEntry(
      */
     val offRow: Boolean = false,
 ) {
-    val isFinished: Boolean get() = !upNext && durationMs > 0 && fraction >= 0.93f
+    val isFinished: Boolean get() = !upNext && durationMs > 0 && fraction >= FINISHED_AT
     val fraction: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-    val isInProgress: Boolean get() = durationMs > 0 && positionMs > 30_000 && fraction < 0.93f
+    val isInProgress: Boolean get() = durationMs > 0 && positionMs > 30_000 && fraction < FINISHED_AT
     /** On Continue watching: under way, or under way before and back near its start ([kept]). */
     val inContinue: Boolean get() = isInProgress || (kept && !upNext && durationMs > 0 && !isFinished)
     /** On the Continue watching row: under way or up next, and not taken off it ([offRow]). */

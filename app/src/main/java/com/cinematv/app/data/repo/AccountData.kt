@@ -1,6 +1,5 @@
 package com.cinematv.app.data.repo
 
-import com.cinematv.app.attempt
 
 /**
  * Whose saved things they are: an account's ("u:" and its Shabakaty user id) or this TV's when no one is signed in

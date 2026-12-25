@@ -2,7 +2,6 @@ package com.cinematv.app.data.repo
 
 import com.cinematv.app.attempt
 import com.cinematv.app.data.model.*
-import kotlinx.coroutines.flow.first
 
 /**
  * A person's page (their titles as Cinemana lists them), and the same title under another entry for one Cinemana answers
