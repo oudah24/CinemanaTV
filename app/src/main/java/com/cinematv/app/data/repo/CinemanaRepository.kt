@@ -1208,6 +1208,21 @@ class CinemanaRepository(
     /** A person's page listed this entry: there's a name to look for it by ([standIn]). */
     fun isListed(id: String): Boolean = listed.containsKey(id)
 
+    /** What [standIn] saw of that name, for an entry it found no other copy of ([standInReport]). */
+    private val standInSeen = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /**
+     * For a test build's page (25 Dec, The Last Man on Earth: "no other copy found" twice, the rule's reason unknown
+     * from here): what the person's page says of the entry, then each title of its name the search brought, as
+     * "id year k<kind> a<audio>". Trimmed before 1.64 is released (TECHNICAL_DEBT.md).
+     */
+    fun standInReport(id: String): String? = listed[id]?.let { c ->
+        "card “${c.enTitle.orEmpty()}” “${c.arTitle.orEmpty()}” " + standInFacts(c) + " · seen: " + (standInSeen[id] ?: "nothing")
+    }
+
+    private fun standInFacts(v: Video) =
+        "${v.id} ${v.year?.takeIf { it.isNotBlank() } ?: "-"} k${v.kind ?: "?"} a${v.languageNb ?: "?"}" + if (v.isEpisode) " ep" else ""
+
     /**
      * The same title under another entry, for one Cinemana answers with nothing: it still lists entries it no longer
      * has (Kristen Schaal's page names an entry of The Last Man on Earth that comes back empty, 24–25 Dec, while search
@@ -1220,6 +1235,8 @@ class CinemanaRepository(
         if (id in noStandIn) return null
         val card = listed[id] ?: return null
         val names = listOfNotNull(card.enTitle, card.arTitle).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val plainNames = names.map { com.cinematv.app.ui.components.plainForSearch(it) }.toSet()
+        val sameName = LinkedHashMap<String, Video>()
         var answered = false
         for (name in names) {
             // the whole name; without its short words; its first three (Cinemana's search for shows didn't take a
@@ -1228,6 +1245,10 @@ class CinemanaRepository(
             val asked = listOfNotNull(name, withoutShortWords(words), words.take(3).joinToString(" ").takeIf { words.size > 3 }).distinct()
             for (q in asked) {
                 val found = runCatching { search(q) }.onSuccess { answered = true }.getOrNull().orEmpty()
+                found.filter { v ->
+                    com.cinematv.app.ui.components.plainForSearch(v.enTitle.orEmpty()) in plainNames ||
+                        com.cinematv.app.ui.components.plainForSearch(v.arTitle.orEmpty()) in plainNames
+                }.forEach { sameName[it.id] = it }
                 for (v in sameTitleElsewhere(card, found).take(3)) {
                     val opened = runCatching { info(v.id) }.getOrNull() ?: continue
                     standIns[id] = opened.id
@@ -1235,6 +1256,7 @@ class CinemanaRepository(
                 }
             }
         }
+        standInSeen[id] = sameName.values.take(6).joinToString(", ") { standInFacts(it) }.ifEmpty { "none of that name" }
         if (answered) noStandIn += id
         return null
     }

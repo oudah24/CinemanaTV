@@ -26,4 +26,4 @@
 - A person's page shows which copy is dubbed (DUBBED, and its Arabic logo), as every other page does
 - Search finds shows while the last word is still being typed ("the last ma" finds The Last Man on Earth), and tries again without short words when shows don't come
 - Back on Home always goes back up to the top row and then asks to exit (it could get stuck, the highlight cut off at the bottom)
-- The icon of the page you're on, under the side menu's strip, slips back behind the strip when you leave the page
+- The icon of the page you're on, under the side menu's strip, fades away where it is when you leave the page, then the strip settles

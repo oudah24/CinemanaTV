@@ -441,6 +441,8 @@ fun HomeSection(
             // it, the highlight cut off at the bottom), and Back asks to exit instead of sliding up again, until the
             // highlight is on another row. (Every Back slid up again, and nothing asked to exit: the owner's TV, 25 Dec.)
             var topRefused by remember { mutableStateOf<String?>(null) }
+            val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+            val rowNow by rememberUpdatedState(focusedRow)
             androidx.activity.compose.BackHandler(enabled = (focusedRow > 0 && topRefused != focusedKey) || gliding) {
                 if (gliding) return@BackHandler
                 gliding = true
@@ -449,9 +451,18 @@ fun HomeSection(
                 scope.launch {
                     try {
                         listState.glideToTop()
-                        if (!focusTop()) {
+                        // The top row didn't take it when asked, on the owner's TV, every time (25 Dec; why isn't known):
+                        // then up a row at a time, as ▲ goes, which works there.
+                        if (!focusTop()) repeat(fromRow + 1) {
+                            if (rowNow <= 0) return@repeat
+                            KeyLog.moving()
+                            focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Up)
+                            androidx.compose.runtime.withFrameNanos { }
+                            delay(40)
+                        }
+                        if (rowNow > 0) {
                             topRefused = from
-                            runCatching { listState.followFocus(fromRow) }
+                            runCatching { listState.followFocus(rowNow) }
                         }
                     } finally { gliding = false }
                 }

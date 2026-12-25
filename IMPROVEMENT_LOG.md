@@ -580,6 +580,27 @@ highlight's top edge, 58,58,62, now the panel's own 30,30,35), 18/20 (About's fa
 (Up next's figures one width), Home, Search and the motion frames a/b (the cards' blur: the band left of Roots'
 poster gone), 58 (the version reads "1.x" in renders since earlier in 1.64). Unit tests: 187.
 
+### Build 199 on the TV (25 Dec, 13:45)
+
+- **Back on Home "worse": it went up and then back down to where he was** (his words). That is 199's way out: the
+  top row didn't take the highlight, so the page went back to it. With 198 the page stayed up and the highlight below:
+  the same refusal, unseen. So on his TV the top row refuses it every time, and the honest answer (`tryFocus`) wasn't
+  the cause, only what showed it. Why it refuses isn't found from the source (the cards register, the row and Home
+  share the handle, no row stops a move the app makes); the renders' Home is a stand-in, so it can't be tried there.
+  Now Back, when the top row doesn't take it, goes up a row at a time as ▲ does (which works on his TV), and only then
+  falls back to going back down. On the TV: whether this reaches the top.
+- **The page's icon leaving the strip "overlapping with the other icons before disappearing"**: the slide behind the
+  strip's last icon crossed it. Now it shrinks and fades where it is, and the strip waits until it's gone before it
+  settles; joining, the strip makes room first and the icon grows and fades in, in its place (`MENU_JOIN_WAIT_MS`).
+  Film: `MotionShots.menuPageLeaves`.
+- **The Last Man on Earth: "no other copy found" again**, with the short words left out and "the last man" asked too:
+  so the search brought the show (it does for him) and the rule turned it down, by its name, kind, year or audio as
+  her page gives them. Guessed twice; now the page says what her page gives (names, year, kind "k", audio "a") and
+  every title of that name the search brought (`standInReport`). For the test build only: trimmed before release
+  (TECHNICAL_DEBT.md).
+- **No actors on the show's working entry**: Cinemana lists no cast for it. TMDB's cast is already fetched for the
+  photos of Cinemana's cast; showing it where Cinemana has none, and whether its people open a page, is asked of him.
+
 ### Build 198 on the TV (25 Dec, 13:13–13:22): the test list
 
 - **Seen right on the TV** (his answers to the list): search "the last ma" finds The Last Man on Earth and Y: The

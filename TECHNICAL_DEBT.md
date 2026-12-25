@@ -31,6 +31,10 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
    numbers. → Phase 4 (playback). A title that didn't open from a person's page was an entry Cinemana answers with
    nothing every time (The Last Man on Earth, 24–25 Dec): it now opens as the same title's other entry, found by
    search (`standIn`); a person's titles with no other entry still can't open. → Phase 6 if more turn up.
+4a1. **Before 1.64 is released: trim the stand-in's report** (25 Dec). A title page whose entry has no other copy
+   says, under its message, what the person's page gives of it and what the search brought of its name
+   (`CinemanaRepository.standInReport`): to find out why The Last Man on Earth's isn't found. Keep "no other copy
+   found"; take the rest off once that's known.
 4b. **The app's second search request may find nothing** (found 25 Dec): `titleSearch` sends the words as typed,
    while a public write-up of Cinemana's API (SANDRO00O/Xmana) says the web app's simple search sends them encoded
    (Base64URL), on a route of another shape. It came with the first upload; whether it ever answers isn't known from
