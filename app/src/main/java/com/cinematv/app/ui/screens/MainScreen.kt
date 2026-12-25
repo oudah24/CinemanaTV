@@ -71,9 +71,6 @@ fun MainScreen(
     // (placed: the staged move back from a title's page knows Home is there)
     // (the room's light: Home's top lights it with the title on show; the other pages put it back to the plain dark)
     LaunchedEffect(section) { if (section != "home") RoomLight.light(null) }
-    // a page's own side panel open: the side menu's strip dims with the page (LocalPageShade)
-    val pageShade = remember { mutableIntStateOf(0) }
-    CompositionLocalProvider(com.cinematv.app.ui.components.LocalPageShade provides pageShade) {
     Box(Modifier.fillMaxSize().roomBackground().onPlaced { PageMove.placed(PageMove.HOME) }) {
         // [rail.page] highlights the page's top when a page has nothing of its own to highlight.
         // (Leaving the menu with ▶ or Back returns to the last item through FocusMemories.page.)
@@ -120,7 +117,6 @@ fun MainScreen(
             )
         }
         if (askExit) ExitDialog(onStay = { askExit = false })
-    }
     }
 }
 

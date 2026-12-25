@@ -452,7 +452,6 @@ private fun SearchGrid(
     items: List<Video>, state: androidx.compose.foundation.lazy.grid.LazyGridState, ar: Boolean, sameNames: Set<String>,
     keyPrefix: String, onOpen: (String) -> Unit,
 ) {
-    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rememberGridPivot()) {
         LazyVerticalGrid(
             columns = WideCells,
@@ -466,7 +465,7 @@ private fun SearchGrid(
                 BannerCard(
                     v, ar, width = null,
                     note = v.year?.takeIf { v.id in sameNames && it.isNotBlank() && it != "0" },
-                    modifier = if (i == items.lastIndex) Modifier.focusProperties { towardEnd(rtl, FocusRequester.Cancel) } else Modifier,
+                    modifier = if (i == items.lastIndex) Modifier.focusProperties { end = FocusRequester.Cancel } else Modifier,
                     focusKey = "$keyPrefix/${v.id}", onClick = { onOpen(v.id) },
                 )
             }

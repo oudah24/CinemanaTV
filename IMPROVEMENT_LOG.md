@@ -442,10 +442,23 @@ know the old key: nothing changes there (and nothing can, short of a reinstall).
 
 The owner-facing list for each release is WHATS_NEW.md (the release text). These are the full notes.
 
-## 1.65: architecture and codebase (phase 3, on dev; started 25 Dec 16:04)
+## 1.65: architecture and codebase (phase 3; started 25 Dec 16:04; being published)
 
 The owner's brief (25 Dec 16:04): a deep architectural refinement, the product unchanged; no release, no merge to
 main, the approved screens untouched, no 1.66 work.
+
+### The release (25 Dec 22:25, the owner: "I have completed physical TV testing of version 1.65-dev.220 and approve")
+
+- **What is released: build 220's code**, the build he tested (dev 34adc87). The release commit puts `app/` back to
+  34adc87 (checked: `git diff 34adc87` of `app/`, `.github/`, `gradle/` and the build files: none) and adds only notes.
+- **Not in it, on purpose**: the three changes made after 220 at his 21:34 report (the side menu's strip dimmed
+  beside a page's panel; Arabic arrows by the app's direction; the Android build's `Locale` warning), with their
+  tests. They weren't on his TV, and a release holds only what was ("using the tested implementation"). They stay in
+  dev's history (680efc6, 3cfad9f, ae91082, 86293cc; their whole change also in `/home/claude/post220-fixes.patch`)
+  and come back as the next version's first test build. Both faults are 1.64's too: not regressions of 1.65.
+- **Checked before publishing**: the code compiled here with no warnings and its 264 unit tests passed; GitHub's
+  build 220 and Screens 101 had run them and the 80 render tests on the same code (138 renders as approved, render 80
+  new).
 
 ### Baseline (25 Dec 16:10, checked here)
 
@@ -802,6 +815,8 @@ again in each new file).
   record); Screens 101: 138 the same, 80 new (the person page). 264 tests.
 
 #### 11. Two more from the owner's TV (25 Dec 21:34, photos): the strip beside a panel, and ▶ in Arabic Settings
+
+(Made after build 220, the one he tested and approved: not in the 1.65 release; see "The release" above.)
 
 - **A lighter strip down the screen's edge while a choice is open in Settings** (and a sort in Movies, a filter in
   a list). A page's own panel dims only the page (its dim is drawn inside the page, which starts 24 dp in), so the

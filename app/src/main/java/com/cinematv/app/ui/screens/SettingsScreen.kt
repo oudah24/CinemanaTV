@@ -106,7 +106,7 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
                         modifier = Modifier.focusRequester(requesters.getValue(c.key)).focusProperties {
                             if (i == 0) up = FocusRequester.Cancel
                             if (i == categories.lastIndex) down = FocusRequester.Cancel
-                            towardEnd(rtl, panelFirst.orDefault())   // (the page: ◀ in Arabic; ▶ there goes on to the side menu)
+                            end = panelFirst.orDefault()   // start/end, so it also works right-to-left in Arabic
                         },
                         onFocus = { cat = c.key },
                     ) { runCatching { panelFirst.requester.requestFocus() } }
@@ -142,7 +142,7 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
                 )
                 // the subtitle preview stays in view while the options below it scroll
                 if (cat == "subtitles") { Box(Modifier.padding(horizontal = 16.dp)) { SubtitlePreview(s) }; Spacer(Modifier.height(10.dp)) }
-                val rowMod = Modifier.focusProperties { towardStart(rtl, back) }
+                val rowMod = Modifier.focusProperties { start = back }
                 val open: (Picker) -> Unit = { picker = it }
                 // (each page lines up its own ‹ value › lines)
                 key(cat) { PickerColumn {

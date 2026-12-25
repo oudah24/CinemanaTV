@@ -152,11 +152,11 @@ upgrade from 1.x checked, release notes, the stable release for the owner's appr
 
 ## Open items
 
-- **Waiting on the owner** (latest first): his yes to release 1.65 once he has tried the test build; his word to start
-  1.66 (phase 4: "Do not begin the intelligent playback phase yet").
-- **Waiting on the owner's TV** (latest first): 1.65 (the report's checklist: Ahmed Zaki's page from Land of Fear,
-  resuming, Continue watching's place, subtitles and audio switched, the next episode, the pictures and badges, a card's
-  More info and Mark as watched); 1.64 (v204: removing from Continue watching keeps the place and the
+- **Waiting on the owner** (latest first): his instructions for 1.66 (25 Dec 22:25: "Do not begin version 1.66 until I
+  provide its dedicated development instructions"). Set aside for the next version's first test build: the three
+  changes made after 1.65's tested build (the strip beside a page's panel, Arabic arrows, a build warning; dev
+  680efc6–86293cc), both faults 1.64's too.
+- **Waiting on the owner's TV** (latest first): 1.64 (v204: removing from Continue watching keeps the place and the
   title comes back when played; Line spacing from ×1.15, each step moving the lines; two accounts with signing out
   and in); 1.63 (v183: the phase 1 checklist: cards beside posters and badges;
   Settings → About → Test builds turned on, which every later version needs); 1.62's looks (fonts, subtitle edges
@@ -164,6 +164,7 @@ upgrade from 1.x checked, release notes, the stable release for the owner's appr
 - **Owed measurements** (PERFORMANCE.md): time to picture, dropped frames, stalls, startup, memory.
 - **Earlier TV checks never reported** (low priority, likely fine from daily use): next episode from the TV's copy
   with Wi-Fi off (1.49); 4K start and "Slow connection" step-down (1.50); holding ▼ on Home and the grids (1.50–1.51).
+- **Seen on the TV and approved:** 1.65 (the owner tested 1.65-dev.220 on his TV, 25 Dec 22:25).
 - **Seen fine on the TV through use:** the key switch (every update since 1.53 installed), Playback details (1.52,
   owner's photos), Continue watching names at once and the download speed (1.58, 24 Dec), the room following the
   cards (1.60–1.61).

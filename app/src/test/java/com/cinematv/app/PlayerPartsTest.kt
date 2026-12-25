@@ -1,6 +1,5 @@
 package com.cinematv.app
 
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -31,17 +30,5 @@ class PlayerPartsTest {
         val vm = code("PlayerViewModel")
         for (write in listOf("saveProgressFor", "logWatched", "rememberFinishedShow", "clearNewEpisode"))
             assertTrue("PlayerViewModel must leave $write to WatchRecord", !Regex("""\b$write\b""").containsMatchIn(vm))
-    }
-
-    @Test fun `an audio track's language by its name`() {
-        val before = java.util.Locale.getDefault()
-        java.util.Locale.setDefault(java.util.Locale.ENGLISH)
-        try {
-            assertEquals("Arabic", com.cinematv.app.player.trackLanguageName("ar"))
-            assertEquals("English", com.cinematv.app.player.trackLanguageName("en-US"))   // a tag, not a name taken whole
-            assertEquals("und", com.cinematv.app.player.trackLanguageName("und"))         // none known: as the file says
-        } finally {
-            java.util.Locale.setDefault(before)
-        }
     }
 }
