@@ -578,6 +578,16 @@ Read again: all 35 changed files (+457 −210 before this review), with Compose'
   object registering itself would hide what a window owns); `UpdateUi.checkedThisWindow` settable within the module
   (for its test; nothing outside the module sees it). Not converted: screens' own `runCatching` (TECHNICAL_DEBT.md #4d).
 - Tests: 210 (2 new), all passing; three mistakes planted for the new parts, each caught.
+- Checked (25 Dec, 17:25): build 209 (1.65-dev.209, "Cinemana TV dev", v2 1c9ff4f6…603f87, v3 71545bc3…8060 with its
+  rotation record) passed GitHub's build and tests (4.0 min); Screens 90 against the approved 138: "0 changed or new,
+  138 the same" (by the stricter local comparison only 51's known 3 pixels); `baseline` untouched (1.64's, 6bd4cd5);
+  `releases/latest` still v204. The APK: 29,943,904 bytes as 1.64's; code 9.2 KB smaller unpacked; fonts, native code
+  and the reader's models byte for byte 1.64's (34 files).
+- **1.65 against 1.64, all told** (measured): no warning (17); one deprecated hook kept on purpose (17 uses); 210 tests
+  (204); cancellation by the coroutine's own state everywhere but screens' own code (checked by type in 18 places
+  before, 1 now: the non-coroutine helper); `runCatching` 302 → 168, `attempt` 140, `stopIfCancelled` 15; 66 files,
+  23,968 lines (64, 23,787: the new lines are mostly why-comments); the largest files as they were (TECHNICAL_DEBT.md
+  #1: measured, regrouping first).
 
 ### Second review of the first pass (as another team's work)
 

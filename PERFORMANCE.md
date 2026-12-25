@@ -122,6 +122,8 @@ With Playback details on, the owner's TV gives the first real numbers; later cha
 | --- | --- | --- | --- | --- | --- | --- |
 | 1.64 (v204) | 29,943,904 B | 7,412,364 / 3,415,571 B | 17.85 MB (60 %) | 6.17 MB | 1.27 MB | 0.92 MB |
 | 1.65-dev.207 | 29,943,904 B | 7,402,636 / 3,412,347 B | the same | the same | the same | the same |
+| 1.65-dev.209 (final review) | 29,943,904 B | 7,403,124 / 3,412,460 B | the same (byte for byte) | the same | the same | the same |
 
-1.65's first pass made the code 9.7 KB smaller unpacked; the APK's size is unchanged to the byte (its entries are
+GitHub's build (tests included): 1.64's release 5.5 min; 1.65's builds 3.7–4.9 min (209: 4.0). 1.65's first pass made
+the code 9.7 KB smaller unpacked (9.2 KB after the final review); the APK's size is unchanged to the byte (its entries are
 aligned, and the 3 KB fewer fall within the padding). The text reader is the largest part by far (TECHNICAL_DEBT.md #17).
