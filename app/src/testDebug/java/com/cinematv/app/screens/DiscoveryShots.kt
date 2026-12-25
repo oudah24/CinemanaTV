@@ -228,6 +228,26 @@ class DiscoveryShots {
         }
     }
 
+    /**
+     * A person's page with a name in Arabic, the app in English (the owner's TV, 25 Dec: the dots under "زكى" ran into
+     * "Actor" below it; the name now has Arabic's room between its lines).
+     */
+    @Test fun personArabicName() {
+        Strings.arabic = false
+        compose.mainClock.autoAdvance = false
+        compose.activity.setContent {
+            CinemaTheme {
+                Box(Modifier.fillMaxSize().roomBackground().padding(start = com.cinematv.app.ui.theme.Ui.PageStart)) {
+                    com.cinematv.app.ui.screens.PersonHeader(
+                        com.cinematv.app.data.model.StaffPage(title = "أحمد زكى", role = "actor"), "أحمد زكى", 40,
+                    )
+                }
+            }
+        }
+        compose.settle(1_600)
+        compose.activity.window.decorView.captureRoboImage("build/screens/80-person-arabic-name.png")
+    }
+
     /** Subtitles in Arabic: the preview (two lines, one Arabic) and every line, Edge and Font among them. */
     @Test fun settingsSubtitlesArabic() = page(true, "settings", "59-settings-subtitles-ar", focusText = "الترجمة") {
         SettingsSection(it, signIn = {}, signedOut = {})

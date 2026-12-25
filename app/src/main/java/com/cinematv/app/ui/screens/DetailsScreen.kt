@@ -88,7 +88,7 @@ fun DetailsScreen(
     autoPlay: Boolean = false,
     play: (String, Long) -> Unit,
     openDetails: (String) -> Unit,
-    openPerson: (String, String) -> Unit,
+    openPerson: (String, String, List<String>) -> Unit,
     openTrailer: (Trailer, String, String?) -> Unit,
     back: () -> Unit,
 ) {
@@ -536,10 +536,11 @@ fun DetailsScreen(
                                 SectionLabel(t("Cast & crew"))
                                 val castMem = rememberFocusMemory("$screen|cast")
                                 TvRow(cast, key = { castKey(it) }, frame = CardFrames.Person, memory = castMem) { person, _, slot ->
-                                    PersonCard(
-                                        person, focusKey = "$screen|cast/$slot",
-                                        photo = castPhotos[com.cinematv.app.data.repo.personKey(person.name)],
-                                    ) { openPerson(person.id!!, person.name) }
+                                    val photo = castPhotos[com.cinematv.app.data.repo.personKey(person.name)]
+                                    PersonCard(person, focusKey = "$screen|cast/$slot", photo = photo) {
+                                        // the person's page tries the photos this card had too (TMDB's, when Cinemana has none)
+                                        openPerson(person.id!!, person.name, listOfNotNull(person.image, photo))
+                                    }
                                 }
                             }
                             }

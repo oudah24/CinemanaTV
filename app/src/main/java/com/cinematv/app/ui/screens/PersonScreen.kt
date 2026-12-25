@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
@@ -29,6 +30,8 @@ import com.cinematv.app.ui.components.SkeletonGrid
 import com.cinematv.app.ui.t
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.Ui
+import com.cinematv.app.ui.theme.hasArabic
+import com.cinematv.app.ui.theme.linesFor
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -77,7 +80,7 @@ class PersonViewModel(private val id: String) : ViewModel() {
 
 /** Everything an actor / director appears in (by id from the official staff endpoint, so it is exact). */
 @Composable
-fun PersonScreen(personId: String, name: String, openDetails: (String) -> Unit) {
+fun PersonScreen(personId: String, name: String, openDetails: (String) -> Unit, photos: List<String> = emptyList()) {
     val vm: PersonViewModel = viewModel(key = "person_$personId") { PersonViewModel(personId) }
     val appState: AppStateViewModel = viewModel()
     val st by vm.state.collectAsStateWithLifecycle()
@@ -96,7 +99,7 @@ fun PersonScreen(personId: String, name: String, openDetails: (String) -> Unit) 
                 }
                 VideoGrid(
                     items, settings.preferArabicTitles, { openDetails(it.id) },
-                    header = { PersonHeader(p, name, items.size) },
+                    header = { PersonHeader(p, name, items.size, photos) },
                     footer = when {
                         p == null -> ({ SkeletonGrid() })
                         items.isEmpty() -> ({ EmptyState(Icons.Default.Movie, t("Nothing here yet")) })
@@ -111,36 +114,50 @@ fun PersonScreen(personId: String, name: String, openDetails: (String) -> Unit) 
     }
 }
 
+/**
+ * The person's photos, the first that loads shown: Cinemana's for the person, then the ones the card that opened the
+ * page had ([fromCard]: the title's cast list's, TMDB's). Until 1.65 only Cinemana's person page was asked, so a
+ * photo on a title's cast row (TMDB's) could be missing on the person's own page (the owner's TV, 25 Dec: Ahmed Zaki).
+ */
+internal fun personPhotos(p: StaffPage?, fromCard: List<String>): List<String> =
+    (listOfNotNull(p?.imgMediumThumbObjUrl, p?.imgObjUrl) + fromCard).filter { it.isNotBlank() }.distinct()
+
 /** The person's photo (or initial), name, and what they are with how many titles. */
 @Composable
-private fun PersonHeader(p: StaffPage?, name: String, count: Int) {
+internal fun PersonHeader(p: StaffPage?, name: String, count: Int, photos: List<String> = emptyList()) {
     // the same room as the grid pages' title (and nothing moves when the photo and the count arrive)
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 20.dp, bottom = 6.dp)) {
-        val img = p?.imgMediumThumbObjUrl?.takeIf { it.isNotBlank() } ?: p?.imgObjUrl?.takeIf { it.isNotBlank() }
+        val tries = remember(p, photos) { personPhotos(p, photos) }
+        var failed by remember(tries) { mutableIntStateOf(0) }
+        val img = tries.getOrNull(failed)
         val shownName = p?.title?.takeIf { it.isNotBlank() } ?: name
-        // The initial shows when there's no photo (or while it loads / if it fails).
+        // The initial shows when there's no photo (or while it loads / if they all fail).
         Box(Modifier.size(88.dp).clip(Ui.Pill).background(C.SurfaceHi), contentAlignment = Alignment.Center) {
             Text(
                 shownName.take(1).uppercase(), color = C.TextDim, fontSize = 34.sp,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
             )
-            var failed by remember(img) { mutableStateOf(false) }
-            if (img != null && !failed) AsyncImage(
-                img, null, contentScale = ContentScale.Crop, onError = { failed = true },
+            if (img != null) AsyncImage(
+                img, null, contentScale = ContentScale.Crop, onError = { failed++ },
                 modifier = Modifier.fillMaxSize().clip(Ui.Pill),
             )
         }
         Spacer(Modifier.width(20.dp))
         Column {
-            Text(shownName, style = com.cinematv.app.ui.theme.Txt.pageHeading)
-            Text(
-                if (p == null) " "
+            // An Arabic name reaches below the font's own line (the tail of "ى" in bold: 0.32 of the size, the line
+            // ends at 0.29), so it keeps Arabic's room under its last line too (Compose trims it by default, and a
+            // single line got none): clear of the line below (the owner's TV, 25 Dec: "زكى" touching "Actor").
+            val nameStyle = com.cinematv.app.ui.theme.Txt.pageHeading.linesFor(shownName).let {
+                if (!hasArabic(shownName)) it
+                else it.copy(lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.FirstLineTop))
+            }
+            Text(shownName, style = nameStyle)
+            val line = if (p == null) " "
                 else listOfNotNull(
                     com.cinematv.app.data.model.roleLabel(p.role)?.let { t(it) },
                     "\u2066$count\u2069 " + t("titles"),
-                ).joinToString(com.cinematv.app.ui.Labels.SEP),
-                style = MaterialTheme.typography.bodyMedium,
-            )
+                ).joinToString(com.cinematv.app.ui.Labels.SEP)
+            Text(line, style = MaterialTheme.typography.bodyMedium.linesFor(line))
         }
     }
 }

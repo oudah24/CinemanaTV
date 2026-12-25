@@ -721,6 +721,20 @@ again in each new file).
 - Not done, with the reason in TECHNICAL_DEBT.md #2: a holder per window passed to every screen.
 - 259 tests.
 
+#### 7. A person's page (the owner's TV, 25 Dec 19:31: Ahmed Zaki) (source, tests; renders: below)
+
+- **The name in Arabic touched the line under it.** Google Sans's line ends 0.29 of the size below the baseline;
+  the tail of "ى" in bold reaches 0.32 (measured in the app's font file, shaped with HarfBuzz). Compose drops a line
+  height's extra room at the top of the first line and the bottom of the last, so a single line keeps none, and
+  `linesFor` alone changes nothing for a one-line name. The name now uses Arabic's line height with only the top
+  trimmed: about 6 sp more under an Arabic name, centred against the photo as before. English names: unchanged.
+  New render 80 (the case: English app, Arabic name).
+- **No photo on the person's page, while the title's cast row had one.** The page asked only Cinemana's person
+  page, which had none for him; the cast row's photo came from TMDB. The card now passes its photos along (in the
+  page's route, as the trailer's picture is), and the page tries Cinemana's first, then the card's, the next one when
+  one fails (`personPhotos`; a test of the order, each once; the card's dropped and the order swapped: caught).
+- 260 tests.
+
 ### Final review of 1.65 against 1.64 (25 Dec 17:06, the owner: "assume you have inherited this project")
 
 Read again: all 35 changed files (+457 −210 before this review), with Compose's classes for the replaced APIs.

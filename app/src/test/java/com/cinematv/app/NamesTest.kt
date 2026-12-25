@@ -77,4 +77,15 @@ class NamesTest {
         assertNull(episodePicture(eps[3], null, shared))
         assertEquals("still.jpg", episodePicture(eps[0], "still.jpg", shared))
     }
+
+    @Test fun `a person's page tries Cinemana's photos, then the ones the card had`() {
+        val page = com.cinematv.app.data.model.StaffPage(imgMediumThumbObjUrl = "https://c/m.jpg", imgObjUrl = "")
+        assertEquals(listOf("https://c/m.jpg", "https://t/p.jpg"),
+            com.cinematv.app.ui.screens.personPhotos(page, listOf("https://t/p.jpg")))
+        assertEquals(listOf("https://c/m.jpg", "https://t/p.jpg"),                   // each once
+            com.cinematv.app.ui.screens.personPhotos(page, listOf("https://c/m.jpg", "https://t/p.jpg")))
+        // Cinemana has none (Ahmed Zaki, 25 Dec): the card's
+        assertEquals(listOf("https://t/p.jpg"), com.cinematv.app.ui.screens.personPhotos(com.cinematv.app.data.model.StaffPage(), listOf("https://t/p.jpg", " ")))
+        assertEquals(listOf("https://t/p.jpg"), com.cinematv.app.ui.screens.personPhotos(null, listOf("https://t/p.jpg")))
+    }
 }

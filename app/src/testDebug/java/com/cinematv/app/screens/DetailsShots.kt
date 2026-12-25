@@ -85,7 +85,7 @@ class DetailsShots {
         compose.activity.setContent {
             Page(arabic) {
                 DetailsScreen(
-                    id = title.id, play = { _, _ -> }, openDetails = {}, openPerson = { _, _ -> },
+                    id = title.id, play = { _, _ -> }, openDetails = {}, openPerson = { _, _, _ -> },
                     openTrailer = { _, _, _ -> }, back = {},
                 )
             }
@@ -143,7 +143,7 @@ class DetailsShots {
             compose.activity.setContent {
                 Page(false) {
                     DetailsScreen(
-                        id = title.id, play = { _, _ -> }, openDetails = {}, openPerson = { _, _ -> },
+                        id = title.id, play = { _, _ -> }, openDetails = {}, openPerson = { _, _, _ -> },
                         openTrailer = { _, _, _ -> }, back = {},
                     )
                 }

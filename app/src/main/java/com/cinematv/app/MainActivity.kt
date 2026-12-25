@@ -61,7 +61,9 @@ object Routes {
     /** start: Start.RESUME (silent resume), Start.ASK (ask resume / start over), or a position in ms. */
     fun player(id: String, start: Long = Start.RESUME) = "player/$id/$start"
     fun group(id: String, title: String) = "group/$id/${Uri.encode(title.ifBlank { " " })}"
-    fun person(id: String, name: String) = "person/$id/${Uri.encode(name.ifBlank { " " })}"
+    /** [photos]: the ones the card that opened it had (the page tries them after Cinemana's; read back as they are). */
+    fun person(id: String, name: String, photos: List<String> = emptyList()) = "person/$id/${Uri.encode(name.ifBlank { " " })}" +
+        (photos.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { "?photos=" + Uri.encode(it.joinToString(" ")) } ?: "")
     /**
      * A title's trailer, with the title's picture (shown while a YouTube trailer is paused). The values
      * come back decoded, so they're read as they are; empty ones are left out.
@@ -146,7 +148,7 @@ class MainActivity : ComponentActivity() {
                             openDetails = openTitle
                             com.cinematv.app.ui.components.AppNav.use(this@MainActivity, openTitle)
                         }
-                        val openPerson: (String, String) -> Unit = { id, name -> nav.navigate(Routes.person(id, name)) }
+                        val openPerson: (String, String, List<String>) -> Unit = { id, name, photos -> nav.navigate(Routes.person(id, name, photos)) }
                         NavHost(
                             nav, startDestination = if (app.auth.isLoggedIn) Routes.MAIN else Routes.LOGIN,
                             // Pages fade through: the page you leave fades quickly, then the next one fades in (opening
@@ -235,16 +237,18 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                             composable(
-                                "person/{id}/{name}",
+                                "person/{id}/{name}?photos={photos}",
                                 arguments = listOf(
                                     navArgument("id") { type = NavType.StringType },
                                     navArgument("name") { type = NavType.StringType },
+                                    navArgument("photos") { type = NavType.StringType; nullable = true; defaultValue = null },
                                 ),
                             ) { e ->
                                 PersonScreen(
                                     personId = e.arguments?.getString("id").orEmpty(),
                                     name = Uri.decode(e.arguments?.getString("name").orEmpty()).trim(),
                                     openDetails = openTitlePlain,
+                                    photos = e.arguments?.getString("photos").orEmpty().split(' ').filter { it.startsWith("http") },
                                 )
                             }
                             composable(
