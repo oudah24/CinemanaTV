@@ -169,7 +169,7 @@ internal class PlayerTracks(private val player: ExoPlayer, private val scope: Co
         audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.length > 0 }
         val labels = audioGroups.mapIndexed { i, g ->
             val f = g.getTrackFormat(0)
-            f.label ?: f.language?.let { java.util.Locale(it).displayLanguage.ifBlank { it } } ?: "Track ${i + 1}"
+            f.label ?: f.language?.let { trackLanguageName(it) } ?: "Track ${i + 1}"
         }
         val sel = audioGroups.indexOfFirst { it.isSelected }.coerceAtLeast(0)
         return (if (labels.size > 1) labels else emptyList()) to sel
@@ -204,3 +204,10 @@ internal class PlayerTracks(private val player: ExoPlayer, private val scope: Co
         else -> MimeTypes.APPLICATION_SUBRIP
     }
 }
+
+/**
+ * An audio track's language, by name ("ar" → "Arabic"), else as the file gives it. Read as a language tag: "en-US" is
+ * English (the old `Locale(String)` took it whole, and is deprecated: the one warning of Android's own build, 25 Dec).
+ */
+internal fun trackLanguageName(language: String): String =
+    java.util.Locale.forLanguageTag(language).displayLanguage.ifBlank { language }
