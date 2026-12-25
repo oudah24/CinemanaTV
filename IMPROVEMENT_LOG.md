@@ -580,6 +580,34 @@ highlight's top edge, 58,58,62, now the panel's own 30,30,35), 18/20 (About's fa
 (Up next's figures one width), Home, Search and the motion frames a/b (the cards' blur: the band left of Roots'
 poster gone), 58 (the version reads "1.x" in renders since earlier in 1.64). Unit tests: 187.
 
+### Build 202 on the TV (25 Dec, 14:55–14:59): checks without signing out
+
+- **Seen right on the TV**: a glance at a watched episode leaves it WATCHED (1); Back inside a row, then to the top,
+  then exit (3); holding ▼ and ▲ on Home, the page keeping up (4); a place saved right after the TV restarts (5).
+  No new-episode alert to try (6). Offline changes (7): he chose not to try it; covered by tests here (the queue of
+  waiting changes and the clock rule, "1.64's second review"), not tried on a TV.
+- **"Remove from Continue watching" deleted the show's places** (2, his words: House, E10 watched, E11 under way; E10
+  marked not watched, the show removed, E10 marked watched again: "it didn't appear in continue watching again, and
+  the progress in E11 was gone"). E10's mark stayed, as the last review made it. But the removal took the row's
+  places with it, by design since before 1.64 (`removeFromContinue` dropped them), so E11's place went: lost on his
+  TV by the test I gave him, and it can't be brought back. Now the places stay, off the row (`ProgressEntry.offRow`):
+  the title resumes there, its bar shows on its page, and it comes back to the row when it's played (the player's
+  saves are new entries; finishing the episode before it brings it back through its "up next", which doesn't replace
+  the place). Marking alone doesn't bring it back (`markProgress` counts only what's on the row). Android TV's Watch
+  Next leaves it out too. Saved before: read as on the row (no field). Tests: `ProgressRulesTest` "keeps the place -
+  House" (his steps), "comes back when played - not when only marked", "read from the saved form", and the not-watched
+  test now checks the place stays; five mistakes planted (the old removal, no return through "up next", marking
+  counting what's off the row, the not-watched pointer, `onRow` ignoring the mark), each caught.
+- **Line spacing: "between 1.15 and 0.90 looks identical, above 1.15 it starts increasing"** (14:59, two photos,
+  Arabic in Google Sans at ×1.15 and ×0.90). Exactly so: with Arabic the space between lines is the letters' reach
+  plus an eighth of the size at ×1.25, a twentieth less a step, never under a thirtieth (lines never touch); the
+  thirtieth is reached at ×1.16, so ×0.90 to ×1.15, six steps, were all the same (English: ×0.90 to ×1.05, its own
+  floor). An oversight of 24 Dec, when the floor was added to a range made before it. Now the setting runs from ×1.15
+  (`LINE_SPACING_MIN`) to ×2.0; a value saved lower is read as ×1.15, which looks as it did with Arabic (English
+  saved under ×1.15 is a little looser). Test: `ArabicLinesTest` "every Line spacing step moves the lines" (each
+  step further apart than the one before, by over a fiftieth of the size, Arabic, with marks and English, in every
+  typeface); two mistakes planted (the old start, a saved value not brought into range), each caught. 204 tests.
+
 ### Build 201 on the TV (25 Dec, 14:28)
 
 - **Back on Home: "worked"; The Last Man on Earth from Kristen Schaal's page: "finally worked"** (TV).

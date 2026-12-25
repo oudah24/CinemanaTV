@@ -1,6 +1,7 @@
 - Each account keeps its own places, Continue watching, history, new-episode alerts and searches: signing in with another account no longer shows or changes yours
 - A watched episode opened by mistake for under half a minute stays watched
 - "Mark as not watched" stays until you watch it again, also when you remove the show from Continue watching, and places to resume are kept much longer
+- Removing a title from Continue watching keeps your place in it: it comes back to the row when you play it again
 - New-episode alerts check every finished show in turn (with many finished shows, most were never checked again)
 - When the TV sets its clock after starting, the place you just watched to is no longer lost
 - A Wi-Fi sign-in page (hotel, café) no longer signs you out of Cinemana, and signing out waits at most 4 seconds on a bad connection
@@ -27,3 +28,4 @@
 - Search finds shows while the last word is still being typed ("the last ma" finds The Last Man on Earth), and tries again without short words when shows don't come
 - Back on Home glides up to the top row, the highlight landing on it, and the next Back asks to exit (it could get stuck, the highlight cut off at the bottom)
 - The icon of the page you're on, under the side menu's strip, fades away where it is when you leave the page, then the strip settles
+- Subtitles' Line spacing starts at ×1.15, so every step moves the lines (with Arabic, the steps below it all looked the same)

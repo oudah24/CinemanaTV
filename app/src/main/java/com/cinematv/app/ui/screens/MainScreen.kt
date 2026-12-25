@@ -279,7 +279,7 @@ fun HomeSection(
                 }
             }
             // a show you're in the middle of keeps its own card (your place in it), with the label
-            val own = remember(progress) { progress.values.filter { it.inContinue || it.upNext }.sortedByDescending { it.updatedAt } }
+            val own = remember(progress) { progress.values.filter { it.onRow }.sortedByDescending { it.updatedAt } }
             val alertCards = remember(own, alerts) {
                 val bySeries = own.filter { it.seriesId != null }.distinctBy { it.seriesId }.associateBy { it.seriesId }
                 alerts.map { (e, label) -> (bySeries[e.seriesId] ?: e) to label }

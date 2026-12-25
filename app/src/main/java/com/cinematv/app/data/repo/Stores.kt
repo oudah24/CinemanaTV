@@ -174,12 +174,20 @@ data class ProgressEntry(
      */
     val run: Long = 0,
     val seq: Long = 0,
+    /**
+     * "Remove from Continue watching" was chosen: the place stays (the title resumes there, its bar shows on its page),
+     * off the row until the title is played again (the player saves new entries, without this). Until 1.64's last
+     * test the places went: the owner's place in House's E11 was lost that way (25 Dec).
+     */
+    val offRow: Boolean = false,
 ) {
     val isFinished: Boolean get() = !upNext && durationMs > 0 && fraction >= 0.93f
     val fraction: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val isInProgress: Boolean get() = durationMs > 0 && positionMs > 30_000 && fraction < 0.93f
     /** On Continue watching: under way, or under way before and back near its start ([kept]). */
     val inContinue: Boolean get() = isInProgress || (kept && !upNext && durationMs > 0 && !isFinished)
+    /** On the Continue watching row: under way or up next, and not taken off it ([offRow]). */
+    val onRow: Boolean get() = (inContinue || upNext) && !offRow
     /**
      * Only glanced at: opened and left within its first half minute, nothing more (no place to resume, not finished,
      * not marked). It says nothing about whether the title was watched, and never replaces what was known of it.
@@ -323,7 +331,7 @@ class Stores(private val context: Context) {
             autoplayNext = p[K.autoplay] ?: true,
             skipMarkedScenes = p[K.skipScenes] ?: false,
             subBgOpacity = p[K.subBg] ?: 0f,
-            subLineSpacing = p[K.subLine] ?: 1.25f,
+            subLineSpacing = lineSpacingKept(p[K.subLine] ?: 1.25f),
             subColor = p[K.subColor] ?: "white",
             subLift = p[K.subLift] ?: 0f,
             subFont = p[K.subFont] ?: "default",
@@ -481,10 +489,7 @@ class Stores(private val context: Context) {
         accounts.edit(owner) { it.copy(progress = movePlace(it.progress, from, to)) }
     }
 
-    /**
-     * "Remove from Continue watching": every saved position matching [which] goes, but a "Mark as not watched" stays
-     * a mark (see [removeFromContinue]).
-     */
+    /** "Remove from Continue watching": the saved positions matching [which] go off the row, kept (see [removeFromContinue]). */
     suspend fun clearProgressWhere(which: (ProgressEntry) -> Boolean) {
         ready()
         accounts.edit(ownerNow()) { d -> d.copy(progress = removeFromContinue(d.progress, which)) }

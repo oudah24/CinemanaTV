@@ -39,7 +39,9 @@ object SubtitleChoices {
     fun backgrounds() = listOf(t("Off")) + (10..100 step 10).map { n("$it%") }
 
     fun spacing(v: Float) = n("×%.2f".format(java.util.Locale.US, v))
-    fun spacings() = (90..200 step 5).map { spacing(it / 100f) }
+    /** Line spacing's steps ([com.cinematv.app.data.repo.LINE_SPACING_MIN] to its max, a twentieth each): each moves the lines. */
+    fun spacingSteps(): List<Float> = (Math.round(com.cinematv.app.data.repo.LINE_SPACING_MIN * 100)..Math.round(com.cinematv.app.data.repo.LINE_SPACING_MAX * 100) step 5).map { it / 100f }
+    fun spacings() = spacingSteps().map { spacing(it) }
 
     fun position(lift: Float): String {
         val pct = Math.round(lift * 100)
@@ -114,10 +116,11 @@ object SubtitleChoices {
     }
 
     /**
-     * From one line of [text] to the next, as parts of the size, for Line spacing [spacing] (×0.9 to ×2.0, ×1.25 as
+     * From one line of [text] to the next, as parts of the size, for Line spacing [spacing] (×1.15 to ×2.0, ×1.25 as
      * usual). Lines with Arabic: as far as the letters reach, then an eighth of the size clear at ×1.25, more or
      * less by each step, but never less than a thirtieth: at any setting two lines never touch (Google Sans's Arabic
-     * at ×1.25: 1.69 of the size; with vowel marks 2.0). Latin only: as the setting says, as before (never touching).
+     * at ×1.25: 1.69 of the size; with vowel marks 2.0). The thirtieth is ×1.15's: the setting starts there, since
+     * every step below it was the same (the owner, 25 Dec). Latin only: as the setting says (never touching).
      */
     fun lineSpacing(key: String, text: CharSequence, spacing: Float): Float {
         val span = reach(key, text).span

@@ -63,6 +63,30 @@ class ArabicLinesTest {
         }
     }
 
+    /**
+     * Every Line spacing step moves the lines, Arabic and English, in every typeface. Until 1.64 the steps went down to
+     * ×0.90, and with Arabic every one below ×1.15 looked the same (the owner, 25 Dec 14:59): they were all set at the
+     * closest two lines come without touching. A setting saved lower is read as ×1.15 (how it looked).
+     */
+    @Test
+    fun `subtitles - every Line spacing step moves the lines`() {
+        val steps = SubtitleChoices.spacingSteps()
+        assertEquals(1.15f, steps.first(), 0.001f)
+        assertEquals(2.0f, steps.last(), 0.001f)
+        assertEquals(steps.size, SubtitleChoices.spacings().size)
+        for (key in SubtitleChoices.fontKeys) for (text in listOf(arabic, marked, english)) {
+            val apart = steps.map { SubtitleChoices.lineSpacing(key, text, it) }
+            for (i in 1 until apart.size)
+                assertTrue("$key ×${steps[i]}: further apart than ×${steps[i - 1]}", apart[i] > apart[i - 1] + 0.02f)
+        }
+        assertEquals(1.15f, com.cinematv.app.data.repo.lineSpacingKept(0.9f), 0.001f)
+        assertEquals(1.25f, com.cinematv.app.data.repo.lineSpacingKept(1.25f), 0.001f)
+        assertEquals(2.0f, com.cinematv.app.data.repo.lineSpacingKept(2.5f), 0.001f)
+        // ×1.15 is how the steps below it looked, with Arabic
+        for (key in SubtitleChoices.fontKeys)
+            assertEquals(key, SubtitleChoices.lineSpacing(key, arabic, 0.9f), SubtitleChoices.lineSpacing(key, arabic, 1.15f), 0.0001f)
+    }
+
     @Test
     fun `subtitles - vowel marks reach higher - English keeps its spacing as before`() {
         for (key in SubtitleChoices.fontKeys) {

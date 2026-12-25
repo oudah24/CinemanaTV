@@ -165,9 +165,65 @@ class ProgressRulesTest {
         val out = removeFromContinue(marked) { it.seriesId == "show" && (it.inContinue || it.upNext) }
         val mark = out.getValue("e5")
         assertTrue(mark.unwatched)
-        assertFalse("off the row", mark.upNext || mark.inContinue)
+        assertFalse("off the row", mark.onRow)
         assertFalse("still not watched, whatever Cinemana's history says", WatchedRule.isWatched(mark, onServer = true))
-        assertFalse("the place under way goes", "e6" in out)
+        val e6Out = out.getValue("e6")
+        assertEquals("the place under way is kept", 20 * min, e6Out.positionMs)
+        assertFalse("off the row", e6Out.onRow)
+        assertTrue("nothing of the show left on the row", out.values.none { it.onRow })
+    }
+
+    private fun ep(n: Int, pos: Long, updated: Long) =
+        at("e$n", pos, updated = updated).copy(seriesId = "house", season = 1, episode = n, title = "House")
+
+    /**
+     * The owner's test (25 Dec 14:55): House, E10 watched, E11 under way. E10 marked not watched, the show removed from
+     * Continue watching, E10 marked watched again: the show stayed off the row, as it should, but E11's place was gone
+     * (removing deleted the row's places). Now the place stays, off the row, and comes back when it's played.
+     */
+    @Test fun `Remove from Continue watching keeps the place - House`() {
+        var saved = saved(ep(10, 44 * min, updated = 5), ep(11, 20 * min, updated = 8))
+        saved = markProgress(saved, listOf(ep(10, 0, updated = 9)), watched = false, next = null)
+        val card = saved.values.filter { it.onRow }.maxBy { it.updatedAt }
+        assertEquals("the row shows E11", "e11", card.videoId)
+        saved = removeFromContinue(saved) { p -> p.videoId == card.videoId || (p.seriesId == card.seriesId && (p.inContinue || p.upNext)) }
+        assertTrue("off the row", saved.values.none { it.onRow })
+        assertTrue("E10 still not watched", saved.getValue("e10").unwatched)
+        assertEquals("E11's place kept", 20 * min, saved.getValue("e11").positionMs)
+        saved = markProgress(saved, listOf(ep(10, 0, updated = 10)), watched = true, next = ep(11, 0, updated = 10).copy(upNext = true, durationMs = 0))
+        assertTrue("marked watched, the show stays off the row", saved.values.none { it.onRow })
+        assertEquals("E11's place still kept", 20 * min, saved.getValue("e11").positionMs)
+        // played again: E11 resumed, a new save
+        val back = mergeProgress(saved, listOf(ep(11, 21 * min, updated = 11)))
+        assertTrue("back on the row", back.getValue("e11").onRow)
+    }
+
+    /** Taken off the row, a title comes back when it's played: its own new save, or the episode before it finished. */
+    @Test fun `a title off the row comes back when played - not when only marked`() {
+        val off = removeFromContinue(saved(ep(10, 44 * min, updated = 5), ep(11, 20 * min, updated = 8))) { it.seriesId == "house" }
+        // E10 played to its end again: its "up next" (E11) doesn't replace E11's place, but brings it back
+        val viaUpNext = mergeProgress(off, listOf(ep(10, 44 * min, updated = 9), ep(11, 0, updated = 9).copy(upNext = true, durationMs = 0)))
+        assertTrue(viaUpNext.getValue("e11").onRow)
+        assertEquals(20 * min, viaUpNext.getValue("e11").positionMs)
+        // marking E11 watched (it was the current one, off the row): no "up next" brings the show back
+        val marked = markProgress(off, listOf(ep(11, 0, updated = 9)), watched = true, next = ep(12, 0, updated = 9).copy(upNext = true, durationMs = 0))
+        assertTrue(marked.values.none { it.onRow })
+        assertFalse("e12" in marked)
+        // marking an earlier one not watched while the show's "up next" was off the row: the pointer stays off it
+        val upNextOff = removeFromContinue(saved(ep(9, 44 * min, updated = 4), ep(10, 0, updated = 5).copy(upNext = true, durationMs = 0))) { it.seriesId == "house" }
+        val again = markProgress(upNextOff, listOf(ep(9, 0, updated = 6)), watched = false, next = null)
+        assertTrue("E9 points the show back at itself", again.getValue("e9").upNext)
+        assertTrue(again.values.none { it.onRow })
+    }
+
+    /** Saved before 1.64's last test (no [ProgressEntry.offRow]): on the row as before; written and read, it stays. */
+    @Test fun `off the row is read from the saved form`() {
+        val gson = com.google.gson.Gson()
+        val old = gson.fromJson("""{"videoId":"e1","positionMs":1200000,"durationMs":2640000,"updatedAt":5}""", ProgressEntry::class.java)
+        assertTrue(old.onRow)
+        val off = gson.fromJson(gson.toJson(old.copy(offRow = true)), ProgressEntry::class.java)
+        assertFalse(off.onRow)
+        assertEquals(1_200_000L, off.positionMs)
     }
 
     /**

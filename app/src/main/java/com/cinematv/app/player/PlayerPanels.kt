@@ -96,7 +96,7 @@ internal fun SubtitleStylePanel(s: AppSettings, delayMs: Long?, onTiming: (Int) 
         )
         OptionRow(
             t("Line spacing"), trap(), icon = Icons.Default.FormatLineSpacing, value = ch.spacing(s.subLineSpacing), values = ch.spacings(),
-            onAdjust = { d -> update { it.copy(subLineSpacing = step(it.subLineSpacing, 0.05f * d, 0.9f, 2.0f)) } },
+            onAdjust = { d -> update { it.copy(subLineSpacing = step(it.subLineSpacing, 0.05f * d, com.cinematv.app.data.repo.LINE_SPACING_MIN, com.cinematv.app.data.repo.LINE_SPACING_MAX)) } },
         )
         OptionRow(
             t("Position"), trap(), icon = Icons.Default.VerticalAlignBottom, value = ch.position(s.subLift), values = ch.positions(),

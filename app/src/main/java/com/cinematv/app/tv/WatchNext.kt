@@ -100,7 +100,7 @@ object WatchNext {
             )
         }
         // under way, or the episode after the one just finished
-        progress.values.filter { it.title.isNotBlank() && (started(it) || it.upNext) }.forEach { e ->
+        progress.values.filter { it.title.isNotBlank() && (started(it) || it.upNext) && !it.offRow }.forEach { e ->
             found += Card(
                 e.seriesId ?: e.videoId, e.videoId, e.seriesId != null, e.title, e.season, e.episode,
                 if (e.upNext) WatchNextPrograms.WATCH_NEXT_TYPE_NEXT else WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE,
