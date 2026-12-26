@@ -827,6 +827,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         // only real watching goes into the Cinemana history
         if (current && player.isPlaying) record.played(500, dur)
         if (ours) watchQuality(pos, dur)
+        if (current && !scrubbing && tvCopy.endedEarly()) fillAhead()
         if (player.isPlaying) {
             connection.playing(System.currentTimeMillis())
             if (current && record.saveDue(pos)) record.save()

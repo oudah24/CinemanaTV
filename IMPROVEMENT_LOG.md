@@ -500,6 +500,25 @@ by the app's direction, the build's `Locale` warning (1.65's section, #11).
   goes down once where 1.65 stayed (2.5 → 3.5 s).
 - 281 tests; 14 mistakes planted in the decisions, all caught.
 
+### After Stage B: a 4K film stopped downloading ahead (the owner's TV, 26 Dec 08:16)
+
+- **Seen**: ten minutes into a 4K film (21.9 Mbps), 7 min on the TV and "nothing downloading"; 0 stops, 3 of 14,519
+  frames dropped.
+- **Causes** (source): a download that had filled its share of the room (4/5) ended for good, and nothing took it up as
+  the film played on; the same after a failure. And within the file playing, what was read longest ago made room first:
+  what's coming, never read yet, went before what had been watched. Which of them ended this one isn't known; 7 min at
+  21.9 Mbps is about 1.15 GB, which fits a full share of about 1.4 GB of room (worked out, not read on the TV).
+- **Now**: a download that ended with more to get is taken up again a minute later, from the first byte missing
+  (`fillFrom`, `Filler.endedEarly`); its share is counted ahead of where it's watched. Making room: old videos, then what
+  has been watched of this file (its first 4 MB and a little for a jump back stay), then the next episodes, then the
+  furthest ahead. "Watched" is the lower of the place worked out from the time and where the player last read the TV's
+  copy, so nothing it hasn't read goes by an estimate. Taken up again, the next episodes' files stay protected.
+- **Changed on purpose**: `VideoStoreTest`'s older eviction test expected the file playing to lose its longest unread
+  part; it now expects the furthest ahead. The rest of its order is as before.
+- **Verified**: 297 unit tests (3 new), five planted mistakes caught. **Expected, not verified**: the download itself on
+  the TV (no automated test). A jump back past what was dropped reads from the internet again.
+- The owner doesn't test with Wi-Fi off (08:16): don't ask for it. Holding ▶ is confirmed on his TV.
+
 ### Stage B: caching, the next episode, startup, seeking (26 Dec 07:29; source, tests; the TV: not yet)
 
 - **Repeated breaks** (the owner: Stage A's 34 → 57.5 s). The cause: a break was forgotten once over, so each return went

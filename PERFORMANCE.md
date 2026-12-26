@@ -126,6 +126,15 @@ on the Fire TV Cube:
 and files come before). No such numbers were taken on 1.65, so no gain can be claimed from them. The connection is 30 to
 40 times what these files need: quality changes aren't expected here in normal use.
 
+26 Dec 2026, 08:16 (his photo): a 4K film, 3840×1920, 24 fps, H.264, 21.9 Mbps, about ten minutes in (14,519 frames):
+
+| Picture in | Stops to load | Dropped frames | Loaded ahead | On the TV | Download speed | Screen |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1.4 s | 0 | 3 of 14,519 (0.02 %) | 45 s | **7 min** | **nothing downloading** | 3840×2160, 59.94 Hz: not matched to 24 fps |
+
+The download ahead had ended while there was more to get: a defect, fixed after build 228 (IMPROVEMENT_LOG.md, 1.66).
+Not measured again yet.
+
 ## Owed by the TV (the first baselines)
 
 With Playback details on, the owner's TV gives the first real numbers; later changes are judged against them:

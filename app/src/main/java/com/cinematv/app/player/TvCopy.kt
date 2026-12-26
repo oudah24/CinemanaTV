@@ -44,6 +44,9 @@ internal class TvCopy(
     fun fill(fraction: Double, durMs: Long, next: List<String>, autoplay: Boolean) =
         filler.start(url, key, durMs, fraction, { reads.at }, next, autoplay)
 
+    /** The download ended a while ago with more to get ([Filler.endedEarly]): [fill] again. */
+    fun endedEarly(): Boolean = filler.endedEarly()
+
     /** A jump: the download at the old place stops at once; [fill] takes it up at the new one, once it has settled. [loaded]: the player holds that place already. */
     fun jumping(loaded: Boolean) {
         filler.stop()
@@ -58,6 +61,7 @@ internal class TvCopy(
             keptCheckedAt = now
             val total = if (key.isEmpty() || dur <= 0) null else MediaCache.knownLength(key)
             keptMs = if (total == null) 0L else {
+                MediaCache.watchedAt(byteAt(pos, dur, total))
                 // on from the very byte the player has loaded to, when that's still where it is; else from about here
                 val at = reads.at.takeIf { it > 0 && kotlin.math.abs(keptEndMs(it, 1L, total, dur) - buffered) < maxOf(60_000L, dur / 10) }
                 at?.let { MediaCache.keptTo(key, it, dur, total) }?.takeIf { it > 0 }

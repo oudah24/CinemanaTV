@@ -9,6 +9,7 @@ import com.cinematv.app.player.Part
 import com.cinematv.app.player.Piece
 import com.cinematv.app.player.RoomEvictor
 import com.cinematv.app.player.byteAt
+import com.cinematv.app.player.fillFrom
 import com.cinematv.app.player.fillPlan
 import com.cinematv.app.player.indexRange
 import com.cinematv.app.player.jumpAfterMs
@@ -50,7 +51,14 @@ class VideoStoreTest {
             if (m.name == "removeSpan") { val s = a[0] as CacheSpan; gone += "${s.key}@${s.position}"; evictor.onSpanRemoved(me as Cache, s) }
             null
         } as Cache
-        fun add(key: String, position: Long, mb: Long, read: Long) = evictor.onSpanAdded(cache, CacheSpan(key, position, mb shl 20, read, null))
+        private val held = HashMap<String, CacheSpan>()
+        fun add(key: String, position: Long, mb: Long, read: Long) =
+            CacheSpan(key, position, mb shl 20, read, null).let { held["$key@$position"] = it; evictor.onSpanAdded(cache, it) }
+        /** The player reads it. */
+        fun touch(key: String, position: Long) {
+            val old = held.getValue("$key@$position")
+            evictor.onSpanTouched(cache, old, CacheSpan(key, position, old.length, old.lastTouchTimestamp + 1_000, null).also { held["$key@$position"] = it })
+        }
     }
 
     @Test fun `what makes room - old videos, then the furthest episode, the one playing last`() {
@@ -70,7 +78,49 @@ class VideoStoreTest {
         assertEquals(listOf("older@0", "old@0"), h.gone)
         free = 0; now = 120_000
         e.onStartFile(h.cache, "now", 10, mb)
-        assertEquals(listOf("older@0", "old@0", "e2@0", "e1@0", "now@0"), h.gone.take(5))
+        assertEquals(listOf("older@0", "old@0", "e2@0", "e1@0", "now@9"), h.gone.take(5))   // (of the one playing, the furthest ahead)
+    }
+
+    /** The owner's TV, 26 Dec: a 4K film, "7 min" on the TV and "nothing downloading" ten minutes in. */
+    @Test fun `a film too big for the room - what's been watched makes way, never what's coming`() {
+        var free = 10_000 * mb; var now = 0L
+        val e = RoomEvictor({ free }, { now }); val h = Held(e)
+        // the start, two watched stretches (read just now), two ahead (written a while ago), a stretch after a jump back
+        h.add("film", 0, 5, 90); h.add("film", 10 * mb, 100, 91); h.add("film", 110 * mb, 100, 92)
+        h.add("film", 400 * mb, 100, 10); h.add("film", 500 * mb, 100, 11)
+        e.onCacheInitialized(); e.needed = listOf("film", "next"); e.watchedAt = 430 * mb
+        h.add("next", 0, 5, 50); h.touch("film", 400 * mb)
+        free = 300 * mb; now = 60_000                                     // room: 355 of the 410 held
+        e.onStartFile(h.cache, "film", 600 * mb, 100 * mb)
+        assertEquals(listOf("film@${10 * mb}", "film@${110 * mb}"), h.gone)
+        // nothing left behind: the furthest ahead, the start kept
+        free = 0; now = 120_000
+        e.onStartFile(h.cache, "film", 600 * mb, mb)
+        assertEquals(listOf("next@0", "film@${500 * mb}"), h.gone.subList(2, 4))
+    }
+
+    /** Where it's watched is worked out from the time: only about right. */
+    @Test fun `what the player hasn't read yet doesn't count as watched`() {
+        var free = 10_000 * mb; var now = 0L
+        val e = RoomEvictor({ free }, { now }); val h = Held(e)
+        for (i in 1L..5L) h.add("film", i * 100 * mb, 100, i)
+        e.onCacheInitialized(); e.needed = listOf("film"); e.watchedAt = 500 * mb
+        h.touch("film", 300 * mb)
+        free = 300 * mb; now = 60_000                                     // room: 400 of the 500 held
+        e.onStartFile(h.cache, "film", 600 * mb, 100 * mb)
+        assertEquals(listOf("film@${100 * mb}", "film@${500 * mb}"), h.gone)
+        // another film: where the last one was watched says nothing about it
+        e.needed = listOf("other"); assertEquals(0L, e.watchedAt)
+    }
+
+    @Test fun `the download goes on from the first byte missing`() {
+        val held = { at: Long -> if (at in 100L until 400L) 400L - at else 0L }
+        assertEquals(400L, fillFrom(loadedTo = 100, watched = 50, total = 1_000, cached = held))
+        assertEquals(400L, fillFrom(loadedTo = 100, watched = 320, total = 1_000, cached = held))    // played on from the TV's copy
+        assertEquals(620L, fillFrom(loadedTo = 100, watched = 640, total = 1_000, cached = held))    // beyond it, by a jump
+        assertEquals(400L, fillFrom(loadedTo = -1, watched = 320, total = 1_000, cached = held))
+        assertEquals(1_000L, fillFrom(loadedTo = 1_000, watched = 900, total = 1_000, cached = held))
+        assertEquals(0L, fillFrom(loadedTo = -1, watched = 0, total = 1_000) { 0L })
     }
 
     @Test fun `while the cache reads what it holds, nothing goes`() {

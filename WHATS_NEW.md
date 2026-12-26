@@ -6,6 +6,7 @@
 - Play starts sooner: a slow subtitle no longer holds up the picture, and an open title's page gets its video ready
 - The next episode's beginning is ready early, in the quality your connection can carry
 - Holding ▶ or ◀ goes straight to where you let go
+- A long 4K film keeps downloading ahead while you watch; before, it could stop partway
 - Videos kept on the TV always leave it free storage, and what you're watching is the last to make room
 - A choice open in Settings (or a sort in Movies) darkens the side menu's strip too
 - In Arabic, ▶ from Settings' list opens the side menu, and ◀ from an option stays on the page

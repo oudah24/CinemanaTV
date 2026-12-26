@@ -17,12 +17,21 @@ internal fun roomFor(free: Long, used: Long): Long =
     minOf((free + used) / 2, free + used - LEFT_FREE).coerceIn(0L, 6L shl 30)
 
 /**
- * Makes room among the videos: those not needed now go first, the longest unread of them; then the next episodes, the
- * furthest first; the file playing last (and of it what was read longest ago). Until 1.66 only how long ago counted, with
- * a room set once when the app opened. Called by the cache, under its own lock.
+ * Makes room among the videos: those not needed now go first, the longest unread of them; then what has been watched of
+ * the file playing, the earliest first; then the next episodes, the furthest first; what's coming of the file playing
+ * last. Until 1.66 only how long ago counted, with a room set once when the app opened. Called by the cache, under its
+ * own lock.
  */
 internal class RoomEvictor(private val free: () -> Long, private val now: () -> Long) : CacheEvictor {
     @Volatile var needed: List<String> = emptyList()
+        set(keys) {
+            if (keys.firstOrNull() != field.firstOrNull()) { watchedAt = 0L; readAt = 0L }
+            field = keys
+        }
+    /** About which byte of the first of them is being watched. */
+    @Volatile var watchedAt = 0L
+    /** From which byte of it the player last read the TV's copy: exact, but at most as far as it has loaded. */
+    @Volatile private var readAt = 0L
     private val spans = java.util.TreeSet<CacheSpan>(compareBy<CacheSpan> { it.lastTouchTimestamp }.then(Comparator { a, b -> a.compareTo(b) }))
     @Volatile private var used = 0L
     @Volatile private var ready = false
@@ -48,6 +57,8 @@ internal class RoomEvictor(private val free: () -> Long, private val now: () -> 
     }
     override fun onSpanRemoved(cache: Cache, span: CacheSpan) { synchronized(this) { if (spans.remove(span)) used -= span.length } }
     override fun onSpanTouched(cache: Cache, oldSpan: CacheSpan, newSpan: CacheSpan) {
+        // (its start is read for the index, too: that says nothing about where it's watched)
+        if (newSpan.position >= INDEX_BYTES && newSpan.key == needed.firstOrNull()) readAt = newSpan.position
         onSpanRemoved(cache, oldSpan)
         synchronized(this) { if (spans.add(newSpan)) used += newSpan.length }
     }
@@ -61,7 +72,15 @@ internal class RoomEvictor(private val free: () -> Long, private val now: () -> 
     @Synchronized private fun first(): CacheSpan? {
         val order = needed
         fun rank(s: CacheSpan) = order.indexOf(s.key).let { if (it < 0) Int.MAX_VALUE else it }
-        return spans.firstOrNull { rank(it) == Int.MAX_VALUE } ?: spans.maxByOrNull(::rank)
+        spans.firstOrNull { rank(it) == Int.MAX_VALUE }?.let { return it }
+        // What's been watched of the file playing. Its first bytes, with its index, stay (any reload reads them), and a
+        // little for a jump back. [watchedAt] is only about right, so nothing the player hasn't read yet goes by it.
+        val playing = order.firstOrNull()
+        val behind = minOf(watchedAt, readAt) - room / 20
+        spans.filter { it.key == playing && it.position >= INDEX_BYTES && it.position + it.length <= behind }
+            .minByOrNull { it.position }?.let { return it }
+        spans.filter { it.key != playing }.maxByOrNull(::rank)?.let { return it }
+        return spans.maxByOrNull { it.position }
     }
 }
 
@@ -99,6 +118,21 @@ internal fun partBytes(part: Part, total: Long, durationMs: Long): Long {
         Part.START -> of(90_000L).coerceIn(2 * INDEX_BYTES, 16 * INDEX_BYTES)
         Part.REST, Part.WHOLE -> total
     }.coerceAtMost(total)
+}
+
+/**
+ * The byte the background download of the file playing goes on from: the first one missing after what the player has read
+ * itself ([loadedTo]; -1: not known) or, once that's behind what's being watched ([watched], about), after that.
+ * [cached]: how much is on the TV from a byte on.
+ */
+internal fun fillFrom(loadedTo: Long, watched: Long, total: Long, cached: (Long) -> Long): Long {
+    if (loadedTo in 1..total) {
+        val end = loadedTo + cached(loadedTo)
+        if (end >= watched) return end
+    }
+    val on = cached(watched)
+    // (not there: a little before, as where a second is in the file is only about right)
+    return if (on > 0) watched + on else watched - watched / 32
 }
 
 /** About which byte of a file [total] long is at [positionMs] (its bitrate varies: not exact). */
