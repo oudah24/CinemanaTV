@@ -65,6 +65,21 @@ class UiSessionTest {
     }
 
     /**
+     * A recycled card comes on screen under its old key, then gets its new one: the card that has that key now is still
+     * known after it (the owner's TV, 26 Dec: Home's rows slid to their fifth card).
+     */
+    @Test fun `a recycled card passing by doesn't take a card on screen with it`() {
+        val m = com.cinematv.app.ui.components.FocusMemory()
+        val first = FocusRequester(); val recycled = FocusRequester()
+        m.register("a", first)
+        m.register("a", recycled); m.unregister("a", recycled); m.register("b", recycled)
+        assertTrue(m.target("a") === first)
+        assertTrue(m.target("b") === recycled)
+        m.unregister("a", first)
+        assertTrue(m.target("a") === FocusRequester.Default)
+    }
+
+    /**
      * Only a window opening while no other of the app's is open starts afresh (1.65's final review): a link from the
      * TV's own Continue watching row can open a second window over the first, which still owns the state below it; and
      * a window Android recreates keeps its own.

@@ -237,7 +237,15 @@ class FocusMemory(
     /** Only places you moved to yourself (with the arrows) count, never one the app picked. */
     val userOnly: Boolean = false,
 ) {
-    private val live = HashMap<Any, FocusRequester>()
+    /**
+     * What's on screen now, by key. More than one at a time for a key: a card recycled for another place is put on
+     * screen under its old key first and given its new one a moment later (Compose: `LayoutNode.onReuse`, then the
+     * modifiers' update). With room for one only, it took the place of the card that has that key now, and took it along
+     * as it left: the row no longer knew its own card on screen, and an arrow into it went to another, whose place was
+     * still the recycled one's (Home's rows slid to their fifth card: the owner's TV, 26 Dec).
+     */
+    private val here = HashMap<Any, ArrayList<FocusRequester>>(4)
+    private fun live(key: Any?): FocusRequester? = key?.let { here[it]?.lastOrNull() }
     var last: Any? = null
 
     /**
@@ -254,26 +262,30 @@ class FocusMemory(
     /** How an item is asked for the highlight ([tryFocus]; tests stand in for a TV that refuses the app's own asks). */
     internal var ask: (FocusRequester) -> Boolean = { it.tryFocus() }
 
-    internal fun register(key: Any, r: FocusRequester) { live[key] = r }
-    internal fun unregister(key: Any, r: FocusRequester) { if (live[key] === r) live.remove(key) }
+    internal fun register(key: Any, r: FocusRequester) { here.getOrPut(key) { ArrayList(1) }.add(r) }
+    internal fun unregister(key: Any, r: FocusRequester) {
+        val all = here[key] ?: return
+        all.indexOfLast { it === r }.let { if (it >= 0) all.removeAt(it) }
+        if (all.isEmpty()) here.remove(key)
+    }
 
     /** The remembered item, else [fallback], when on screen; otherwise the normal nearest-item move. */
     fun target(fallback: Any? = null): FocusRequester =
-        last?.let { live[it] } ?: fallback?.let { live[it] } ?: FocusRequester.Default
+        live(last) ?: live(fallback) ?: FocusRequester.Default
 
     /** The first of these that's here now: the remembered item, else [fallback], else [shown] (what stands at the highlight). */
     fun entering(fallback: Any?, shown: () -> Any?): Any? =
-        last?.takeIf { it in live } ?: fallback?.takeIf { it in live } ?: shown()?.takeIf { it in live }
+        last?.takeIf { live(it) != null } ?: fallback?.takeIf { live(it) != null } ?: shown()?.takeIf { live(it) != null }
 
     /** Highlights the remembered item if it is on screen. */
     fun requestLast(): Boolean {
-        val r = last?.let { live[it] } ?: return false
+        val r = live(last) ?: return false
         return ask(r)
     }
 
     /** Highlights the item [key] if it is on screen. */
     fun request(key: Any?): Boolean {
-        val r = key?.let { live[it] } ?: return false
+        val r = live(key) ?: return false
         return ask(r)
     }
 }

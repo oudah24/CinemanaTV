@@ -10,11 +10,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.unit.dp
@@ -27,6 +29,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.cinematv.app.ui.Strings
 import com.cinematv.app.ui.components.MediaRow
+import com.cinematv.app.ui.components.followFocus
+import com.cinematv.app.ui.components.memorized
 import com.cinematv.app.ui.components.KeyLog
 import com.cinematv.app.ui.components.RoomLight
 import com.cinematv.app.ui.components.RAIL_COLLAPSED
@@ -42,6 +46,7 @@ import com.cinematv.app.ui.screens.railItems
 import com.cinematv.app.ui.t
 import com.cinematv.app.ui.theme.CinemaTheme
 import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -283,6 +288,109 @@ class MotionShots {
     @Test fun betweenRowsLandsOnTheRowsCard() = betweenRows(refusing = false)
 
     @Test fun betweenRowsWhenACardRefusesTheAppsAsk() = betweenRows(refusing = true)
+
+    /**
+     * Home's rows, recycled as they scroll away: every card on screen stays known to its row (the owner's TV, 26 Dec:
+     * rows slid to their fifth card). Beside it, the way it was kept until then, one card per key: it must lose some here,
+     * or this test doesn't show what went wrong.
+     */
+    @Test fun recycledCardsStayKnownToTheirRow() {
+        val rows = 8
+        val now = List(rows) { com.cinematv.app.ui.components.FocusMemory() }
+        val before = List(rows) { HashMap<Any, Any>() }
+        val list = androidx.compose.foundation.lazy.LazyListState()
+        var at by mutableStateOf(0)
+        compose.mainClock.autoAdvance = false
+        compose.activity.setContent {
+            androidx.compose.runtime.LaunchedEffect(at) { list.scrollToItem(at) }
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.height(265.dp), state = list) {
+                items(rows, key = { it }, contentType = { 0 }) { row ->
+                    androidx.compose.foundation.lazy.LazyRow {
+                        items(8, key = { it }) { i ->
+                            val id = androidx.compose.runtime.remember(row, i) { Any() }
+                            Box(Modifier.memorized(now[row], i).then(OneEach(before[row], i, id)).size(190.dp, 150.dp))
+                        }
+                    }
+                }
+            }
+        }
+        compose.settle(500)
+        var lostBefore = 0
+        for (to in listOf(1, 2, 3, 4, 5, 4, 3, 2, 1, 0, 1, 2, 3, 2, 1, 0, 3, 0, 5, 2, 0)) {
+            at = to
+            run(200)
+            for (row in list.layoutInfo.visibleItemsInfo.map { it.index }) for (i in 0 until 4) {
+                assertEquals("row $row's card $i, at $to", i, now[row].entering(i) { null })
+                if (i !in before[row]) lostBefore++
+            }
+        }
+        println("recycled: $lostBefore cards on screen were unknown to their row the old way")
+        assertTrue("the old way lost cards on screen", lostBefore > 0)
+    }
+
+    /** Cards kept one per key, as [com.cinematv.app.ui.components.FocusMemory] did until 26 Dec. */
+    private data class OneEach(val on: HashMap<Any, Any>, val key: Any, val id: Any) : androidx.compose.ui.node.ModifierNodeElement<OneEachNode>() {
+        override fun create() = OneEachNode(on, key, id)
+        override fun update(node: OneEachNode) = node.set(on, key, id)
+        override fun equals(other: Any?) = other is OneEach && other.on === on && other.key == key && other.id === id
+        override fun hashCode() = key.hashCode()
+    }
+
+    private class OneEachNode(var on: HashMap<Any, Any>, var key: Any, var id: Any) : Modifier.Node() {
+        private fun leave() { if (on[key] === id) on.remove(key) }
+        override fun onAttach() { on[key] = id }
+        override fun onDetach() = leave()
+        fun set(o: HashMap<Any, Any>, k: Any, d: Any) {
+            if (o === on && k == key && d === id) return
+            if (isAttached) leave()
+            on = o; key = k; id = d
+            if (isAttached) on[key] = id
+        }
+    }
+
+    /**
+     * Down Home's rows and back up with the arrows, several times and at different paces: each row lands on its first card
+     * (rows made ahead, let go once passed and gliding to the top, as Home's do).
+     */
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+    @Test fun upAndDownHomesRows() {
+        val rows = List(8) { r -> Fake.videos(r, 9) }
+        var seen = -1 to ""
+        val list = androidx.compose.foundation.lazy.LazyListState(com.cinematv.app.ui.components.aheadWindow(keepPassed = false), 0, 0)
+        compose.mainClock.autoAdvance = false
+        compose.activity.setContent {
+            val input = LocalInputModeManager.current
+            SideEffect { input.requestInputMode(InputMode.Keyboard) }
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            CinemaTheme {
+                Column(Modifier.fillMaxSize().roomBackground().padding(top = 275.dp)) {
+                    androidx.compose.foundation.lazy.LazyColumn(
+                        Modifier.weight(1f), state = list,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 2.dp, bottom = 300.dp),
+                    ) {
+                        items(rows.size, key = { it }, contentType = { 0 }) { r ->
+                            Box(Modifier.onFocusChanged { if (it.hasFocus) scope.launch { list.followFocus(r) } }) {
+                                MediaRow("Row $r", rows[r], false, onFocus = { seen = r to it.id }, onClick = {}, focusKeyPrefix = "updown$r", home = true)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        compose.settle(3_000)
+        KeyLog.record(KeyEvent.KEYCODE_ENTER)
+        compose.onAllNodes(hasText(rows[0][0].enTitle!!, substring = true) and hasClickAction())[0].performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.settle(1_000)
+        assertEquals(0 to rows[0][0].id, seen)
+        var row = 0
+        val turns = List(6) { KeyEvent.KEYCODE_DPAD_DOWN } + List(6) { KeyEvent.KEYCODE_DPAD_UP } +
+            List(3) { KeyEvent.KEYCODE_DPAD_DOWN } + List(2) { KeyEvent.KEYCODE_DPAD_UP } + List(5) { KeyEvent.KEYCODE_DPAD_DOWN } + List(6) { KeyEvent.KEYCODE_DPAD_UP }
+        for (pace in listOf(700L, 160L, 350L)) turns.forEachIndexed { n, code ->
+            KeyLog.record(code); key(code); run(pace)
+            row += if (code == KeyEvent.KEYCODE_DPAD_DOWN) 1 else -1
+            assertEquals("press $n at $pace ms", row to rows[row][0].id, seen)
+        }
+    }
 
     /**
      * The strip on a page that isn't one of its own (My List: its icon under the strip), then Back to Home: the icon
