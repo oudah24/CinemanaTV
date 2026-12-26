@@ -500,6 +500,21 @@ by the app's direction, the build's `Locale` warning (1.65's section, #11).
   goes down once where 1.65 stayed (2.5 → 3.5 s).
 - 281 tests; 14 mistakes planted in the decisions, all caught.
 
+### After build 230: resuming a 4K film took 2.1–4.7 s to show a picture (the owner's TV, 26 Dec 09:14–09:17)
+
+- **Confirmed on the TV**: "On the TV" 14–15 min, resumed too: 230's fix holds.
+- **Causes** (Media3 1.10's source): a file opened at a place starts at that exact time, so everything from the last
+  point the video can start from is loaded and decoded first (5 s of this film is 110 Mbit: 2.5 s at 43 Mbps, worked
+  out). And 229 kept only a file's first 4 MB when what's been watched makes room: a long film's index can be longer,
+  and its end was then read from the internet at every start. How much each took on the TV isn't known.
+- **Now**: a title taken up partway starts at that point, at most 12 s before its place (`START_EARLIER_US`; it can only be
+  asked for once the file is open: `PlayerViewModel.opened`). Never later than the place; changes of quality and
+  recoveries still go on at the exact second. The first 12 MB (the longest index read ahead) stay on the TV. The details
+  panel splits "Picture in": all of it, and the file's opening.
+- **Cost**: the seek asks for the file once more when the place isn't on the TV (a round trip or two).
+- **Verified**: 298 unit tests (the eviction and panel tests extended; the planted mistake caught). **Expected, not
+  verified**: the gain, on the TV; the seek has no automated test.
+
 ### After build 229: resumed with the room full, nothing stayed on the TV (the owner's TV, 26 Dec 08:41–08:58)
 
 - **Seen**: resumed at 32 min, "On the TV" 0.0 s for at least 3½ minutes at 43–47 Mbps; later 5 min, then 8 min. No stops.

@@ -50,7 +50,7 @@ internal class RoomEvictor(private val free: () -> Long, private val now: () -> 
     fun watching(at: Long, read: Long) {
         watchedAt = at
         // (only when it has moved: it stands still while the TV's copy is read, further on)
-        if (read != fromInternet) { fromInternet = read; if (read >= INDEX_BYTES) readAt = read }
+        if (read != fromInternet) { fromInternet = read; if (read >= INDEX_MAX) readAt = read }
     }
 
     /** The cache starts over, empty. */
@@ -67,7 +67,7 @@ internal class RoomEvictor(private val free: () -> Long, private val now: () -> 
     override fun onSpanRemoved(cache: Cache, span: CacheSpan) { synchronized(this) { if (spans.remove(span)) used -= span.length } }
     override fun onSpanTouched(cache: Cache, oldSpan: CacheSpan, newSpan: CacheSpan) {
         // (its start is read for the index, too: that says nothing about where it's watched)
-        if (newSpan.position >= INDEX_BYTES && newSpan.key == needed.firstOrNull()) readAt = newSpan.position
+        if (newSpan.position >= INDEX_MAX && newSpan.key == needed.firstOrNull()) readAt = newSpan.position
         onSpanRemoved(cache, oldSpan)
         synchronized(this) { if (spans.add(newSpan)) used += newSpan.length }
     }
@@ -82,11 +82,11 @@ internal class RoomEvictor(private val free: () -> Long, private val now: () -> 
         val order = needed
         fun rank(s: CacheSpan) = order.indexOf(s.key).let { if (it < 0) Int.MAX_VALUE else it }
         spans.firstOrNull { rank(it) == Int.MAX_VALUE }?.let { return it }
-        // What's been watched of the file playing. Its first bytes, with its index, stay (any reload reads them), and a
+        // What's been watched of the file playing. Its first [INDEX_MAX] bytes, with its index, stay (any reload reads all of it), and a
         // little for a jump back. [watchedAt] is only about right, so nothing the player hasn't read yet goes by it.
         val playing = order.firstOrNull()
         val behind = minOf(watchedAt, readAt) - room / 20
-        spans.filter { it.key == playing && it.position >= INDEX_BYTES && it.position + it.length <= behind }
+        spans.filter { it.key == playing && it.position >= INDEX_MAX && it.position + it.length <= behind }
             .minByOrNull { it.position }?.let { return it }
         spans.filter { it.key != playing }.maxByOrNull(::rank)?.let { return it }
         return spans.maxByOrNull { it.position }

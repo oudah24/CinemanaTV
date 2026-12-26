@@ -85,14 +85,14 @@ class VideoStoreTest {
     @Test fun `a film too big for the room - what's been watched makes way, never what's coming`() {
         var free = 10_000 * mb; var now = 0L
         val e = RoomEvictor({ free }, { now }); val h = Held(e)
-        // the start, two watched stretches (read just now), two ahead (written a while ago), a stretch after a jump back
-        h.add("film", 0, 5, 90); h.add("film", 10 * mb, 100, 91); h.add("film", 110 * mb, 100, 92)
+        // the start with the index (longer than 4 MB), two watched stretches (read just now), two ahead (written a while ago), a stretch after a jump back
+        h.add("film", 0, 4, 90); h.add("film", 4 * mb, 2, 90); h.add("film", 20 * mb, 90, 91); h.add("film", 110 * mb, 100, 92)
         h.add("film", 400 * mb, 100, 10); h.add("film", 500 * mb, 100, 11)
         e.onCacheInitialized(); e.needed = listOf("film", "next"); e.watching(430 * mb, -1)
         h.add("next", 0, 5, 50); h.touch("film", 400 * mb)
         free = 300 * mb; now = 60_000                                     // room: 355 of the 410 held
         e.onStartFile(h.cache, "film", 600 * mb, 100 * mb)
-        assertEquals(listOf("film@${10 * mb}", "film@${110 * mb}"), h.gone)
+        assertEquals(listOf("film@${20 * mb}", "film@${110 * mb}"), h.gone)
         // nothing left behind: the furthest ahead, the start kept
         free = 0; now = 120_000
         e.onStartFile(h.cache, "film", 600 * mb, mb)

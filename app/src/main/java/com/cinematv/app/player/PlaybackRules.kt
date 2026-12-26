@@ -90,6 +90,18 @@ internal fun pickedByHand(streams: List<TranscodedFile>, qualityHeight: Int?, ma
  */
 internal fun jumpAfterMs(here: Boolean): Long = if (here) 250L else 550L
 
+/**
+ * A title taken up partway starts at the last point before its place that the video can start from, when it's at most this
+ * much earlier. To start at the exact second, everything from that point on is loaded and decoded before the first picture
+ * (they can be ten seconds apart: in 4K, more to load than what the start itself waits for).
+ */
+internal const val START_EARLIER_US = 12_000_000L
+
+/** "Picture in" on the details panel: all of it, and how much of it went into opening the file (its index read). */
+internal fun pictureInText(pictureMs: Long, openedMs: Long, opening: String): String =
+    if (pictureMs < 0 || openedMs !in 0..pictureMs) durationText(pictureMs)
+    else durationText(pictureMs) + " (" + opening + " " + durationText(openedMs) + ")"
+
 /** A jump has settled this long after it: the background download goes on from there. */
 internal const val JUMP_SETTLED_MS = 1_500L
 

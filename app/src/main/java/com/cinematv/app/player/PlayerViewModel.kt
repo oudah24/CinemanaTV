@@ -126,6 +126,9 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     // new quality) and how long its picture took (how often this title stopped to load: [connection])
     private var preparedAt = 0L
     private var pictureInMs = -1L
+    private var openedInMs = -1L
+    /** The place a title taken up partway starts at, until its file is open ([START_EARLIER_US]); -1: none. */
+    private var takenUpAt = -1L
     /** Playback details' download speed (see VideoTraffic). */
     private val speedMeter = SpeedMeter()
 
@@ -185,6 +188,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             }
 
             override fun onTracksChanged(tracks: Tracks) {
+                if (!tracks.isEmpty()) opened()
                 playerTracks.show(_ui.value.subtitleIndex, tracks)
                 val (audio, playing) = playerTracks.audioIn(tracks)
                 _ui.value = _ui.value.copy(audioTracks = audio, audioIndex = playing)
@@ -367,9 +371,20 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         viewModelScope.launch { begin(if (resume) at else 0L) }
     }
 
+    /** The file is open (its index is read): where the video can start from is known now, not before. */
+    private fun opened() {
+        if (openedInMs < 0 && preparedAt > 0) openedInMs = android.os.SystemClock.elapsedRealtime() - preparedAt
+        val at = takenUpAt
+        takenUpAt = -1L
+        // (not when another place was asked for meanwhile)
+        if (at <= 0 || started || _ui.value.scrubMs != null || kotlin.math.abs(player.currentPosition - at) > 1_000) return
+        player.setSeekParameters(SeekParameters(START_EARLIER_US, 0L))
+        player.seekTo(at)
+    }
+
     private suspend fun begin(positionMs: Long) {
         player.setPlaybackSpeed(_ui.value.speed)
-        prepare(positionMs, playWhenReady = true)
+        prepare(positionMs, playWhenReady = true, takenUp = true)
         startTicker()
     }
 
@@ -377,8 +392,9 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
      * Loads the current file. Every subtitle of the video is attached at once (downloaded in
      * parallel, cached), so switching subtitles later is instant: no reload, no buffering.
      */
-    private suspend fun prepare(positionMs: Long, playWhenReady: Boolean) {
-        preparedAt = android.os.SystemClock.elapsedRealtime(); pictureInMs = -1L
+    private suspend fun prepare(positionMs: Long, playWhenReady: Boolean, takenUp: Boolean = false) {
+        preparedAt = android.os.SystemClock.elapsedRealtime(); pictureInMs = -1L; openedInMs = -1L
+        takenUpAt = -1L
         val gen = ++prepareGen
         IndexReader.stop()                    // the player reads the file itself now, on from what's there
         val forId = currentId
@@ -393,6 +409,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         player.trackSelectionParameters = playerTracks.startWith(player.trackSelectionParameters.buildUpon(), s.subtitleIndex).build()
         playerTracks.clearText()
         started = false
+        if (takenUp) takenUpAt = positionMs
         player.setMediaItem(builder.build(), positionMs)
         player.prepare()
         player.playWhenReady = playWhenReady
@@ -640,7 +657,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             },
             // what the videos' downloads bring in now: the player's own and the background's (the rest of the title)
             speed = downloadText(speedMeter.read(android.os.SystemClock.elapsedRealtime(), com.cinematv.app.data.repo.VideoTraffic.bytes())),
-            pictureIn = durationText(pictureInMs),
+            pictureIn = pictureInText(pictureInMs, openedInMs, t("file open:")),
             stops = connection.stops.toString(),
         )
     }

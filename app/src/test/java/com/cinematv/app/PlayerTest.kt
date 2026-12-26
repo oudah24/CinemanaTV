@@ -9,6 +9,7 @@ import com.cinematv.app.player.cleanUrl
 import com.cinematv.app.player.codecName
 import com.cinematv.app.player.droppedText
 import com.cinematv.app.player.durationText
+import com.cinematv.app.player.pictureInText
 import com.cinematv.app.player.fpsText
 import com.cinematv.app.player.videoText
 import com.cinematv.app.player.episodesAfter
@@ -142,6 +143,9 @@ class PlayerTest {
         assertEquals("1.8 s", durationText(1_800))
         assertEquals("42 s", durationText(42_000))
         assertEquals("31 min", durationText(31 * 60_000L))
+        assertEquals("3.2 s (file open: 0.9 s)", pictureInText(3_200, 900, "file open:"))
+        assertEquals("3.2 s", pictureInText(3_200, -1, "file open:"))
+        assertEquals("—", pictureInText(-1, 900, "file open:"))
         assertEquals("—", durationText(-1))
         assertEquals("H.264", codecName("avc1.640028", "video/avc"))
         assertEquals("HEVC", codecName("hvc1.1.6.L120.90", null))

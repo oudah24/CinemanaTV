@@ -149,6 +149,19 @@ Picture in 4.7 s, 0 stops, 59.94 Hz. The download is taken up again while watchi
 at 35:45 is a defect of 229's, fixed after it (IMPROVEMENT_LOG.md, 1.66). 4.7 s against 1.4 s earlier: one start, the
 cause not known (it was resumed partway, soon after an update); to be looked at again.
 
+26 Dec 2026, 09:14–09:17 (four photos, the same film, after build 230 was offered):
+
+| Photo taken | At | On the TV | Download speed | Picture in |
+| --- | --- | --- | --- | --- |
+| 09:14 | 59:45 | 15 min | 43.0 Mbps | 2.1 s |
+| 09:16 | 1:01:46 | 14 min | changing as the photo was taken | 2.1 s |
+| 09:17 | 1:03:04 | 14 min | nothing downloading | 2.1 s |
+| 09:17, resumed again | 1:03:11 | 14 min | 7.2 Mbps | **3.2 s** |
+
+0 stops, 0 dropped frames. The download ahead holds (229's defect is gone, seen on the TV). Resuming is slow to show a
+picture even with the place on the TV: changed after 230 (IMPROVEMENT_LOG.md, 1.66), not measured again yet. From the
+next build "Picture in" also says how much of it was opening the file.
+
 ## Owed by the TV (the first baselines)
 
 With Playback details on, the owner's TV gives the first real numbers; later changes are judged against them:
