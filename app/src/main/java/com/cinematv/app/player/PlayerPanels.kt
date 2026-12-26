@@ -285,8 +285,7 @@ internal fun DetailLines(lines: List<Pair<String, String>>, modifier: Modifier) 
     ) {
         for ((label, value) in lines) Row {
             Text(label, color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.width(140.dp))
-            // kept left to right in Arabic too (numbers and units: "12 / 35212 (0.03 %)" would come out backwards)
-            Text("\u2066$value\u2069", color = Color.White, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1)
+            Text(inOrder(value), color = Color.White, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1)
         }
     }
 }

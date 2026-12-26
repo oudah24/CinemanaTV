@@ -105,6 +105,14 @@ class StageCTest {
         assertEquals(1, audioFor(AudioPick(null to "en", 1, 2), listOf(null to "en", null to "en"), sameTitle = true))
     }
 
+    @Test fun `the details in Arabic - words right to left, each number with its unit whole`() {
+        fun l(s: String) = "\u2066$s\u2069"
+        assertEquals(l("5 / 22325 (0.02 %)"), com.cinematv.app.player.inOrder("5 / 22325 (0.02 %)"))
+        assertEquals("\u2067${l("1080p")} (المفضّلة: ${l("2160p")})\u2069", com.cinematv.app.player.inOrder("1080p (المفضّلة: 2160p)"))
+        assertEquals("\u2067لا: لم ينتقل التلفاز إلى ${l("24 Hz")} (إعداده ${l("Match Original Frame Rate")})\u2069",
+            com.cinematv.app.player.inOrder("لا: لم ينتقل التلفاز إلى 24 Hz (إعداده Match Original Frame Rate)"))
+    }
+
     @Test fun `how long the stops to load lasted - a change of quality in the middle of one doesn't lose it`() {
         val c = ConnectionWatch()
         c.loading(loading = true, playing = true, now = 10_000); assertEquals(4_000L, c.waited(14_000))

@@ -121,6 +121,16 @@ internal fun pictureInText(pictureMs: Long, openedMs: Long, sincePlayMs: Long, o
 internal fun loadSpeedText(allBps: Long, backgroundBps: Long, background: String): String =
     downloadText(allBps) + if (allBps > 0 && backgroundBps > 0) " (" + background + " " + bitrateText(backgroundBps) + ")" else ""
 
+/**
+ * A details line's value, in reading order: numbers and units alone left to right, in Arabic too ("12 / 35212 (0.03 %)"
+ * came out backwards); with Arabic words in it, right to left, each run of numbers and Latin words kept whole.
+ */
+internal fun inOrder(value: String): String =
+    if (value.none { it in '\u0600'..'\u06FF' }) "\u2066$value\u2069"
+    else "\u2067" + LATIN_RUN.replace(value) { "\u2066" + it.value + "\u2069" } + "\u2069"
+
+private val LATIN_RUN = Regex("[0-9A-Za-z][0-9A-Za-z.,/×%]*(?: (?:· )?[0-9A-Za-z][0-9A-Za-z.,/×%]*)*")
+
 /** Stops to load: "0", "2 (14 s)". */
 internal fun stopsText(stops: Int, waitedMs: Long): String = if (stops <= 0) "0" else "$stops (${durationText(waitedMs)})"
 

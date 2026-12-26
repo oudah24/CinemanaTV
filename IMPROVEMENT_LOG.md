@@ -523,7 +523,7 @@ by the app's direction, the build's `Locale` warning (1.65's section, #11).
   language and look, its timing within a title, speed, place. Sound and picture together: only the TV can say.
 - **Review of A, B and C**: one change of quality at a time; the decoder's limit holds for the download ahead, the next
   episode and going up; the panel's own readings run only while it's on.
-- **Verified**: 311 unit tests (9 new; four planted mistakes caught), the simulations of A and B unchanged, renders 83 and 84.
+- **Verified**: 312 unit tests (10 new; four planted mistakes caught), the simulations of A and B unchanged, renders 83 and 84.
 
 ### Settings: its icon leaving the strip, and holding ▲ / ▼ (the owner, 26 Dec 10:14)
 
