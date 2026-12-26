@@ -104,7 +104,27 @@ The poster blur (48×72, three box passes each way): 0.28 ms a poster warmed up,
 | APK size | 32 MB | 29.9 MB (1.62) |
 | `classes.dex` | 8 MB | 7.29 MB |
 | Build on GitHub | 6 min | 3.7–3.9 min |
-| Startup, memory, time to picture, dropped frames | set from the first TV baseline | not measured |
+| Time to picture, dropped frames | set from the first TV baseline | 1.1 s, 0.3 s; 0 (26 Dec, 1080p) |
+| Startup, memory | set from the first TV baseline | not measured |
+
+## Measured on the TV (the owner's photos of Playback details)
+
+26 Dec 2026, 08:04, just after 1.66-dev.228 was offered (the panel doesn't name the build). Bob's Burgers, 1080p, 25 fps, H.264,
+on the Fire TV Cube:
+
+| | Episode 1 (two photos) | Another episode, just past its skipped intro |
+| --- | --- | --- |
+| Picture in | 1.1 s | 0.3 s |
+| Stops to load | 0 | 0 |
+| Dropped frames | 0 | 0 |
+| Loaded ahead / on the TV | 1 min / all of the rest | 1 min / all of the rest |
+| Download speed | 40.7 and 42.5 Mbps | 30.7 Mbps |
+| The file's bitrate | 1.2 Mbps | 997 kbps |
+| Screen | 3840×2160, 59.94 Hz | the same: not matched to 25 fps |
+
+"Picture in" counts from the file being opened, its subtitles included, not from the press of Play (the title's details
+and files come before). No such numbers were taken on 1.65, so no gain can be claimed from them. The connection is 30 to
+40 times what these files need: quality changes aren't expected here in normal use.
 
 ## Owed by the TV (the first baselines)
 
