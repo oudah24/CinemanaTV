@@ -514,6 +514,8 @@ by the app's direction, the build's `Locale` warning (1.65's section, #11).
 - **Cost**: the seek asks for the file once more when the place isn't on the TV (a round trip or two).
 - **Verified**: 298 unit tests (the eviction and panel tests extended; the planted mistake caught). **Expected, not
   verified**: the gain, on the TV; the seek has no automated test.
+- **Seen on the TV** (09:30, build 231): 1.3 s, then 0.8 s, of which 0.3 s each after the file was open. Whether the few
+  seconds seen again bother him: asked, not answered.
 
 ### After build 229: resumed with the room full, nothing stayed on the TV (the owner's TV, 26 Dec 08:41–08:58)
 

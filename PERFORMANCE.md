@@ -162,6 +162,16 @@ cause not known (it was resumed partway, soon after an update); to be looked at 
 picture even with the place on the TV: changed after 230 (IMPROVEMENT_LOG.md, 1.66), not measured again yet. From the
 next build "Picture in" also says how much of it was opening the file.
 
+26 Dec 2026, 09:30 (two photos, the same film, build 231 or later: the panel splits "Picture in"), resumed twice:
+
+| Resumed | Picture in | Of it, the file's opening | After it | On the TV |
+| --- | --- | --- | --- | --- |
+| First | **1.3 s** | 1.0 s | 0.3 s | 15 min |
+| Again (at about 1:13) | **0.8 s** | 0.5 s | 0.3 s | 15 min |
+
+Up to build 230 the same film resumed in 2.1, 3.2 and 4.7 s. Few samples, at different places: a clear gain, not an exact
+one. 0 stops, 0 dropped frames. What's left is mostly the file's opening.
+
 ## Owed by the TV (the first baselines)
 
 With Playback details on, the owner's TV gives the first real numbers; later changes are judged against them:
