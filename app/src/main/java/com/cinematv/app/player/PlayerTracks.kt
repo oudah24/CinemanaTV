@@ -232,17 +232,23 @@ internal data class AudioPick(val name: Pair<String?, String?>, val index: Int, 
 
 /**
  * Which of [tracks] (label to language) is [pick] in another file: the same name, at the same place when several have it;
- * else, in the [sameTitle], the same place among as many; else the same language. Null: none.
+ * else the same label; else the same language, at the same place when several have it; else, in the [sameTitle], the same
+ * place among as many, unless the language there is known to be another. Null: none (the file's own default).
  */
 internal fun audioFor(pick: AudioPick, tracks: List<Pair<String?, String?>>, sameTitle: Boolean): Int? {
-    val named = pick.name.first != null || pick.name.second != null
-    if (named) {
-        if (tracks.getOrNull(pick.index) == pick.name) return pick.index
-        tracks.indexOf(pick.name).let { if (it >= 0) return it }
-    }
-    if (sameTitle && tracks.size == pick.of) return pick.index
-    return pick.name.second?.let { l -> tracks.indexOfFirst { it.second == l }.takeIf { it >= 0 } }
+    val label = pick.name.first
+    val language = knownLanguage(pick.name.second)
+    fun another(i: Int): Boolean = knownLanguage(tracks[i].second).let { it != null && language != null && it != language }
+    fun first(fits: (Int) -> Boolean): Int? = if (pick.index in tracks.indices && fits(pick.index)) pick.index else tracks.indices.firstOrNull(fits)
+    if (label != null || language != null) first { tracks[it] == pick.name }?.let { return it }
+    if (label != null) first { tracks[it].first == label && !another(it) }?.let { return it }
+    if (language != null) first { knownLanguage(tracks[it].second) == language }?.let { return it }
+    return pick.index.takeIf { sameTitle && tracks.size == pick.of && it in tracks.indices && !another(it) }
 }
+
+/** A track's language without its region ("en-US": "en"); null when the file doesn't say ("und" in an MP4). */
+private fun knownLanguage(language: String?): String? =
+    language?.substringBefore('-')?.lowercase(java.util.Locale.ROOT)?.takeIf { it.isNotBlank() && it != "und" }
 
 /**
  * An audio track's language, by name ("ar" → "Arabic"), else as the file gives it. Read as a language tag: "en-US" is

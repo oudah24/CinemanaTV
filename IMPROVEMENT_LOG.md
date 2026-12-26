@@ -518,7 +518,8 @@ by the app's direction, the build's `Locale` warning (1.65's section, #11).
   which it can't tell apart, it lowered the picture (1080p to 686–768p on average over 15 min; 960p on a faster line) and
   saved nothing. Going up sooner after it (90 s) changed little. Simulated, not measured.
 - **Audio**: a track picked by hand went back to the file's first after a change of quality and on the next episode (its
-  choice was tied to the last file's tracks). Kept now, by name, else place, else language (`audioFor`). A subtitle dropped
+  choice was tied to the last file's tracks). Kept now (`audioFor`): by name, label, language, then
+  place, never a language known to be another (after 236, where place came before language: a reviewer's find). A subtitle dropped
   because it couldn't be read no longer goes on showing when its timing had been moved. Read and found right: subtitle
   language and look, its timing within a title, speed, place. Sound and picture together: only the TV can say.
 - **Review of A, B and C**: one change of quality at a time; the decoder's limit holds for the download ahead, the next

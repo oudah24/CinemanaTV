@@ -105,6 +105,24 @@ class StageCTest {
         assertEquals(1, audioFor(AudioPick(null to "en", 1, 2), listOf(null to "en", null to "en"), sameTitle = true))
     }
 
+    @Test fun `the audio picked - its language before its place, when the labels change with the quality`() {
+        val english = AudioPick("English" to "en", 0, 2)
+        assertEquals(1, audioFor(english, listOf("Arabic" to "ar", "English 5.1" to "en"), sameTitle = true))
+        assertEquals("a region", 1, audioFor(english, listOf("Arabic" to "ar", "English 5.1" to "en-US"), sameTitle = true))
+        // the place never gives a language known to be another: the file's own default then
+        assertNull(audioFor(english, listOf("Arabic" to "ar", "French" to "fr"), sameTitle = true))
+        // ... but stands in when the language there isn't said ("und": MP4's word for it)
+        assertEquals(0, audioFor(english, listOf(null to "und", null to "und"), sameTitle = true))
+        assertEquals(1, audioFor(AudioPick(null to "und", 1, 2), listOf("Arabic" to "ar", "English" to "en"), sameTitle = true))
+        assertNull("nothing to go by in another title", audioFor(AudioPick(null to "und", 1, 2), listOf(null to "und", null to "und", null to "und"), sameTitle = false))
+        // the same label, its language said in one file only
+        assertEquals(1, audioFor(english, listOf("Arabic" to "ar", "English" to null), sameTitle = true))
+        // several in the language, relabelled: the one at its place, else the first of them
+        val commentary = AudioPick("Commentary" to "en", 1, 3)
+        assertEquals(1, audioFor(commentary, listOf("English 5.1" to "en", "Director" to "en", "Arabic" to "ar"), sameTitle = true))
+        assertEquals(1, audioFor(commentary.copy(index = 0), listOf("Arabic" to "ar", "English 5.1" to "en", "Director" to "en"), sameTitle = true))
+    }
+
     @Test fun `the details in Arabic - words right to left, each number with its unit whole`() {
         fun l(s: String) = "\u2066$s\u2069"
         assertEquals(l("5 / 22325 (0.02 %)"), com.cinematv.app.player.inOrder("5 / 22325 (0.02 %)"))
