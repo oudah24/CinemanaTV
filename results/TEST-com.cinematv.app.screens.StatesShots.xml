@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.cinematv.app.screens.StatesShots" tests="15" skipped="0" failures="0" errors="0" timestamp="2026-12-26T09:58:21.762Z" hostname="runnervmee2he" time="10.514">
+  <properties/>
+  <testcase name="timeBesidePoster" classname="com.cinematv.app.screens.StatesShots" time="0.497"/>
+  <testcase name="continueWatchingArabic" classname="com.cinematv.app.screens.StatesShots" time="1.012"/>
+  <testcase name="updateDialog" classname="com.cinematv.app.screens.StatesShots" time="0.585"/>
+  <testcase name="signIn" classname="com.cinematv.app.screens.StatesShots" time="0.741"/>
+  <testcase name="exitDialogArabic" classname="com.cinematv.app.screens.StatesShots" time="0.568"/>
+  <testcase name="emptyAnswerArabic" classname="com.cinematv.app.screens.StatesShots" time="0.617"/>
+  <testcase name="statesArabic" classname="com.cinematv.app.screens.StatesShots" time="0.619"/>
+  <testcase name="statesEnglish" classname="com.cinematv.app.screens.StatesShots" time="0.628"/>
+  <testcase name="nameBesideBadge" classname="com.cinematv.app.screens.StatesShots" time="0.484"/>
+  <testcase name="emptyAnswerEnglish" classname="com.cinematv.app.screens.StatesShots" time="0.617"/>
+  <testcase name="longTitlesArabic" classname="com.cinematv.app.screens.StatesShots" time="0.944"/>
+  <testcase name="signInArabic" classname="com.cinematv.app.screens.StatesShots" time="0.603"/>
+  <testcase name="posterCards" classname="com.cinematv.app.screens.StatesShots" time="0.654"/>
+  <testcase name="longTitlesEnglish" classname="com.cinematv.app.screens.StatesShots" time="0.938"/>
+  <testcase name="continueWatchingEnglish" classname="com.cinematv.app.screens.StatesShots" time="1.006"/>
+  <system-out><![CDATA[FocusRelatedWarning: 
+   FocusRequester is not initialized. Here are some possible fixes:
+
+   1. Remember the FocusRequester: val focusRequester = remember { FocusRequester() }
+   2. Did you forget to add a Modifier.focusRequester() ?
+   3. Are you attempting to request focus during composition? Focus requests should be made in
+   response to some event. Eg Modifier.clickable { focusRequester.requestFocus() }
+
+FocusRelatedWarning: 
+   FocusRequester is not initialized. Here are some possible fixes:
+
+   1. Remember the FocusRequester: val focusRequester = remember { FocusRequester() }
+   2. Did you forget to add a Modifier.focusRequester() ?
+   3. Are you attempting to request focus during composition? Focus requests should be made in
+   response to some event. Eg Modifier.clickable { focusRequester.requestFocus() }
+
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

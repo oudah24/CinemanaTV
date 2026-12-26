@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.cinematv.app.screens.MotionShots" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-26T09:57:04.415Z" hostname="runnervmee2he" time="40.707">
+  <properties/>
+  <testcase name="betweenRowsLandsOnTheRowsCard" classname="com.cinematv.app.screens.MotionShots" time="2.875"/>
+  <testcase name="oneStep" classname="com.cinematv.app.screens.MotionShots" time="3.328"/>
+  <testcase name="fastSteps" classname="com.cinematv.app.screens.MotionShots" time="3.401"/>
+  <testcase name="menu" classname="com.cinematv.app.screens.MotionShots" time="5.473"/>
+  <testcase name="upAndDownHomesRows" classname="com.cinematv.app.screens.MotionShots" time="12.875"/>
+  <testcase name="settingsIconLeavesInPlace" classname="com.cinematv.app.screens.MotionShots" time="1.719"/>
+  <testcase name="recycledCardsStayKnownToTheirRow" classname="com.cinematv.app.screens.MotionShots" time="1.379"/>
+  <testcase name="betweenRowsWhenACardRefusesTheAppsAsk" classname="com.cinematv.app.screens.MotionShots" time="2.746"/>
+  <testcase name="menuPageLeaves" classname="com.cinematv.app.screens.MotionShots" time="4.212"/>
+  <testcase name="rowBackWhenACardRefusesTheAppsAsk" classname="com.cinematv.app.screens.MotionShots" time="2.699"/>
+  <system-out><![CDATA[FocusRelatedWarning: 
+   FocusRequester is not initialized. Here are some possible fixes:
+
+   1. Remember the FocusRequester: val focusRequester = remember { FocusRequester() }
+   2. Did you forget to add a Modifier.focusRequester() ?
+   3. Are you attempting to request focus during composition? Focus requests should be made in
+   response to some event. Eg Modifier.clickable { focusRequester.requestFocus() }
+
+recycled: 24 cards on screen were unknown to their row the old way
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
