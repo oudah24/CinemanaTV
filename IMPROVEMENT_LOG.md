@@ -500,11 +500,27 @@ by the app's direction, the build's `Locale` warning (1.65's section, #11).
   goes down once where 1.65 stayed (2.5 → 3.5 s).
 - 281 tests; 14 mistakes planted in the decisions, all caught.
 
+### Home's rows slid to their fifth card: the cause (the owner, 26 Dec 09:51: "still happening even after the update")
+
+- **Seen by him** on 232: Featured, the second Because you watched and, after starting over, Coming soon, each to its 5th.
+- **Cause** (Compose 1.10.3's classes; shown by a test on real rows): `FocusMemory` kept one card per key. A card recycled
+  for another row comes on screen under its old key first (`LayoutNode.onReuse` attaches it before its modifiers are
+  updated), took the place of the card that has that key now, and took it off the list as it got its new key. The row
+  then didn't know its own card on screen: an arrow into it had nowhere set to go, 232's guard had no card to name either,
+  and Compose took the nearest by places partly left from before the recycling. Why the fifth: recycled cards are handed
+  out from the last, so the fifth gets what was the first's (**expected**, from the source; not watched on the TV).
+- **Now**: every card on screen under a key is kept; a recycled one leaving takes only itself. 232's guard stays.
+- **Tests**: `MotionShots.recycledCardsStayKnownToTheirRow` (real rows recycled; the old way run beside the new one loses
+  cards on screen, the new one none), `upAndDownHomesRows` (▼ and ▲ through eight rows at three paces, each landing on the
+  first card); `UiSessionTest` (planted back: caught). 300 unit tests. **Expected, not verified**: on the TV.
+- **Probably the same cause** as TECHNICAL_DEBT.md 4c (the top row "refusing" the highlight, 25 Dec): it asks through the
+  same list. Not shown; its workarounds stay until the TV says.
+
 ### Home: ▼ or ▲ into a row sometimes slid it about four cards along (the owner, 26 Dec 09:35)
 
 - **Seen by him**: going down and up from Continue watching, the next row slid and its 4th card or so became the first,
   highlighted, as if ▶ had been pressed four times. Several times, not always.
-- **Cause** (source: the row's code and Compose 1.10.3's classes; not reproduced on a TV): an arrow into a row makes the row
+- **Not the whole cause: see above.** What was found first (source: the row's code and Compose 1.10.3's classes): an arrow into a row makes the row
   ask its own card for the highlight. When the card doesn't take it (his TV refuses some of the app's asks:
   TECHNICAL_DEBT.md 4c) or isn't there, Compose goes on to the card nearest to where the highlight was: under a card
   further along the row above, that's a card further along. It also counts cards made ahead but not placed yet, whose
