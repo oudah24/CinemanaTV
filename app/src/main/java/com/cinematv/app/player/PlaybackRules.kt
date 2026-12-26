@@ -67,6 +67,32 @@ internal fun pickStream(streams: List<TranscodedFile>, qualityHeight: Int?, maxH
     qualityHeight?.takeIf { it > 0 }?.let { h -> streams.indexOfFirst { it.height == h }.takeIf { it >= 0 } }
         ?: streams.indexOfFirst { it.height in 1..maxHeight }.takeIf { it >= 0 } ?: 0
 
+/**
+ * The file an episode starts with, and is got ready in: [pickStream]'s, unless the connection has just shown it can't keep
+ * that up ([atMost]: the tallest it can, [QualityControl.nextAtMost]); then the best within it. Not when the quality was
+ * picked by hand, nor when the usual file is on the TV already ([whole]: by its index).
+ */
+internal fun startStream(streams: List<TranscodedFile>, qualityHeight: Int?, maxHeight: Int, atMost: Int, whole: (Int) -> Boolean): Int {
+    val usual = pickStream(streams, qualityHeight, maxHeight)
+    val height = streams.getOrNull(usual)?.height ?: return usual
+    if (atMost >= height || pickedByHand(streams, qualityHeight, maxHeight) || whole(usual)) return usual
+    val lower = streams.indices.filter { streams[it].height in 1 until height }
+    return lower.filter { streams[it].height <= atMost }.maxByOrNull { streams[it].height } ?: lower.minByOrNull { streams[it].height } ?: usual
+}
+
+/** A quality was picked for the show, other than the usual start (the usual one picked is as if none were). */
+internal fun pickedByHand(streams: List<TranscodedFile>, qualityHeight: Int?, maxHeight: Int): Boolean =
+    (qualityHeight ?: 0) > 0 && pickStream(streams, qualityHeight, maxHeight) != pickStream(streams, null, maxHeight)
+
+/**
+ * How long after the last press a jump is made: soon when the place is here already (loaded, or on the TV); else longer
+ * than a held button takes to repeat (Android: half a second), so holding it doesn't open the file at its first press.
+ */
+internal fun jumpAfterMs(here: Boolean): Long = if (here) 250L else 550L
+
+/** A jump has settled this long after it: the background download goes on from there. */
+internal const val JUMP_SETTLED_MS = 1_500L
+
 /** The highest quality a title starts in on a screen [screenHeight] tall: the screen's own, never below 1080p. */
 internal fun startHeightFor(screenHeight: Int): Int = maxOf(1080, screenHeight)
 

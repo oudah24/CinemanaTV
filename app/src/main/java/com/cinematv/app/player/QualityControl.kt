@@ -62,7 +62,7 @@ internal data class Reading(
     /** ...from the internet, not from the TV's copy. */
     val fromNetwork: Boolean,
     val wantsToPlay: Boolean = true,
-    /** Everything the player's own reads / the background download have brought in from the internet so far. */
+    /** Everything the player's own reads (the next quality's index, read beside them, too) and the background download brought in. */
     val playerBytes: Long,
     val downloadBytes: Long = 0L,
     /** The stop to load under way: how long (0: none), and whether it's too long; three stops within two minutes. */
@@ -100,7 +100,9 @@ internal fun emptyIn(fill: Double, aheadMs: Long, speed: Float): Double =
  * Follows one title after another. Lower: before the video would stop (what's ahead is about to run out, and going on
  * would wait longer than a change costs), or at a stop the connection won't soon end. Higher again: only up to the quality
  * the title started in, once the connection has kept up well more than that for a while, and with enough left to watch.
- * Never when the quality was picked by hand; never while nothing comes in at all (another file wouldn't either).
+ * Never when the quality was picked by hand; never while nothing comes in at all (another file wouldn't either). A
+ * connection that keeps breaking off is counted with its silences: back after the second break that stopped the video,
+ * it goes to the quality that has enough loaded to outlast the next one.
  */
 internal class QualityControl {
     /** The player's own loading from the internet; and everything the connection brought (the downloads too). */
@@ -109,10 +111,25 @@ internal class QualityControl {
     /** Seconds of video that came in each second of loading: the file as it is just here, not its average. */
     private val filling = Averaged(4_000.0)
 
+    private class Break(val at: Long, val ms: Long)
+
     private var last: Reading? = null
     private var outageMs = 0L
     /** Just opened, or jumped: nothing has come yet (that wait is the asking's, not the connection's speed). */
     private var asking = true
+    private val breaks = ArrayList<Break>()
+    /** Since when nothing has come (0: it does), whether the video stopped meanwhile, and the speed before. */
+    private var silentSince = 0L
+    private var stoppedInSilence = false
+    private var speedBefore = 0.0
+    private var watchedSince = 0L
+    /** Back after a break that stopped the video: weighed until then. */
+    private var backUntil = 0L
+    /** Went down by itself, and the connection has since carried the first quality again. */
+    private var recovered = false
+    /** The quality it may change to soon (its index): its file can be got ready meanwhile. Null: none. */
+    var preparing: Int? = null
+        private set
     private var riskSince = 0L
     private var goodSince = 0L
     private var changedAt = 0L
@@ -122,9 +139,10 @@ internal class QualityControl {
     var byHand = false
         private set
 
-    /** Another title, starting [startHeight] tall; [byHand]: a quality picked for its show. The connection is the same. */
-    fun newTitle(startHeight: Int, byHand: Boolean, now: Long) {
-        highest = startHeight
+    /** Another title, [highest] tall at most; [byHand]: a quality picked for its show. The connection is the same. */
+    fun newTitle(highest: Int, byHand: Boolean, now: Long) {
+        this.highest = highest
+        recovered = false
         this.byHand = byHand
         failedRises = 0
         roseAt = 0L
@@ -139,16 +157,34 @@ internal class QualityControl {
     fun cantPlayAbove(height: Int) { highest = minOf(highest, height) }
 
     /** Another place in the file: what was measured of its loading there doesn't count here. */
-    fun jumped() { last = null; filling.clear(); riskSince = 0L; asking = true }
+    fun jumped() { last = null; filling.clear(); riskSince = 0L; asking = true; preparing = null }
 
     /** The connection dropped: what it did before says nothing about when it comes back. */
-    fun connectionFailed() { outageMs = OUTAGE_MS }
+    fun connectionFailed(now: Long) {
+        if (silentSince == 0L) silentSince = now
+        fallSilent()
+    }
+
+    private fun fallSilent() {
+        if (outageMs < OUTAGE_MS && playback.sampledMs >= 3_000) speedBefore = playback.steady
+        outageMs = OUTAGE_MS
+    }
+
+    /**
+     * The tallest quality the next episode should start in, and be got ready in: this one's when the connection made it go
+     * down and hasn't recovered; else no limit. So it starts in what it can keep up, and in the file already on the TV.
+     */
+    fun nextAtMost(files: List<TranscodedFile>, current: Int): Int {
+        val height = files.getOrNull(current)?.height ?: return Int.MAX_VALUE
+        return if (byHand || recovered || height <= 0 || height >= highest) Int.MAX_VALUE else height
+    }
 
     /** The quality was changed from [from] to [to] (heights) by the player. */
     fun changed(from: Int, to: Int, now: Long) {
         // went up and had to come down again soon: the next time it waits four times as long
         if (to < from && roseAt > 0 && now - roseAt < SOON_MS) failedRises++
         roseAt = if (to > from) now else 0L
+        if (to < from) recovered = false
         changedAt = now
         goodSince = 0L
         jumped()
@@ -157,6 +193,7 @@ internal class QualityControl {
     /** Takes in a new reading; the file (its index in [files]) to change to, or null: stay. [bitrates]: 0 = not known. */
     fun step(r: Reading, files: List<TranscodedFile>, current: Int, bitrates: List<Long>): Int? {
         measure(r)
+        preparing = null
         val file = files.getOrNull(current)
         if (file == null || byHand || !r.wantsToPlay || r.durationMs <= 0 || wholeHere(r)) {
             riskSince = 0L; goodSince = 0L
@@ -182,17 +219,26 @@ internal class QualityControl {
         last = r
         if (r.now - playback.lastAt > STALE_MS) playback.clear()
         if (r.now - link.lastAt > STALE_MS) link.clear()
+        if (watchedSince == 0L || (p != null && r.now - p.now > STALE_MS)) { watchedSince = r.now; breaks.clear() }
+        if (silentSince > 0 && r.stoppedMs > 0) stoppedInSilence = true
         if (p == null) return
         val ms = r.now - p.now
         if (ms !in 100L..2_000L) return
         val got = (r.playerBytes - p.playerBytes).coerceAtLeast(0L)
         val downloaded = (r.downloadBytes - p.downloadBytes).coerceAtLeast(0L)
         if (p.loading && r.loading && p.fromNetwork && r.fromNetwork) {
-            if (got == 0L) outageMs += ms
-            else {
+            if (got == 0L) {
+                if (silentSince == 0L) silentSince = p.now
+                if (outageMs + ms >= OUTAGE_MS) fallSilent() else outageMs += ms
+            } else {
                 // back after a break: measured afresh (the silence isn't the connection's speed)
-                if (outageMs >= OUTAGE_MS) { playback.clear(); link.clear(); filling.clear() }
-                outageMs = 0L
+                if (outageMs >= OUTAGE_MS) {
+                    playback.clear(); link.clear(); filling.clear()
+                    recovered = false
+                    // (only one that stopped the video counts: the rest were played through)
+                    if (stoppedInSilence) { breaks += Break(r.now, r.now - silentSince); backUntil = r.now + BACK_MS }
+                }
+                outageMs = 0L; silentSince = 0L; stoppedInSilence = false
                 asking = false
             }
             if (outageMs >= OUTAGE_MS || asking) return
@@ -219,6 +265,18 @@ internal class QualityControl {
         if (!(waits && runsOut && r.loading && r.fromNetwork)) riskSince = 0L else if (riskSince == 0L) riskSince = r.now
 
         if (outageMs >= OUTAGE_MS) return null
+        breaks.removeAll { r.now - it.at > BREAKS_FOR_MS }
+        // broken off again and again: judged by what comes in over it all, silences counted, while hardly anything is here
+        if (r.now <= backUntil && breaks.size >= 2 && speedBefore > 0 && ahead <= LEAD_MS * r.speed) {
+            val over = (r.now - maxOf(watchedSince, r.now - BREAKS_FOR_MS)).coerceAtLeast(1L)
+            val lasting = speedBefore * (1 - breaks.sumOf { it.ms }.toDouble() / over).coerceIn(0.0, 1.0)
+            backUntil = 0L
+            val short = rate <= 0 || waitAhead(lasting / rate, ahead, r.durationMs - r.positionMs, r.speed) > cost
+            if (short) return lowerFor(lasting, r.speed, files, current, bitrates)
+        }
+        val soon = here != null && emptyIn(here, ahead, r.speed) <= PREPARE_MS
+        if (waits && soon && r.loading && r.fromNetwork && playback.sampledMs >= 8_000)
+            preparing = lowerFor(playback.steady, r.speed, files, current, bitrates)
         val ample = average != null && average >= AMPLE * r.speed
         val change = when {
             // it did stop: too long, or again and again (unless the connection is fast between its breaks)
@@ -239,10 +297,13 @@ internal class QualityControl {
             }.maxByOrNull { files[it].height }
         if (to == null) { goodSince = 0L; return null }
         if (goodSince == 0L) goodSince = r.now
+        val steady = r.now - goodSince >= STEADY_MS && breaks.none { r.now - it.at < RISE_AFTER_BREAK_MS }
+        if (steady && files[to].height >= highest) recovered = true
         val wait = RISE_AFTER_MS shl (2 * failedRises).coerceAtMost(8)
+        if ((r.durationMs - r.positionMs) / r.speed < worthMs) return null
+        if (r.now - goodSince >= STEADY_MS / 2 && r.now - changedAt >= wait - STEADY_MS / 2) preparing = to
         return to.takeIf {
-            r.now - goodSince >= STEADY_MS && r.now - changedAt >= wait &&
-                (r.durationMs - r.positionMs) / r.speed >= worthMs &&
+            steady && r.now - changedAt >= wait &&
                 r.bufferedToMs - r.positionMs >= ENOUGH_AHEAD_MS && !r.threeStops && r.stoppedMs == 0L
         }
     }
@@ -255,6 +316,12 @@ internal class QualityControl {
         const val FRESH_MS = 60_000L
         /** Changes when about this much time is left (what's loaded ahead is lost by it, so not sooner). */
         const val LEAD_MS = 10_000.0
+        /** The quality to change to is got ready from this long before. */
+        const val PREPARE_MS = 45_000.0
+        /** Breaks count together this long; a return is weighed for this long; none this recent before going up. */
+        const val BREAKS_FOR_MS = 300_000L
+        const val BACK_MS = 5_000L
+        const val RISE_AFTER_BREAK_MS = 180_000L
         /** After a change (or a title's start), this long before a stop is predicted again. */
         const val SETTLE_MS = 10_000L
         /** What a lower picture is worth, on top of the moment the change takes. */

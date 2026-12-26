@@ -7,7 +7,12 @@ import kotlinx.coroutines.CoroutineScope
  * player rests, then the next episodes' ([Filler]). Until 1.65 its state was six of the player's own fields; 1.66's
  * buffering ahead and next-episode preparation change it here. [fileFor] picks the file an episode will play.
  */
-internal class TvCopy(scope: CoroutineScope, fileFor: suspend (id: String, fresh: Boolean) -> FileToKeep?) {
+internal class TvCopy(
+    scope: CoroutineScope,
+    /** What the player itself reads from the internet. */
+    private val reads: NetworkCount,
+    fileFor: suspend (id: String, fresh: Boolean) -> FileToKeep?,
+) {
     private val filler = Filler(scope, fileFor)
 
     /** The file in the player, as the cache knows it ("" before the first). */
@@ -30,30 +35,36 @@ internal class TvCopy(scope: CoroutineScope, fileFor: suspend (id: String, fresh
     fun playing(url: String, key: String) {
         this.url = url
         this.key = key
+        reads.forgetPlace()
         keptMs = 0L
         keptCheckedAt = 0L
     }
 
-    /** The rest of the file, from [fraction] of it, onto the TV; then the episodes [next]. */
-    fun fill(fraction: Double, next: List<String>) {
-        filler.next = next
-        filler.start(url, key, fraction)
-    }
+    /** The background download, in [fillPlan]'s order, from [fraction] of this file (or where the player has loaded to). */
+    fun fill(fraction: Double, durMs: Long, next: List<String>, autoplay: Boolean) =
+        filler.start(url, key, durMs, fraction, { reads.at }, next, autoplay)
 
-    /** After a jump further than the download has got, it carries on from the new spot ([durMs] ≤ 0: not known). */
-    fun jumpedTo(ms: Long, durMs: Long) {
+    /** A jump: the download at the old place stops at once; [fill] takes it up at the new one, once it has settled. [loaded]: the player holds that place already. */
+    fun jumping(loaded: Boolean) {
+        filler.stop()
+        if (!loaded) reads.forgetPlace()
         keptCheckedAt = 0L                    // the timeline's "loaded" part is asked again at the new spot
-        if (durMs > 0) filler.moveTo(ms.toDouble() / durMs)
     }
 
-    /** Up to where (ms) the TV has the file without a gap from [pos] (asked every 2 seconds); 0 = not known. */
-    fun keptUntil(pos: Long, dur: Long): Long {
+    /** Up to where (ms) the TV has the file without a gap on from what the player holds (asked every 2 seconds); 0 = no further. */
+    fun keptUntil(pos: Long, buffered: Long, dur: Long): Long {
         val now = android.os.SystemClock.uptimeMillis()
         if (now - keptCheckedAt > 2_000) {
             keptCheckedAt = now
-            keptMs = if (key.isEmpty() || dur <= 0) 0L else MediaCache.keptAhead(key, pos, dur)
+            val total = if (key.isEmpty() || dur <= 0) null else MediaCache.knownLength(key)
+            keptMs = if (total == null) 0L else {
+                // on from the very byte the player has loaded to, when that's still where it is; else from about here
+                val at = reads.at.takeIf { it > 0 && kotlin.math.abs(keptEndMs(it, 1L, total, dur) - buffered) < maxOf(60_000L, dur / 10) }
+                at?.let { MediaCache.keptTo(key, it, dur, total) }?.takeIf { it > 0 }
+                    ?: MediaCache.keptTo(key, byteAt(pos, dur, total), dur, total)
+            }
         }
-        return if (keptMs > 0) (pos + keptMs).coerceAtMost(dur) else 0L
+        return if (keptMs > pos) keptMs.coerceAtMost(dur) else 0L
     }
 
     /** The TV has at least half a minute of the file from [ms]: a jump there plays at once. */

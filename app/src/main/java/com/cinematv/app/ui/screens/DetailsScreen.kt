@@ -156,7 +156,11 @@ fun DetailsScreen(
             // open on the season of the episode we're pointing at
             LaunchedEffect(target.id, ready) { if (ready && (v.isSeries || d.episodes.isNotEmpty())) vm.selectedSeason.value = target.seasonNo }
             // what Play starts gets ready before it's pressed: its files, its subtitles, the connection to its server
-            LaunchedEffect(ready, target.id) { if (ready) com.cinematv.app.player.PlayWarmer.warm(target.id) }
+            // (what's still being got ready stops when the page closes, or points at another episode)
+            DisposableEffect(ready, target.id) {
+                if (ready) com.cinematv.app.player.PlayWarmer.opened(target.id)
+                onDispose { com.cinematv.app.player.PlayWarmer.left(target.id) }
+            }
             // Opened from the banner's Play on a series: start the right episode as soon as it's known.
             var autoPlayed by rememberSaveable { mutableStateOf(false) }
             LaunchedEffect(ready, target.id) {

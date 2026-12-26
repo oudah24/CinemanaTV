@@ -31,7 +31,7 @@ class QualityControlTest {
     /** Plays [minutes] of a video [ofMinutes] long over a connection of [link] bits a second at each second. */
     private fun play(
         new: Boolean, minutes: Int = 10, ofMinutes: Int = 100, known: Boolean = true, onTv: Boolean = false,
-        byHand: Boolean = false, speed: Float = 1f, link: (Int) -> Double,
+        byHand: Boolean = false, speed: Float = 1f, indexBytes: Long = 0L, link: (Int) -> Double,
     ): Played {
         val dur = ofMinutes * 60_000L
         val watch = ConnectionWatch().apply { sought(-10_000) }
@@ -43,14 +43,21 @@ class QualityControlTest {
         var readBytes = 0L; var downBytes = 0L
         var waited = 0L; var stops = 0; var heights = 0.0; var n = 0
         val changes = ArrayList<Pair<Int, Int>>()
+        // each file's index is read before anything plays from it ([indexBytes]); got ready ahead: beside the player
+        val index = LongArray(files.size) { indexBytes }
         var now = 0L
         while (now < minutes * 60_000L && pos < dur - 1) {
             now += 500
-            val bps = link((now / 1000).toInt())
+            var bps = link((now / 1000).toInt())
             // loading
             val fromTv = kept[file] > edge
             if (edge - pos >= 90_000 || edge >= dur) loading = false else if (edge - pos < 30_000) loading = true
-            if (loading && now > openUntil) {
+            val ready = control.preparing
+            if (new && ready != null && index[ready] > 0) {
+                index[ready] -= (bps / 32).toLong(); readBytes += (bps / 32).toLong(); bps /= 2
+            }
+            if (loading && now > openUntil && index[file] > 0) index[file] -= (bps / 16).toLong()
+            else if (loading && now > openUntil) {
                 if (fromTv) edge = minOf(kept[file].toDouble(), edge + 30_000)
                 else { readBytes += (bps / 16).toLong(); edge = minOf(dur.toDouble(), edge + bps * 500 / rates[file]) }
             } else if (!loading && bps > 0 && maxOf(kept[file].toDouble(), edge) < dur) {
@@ -132,10 +139,59 @@ class QualityControlTest {
     @Test fun `no connection at all - no change, it goes on in the same quality`() {
         assertEquals(emptyList<Pair<Int, Int>>(), new { if (it in 5..170) 0.0 else 20 * mbps }.changes)
         assertEquals(emptyList<Pair<Int, Int>>(), new { if (it in 120..500) 0.0 else 9 * mbps }.changes)
-        // break after break just after the start: the quality is kept longer than before, and that costs waiting
+        // break after break just after the start (1.65 waited 34 s, build 227 57.5 s)
         val link = { t: Int -> if (t in 10..30 || t in 40..60 || t in 70..95) 0.0 else 9 * mbps }
         val o = old(link = link); val n = new(link = link)
-        assertTrue("was $o, is $n", n.changes.size == 1 && n.height > o.height && n.waitedS < o.waitedS * 2)
+        assertTrue("was $o, is $n", n.waitedS <= 40 && n.stops < o.stops)
+    }
+
+    @Test fun `a connection that keeps breaking off - the quality that outlasts the breaks, from the second one on`() {
+        // build 227 kept the quality and waited 226 and 301 s
+        for ((period, minutes) in listOf(60 to 15, 120 to 20)) {
+            val n = new(minutes) { if (it % period < period / 2) 9 * mbps else 0.0 }
+            assertEquals("$n", listOf(720), n.changes.map { it.second })
+            assertTrue("$n", n.changes[0].first >= period * 3 / 2 && n.waitedS < period + 10)
+        }
+        // fast enough between its breaks to outlast them: untouched
+        assertEquals(emptyList<Pair<Int, Int>>(), new(20) { if (it % 80 < 40) 15 * mbps else 0.0 }.changes)
+        assertEquals(emptyList<Pair<Int, Int>>(), new(30) { if (it in 10..30 || it in 40..60 || it in 70..95) 0.0 else 20 * mbps }.changes)
+        // by hand: stays
+        assertEquals(emptyList<Pair<Int, Int>>(), play(true, byHand = true) { if (it % 60 < 30) 9 * mbps else 0.0 }.changes)
+    }
+
+    @Test fun `not up again soon after a break that stopped the video`() {
+        val c = QualityControl().apply { newTitle(1080, false, 0L); changed(1080, 480, 0L) }
+        // stopped for 10 s with nothing coming, then 20 Mbps
+        val good = { t: Int -> reading(t, player = 20 * mbps, loading = true) }
+        (1..20).forEach { c.step(good(it), files, 2, rates) }
+        (21..40).forEach { c.step(good(20).copy(now = it * 500L, stoppedMs = (it - 20) * 500L), files, 2, rates) }
+        val up = (41..2_000).first { c.step(good(it), files, 2, rates) != null } * 500L
+        assertTrue("up at $up ms", up in 200_000L..205_000L)
+    }
+
+    @Test fun `the new file's index read beforehand - the picture holds for less at a change`() {
+        val link = { t: Int -> if (t < 60) 20 * mbps else 2.2 * mbps }
+        val o = play(false, indexBytes = 3_000_000L, link = link); val n = play(true, indexBytes = 3_000_000L, link = link)
+        // 1.65: 52 s; build 227, reading it only then: 13.5 s
+        assertEquals("$n", listOf(480), n.changes.map { it.second })
+        assertTrue("was $o, is $n", n.waitedS < 5 && n.stops == 0)
+    }
+
+    @Test fun `the next episode - as low as this one had to go, until the connection has recovered`() {
+        val c = QualityControl().apply { newTitle(1080, false, 0L) }
+        assertEquals(Int.MAX_VALUE, c.nextAtMost(files, 0))
+        c.changed(1080, 480, 0L)
+        assertEquals(480, c.nextAtMost(files, 2))
+        // the connection carries 1080p again, though too near the end to change now: the next one starts in it
+        (1..200).forEach { t -> assertNull(c.step(reading(t, downloads = 20 * mbps).let { it.copy(durationMs = it.positionMs + 300_000L) }, files, 2, rates)) }
+        assertEquals(Int.MAX_VALUE, c.nextAtMost(files, 2))
+        // it slows again
+        c.changed(1080, 720, 200_000L)
+        assertEquals(720, c.nextAtMost(files, 1))
+        // picked by hand: no limit of ours
+        assertEquals(Int.MAX_VALUE, c.apply { picked() }.nextAtMost(files, 2))
+        // another episode, started in 480p of its 1080: still limited
+        assertEquals(480, QualityControl().apply { newTitle(1080, false, 0L) }.nextAtMost(files, 2))
     }
 
     @Test fun `a connection that recovers - the first quality again, once it has held`() {

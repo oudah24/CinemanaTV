@@ -500,6 +500,49 @@ by the app's direction, the build's `Locale` warning (1.65's section, #11).
   goes down once where 1.65 stayed (2.5 → 3.5 s).
 - 281 tests; 14 mistakes planted in the decisions, all caught.
 
+### Stage B: caching, the next episode, startup, seeking (26 Dec 07:29; source, tests; the TV: not yet)
+
+- **Repeated breaks** (the owner: Stage A's 34 → 57.5 s). The cause: a break was forgotten once over, so each return went
+  on in the quality that couldn't outlast the next one. Looked at further, build 227 was much worse than reported in lasting
+  patterns (30 s on, 30 s off at 9 Mbps: 226 s). Now, back from the second break in 5 minutes that stopped the video, the
+  connection is judged with its silences counted, and the quality is the one that carries. One break changes nothing, as
+  before. No rise within 3 minutes of a break. In the stand-in, waiting 1.65 / build 227 / now:
+
+  | Connection | 1.65 | 227 | Now | Now's average height |
+  | --- | --- | --- | --- | --- |
+  | Gone 20 s three times at the start, 9 Mbps | 34 | 57.5 | 36.5 s | 685 (1.65: 739) |
+  | 30 s on, 30 s off, 9 Mbps | 17.5 | 226 | 32.5 s | 768 (744) |
+  | 60 s on, 60 s off, 9 Mbps | 32.5 | 301 | 62.5 s | 792 (756) |
+  | 20, then 2.2 Mbps, a 3 MB index in each file | 52 | 13.5 | 2.5 s | 731 (793) |
+
+  Every other pattern of Stage A: as it was. **The trade left**: 1.65 went down at the first break, so it waits less in the
+  second; doing that would lower the quality after every single drop-out, which Stage A was made to avoid.
+- **The videos' room** (`VideoStore.kt`): set once when the app opened, by how long ago each was read. Now looked at every
+  minute, 300 MB always left to the TV (until 1.66 at least 200 MB were taken whatever was left), and what's needed goes
+  last: the file playing, then the next episodes. A damaged cache index is dropped and started again (it would have left
+  nothing cached from then on).
+- **No second download of what the player holds**: the background download began at the place watched, up to 90 s of video
+  behind what the player had loaded; now at the very byte the player has read to (its own reads are followed: `NetworkCount.at`).
+- **The order** (`fillPlan`): this file for 15 minutes ahead, the next episode's beginning (its index and 90 s), the rest of
+  this one, then whole episodes, only with Autoplay on (and not "sleep at the end of this one"). Before: this whole file
+  first, then three whole episodes, so on a slower connection the next one had nothing.
+- **The next episode's quality**: a title that had to go down hands its quality on (`nextAtMost`), for the download and for the
+  start alike (`startStream`), until the connection carries the first one again; the usual file already whole on the TV is
+  used as it is. When that changes, so does the download. This replaces "each title starts at its highest again", only
+  for the next episode in the same sitting.
+- **Startup.** Found: a slow subtitle held up the picture for as long as it took; its limits (1.5 s, 10 s for the chosen one)
+  never applied, because giving up waited for the download itself. Now they do, each is downloaded once however many ask,
+  and it starts as soon as the title's details are known. An open title's page also gets the file's index (all of it must be
+  read before anything plays; a few MB, found from the file's own first bytes) and an episode's show ready; what's
+  unfinished stops when the page closes. Not on Home's cards: too much for a glance.
+- **Quality changes**: the other file's index is read beforehand, from 45 s before what's ahead runs out. Its pictures aren't:
+  where a second is in the file is only in the index, and a guess would miss by minutes in a file whose bitrate varies.
+  Media3's `PreloadMediaSource` could do all of it (keyframes, sound, subtitles) but can only be judged on a TV; not taken.
+- **Seeking**: only the last place of a row of presses is opened; holding ▶ no longer opens one at its first press (the wait was
+  0.45 s, a button repeats after 0.5: now 0.55), and a place already here comes sooner (0.25). The background download stops at
+  the first press and goes on 1.5 s after the last jump.
+- 294 tests (13 new); 13 mistakes planted, all caught in the end.
+
 ## 1.65: architecture and codebase (phase 3; released 25 Dec 2026 as v226)
 
 The owner's brief (25 Dec 16:04): a deep architectural refinement, the product unchanged; no release, no merge to

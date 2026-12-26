@@ -48,7 +48,8 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
    replacement and still used by Compose (dropping it would change every list's glide). The TV still has to confirm
    the focus moves.
 4. **Next-episode downloads (1.49) have no automated test** (source: Media3's cache classes aren't available to the
-   JVM tests). Only daily use covers them. → Phase 4.
+   JVM tests). Only daily use covers them. 1.66: their order, room, sizes and quality are tested (`VideoStoreTest`); the
+   downloading itself still isn't.
 
 ## Medium
 

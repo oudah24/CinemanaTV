@@ -2,5 +2,10 @@
 - When the connection recovers, it goes back up to the quality it started in, and says so
 - A quality you pick for a title stays, whatever the connection does
 - When the internet drops altogether, the quality stays as it was
+- When the internet keeps dropping, the video goes to a quality with enough loaded to play through it
+- Play starts sooner: a slow subtitle no longer holds up the picture, and an open title's page gets its video ready
+- The next episode's beginning is ready early, in the quality your connection can carry
+- Holding ▶ or ◀ goes straight to where you let go
+- Videos kept on the TV always leave it free storage, and what you're watching is the last to make room
 - A choice open in Settings (or a sort in Movies) darkens the side menu's strip too
 - In Arabic, ▶ from Settings' list opens the side menu, and ◀ from an option stays on the page

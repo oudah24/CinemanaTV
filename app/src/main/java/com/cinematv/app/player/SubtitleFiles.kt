@@ -5,6 +5,9 @@ import com.cinematv.app.attempt
 import android.net.Uri
 import com.cinematv.app.CinemaApp
 import com.cinematv.app.data.model.Subtitle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -26,6 +29,26 @@ internal fun cleanUrl(raw: String): String {
 }
 
 /**
+ * One piece of work per key at a time, on [scope]: asked for again meanwhile, the same one is waited for. Giving up the
+ * wait doesn't stop it.
+ */
+internal class OneAtATime<V>(private val scope: () -> CoroutineScope) {
+    private val under = HashMap<String, Deferred<V>>()
+
+    suspend fun get(key: String, work: suspend () -> V): V {
+        val d = synchronized(under) {
+            under.getOrPut(key) {
+                scope().async(start = CoroutineStart.LAZY) {
+                    try { work() } finally { synchronized(under) { under.remove(key) } }
+                }
+            }
+        }
+        d.start()
+        return d.await()
+    }
+}
+
+/**
  * Subtitle files kept on the TV, re-encoded as UTF-8 (many Arabic .srt files are Windows-1256, which
  * the player would show as gibberish). They're fetched ahead of time — the title page's Play, the next
  * episode while one plays — so subtitles show at once, and also without internet.
@@ -35,8 +58,20 @@ object SubtitleFiles {
 
     private fun file(sub: Subtitle) = File(app.cacheDir, "subs/${sub.url.hashCode()}.${sub.extension.ifBlank { "srt" }}")
 
-    /** The file on the TV (downloaded first if need be); its web address when it can't be downloaded. */
-    suspend fun local(sub: Subtitle): Uri? = withContext(Dispatchers.IO) {
+    private val downloads = OneAtATime<Uri?> { app.appScope }
+
+    /**
+     * The file on the TV (downloaded first if need be); its web address when it can't be downloaded. Asked for twice at
+     * once, it's downloaded once; whoever gives up waiting for it leaves it downloading. (Until 1.66 giving up waited
+     * for the download itself, so one slow subtitle held up the picture as long as it took.)
+     */
+    suspend fun local(sub: Subtitle): Uri? {
+        val file = file(sub)
+        if (withContext(Dispatchers.IO) { file.exists() }) return Uri.fromFile(file)
+        return downloads.get(file.path) { fetch(sub) }
+    }
+
+    private suspend fun fetch(sub: Subtitle): Uri? = withContext(Dispatchers.IO) {
         attempt {
             val file = file(sub)
             if (!file.exists()) {
