@@ -135,6 +135,20 @@ and files come before). No such numbers were taken on 1.65, so no gain can be cl
 The download ahead had ended while there was more to get: a defect, fixed after build 228 (IMPROVEMENT_LOG.md, 1.66).
 Not measured again yet.
 
+26 Dec 2026, 08:41–08:58 (four photos, "I Play Rocky": the same size, rate and bitrate as above), taken after build 229 was
+offered, resumed at about 32:15 (worked out from the frames shown):
+
+| Photo taken | At | Loaded ahead | On the TV | Download speed | Dropped frames |
+| --- | --- | --- | --- | --- | --- |
+| 08:41 | 32:22 | 14 s | 0.0 s | 47.0 Mbps | 0 |
+| 08:44 | 35:45 | 46 s | **0.0 s** | 42.8 Mbps | 0 |
+| 08:54 | 43:22 | 33 s | 5 min | nothing downloading | 4 of 16,009 |
+| 08:58 | 47:46 | 39 s | 8 min | 39.1 Mbps | 5 of 22,325 |
+
+Picture in 4.7 s, 0 stops, 59.94 Hz. The download is taken up again while watching (5 → 8 min: seen on the TV); the 0.0 s
+at 35:45 is a defect of 229's, fixed after it (IMPROVEMENT_LOG.md, 1.66). 4.7 s against 1.4 s earlier: one start, the
+cause not known (it was resumed partway, soon after an update); to be looked at again.
+
 ## Owed by the TV (the first baselines)
 
 With Playback details on, the owner's TV gives the first real numbers; later changes are judged against them:

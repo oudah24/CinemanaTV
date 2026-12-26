@@ -25,13 +25,15 @@ internal fun roomFor(free: Long, used: Long): Long =
 internal class RoomEvictor(private val free: () -> Long, private val now: () -> Long) : CacheEvictor {
     @Volatile var needed: List<String> = emptyList()
         set(keys) {
-            if (keys.firstOrNull() != field.firstOrNull()) { watchedAt = 0L; readAt = 0L }
+            if (keys.firstOrNull() != field.firstOrNull()) { watchedAt = 0L; readAt = 0L; fromInternet = -1L }
             field = keys
         }
     /** About which byte of the first of them is being watched. */
     @Volatile var watchedAt = 0L
-    /** From which byte of it the player last read the TV's copy: exact, but at most as far as it has loaded. */
+        private set
+    /** Where in it the player last read, from the TV's copy or the internet: exact, but as far as it has loaded. */
     @Volatile private var readAt = 0L
+    @Volatile private var fromInternet = -1L
     private val spans = java.util.TreeSet<CacheSpan>(compareBy<CacheSpan> { it.lastTouchTimestamp }.then(Comparator { a, b -> a.compareTo(b) }))
     @Volatile private var used = 0L
     @Volatile private var ready = false
@@ -42,6 +44,13 @@ internal class RoomEvictor(private val free: () -> Long, private val now: () -> 
         val t = now()
         if (lookedAt == Long.MIN_VALUE || t - lookedAt >= 60_000L) { lookedAt = t; room = roomFor(free(), used) }
         return room
+    }
+
+    /** The first of [needed] is watched at about byte [at]; the player has read to byte [read] from the internet (-1: not known). */
+    fun watching(at: Long, read: Long) {
+        watchedAt = at
+        // (only when it has moved: it stands still while the TV's copy is read, further on)
+        if (read != fromInternet) { fromInternet = read; if (read >= INDEX_BYTES) readAt = read }
     }
 
     /** The cache starts over, empty. */

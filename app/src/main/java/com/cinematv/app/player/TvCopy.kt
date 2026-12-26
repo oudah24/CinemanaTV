@@ -61,7 +61,7 @@ internal class TvCopy(
             keptCheckedAt = now
             val total = if (key.isEmpty() || dur <= 0) null else MediaCache.knownLength(key)
             keptMs = if (total == null) 0L else {
-                MediaCache.watchedAt(byteAt(pos, dur, total))
+                MediaCache.watching(byteAt(pos, dur, total), reads.at)
                 // on from the very byte the player has loaded to, when that's still where it is; else from about here
                 val at = reads.at.takeIf { it > 0 && kotlin.math.abs(keptEndMs(it, 1L, total, dur) - buffered) < maxOf(60_000L, dur / 10) }
                 at?.let { MediaCache.keptTo(key, it, dur, total) }?.takeIf { it > 0 }

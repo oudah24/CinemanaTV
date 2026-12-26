@@ -64,8 +64,8 @@ object MediaCache {
     /** [key] is the file playing. (Taken up again: the next episodes' files already on the TV stay needed.) */
     fun playing(key: String) { if (evictor.needed.firstOrNull() != key) keepLongest(listOf(key)) }
 
-    /** The file playing is watched at about byte [at]: what's behind it makes room before what's ahead. */
-    fun watchedAt(at: Long) { evictor.watchedAt = at }
+    /** Where the file playing is watched ([RoomEvictor.watching]): what's behind it makes room before what's ahead. */
+    fun watching(at: Long, read: Long) = evictor.watching(at, read)
 
     val cache: SimpleCache by lazy {
         dir.mkdirs()
@@ -293,6 +293,7 @@ class Filler(
             val own = runInterruptible { if (MediaCache.lowOnSpace()) null else length(url, key) } ?: return false
             val watched = byteAt((durationMs * from).toLong(), durationMs, own)
             MediaCache.playing(key)
+            MediaCache.watching(watched, loadedTo())
             val files = HashMap<Int, FileToKeep>()
             val taken = HashMap<Int, Long>()
             var start = -1L
@@ -376,7 +377,9 @@ class Filler(
             val w = CacheWriter(MediaCache.downloadSource(), spec, null) { _, cached, _ ->
                 if (track) reached = ((position + cached).toDouble() / total).coerceIn(0.0, 1.0)
                 // (the TV's storage is looked at as it goes: something else may be filling it)
-                if (cached > budget || (cached >= lookAt && MediaCache.lowOnSpace())) { full = true; writer?.cancel() }
+                // Nor does it go on when what it has just written is what makes room: that would download for nothing.
+                val lost = cached >= maxOf(lookAt, LOOK_EVERY) && MediaCache.cachedFrom(key, position + cached - LOOK_EVERY, total) == 0L
+                if (cached > budget || lost || (cached >= lookAt && MediaCache.lowOnSpace())) { full = true; writer?.cancel() }
                 if (cached >= lookAt) lookAt = cached + LOOK_EVERY
             }
             writer = w

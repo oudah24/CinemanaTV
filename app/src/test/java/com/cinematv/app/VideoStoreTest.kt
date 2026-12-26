@@ -88,7 +88,7 @@ class VideoStoreTest {
         // the start, two watched stretches (read just now), two ahead (written a while ago), a stretch after a jump back
         h.add("film", 0, 5, 90); h.add("film", 10 * mb, 100, 91); h.add("film", 110 * mb, 100, 92)
         h.add("film", 400 * mb, 100, 10); h.add("film", 500 * mb, 100, 11)
-        e.onCacheInitialized(); e.needed = listOf("film", "next"); e.watchedAt = 430 * mb
+        e.onCacheInitialized(); e.needed = listOf("film", "next"); e.watching(430 * mb, -1)
         h.add("next", 0, 5, 50); h.touch("film", 400 * mb)
         free = 300 * mb; now = 60_000                                     // room: 355 of the 410 held
         e.onStartFile(h.cache, "film", 600 * mb, 100 * mb)
@@ -99,12 +99,31 @@ class VideoStoreTest {
         assertEquals(listOf("next@0", "film@${500 * mb}"), h.gone.subList(2, 4))
     }
 
+    /** The owner's TV, 26 Dec 08:41: resumed at 32 min with the room full, "On the TV" stayed at 0.0 s for minutes. */
+    @Test fun `a film resumed with the room full keeps what's downloaded, though the player hasn't read the TV's copy`() {
+        val e = RoomEvictor({ 1_000 * mb }, { 0L }); val h = Held(e)
+        for (i in 0L until 200L) h.add("film", 1_000 * mb + i * 5 * mb, 5, i)     // watched before: 1000 of the 1000 there's room for
+        e.onCacheInitialized(); e.needed = listOf("film")
+        // it plays from the internet at 2100, loaded to 2150; the download goes on from there
+        e.watching(2_100 * mb, 2_150 * mb)
+        for (i in 0L until 100L) {
+            val at = 2_150 * mb + i * 5 * mb
+            e.onStartFile(h.cache, "film", at, 5 * mb); h.add("film", at, 5, 1_000 + i)
+        }
+        assertEquals((0L until 100L).map { "film@${1_000 * mb + it * 5 * mb}" }, h.gone)
+        // the same place told again says nothing new: the player reads the TV's copy now, further back after a jump
+        h.touch("film", 1_600 * mb)
+        e.watching(2_100 * mb, 2_150 * mb)
+        e.onStartFile(h.cache, "film", 2_650 * mb, 60 * mb)
+        assertEquals(10, h.gone.drop(100).count { it.substringAfter('@').toLong() < 1_600 * mb })
+    }
+
     /** Where it's watched is worked out from the time: only about right. */
     @Test fun `what the player hasn't read yet doesn't count as watched`() {
         var free = 10_000 * mb; var now = 0L
         val e = RoomEvictor({ free }, { now }); val h = Held(e)
         for (i in 1L..5L) h.add("film", i * 100 * mb, 100, i)
-        e.onCacheInitialized(); e.needed = listOf("film"); e.watchedAt = 500 * mb
+        e.onCacheInitialized(); e.needed = listOf("film"); e.watching(500 * mb, -1)
         h.touch("film", 300 * mb)
         free = 300 * mb; now = 60_000                                     // room: 400 of the 500 held
         e.onStartFile(h.cache, "film", 600 * mb, 100 * mb)

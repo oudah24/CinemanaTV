@@ -500,6 +500,17 @@ by the app's direction, the build's `Locale` warning (1.65's section, #11).
   goes down once where 1.65 stayed (2.5 → 3.5 s).
 - 281 tests; 14 mistakes planted in the decisions, all caught.
 
+### After build 229: resumed with the room full, nothing stayed on the TV (the owner's TV, 26 Dec 08:41–08:58)
+
+- **Seen**: resumed at 32 min, "On the TV" 0.0 s for at least 3½ minutes at 43–47 Mbps; later 5 min, then 8 min. No stops.
+- **Cause** (source; the case reproduced in a test): 229 took as watched only what lies behind where the player last read
+  *the TV's copy*. Resumed, it reads from the internet: nothing counted as watched, so with the room full each piece
+  downloaded was the furthest ahead and made room for the next one.
+- **Now**: where the player has read to from the internet counts too (`RoomEvictor.watching`), from the download's first
+  moment. And a download stops, to try again a minute later, when what it has just written is gone.
+- **Verified**: 298 unit tests (1 new, which fails with 229's rule). **Expected, not verified**: on the TV; the second
+  guard has no automated test.
+
 ### After Stage B: a 4K film stopped downloading ahead (the owner's TV, 26 Dec 08:16)
 
 - **Seen**: ten minutes into a 4K film (21.9 Mbps), 7 min on the TV and "nothing downloading"; 0 stops, 3 of 14,519
