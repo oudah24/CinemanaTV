@@ -23,6 +23,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -269,6 +270,15 @@ fun <T> TvRow(
                 memory.requestLast() || (atRing != null && memory.request(slotNow.value(atRing))) || memory.request(slotNow.value(home0))
             }
         }
+        // The card an arrow lands on as it comes into the row: the one you left, else [entry], else the one at the
+        // row's highlight. The row asks it itself ([enterRemembered]); when it doesn't take that (the owner's TV:
+        // TECHNICAL_DEBT.md 4c), Compose goes on to the card nearest to where the highlight was, a few cards along
+        // (below the fourth card of the row above, say), or to one made ahead whose place on screen it doesn't know; the
+        // row then slid to it, as if ▶ had been pressed four times (the owner's TV, 26 Dec). So no other card can be
+        // come upon by an arrow from outside the row.
+        fun entryCard(): Any? = memory.entering(entry?.invoke() ?: slot(home0)) {
+            st.layoutInfo.visibleItemsInfo.firstOrNull { it.offset >= -2 }?.let { slot(it.index) }
+        }
         fun outsideOwnRound(i: Int) = if (bothWays) i !in home0 until home0 + n else i >= n
         fun moveBackRounds(): Boolean {
             val i = focusedAt.intValue
@@ -439,13 +449,15 @@ fun <T> TvRow(
                         val was = focusedEntry[0]
                         if (lost && was != null && was !in entryKeys.value) keepHighlight()
                     }
-                    .enterRemembered(memory) { entry?.invoke() ?: slot(home0) },
+                    .enterRemembered(memory) { entryCard() },
                 contentPadding = PaddingValues(horizontal = Ui.Edge, vertical = ROW_PAD),
                 horizontalArrangement = Arrangement.spacedBy(Ui.Gap),
             ) {
                 items(count, key = { i -> slot(i) }) { i ->
                     val s = slot(i)
-                    Box(Modifier.memorized(memory, s).onFocusChanged { if (it.hasFocus) { focusedAt.intValue = i; focusedEntry[0] = key(entries[i % n]) } }) {
+                    Box(Modifier.memorized(memory, s).focusProperties {
+                        if (!rowFocused.value && KeyLog.navigating()) entryCard()?.let { canFocus = it == s }
+                    }.onFocusChanged { if (it.hasFocus) { focusedAt.intValue = i; focusedEntry[0] = key(entries[i % n]) } }) {
                         // a card's own contents scroll as usual; the row draws the ring
                         CompositionLocalProvider(LocalBringIntoViewSpec provides outerSpec, LocalRowRing provides true) {
                             card(entries[i % n], i - home0, s)

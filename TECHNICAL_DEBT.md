@@ -67,6 +67,8 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
    A row's own Back met it too (25 Dec 20:06: its first card refused, the highlight stayed out of sight and Back then
    did nothing): it now falls back to ◀'s move the same way (1.65). Any other place that asks a card directly can
    miss on his TV for the same unknown reason.
+   ▼ / ▲ into a row too (26 Dec): the highlight went to a card further along; the rows now let an arrow reach only
+   their own card (1.66).
 4b. **The app's second search request may find nothing** (found 25 Dec): `titleSearch` sends the words as typed,
    while a public write-up of Cinemana's API (SANDRO00O/Xmana) says the web app's simple search sends them encoded
    (Base64URL), on a route of another shape. It came with the first upload; whether it ever answers isn't known from

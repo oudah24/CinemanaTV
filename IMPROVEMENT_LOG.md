@@ -500,6 +500,26 @@ by the app's direction, the build's `Locale` warning (1.65's section, #11).
   goes down once where 1.65 stayed (2.5 → 3.5 s).
 - 281 tests; 14 mistakes planted in the decisions, all caught.
 
+### Home: ▼ or ▲ into a row sometimes slid it about four cards along (the owner, 26 Dec 09:35)
+
+- **Seen by him**: going down and up from Continue watching, the next row slid and its 4th card or so became the first,
+  highlighted, as if ▶ had been pressed four times. Several times, not always.
+- **Cause** (source: the row's code and Compose 1.10.3's classes; not reproduced on a TV): an arrow into a row makes the row
+  ask its own card for the highlight. When the card doesn't take it (his TV refuses some of the app's asks:
+  TECHNICAL_DEBT.md 4c) or isn't there, Compose goes on to the card nearest to where the highlight was: under a card
+  further along the row above, that's a card further along. It also counts cards made ahead but not placed yet, whose
+  place it doesn't know. The row then brings that card to its start. (The rows' move to `onEnter` in 1.65 let a refused
+  ask go on this way; the old `enter` stopped the move there.)
+- **Now**: while an arrow is coming in from outside, only the row's own card can take the highlight (`TvRow.entryCard`:
+  the one left there, else its first, else the one at the highlight). So Compose's own search finds it even when it
+  refuses the ask. Within the row, and for the app's own returns to a card, nothing changes. Every `TvRow` has it (a
+  title's episodes, cast and More like this too).
+- **Tests**: `MotionShots.betweenRows…` (render tests on GitHub: real keys between two rows, from the fourth card, with
+  the asks taken and refused); `UiSessionTest` (which card). Not run without the fix: such a build would have gone to
+  the TV's test channel.
+- **Not checked**: Compose run on this machine (its graphics library isn't here; looking for it was stopped by a safety
+  check). Why his TV refuses the asks still isn't known.
+
 ### After build 230: resuming a 4K film took 2.1–4.7 s to show a picture (the owner's TV, 26 Dec 09:14–09:17)
 
 - **Confirmed on the TV**: "On the TV" 14–15 min, resumed too: 230's fix holds.

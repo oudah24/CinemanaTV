@@ -261,6 +261,10 @@ class FocusMemory(
     fun target(fallback: Any? = null): FocusRequester =
         last?.let { live[it] } ?: fallback?.let { live[it] } ?: FocusRequester.Default
 
+    /** The first of these that's here now: the remembered item, else [fallback], else [shown] (what stands at the highlight). */
+    fun entering(fallback: Any?, shown: () -> Any?): Any? =
+        last?.takeIf { it in live } ?: fallback?.takeIf { it in live } ?: shown()?.takeIf { it in live }
+
     /** Highlights the remembered item if it is on screen. */
     fun requestLast(): Boolean {
         val r = last?.let { live[it] } ?: return false
@@ -465,7 +469,10 @@ fun Modifier.pageSpot(): Modifier {
 fun Modifier.enterRemembered(mem: FocusMemory, fallback: () -> Any? = { null }): Modifier {
     val end = endDirection()
     return this.focusProperties {
-        onEnter = { if (requestedFocusDirection != androidx.compose.ui.focus.FocusDirection.Enter) goTo(mem.target(fallback())) }
+        onEnter = {
+            if (requestedFocusDirection != androidx.compose.ui.focus.FocusDirection.Enter)
+                mem.target(fallback()).let { if (it !== FocusRequester.Default) mem.ask(it) }
+        }
         onExit = { if (requestedFocusDirection == end) cancelFocusChange() }
     }.focusGroup()
 }

@@ -53,6 +53,17 @@ class UiSessionTest {
         assertEquals(false, com.cinematv.app.ui.components.PageMove.running)
     }
 
+    /** The card an arrow lands on as it comes into a row: only one that's here now. */
+    @Test fun `entering a row - the card left there, else its first, else the one at the highlight`() {
+        val m = com.cinematv.app.ui.components.FocusMemory()
+        for (k in listOf("a", "b", "c")) m.register(k, FocusRequester())
+        assertEquals("a", m.entering("a") { "c" })
+        m.last = "b"; assertEquals("b", m.entering("a") { "c" })
+        m.last = "gone"; assertEquals("a", m.entering("a") { "c" })       // taken out of the row meanwhile
+        assertEquals("c", m.entering("far") { "c" })                      // the row stands further along
+        assertNull(m.entering("far") { null })
+    }
+
     /**
      * Only a window opening while no other of the app's is open starts afresh (1.65's final review): a link from the
      * TV's own Continue watching row can open a second window over the first, which still owns the state below it; and

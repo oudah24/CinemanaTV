@@ -231,6 +231,60 @@ class MotionShots {
     }
 
     /**
+     * ▼ and ▲ between Home's rows land on the row's own card, never on the one nearest to where the highlight was (the
+     * owner's TV, 26 Dec: from Continue watching, the row below sometimes slid four cards along, as if ▶ had been
+     * pressed). From the fourth card of a short row; with the row's card taking the app's ask, and refusing it.
+     */
+    private fun betweenRows(refusing: Boolean) {
+        val above = Fake.videos(0, 4)
+        val below = Fake.videos(4, 8)
+        val prefix = "between$refusing"
+        compose.mainClock.autoAdvance = false
+        compose.activity.setContent {
+            val input = LocalInputModeManager.current
+            SideEffect { input.requestInputMode(InputMode.Keyboard) }
+            CinemaTheme {
+                Box(Modifier.fillMaxSize().roomBackground()) {
+                    Column(Modifier.padding(top = 100.dp)) {
+                        MediaRow(t("Continue watching"), above, false, onFocus = {}, onClick = {}, focusKeyPrefix = prefix + "above", home = true)
+                        MediaRow(t("Recently added"), below, false, onFocus = {}, onClick = {}, focusKeyPrefix = prefix + "below", home = true)
+                    }
+                }
+            }
+        }
+        compose.settle(3_000)
+        fun card(v: com.cinematv.app.data.model.Video) = compose.onAllNodes(hasText(v.enTitle!!, substring = true) and hasClickAction())[0]
+        fun press(code: Int) { KeyLog.record(code); key(code); run(500) }
+        val rows = listOf("above", "below").map { com.cinematv.app.ui.components.FocusMemories.get("row:$prefix$it") }
+        val asks = rows.map { it.ask }
+        if (refusing) rows.forEach { it.ask = { false } }
+        try {
+            KeyLog.record(KeyEvent.KEYCODE_ENTER)
+            card(above[0]).performSemanticsAction(SemanticsActions.RequestFocus)
+            compose.settle(1_000)
+            repeat(3) { press(KeyEvent.KEYCODE_DPAD_RIGHT) }
+            card(above[3]).assertIsFocused()
+            press(KeyEvent.KEYCODE_DPAD_DOWN)
+            card(below[0]).assertIsFocused()               // not the fourth, right below
+            press(KeyEvent.KEYCODE_DPAD_UP)
+            card(above[3]).assertIsFocused()
+            press(KeyEvent.KEYCODE_DPAD_DOWN)
+            repeat(2) { press(KeyEvent.KEYCODE_DPAD_RIGHT) }
+            card(below[2]).assertIsFocused()               // ▶ within the row goes on as before
+            press(KeyEvent.KEYCODE_DPAD_UP)
+            card(above[3]).assertIsFocused()
+            press(KeyEvent.KEYCODE_DPAD_DOWN)
+            card(below[2]).assertIsFocused()
+        } finally {
+            rows.forEachIndexed { i, m -> m.ask = asks[i] }
+        }
+    }
+
+    @Test fun betweenRowsLandsOnTheRowsCard() = betweenRows(refusing = false)
+
+    @Test fun betweenRowsWhenACardRefusesTheAppsAsk() = betweenRows(refusing = true)
+
+    /**
      * The strip on a page that isn't one of its own (My List: its icon under the strip), then Back to Home: the icon
      * goes back behind the strip's last icon as the strip centres itself again (e-); then My List again: it comes out
      * from behind it (f-). Every other frame, about 30 a second. (It faded where it was: the owner, 25 Dec.)
