@@ -500,6 +500,31 @@ by the app's direction, the build's `Locale` warning (1.65's section, #11).
   goes down once where 1.65 stayed (2.5 → 3.5 s).
 - 281 tests; 14 mistakes planted in the decisions, all caught.
 
+### Stage C: the screen's rate, the decoder, the details panel (26 Dec 10:37; source, tests, renders; the TV: not yet)
+
+- **Why 24 and 25 fps stayed at 59.94 Hz** (source): "As the TV is set", the default, asked for nothing before Android 12, and
+  the owner's Fire TV is Android 9. A Fire TV has a setting of its own, Match Original Frame Rate, off as it comes; it needs
+  Video Resolution on Auto and an app that asks (AFTVnews, 2018; Amazon's guide gives the request the app already had for
+  "Always"). Now the default asks a Fire TV (before Android 12) through the window, and its own setting decides. **Not
+  known**: whether his setting is on, and what modes his TV offers: the panel now says both.
+- Asked for once the file is open, before its first picture; no switch when the screen shows the video evenly already (30 on
+  59.94; 23.976 on 24); none between episodes or qualities at one rate; the TV's own mode back as the player closes.
+- **Decoder** (`DecoderWatch`): a tenth of the frames dropped in each of six five-second stretches in a row, playing
+  undisturbed with 5 s loaded, is proof; then one quality down (not under 720p), once while the player is open, and the
+  next episodes start there. By hand: stays, and the panel says so. A format the TV can't play isn't tried again on the
+  next episode. Tried first: three stretches of ten seconds; a 20-second rough patch passed for proof (a test).
+- **Repeated breaks: Stage B's rule kept.** Going down after the first break instead of the second gave 1.65's waits (30/30:
+  17.5 s for 32.5; 60/60: 32.5 for 62.5), as the whole difference is one more break. But after a single break of 20–60 s,
+  which it can't tell apart, it lowered the picture (1080p to 686–768p on average over 15 min; 960p on a faster line) and
+  saved nothing. Going up sooner after it (90 s) changed little. Simulated, not measured.
+- **Audio**: a track picked by hand went back to the file's first after a change of quality and on the next episode (its
+  choice was tied to the last file's tracks). Kept now, by name, else place, else language (`audioFor`). A subtitle dropped
+  because it couldn't be read no longer goes on showing when its timing had been moved. Read and found right: subtitle
+  language and look, its timing within a title, speed, place. Sound and picture together: only the TV can say.
+- **Review of A, B and C**: one change of quality at a time; the decoder's limit holds for the download ahead, the next
+  episode and going up; the panel's own readings run only while it's on.
+- **Verified**: 311 unit tests (9 new; four planted mistakes caught), the simulations of A and B unchanged, renders 83 and 84.
+
 ### Settings: its icon leaving the strip, and holding ▲ / ▼ (the owner, 26 Dec 10:14)
 
 - **Its icon** still "overlapped with the other icon": the way a page's icon shrinks and fades in place (25 Dec) was made

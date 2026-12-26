@@ -209,6 +209,10 @@ object KeyLog {
     @Volatile var repeating = false
         private set
     fun record(code: Int, repeatCount: Int = 0) { lastCode = code; repeating = repeatCount > 0; at = System.currentTimeMillis() }
+    /** When OK was pressed, if it was the last key and not longer ago than [within]; null otherwise. */
+    fun okPressedAt(within: Long): Long? = at.takeIf {
+        (lastCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || lastCode == android.view.KeyEvent.KEYCODE_ENTER) && System.currentTimeMillis() - it < within
+    }
     fun recent(code: Int, withinMs: Long = 700): Boolean = lastCode == code && System.currentTimeMillis() - at < withinMs
     /**
      * The app is about to move the highlight because you asked for it (Back takes a row to its first

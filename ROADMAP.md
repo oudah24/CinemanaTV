@@ -9,7 +9,7 @@ Status words: **done** (released), **on dev** (built and checked, not released),
 | 1. Visual consolidation | 1.62, 1.63 (both released 24 Dec) | done; the owner's look at 1.63 on his TV pending |
 | 2. Data integrity and account reliability | 1.64 (released 25 Dec as v204) | done; two checks owed by the TV |
 | 3. Architecture and codebase refinement | 1.65 (released 25 Dec as v226) | done; tested on the owner's TV (1.65-dev.220) and approved |
-| 4. Intelligent playback | 1.66 | Stages A and B on the test channel, 26 Dec; Stage C waits for the owner |
+| 4. Intelligent playback | 1.66 | Stages A, B and C on the test channel, 26 Dec; the release waits for the owner |
 | 5. Performance and resource intelligence | 1.67 | planned |
 | 6. Search and content discovery | 1.68 | planned |
 | 7. Personalization and an intelligent Home | 1.69 | planned |
@@ -129,6 +129,7 @@ switching), subtitle and audio reliability. Known inputs: TECHNICAL_DEBT.md #4 (
 **Acceptance:** the TV numbers in PERFORMANCE.md (time to picture, stalls, dropped frames) taken before and after.
 
 **Stage A done (26 Dec)**: which quality, and when to change it (`player/QualityControl.kt`; IMPROVEMENT_LOG.md, 1.66).
+**Stage C done (26 Dec)**: the screen's rate, the decoder, the details panel, audio kept (IMPROVEMENT_LOG.md, 1.66).
 **Stage B done (26 Dec)**: caching, the next episode's preparation, startup, seeking. For later: a change with no pause at all
 (Media3's `PreloadMediaSource`), to be tried on the TV.
 
@@ -157,8 +158,8 @@ upgrade from 1.x checked, release notes, the stable release for the owner's appr
 
 ## Open items
 
-- **Waiting on the owner** (latest first): his instructions for 1.66's Stage C.
-- **Waiting on the owner's TV** (latest first): Settings' icon fading in place as it's left, and holding ▲ / ▼ in Settings, panels and the side menu (26 Dec 10:14); (a 4K film resumed partway and its downloads ahead: seen working, 26 Dec 09:17 and 09:30; no Wi-Fi-off tests: he doesn't do them); 1.66's Stages A and B (the next episode's start, holding ▶, Play from a title's page; a slow connection: one change, said on screen; up again
+- **Waiting on the owner** (latest first): his yes for 1.66's release, after trying Stage C on his TV.
+- **Waiting on the owner's TV** (latest first): Stage C: a 24 fps film with the Fire TV's Match Original Frame Rate on (the panel's Frame rate match), the panel itself, a picked audio track over a change of quality; Settings' icon fading in place as it's left, and holding ▲ / ▼ in Settings, panels and the side menu (26 Dec 10:14); (a 4K film resumed partway and its downloads ahead: seen working, 26 Dec 09:17 and 09:30; no Wi-Fi-off tests: he doesn't do them); 1.66's Stages A and B (the next episode's start, holding ▶, Play from a title's page; a slow connection: one change, said on screen; up again
   once it recovers; a picked quality stays), Settings' arrows in Arabic and the strip beside a panel; 1.64 (v204: removing from Continue watching keeps the place and the
   title comes back when played; Line spacing from ×1.15, each step moving the lines; two accounts with signing out
   and in); 1.63 (v183: the phase 1 checklist: cards beside posters and badges;

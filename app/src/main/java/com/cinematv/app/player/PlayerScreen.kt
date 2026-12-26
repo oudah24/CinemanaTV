@@ -80,7 +80,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
     val settings by CinemaApp.instance.stores.settings.collectAsStateWithLifecycle(AppSettings())
     // The TV's refresh rate matched to the video while the player is open (#257; Settings → Playback).
     val videoView = remember { arrayOfNulls<PlayerView>(1) }
-    MatchFrameRate(vm.player, settings.matchFrameRate) { videoView[0]?.videoSurfaceView as? android.view.SurfaceView }
+    val frameRate = matchFrameRate(vm.player, settings.matchFrameRate) { videoView[0]?.videoSurfaceView as? android.view.SurfaceView }
 
     var controls by remember { mutableStateOf(false) }
     var lastPoke by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -180,8 +180,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
     }
     // The connection slowed, or recovered: the quality changed by itself, for this title only (say which).
     LaunchedEffect(ui.steppedAt) {
-        val said = if (ui.steppedUp) t("Connection recovered: back to") else t("Slow connection: switched to")
-        if (ui.steppedAt > 0) com.cinematv.app.ui.components.Toaster.show(said + " " + ui.steppedTo, 4_000)
+        if (ui.steppedAt > 0) com.cinematv.app.ui.components.Toaster.show(ui.steppedWhy.words() + " " + ui.steppedTo, 4_000)
     }
     // A scene marked as unsuitable for families was skipped ("Skip inappropriate scenes" is on).
     LaunchedEffect(ui.sceneSkippedAt) {
@@ -370,7 +369,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
         if (settings.playbackDetails) {
             val detailsDrop = animateDpAsState(if (controlsShown) Ui.EdgeTop + 64.dp - 28.dp else 0.dp, tween(220), label = "detailsDrop")
             PlaybackDetails(
-                vm, Modifier.align(Alignment.TopStart).padding(start = Ui.Edge, top = 28.dp)
+                vm, frameRate, Modifier.align(Alignment.TopStart).padding(start = Ui.Edge, top = 28.dp)
                     .offset { IntOffset(0, detailsDrop.value.roundToPx()) },
             )
         }

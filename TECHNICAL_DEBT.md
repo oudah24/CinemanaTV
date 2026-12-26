@@ -94,8 +94,8 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
    owner's list (17:32), and the helper belongs with its test. → Phase 8, both together.
 8. **Startup reads two settings files on the main thread** (source; deliberate). The first screen needs the language
    and the account (no flash of the wrong direction). → Phase 5: measure before changing.
-9. **4K relies on the TV decoding it well** (source, 1.50): a box that decodes 4K but drops frames isn't detected;
-   only a decode failure falls back. → Phase 4, with Playback details' dropped-frame count.
+9. **A TV that can't keep up with 4K is found out while playing** (1.66: `DecoderWatch`): each time the player opens it
+   takes about 35 s of dropped frames to prove, as nothing is kept. No such TV has tried it. → If one turns up, keep it per TV.
 10. **The local verification tools aren't in the repository** (`/tmp/tc110`, `/tmp/ut`, `/tmp/sigcheck`: built by
     earlier sessions in this container). A new container must rely on the workflows. → Phase 3: commit the scripts
     and stand-ins with a note on fetching their libraries, or accept the workflows as the only path. **Not done in

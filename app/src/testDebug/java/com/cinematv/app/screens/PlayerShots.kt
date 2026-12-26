@@ -255,6 +255,43 @@ class PlayerShots {
 
     @Test fun episodesArabic() = episodesPanel(true, "34-episodes-panel-ar")
 
+    /** Playback details, every line that can be there: they fit above the timeline, and none is cut. */
+    private fun details(ar: Boolean, name: String) {
+        com.cinematv.app.ui.Strings.arabic = ar
+        val stats = com.cinematv.app.player.PlaybackStats(
+            video = "3840×1920 · 24 fps · H.264 · 21.9 Mbps", quality = "1080p (" + com.cinematv.app.ui.t("preferred:") + " 2160p)",
+            decoder = "OMX.amlogic.avc.decoder.awesome (" + com.cinematv.app.ui.t("the TV's chip") + ")", dropped = "5 / 22325 (0.02 %)",
+            loaded = "46 s", onTv = "15 min", speed = com.cinematv.app.player.loadSpeedText(43_000_000, 43_000_000, com.cinematv.app.ui.t("in the background:")),
+            pictureIn = com.cinematv.app.player.pictureInText(800, 500, 1_600, com.cinematv.app.ui.t("file open:"), com.cinematv.app.ui.t("from Play:")),
+            stops = "2 (14 s)", changed = com.cinematv.app.ui.t("Slow connection: switched to") + " 1080p",
+        )
+        compose.mainClock.autoAdvance = false
+        compose.activity.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalLayoutDirection provides if (ar) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
+            ) {
+                com.cinematv.app.ui.theme.CinemaTheme {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF3A4048))) {
+                        com.cinematv.app.player.DetailLines(
+                            com.cinematv.app.player.detailLines(
+                                stats, "3840×2160 · 59.94 Hz",
+                                com.cinematv.app.ui.t("no: the TV didn't switch to") + " 24 Hz (" + com.cinematv.app.ui.t("its Match Original Frame Rate setting") + ")",
+                                "23.976, 24, 25, 29.97, 30, 50, 59.94, 60 Hz",
+                            ),
+                            androidx.compose.ui.Modifier.padding(start = com.cinematv.app.ui.theme.Ui.Edge, top = 90.dp),
+                        )
+                    }
+                }
+            }
+        }
+        compose.shoot(name)
+        com.cinematv.app.ui.Strings.arabic = false
+    }
+
+    @Test fun playbackDetails() = details(false, "83-playback-details")
+
+    @Test fun playbackDetailsArabic() = details(true, "84-playback-details-ar")
+
     @Test fun controlsEnglish() = shot(false, "20-player")
 
     @Test fun controlsArabic() = shot(true, "21-player-ar")

@@ -9,7 +9,9 @@ import com.cinematv.app.player.cleanUrl
 import com.cinematv.app.player.codecName
 import com.cinematv.app.player.droppedText
 import com.cinematv.app.player.durationText
+import com.cinematv.app.player.loadSpeedText
 import com.cinematv.app.player.pictureInText
+import com.cinematv.app.player.stopsText
 import com.cinematv.app.player.fpsText
 import com.cinematv.app.player.videoText
 import com.cinematv.app.player.episodesAfter
@@ -143,9 +145,13 @@ class PlayerTest {
         assertEquals("1.8 s", durationText(1_800))
         assertEquals("42 s", durationText(42_000))
         assertEquals("31 min", durationText(31 * 60_000L))
-        assertEquals("3.2 s (file open: 0.9 s)", pictureInText(3_200, 900, "file open:"))
-        assertEquals("3.2 s", pictureInText(3_200, -1, "file open:"))
-        assertEquals("—", pictureInText(-1, 900, "file open:"))
+        fun picture(ms: Long, open: Long, play: Long) = pictureInText(ms, open, play, "file open:", "from Play:")
+        assertEquals("3.2 s (file open: 0.9 s · from Play: 4.0 s)", picture(3_200, 900, 4_000))
+        assertEquals("3.2 s (file open: 0.9 s)", picture(3_200, 900, -1))
+        assertEquals("3.2 s", picture(3_200, -1, -1)); assertEquals("—", picture(-1, 900, -1))
+        assertEquals("0", stopsText(0, 0)); assertEquals("2 (14 s)", stopsText(2, 14_000))
+        assertEquals("43.0 Mbps (behind: 21.0 Mbps)", loadSpeedText(43_000_000, 21_000_000, "behind:"))
+        assertEquals("43.0 Mbps", loadSpeedText(43_000_000, 0, "behind:"))
         assertEquals("—", durationText(-1))
         assertEquals("H.264", codecName("avc1.640028", "video/avc"))
         assertEquals("HEVC", codecName("hvc1.1.6.L120.90", null))

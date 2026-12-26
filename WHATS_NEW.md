@@ -9,6 +9,10 @@
 - On Home, going up or down to a row always lands on its own card; the row no longer slides a few cards along
 - Holding ▲ or ▼ in Settings, the side panels and the side menu glides evenly
 - The Settings icon at the screen's edge fades in place as you leave, as the other pages' icons do
+- On Fire TV, the screen can now match each film's frame rate: turn on Match Original Frame Rate in the TV's Display settings
+- A TV that can't play 4K smoothly goes down one quality by itself, and says so
+- The audio track you pick stays when the quality changes, and on the next episode
+- Playback details says more: the frame rate match, the decoder, and how long starts and stops took
 - Resuming a film shows the picture sooner; it can start a few seconds before where you stopped
 - A long 4K film keeps downloading ahead while you watch; before, it could stop partway
 - Videos kept on the TV always leave it free storage, and what you're watching is the last to make room

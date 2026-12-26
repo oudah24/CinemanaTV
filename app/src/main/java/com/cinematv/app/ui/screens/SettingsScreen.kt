@@ -312,7 +312,9 @@ private fun PlaybackPane(s: AppSettings, first: SafeRequester, rowMod: Modifier,
         sub = when (s.matchFrameRate) {
             "always" -> t("The screen switches to each video's rate (it may go black for a moment)")
             "off" -> t("The screen stays as it is")
-            else -> t("Smoother films: your TV's Match content frame rate setting decides")
+            // (a Fire TV's own name for it; off as it comes)
+            else -> if (android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true)) t("Smoother films: turn on Match Original Frame Rate in the Fire TV's Display settings")
+                else t("Smoother films: your TV's Match content frame rate setting decides")
         },
         onAdjust = { d -> stepFrame(d) },
     ) { stepFrame(1) }

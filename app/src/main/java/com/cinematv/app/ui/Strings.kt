@@ -158,6 +158,15 @@ object Strings {
         "On the TV" to "على التلفاز", "Download speed" to "سرعة التنزيل", "nothing downloading" to "لا يُنزَّل شيء الآن", "Picture in" to "ظهور الصورة خلال", "file open:" to "فتح الملف:",
         "Stops to load" to "توقفات للتحميل", "all of the rest" to "كل ما تبقى", "This TV" to "هذا التلفاز",
         "As the TV is set" to "حسب إعداد التلفاز", "Always" to "دائماً",
+        "Smoother films: turn on Match Original Frame Rate in the Fire TV's Display settings" to
+            "أفلام أكثر سلاسة: فعّل Match Original Frame Rate في إعدادات العرض في Fire TV",
+        "This TV can't keep up: switched to" to "هذا التلفاز لا يواكب الفيديو: تم التبديل إلى", "Cinemana didn't send it: switched to" to "لم يرسله سينمانا: تم التبديل إلى", "This TV can't play it: switched to" to "هذا التلفاز لا يشغّله: تم التبديل إلى",
+        "Decoder" to "مفكّك الترميز", "Frame rate match" to "مطابقة معدل الإطارات", "The TV offers" to "ما يتيحه التلفاز", "Quality changed" to "تغيّرت الجودة",
+        "the TV's chip" to "شريحة التلفاز", "software" to "برمجي", "can't keep up" to "لا يواكب الفيديو",
+        "picked by you" to "اخترتها بنفسك", "preferred:" to "المفضّلة:", "from Play:" to "منذ الضغط على تشغيل:", "in the background:" to "في الخلفية:",
+        "matched" to "متطابق", "no: off in the app's Settings" to "لا: متوقفة في إعدادات التطبيق", "no: choose Always in the app's Settings" to "لا: اختر «دائماً» في إعدادات التطبيق",
+        "no: the TV has no rate for this video" to "لا: ليس في التلفاز معدل يناسب هذا الفيديو", "asked for" to "طُلب", "no: the TV didn't switch to" to "لا: لم ينتقل التلفاز إلى",
+        "its Match Original Frame Rate setting" to "إعداده Match Original Frame Rate",
         "Smoother films: your TV's Match content frame rate setting decides" to
             "أفلام أكثر سلاسة: يقرّر ذلك إعداد «مطابقة معدّل إطارات المحتوى» في تلفازك",
         "The screen switches to each video's rate (it may go black for a moment)" to

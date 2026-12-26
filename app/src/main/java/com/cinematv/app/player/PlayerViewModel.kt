@@ -127,10 +127,21 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     private var preparedAt = 0L
     private var pictureInMs = -1L
     private var openedInMs = -1L
+    /** Play pressed (or the title asked for, when it starts by itself), and how long its picture took from then. */
+    private var playPressedAt = 0L
+    private var sincePlayMs = -1L
+    /** The TV's decoder: its name, whether it keeps up, and the tallest quality it's trusted with while the player is open. */
+    private var decoderName = ""
+    private val decoder = DecoderWatch()
+    @Volatile private var decodesAtMost = Int.MAX_VALUE
+    private var usualLabel = ""
+    /** The last change of quality made by itself (Playback details). */
+    private var changedText = ""
     /** The place a title taken up partway starts at, until its file is open ([START_EARLIER_US]); -1: none. */
     private var takenUpAt = -1L
     /** Playback details' download speed (see VideoTraffic). */
     private val speedMeter = SpeedMeter()
+    private val backgroundMeter = SpeedMeter()
 
     // "Still watching?" / sleep bookkeeping
     private var lastInteraction = System.currentTimeMillis()
@@ -152,6 +163,11 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
 
     init {
         viewModelScope.launch { app.stores.settings.collect { settings = it } }
+        player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            override fun onVideoDecoderInitialized(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long,
+            ) { this@PlayerViewModel.decoderName = decoderName }
+        })
         player.addListener(object : Player.Listener {
             override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) = playerTracks.onCues(cueGroup.cues)
 
@@ -173,7 +189,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 if (playbackState == Player.STATE_READY && !started) {
                     started = true
                     fillAhead()
-                    _ui.value.next?.let { PlayWarmer.warm(it.id, nextAtMost) }
+                    _ui.value.next?.let { PlayWarmer.warm(it.id, minOf(nextAtMost, decodesAtMost)) }
                 }
                 _ui.value = _ui.value.copy(
                     buffering = playbackState == Player.STATE_BUFFERING,
@@ -185,6 +201,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
 
             override fun onRenderedFirstFrame() {
                 if (pictureInMs < 0 && preparedAt > 0) pictureInMs = android.os.SystemClock.elapsedRealtime() - preparedAt
+                if (sincePlayMs < 0 && playPressedAt > 0) sincePlayMs = System.currentTimeMillis() - playPressedAt
             }
 
             override fun onTracksChanged(tracks: Tracks) {
@@ -208,7 +225,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 when (step) {
                     Recovery.WithoutSubtitle -> {
                         playerTracks.dropChosen()
-                        _ui.value = s.copy(subtitleIndex = -1)
+                        playerTracks.stopMoving()            // (moved lines would go on showing with the subtitle off)
+                        _ui.value = s.copy(subtitleIndex = -1, subDelayMs = 0L)
                         viewModelScope.launch { prepare(player.currentPosition, true) }
                     }
                     // (a Wi-Fi blip, a router restarting: nothing about the video changes; it used to turn the subtitles
@@ -233,7 +251,14 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                     }
                     is Recovery.NextQuality -> {
                         quality.cantPlayAbove(s.streams[step.index].height)
-                        switchStream(step.index, userChoice = false)
+                        if (error.errorCode in 4000..4999) {
+                            // its format, which the next episodes have too: they start below it
+                            decodesAtMost = minOf(decodesAtMost, s.streams[step.index].height)
+                            changeQuality(step.index, Stepped.TV_CANT)
+                        } else {
+                            changedText = Stepped.NOT_SENT.words() + " " + s.streams[step.index].label
+                            switchStream(step.index, userChoice = false)
+                        }
                     }
                     Recovery.GiveUp -> _ui.value = s.copy(error = playbackMessage(error), loading = false)
                 }
@@ -264,6 +289,10 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             PlayerUi(loading = true, speed = o.speed, episodes = o.episodes, currentId = id, sleepAt = o.sleepAt, sleepMinutes = if (o.sleepAt > 0) o.sleepMinutes else 0)
         }
         connection.newTitle()
+        changedText = ""
+        // (Play: the press that opened the player or chose the episode; by itself: from now)
+        playPressedAt = com.cinematv.app.ui.components.KeyLog.okPressedAt(within = 3_000) ?: System.currentTimeMillis()
+        sincePlayMs = -1L
         // Picking episodes quickly one after another: only the last one loads (an older, slower answer
         // can never replace it).
         loadJob?.cancel()
@@ -317,9 +346,10 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 // Quality: the one picked for this show, else the highest the screen shows, or what the connection kept
                 // up a moment ago, in the episode before.
                 val usual = pickStream(streams, prefs?.qualityHeight, maxStartHeight)
-                val streamIdx = startStream(streams, prefs?.qualityHeight, maxStartHeight, atMost) { MediaCache.whole(MediaCache.key(id, streams[it])) }
+                val streamIdx = startIndex(id, streams, prefs?.qualityHeight, atMost)
+                usualLabel = streams.getOrNull(usual)?.label.orEmpty()
 
-                quality.newTitle(streams.getOrNull(usual)?.height ?: 0, now = android.os.SystemClock.elapsedRealtime(),
+                quality.newTitle(minOf(streams.getOrNull(usual)?.height ?: 0, decodesAtMost), now = android.os.SystemClock.elapsedRealtime(),
                     byHand = pickedByHand(streams, prefs?.qualityHeight, maxStartHeight))
                 measureFiles(id, streams, usual)
 
@@ -362,11 +392,12 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     }
 
     /** Up next shows: the episode's files are asked for again if they've aged, in the quality it will start in. */
-    fun warmNext(id: String) = PlayWarmer.warm(id, nextAtMost)
+    fun warmNext(id: String) = PlayWarmer.warm(id, minOf(nextAtMost, decodesAtMost))
 
     /** Answer to "Resume or start over?". */
     fun chooseStart(resume: Boolean) {
         val at = _ui.value.askResumeAt ?: return
+        playPressedAt = System.currentTimeMillis()
         _ui.value = _ui.value.copy(askResumeAt = null)
         viewModelScope.launch { begin(if (resume) at else 0L) }
     }
@@ -409,12 +440,22 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         player.trackSelectionParameters = playerTracks.startWith(player.trackSelectionParameters.buildUpon(), s.subtitleIndex).build()
         playerTracks.clearText()
         started = false
+        decoder.newFile()
         if (takenUp) takenUpAt = positionMs
         player.setMediaItem(builder.build(), positionMs)
         player.prepare()
         player.playWhenReady = playWhenReady
         _ui.value = _ui.value.copy(loading = false, wantPlay = playWhenReady)
     }
+
+    /**
+     * The file a title starts in ([startStream]): within what the connection carries now ([atMost]), and what this TV has
+     * shown it can decode (then not the taller file either when it's on the TV already).
+     */
+    private fun startIndex(id: String, streams: List<TranscodedFile>, picked: Int?, atMost: Int): Int =
+        startStream(streams, picked, maxStartHeight, minOf(atMost, decodesAtMost)) {
+            streams[it].height <= decodesAtMost && MediaCache.whole(MediaCache.key(id, streams[it]))
+        }
 
     /**
      * The background download: this file from where it's loaded to, and the next episodes (#121), in [fillPlan]'s order;
@@ -433,7 +474,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     private suspend fun fileToKeep(id: String, fresh: Boolean): FileToKeep? = attempt {
         val streams = (if (fresh) null else repo.catalog.freshStreams(id)) ?: repo.catalog.streams(id)
         val prefs = seriesRoot?.let { app.stores.showPrefs(it.id) }
-        val stream = streams.getOrNull(startStream(streams, prefs?.qualityHeight, maxStartHeight, nextAtMost) { MediaCache.whole(MediaCache.key(id, streams[it])) }) ?: return null
+        val stream = streams.getOrNull(startIndex(id, streams, prefs?.qualityHeight, nextAtMost)) ?: return null
         val url = cleanUrl(stream.videoUrl.orEmpty())
         if (MediaCache.canKeep(url)) FileToKeep(url, MediaCache.key(id, stream)) else null
     }.getOrNull()
@@ -512,7 +553,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             // the place isn't loaded: the file is read again there anyway, so a recovered connection goes up again now
             val better = if (here) null else quality.atJump(target, _ui.value.streams, _ui.value.streamIndex, bitrates(dur))
             if (better != null && player.playWhenReady && online()) {
-                changeQuality(better, target)
+                changeQuality(better, Stepped.RECOVERED, target)
                 delay(150)
                 _ui.value = _ui.value.copy(scrubMs = null)
                 return@launch
@@ -556,7 +597,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
 
     fun switchStream(index: Int, userChoice: Boolean = true, atMs: Long = player.currentPosition) {
         connection.sought(System.currentTimeMillis())
-        connection.newQuality()
+        connection.newQuality(System.currentTimeMillis())
         val heights = _ui.value.streams.map { it.height }
         quality.changed(heights.getOrElse(_ui.value.streamIndex) { 0 }, heights.getOrElse(index) { 0 }, android.os.SystemClock.elapsedRealtime())
         if (userChoice) quality.picked()
@@ -656,9 +697,18 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 else -> durationText(kept)
             },
             // what the videos' downloads bring in now: the player's own and the background's (the rest of the title)
-            speed = downloadText(speedMeter.read(android.os.SystemClock.elapsedRealtime(), com.cinematv.app.data.repo.VideoTraffic.bytes())),
-            pictureIn = pictureInText(pictureInMs, openedInMs, t("file open:")),
-            stops = connection.stops.toString(),
+            speed = android.os.SystemClock.elapsedRealtime().let { now ->
+                loadSpeedText(speedMeter.read(now, com.cinematv.app.data.repo.VideoTraffic.bytes()), backgroundMeter.read(now, MediaCache.downloads.bytes), t("in the background:"))
+            },
+            pictureIn = pictureInText(pictureInMs, openedInMs, sincePlayMs, t("file open:"), t("from Play:")),
+            stops = stopsText(connection.stops, connection.waited(System.currentTimeMillis())),
+            quality = _ui.value.let { s ->
+                val now = s.streams.getOrNull(s.streamIndex)?.label.orEmpty()
+                if (now.isEmpty()) "—" else now + " (" + (if (quality.byHand) t("picked by you") else t("preferred:") + " " + usualLabel) + ")"
+            },
+            decoder = if (decoderName.isEmpty()) "—" else decoderName + " (" + (if (hardware(decoderName)) t("the TV's chip") else t("software")) + ")" +
+                if (decoder.behind) " · " + t("can't keep up") else "",
+            changed = changedText,
         )
     }
 
@@ -715,18 +765,35 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             return
         }
         // no internet at all (not a slow one): another quality wouldn't load either; the player's own tries carry on
-        if (online()) changeQuality(to)
+        if (online()) changeQuality(to, if (s.streams[to].height > (s.streams.getOrNull(s.streamIndex)?.height ?: 0)) Stepped.RECOVERED else Stepped.SLOW)
     }
 
     /**
      * The quality changes by itself, from the same spot (or [atMs]), said on screen. For this title only: not kept for
      * the show; the next episode starts in it only if the connection still can't carry more ([nextAtMost]).
      */
-    private fun changeQuality(index: Int, atMs: Long = player.currentPosition) {
-        val s = _ui.value
-        val up = s.streams[index].height > (s.streams.getOrNull(s.streamIndex)?.height ?: 0)
+    private fun changeQuality(index: Int, why: Stepped, atMs: Long = player.currentPosition) {
+        val label = _ui.value.streams[index].label
+        changedText = why.words() + " " + label
         switchStream(index, userChoice = false, atMs = atMs)
-        _ui.value = _ui.value.copy(steppedAt = System.currentTimeMillis(), steppedTo = s.streams[index].label, steppedUp = up)
+        _ui.value = _ui.value.copy(steppedAt = System.currentTimeMillis(), steppedTo = label, steppedWhy = why)
+    }
+
+    /**
+     * The TV's decoder can't keep up with this file ([DecoderWatch]: proven over half a minute, with enough loaded: it isn't
+     * the connection): one quality down, once while the player is open, and the next episodes start there too. A quality
+     * picked by hand stays (the details panel says what's happening).
+     */
+    private fun watchDecoder(posMs: Long) {
+        val s = _ui.value
+        val counts = player.videoDecoderCounters ?: return
+        val undisturbed = player.isPlaying && s.scrubMs == null && s.speed <= 1f && player.bufferedPosition - posMs >= 5_000
+        if (!decoder.step(android.os.SystemClock.elapsedRealtime(), counts.renderedOutputBufferCount, counts.droppedBufferCount, undisturbed)) return
+        if (quality.byHand || decodesAtMost != Int.MAX_VALUE) return
+        val to = easierFor(s.streams.map { it.height }, s.streamIndex) ?: return
+        decodesAtMost = s.streams[to].height
+        quality.cantPlayAbove(decodesAtMost)
+        changeQuality(to, Stepped.TV_BEHIND)
     }
 
     fun setSpeed(speed: Float) {
@@ -843,7 +910,11 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         if (current && finishedAt(pos, dur, sc.creditsAtMs)) record.finished()
         // only real watching goes into the Cinemana history
         if (current && player.isPlaying) record.played(500, dur)
-        if (ours) watchQuality(pos, dur)
+        if (ours) {
+            val playing = _ui.value.streamIndex
+            watchQuality(pos, dur)
+            if (_ui.value.streamIndex == playing) watchDecoder(pos)      // (one change at a time)
+        }
         if (current && !scrubbing && tvCopy.endedEarly()) fillAhead()
         if (player.isPlaying) {
             connection.playing(System.currentTimeMillis())

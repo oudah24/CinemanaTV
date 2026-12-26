@@ -172,6 +172,11 @@ next build "Picture in" also says how much of it was opening the file.
 Up to build 230 the same film resumed in 2.1, 3.2 and 4.7 s. Few samples, at different places: a clear gain, not an exact
 one. 0 stops, 0 dropped frames. What's left is mostly the file's opening.
 
+**Stage C (26 Dec), nothing of it measured on the TV yet.** Simulated: repeated breaks 32.5 s (30/30) and 62.5 s (60/60),
+kept as they are (IMPROVEMENT_LOG.md). Expected: 24 Hz for a 24 fps film once the Fire TV's Match Original Frame Rate is
+on. The panel now gives the match and why not, the TV's rates, the decoder, the background's share of the download, how
+long the stops lasted, and the time from pressing Play.
+
 ## Owed by the TV (the first baselines)
 
 With Playback details on, the owner's TV gives the first real numbers; later changes are judged against them:

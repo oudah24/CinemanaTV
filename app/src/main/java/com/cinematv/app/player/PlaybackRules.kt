@@ -97,11 +97,6 @@ internal fun jumpAfterMs(here: Boolean): Long = if (here) 250L else 550L
  */
 internal const val START_EARLIER_US = 12_000_000L
 
-/** "Picture in" on the details panel: all of it, and how much of it went into opening the file (its index read). */
-internal fun pictureInText(pictureMs: Long, openedMs: Long, opening: String): String =
-    if (pictureMs < 0 || openedMs !in 0..pictureMs) durationText(pictureMs)
-    else durationText(pictureMs) + " (" + opening + " " + durationText(openedMs) + ")"
-
 /** A jump has settled this long after it: the background download goes on from there. */
 internal const val JUMP_SETTLED_MS = 1_500L
 

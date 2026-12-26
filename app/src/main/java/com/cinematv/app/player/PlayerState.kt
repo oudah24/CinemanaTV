@@ -54,5 +54,17 @@ data class PlayerUi(
     val sleepMinutes: Int = 0,             // the sleep timer chosen: minutes, -1 = the end of this title, 0 = off
     val steppedAt: Long = 0L,              // when the quality changed by itself (the connection slowed, or recovered)
     val steppedTo: String = "",            // ... to which quality (its label)
-    val steppedUp: Boolean = false,        // ... up again
+    val steppedWhy: Stepped = Stepped.SLOW,   // ... and why
 )
+
+/** Why the quality changed by itself: the connection slowed or recovered; the TV can't decode it smoothly, or at all; Cinemana didn't send it. */
+enum class Stepped { SLOW, RECOVERED, TV_BEHIND, TV_CANT, NOT_SENT }
+
+/** ... in words, before the quality it changed to. */
+internal fun Stepped.words(): String = com.cinematv.app.ui.t(when (this) {
+    Stepped.SLOW -> "Slow connection: switched to"
+    Stepped.RECOVERED -> "Connection recovered: back to"
+    Stepped.TV_BEHIND -> "This TV can't keep up: switched to"
+    Stepped.TV_CANT -> "This TV can't play it: switched to"
+    Stepped.NOT_SENT -> "Cinemana didn't send it: switched to"
+})

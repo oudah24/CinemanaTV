@@ -97,6 +97,10 @@ internal class ConnectionWatch {
     var stops = 0
         private set
     private var soughtAt = 0L
+    private var waitedMs = 0L
+
+    /** How long this title's stops to load lasted in all, the one under way too (Playback details). */
+    fun waited(now: Long): Long = waitedMs + if (stoppedSince > 0) (now - stoppedSince).coerceAtLeast(0L) else 0L
 
     /** The connection dropped once more (another try is under way). */
     fun failed(now: Long) {
@@ -126,7 +130,7 @@ internal class ConnectionWatch {
             recent.removeAll { now - it > 120_000 }
             return recent.size >= 3
         }
-        if (!loading) stoppedSince = 0L
+        if (!loading) { waitedMs = waited(now); stoppedSince = 0L }
         return false
     }
 
@@ -140,8 +144,9 @@ internal class ConnectionWatch {
     /** How long the stop under way has lasted; 0 = not stopped. */
     fun stoppedFor(loading: Boolean, now: Long): Long = if (stoppedSince > 0 && loading) now - stoppedSince else 0L
 
-    /** Another quality: its stops count afresh. */
-    fun newQuality() {
+    /** Another quality ([now]: the clock's time): its stops count afresh (how long they lasted stays, for the details). */
+    fun newQuality(now: Long = 0L) {
+        if (now > 0) waitedMs = waited(now)
         recent.clear()
         stoppedSince = 0L
     }
@@ -150,6 +155,7 @@ internal class ConnectionWatch {
     fun newTitle() {
         newQuality()
         stops = 0
+        waitedMs = 0L
         tries = 0
     }
 }

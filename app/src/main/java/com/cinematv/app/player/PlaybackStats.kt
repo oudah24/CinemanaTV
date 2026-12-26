@@ -10,12 +10,17 @@ import kotlin.math.roundToLong
  */
 data class PlaybackStats(
     val video: String,
+    /** The quality playing, and the one it would play (picked, or the highest the screen shows). */
+    val quality: String,
+    val decoder: String,
     val dropped: String,
     val loaded: String,
     val onTv: String,
     val speed: String,
     val pictureIn: String,
     val stops: String,
+    /** The last change of quality made by itself, and why; "" when there was none. */
+    val changed: String,
 )
 
 /** A bitrate in bits a second, as "4.8 Mbps" / "850 kbps"; "—" when not known. */
@@ -102,6 +107,22 @@ internal class SpeedMeter(private val windowMs: Long = 3_000) {
         return if (ms <= 0) -1 else (bytes - first[1]).coerceAtLeast(0) * 8_000 / ms
     }
 }
+
+/** "Picture in" on the details panel: all of it, what opening the file (its index) took of it, and the time since Play was pressed. */
+internal fun pictureInText(pictureMs: Long, openedMs: Long, sincePlayMs: Long, opening: String, sincePlay: String): String {
+    val parts = listOfNotNull(
+        if (pictureMs >= 0 && openedMs in 0..pictureMs) opening + " " + durationText(openedMs) else null,
+        if (pictureMs in 0..sincePlayMs) sincePlay + " " + durationText(sincePlayMs) else null,
+    )
+    return durationText(pictureMs) + if (parts.isEmpty()) "" else parts.joinToString(" · ", " (", ")")
+}
+
+/** The download speed, and how much of it is the background's (what's coming, to the TV) when that's downloading. */
+internal fun loadSpeedText(allBps: Long, backgroundBps: Long, background: String): String =
+    downloadText(allBps) + if (allBps > 0 && backgroundBps > 0) " (" + background + " " + bitrateText(backgroundBps) + ")" else ""
+
+/** Stops to load: "0", "2 (14 s)". */
+internal fun stopsText(stops: Int, waitedMs: Long): String = if (stops <= 0) "0" else "$stops (${durationText(waitedMs)})"
 
 /** The download speed as Playback details says it: "—" not known yet, "nothing downloading", "1.6 Mbps". */
 internal fun downloadText(bps: Long): String = when {

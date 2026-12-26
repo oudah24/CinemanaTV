@@ -51,9 +51,14 @@ internal class PlayerTracks(private val player: ExoPlayer, private val scope: Co
     private var timingJob: Job? = null
 
     private var audioGroups: List<Tracks.Group> = emptyList()
+    /** The audio track picked by hand, and whether it was in this title; the file it was last put back in. */
+    private var picked: AudioPick? = null
+    private var pickedHere = false
+    private var keptIn: androidx.media3.common.TrackGroup? = null
 
-    /** Another title: its subtitles start afresh. */
+    /** Another title: its subtitles start afresh (the audio picked goes on, by its language). */
     fun newTitle() {
+        pickedHere = false
         chosenDropped = false
         timingJob?.cancel(); ownLines = null; ownLinesFor = ""
     }
@@ -172,11 +177,28 @@ internal class PlayerTracks(private val player: ExoPlayer, private val scope: Co
             f.label ?: f.language?.let { trackLanguageName(it) } ?: "Track ${i + 1}"
         }
         val sel = audioGroups.indexOfFirst { it.isSelected }.coerceAtLeast(0)
+        // Another file (a new quality, the next episode) starts with its own first track: the player's choice was tied
+        // to the last file's tracks, so a picked audio went back to the default by itself. (Once per file.)
+        val keep = picked?.let { audioFor(it, audioGroups.map(::nameOf), pickedHere) }
+        if (keep != null && keep != sel && audioGroups[keep].mediaTrackGroup != keptIn) {
+            keptIn = audioGroups[keep].mediaTrackGroup
+            play(keep)
+            return (if (labels.size > 1) labels else emptyList()) to keep
+        }
         return (if (labels.size > 1) labels else emptyList()) to sel
     }
 
     /** Plays audio track [index]; false when there's no such track. */
     fun selectAudio(index: Int): Boolean {
+        if (!play(index)) return false
+        picked = AudioPick(nameOf(audioGroups[index]), index, audioGroups.size)
+        pickedHere = true
+        return true
+    }
+
+    private fun nameOf(g: Tracks.Group) = g.getTrackFormat(0).let { it.label to it.language }
+
+    private fun play(index: Int): Boolean {
         val g = audioGroups.getOrNull(index) ?: return false
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0))
@@ -203,6 +225,23 @@ internal class PlayerTracks(private val player: ExoPlayer, private val scope: Co
         "ttml", "xml", "dfxp" -> MimeTypes.APPLICATION_TTML
         else -> MimeTypes.APPLICATION_SUBRIP
     }
+}
+
+/** An audio track picked by hand: its label and language, and which of how many it was. */
+internal data class AudioPick(val name: Pair<String?, String?>, val index: Int, val of: Int)
+
+/**
+ * Which of [tracks] (label to language) is [pick] in another file: the same name, at the same place when several have it;
+ * else, in the [sameTitle], the same place among as many; else the same language. Null: none.
+ */
+internal fun audioFor(pick: AudioPick, tracks: List<Pair<String?, String?>>, sameTitle: Boolean): Int? {
+    val named = pick.name.first != null || pick.name.second != null
+    if (named) {
+        if (tracks.getOrNull(pick.index) == pick.name) return pick.index
+        tracks.indexOf(pick.name).let { if (it >= 0) return it }
+    }
+    if (sameTitle && tracks.size == pick.of) return pick.index
+    return pick.name.second?.let { l -> tracks.indexOfFirst { it.second == l }.takeIf { it >= 0 } }
 }
 
 /**

@@ -264,24 +264,21 @@ internal fun EpisodesPanel(
 }
 
 /**
- * The details panel (Playback → Playback details): the player's own numbers for the title playing, once a second,
- * and the mode the screen is in (it shows whether the TV switched to the video's frame rate).
+ * The details panel (Playback → Playback details): the player's own numbers for the title playing, once a second (only
+ * while it's on), the mode the screen is really in, and whether it matches the video's frame rate, or why not.
  */
 @Composable
-internal fun PlaybackDetails(vm: PlayerViewModel, modifier: Modifier) {
-    val view = androidx.compose.ui.platform.LocalView.current
-    val stats by produceState<PlaybackStats?>(null) {
-        while (true) { value = vm.stats(); delay(1_000) }
+internal fun PlaybackDetails(vm: PlayerViewModel, frameRate: FrameRateMatch, modifier: Modifier) {
+    val lines by produceState<List<Pair<String, String>>>(emptyList(), vm, frameRate) {
+        while (true) { value = detailLines(
+            vm.stats(), frameRate.screenText(), frameRate.matchText(), if (frameRate.matched()) null else frameRate.ratesText(),
+        ); delay(1_000) }
     }
-    val s = stats ?: return
-    val mode = view.display?.mode
-    val screen = mode?.let { "${it.physicalWidth}×${it.physicalHeight} · ${fpsText(it.refreshRate)} Hz" } ?: "—"
-    val lines = listOf(
-        t("Video") to s.video, t("Screen") to screen, t("Dropped frames") to s.dropped,
-        t("Loaded ahead") to s.loaded, t("On the TV") to s.onTv, t("Download speed") to s.speed,
-        t("Picture in") to s.pictureIn, t("Stops to load") to s.stops,
-        t("This TV") to "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}) · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
-    )
+    if (lines.isNotEmpty()) DetailLines(lines, modifier)
+}
+
+@Composable
+internal fun DetailLines(lines: List<Pair<String, String>>, modifier: Modifier) {
     Column(
         modifier.background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -293,3 +290,16 @@ internal fun PlaybackDetails(vm: PlayerViewModel, modifier: Modifier) {
         }
     }
 }
+
+/**
+ * The details panel's lines: the video and the screen first ([offers]: the rates the TV has, while they don't match), then
+ * how it loads. As few as can be: with the controls on screen they end above the timeline.
+ */
+internal fun detailLines(s: PlaybackStats, screen: String, match: String, offers: String?): List<Pair<String, String>> = listOfNotNull(
+    t("Video") to s.video, t("Quality") to s.quality, t("Decoder") to s.decoder, t("Dropped frames") to s.dropped,
+    t("Screen") to screen, t("Frame rate match") to match, offers?.let { t("The TV offers") to it },
+    t("Loaded ahead") to s.loaded, t("On the TV") to s.onTv, t("Download speed") to s.speed,
+    t("Picture in") to s.pictureIn, t("Stops to load") to s.stops,
+    (t("Quality changed") to s.changed).takeIf { s.changed.isNotEmpty() },
+    t("This TV") to "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}) · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · " + com.cinematv.app.BuildConfig.VERSION_NAME,
+)
