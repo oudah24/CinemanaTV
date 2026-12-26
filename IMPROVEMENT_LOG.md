@@ -458,6 +458,48 @@ know the old key: nothing changes there (and nothing can, short of a reinstall).
 
 The owner-facing list for each release is WHATS_NEW.md (the release text). These are the full notes.
 
+## 1.66: intelligent playback (phase 4, on dev; started 26 Dec 06:46)
+
+Back from the end of 1.65 (made after its tested build, set aside then): the strip beside a page's panel, Arabic arrows
+by the app's direction, the build's `Locale` warning (1.65's section, #11).
+
+### Stage A: quality and buffering (source, tests; the TV: not yet)
+
+- **Before**: one quality lower after three stops in two minutes or one over 8 seconds, a step at a time, never up again;
+  the connection wasn't measured (Playback details' speed counted the background download too).
+- **Now** `player/QualityControl.kt`: plain numbers in, a decision out, asked every half second. It measures what the player
+  itself reads from the internet (`NetworkCount` on its own source; the TV's copy isn't counted, the downloads apart),
+  how fast the video ahead grows or shrinks, and each file's average bitrate (its size, one byte asked per quality 3 s
+  after the start, over its length).
+  - *Down*: when what's ahead (loaded, or on the TV) would run out within 10 s and going on would wait longer over the next
+    5 minutes (or to the end) than a change costs (the last file's time to picture + 4 s); or at a stop the connection won't
+    soon end. Straight to the highest quality it carries with a quarter to spare.
+  - *Up*, only to the quality the title started in: the connection 1.5 times what that needs, held for a minute, 2 minutes
+    after the last change (4 times longer after each rise that failed within 5 minutes), 10 minutes left; or at a jump to
+    a place not loaded, where the file is opened anyway (2 minutes left). The message says which quality.
+  - *Never*: picked by hand; the whole file on the TV; nothing coming in at all (another file wouldn't either).
+- **Cost of a change**: Cinemana's qualities are separate whole files, so what's loaded ahead is lost and the picture holds
+  while the other opens. Hence late, rare, and in one go.
+- **By hand** means: picked in this title, or kept for the show and other than the usual start. The usual one picked for a
+  show is as none (else there'd be no way back to automatic).
+- **Kept**: the start (the highest the screen shows, or the one picked); the loading thresholds (30/90 s, 1.5/3 s: the rests
+  are the background download's); each title starts at its highest again.
+- **Compared** (`QualityControlTest`: a small stand-in player, 1080p at 6 Mbps; its numbers, not the TV's), 1.65 → 1.66:
+
+  | Connection | Waited | Stops | Average height |
+  | --- | --- | --- | --- |
+  | 5.6 Mbps, 30 min | 8 → 2 s | 3 → 0 | 743 → 723 |
+  | 4 Mbps, 30 min | 11 → 4.5 s | 3 → 1 | 727 → 722 |
+  | 1 Mbps, 10 min | 37 → 0 s | 5 → 0 | 402 → 372 |
+  | 20, then 2.2 Mbps | 30 → 2.5 s | 6 → 0 | 794 → 744 |
+  | 3.5, then 25 Mbps after 4 min | 12.5 → 5.5 s | 3 → 1 | 725 → 1007 |
+  | Enough, unsteady, or on the TV | 0 | 0 | 1080 |
+  | Gone 20 s three times just after the start, 9 Mbps | 34 → 57.5 s | 3 → 3 | 739 → 779 |
+
+  The last is a choice: through breaks it keeps the quality longer. An average exactly at the file's need, in big swings,
+  goes down once where 1.65 stayed (2.5 → 3.5 s).
+- 281 tests; 14 mistakes planted in the decisions, all caught.
+
 ## 1.65: architecture and codebase (phase 3; released 25 Dec 2026 as v226)
 
 The owner's brief (25 Dec 16:04): a deep architectural refinement, the product unchanged; no release, no merge to

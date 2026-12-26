@@ -98,6 +98,7 @@ object Strings {
         "At the end of this episode" to "عند نهاية هذه الحلقة", "At the end of this title" to "عند نهاية هذا العمل",
         "End of this episode" to "نهاية هذه الحلقة", "End of this title" to "نهاية هذا العمل", "minutes" to "دقيقة",
         "min left" to "د متبقية", "Slow connection: switched to" to "الاتصال بطيء: تم التبديل إلى",
+        "Connection recovered: back to" to "تحسّن الاتصال: عودة إلى",
         "Timing" to "التوقيت", "As in the file" to "كما في الملف", "s later" to "ث لاحقاً", "s earlier" to "ث مبكراً",
         "This subtitle's timing can't be changed" to "لا يمكن تغيير توقيت هذه الترجمة",
         "Quality" to "الجودة", "Playback" to "التشغيل", "Speed" to "السرعة", "Audio" to "الصوت", "Normal" to "عادية",

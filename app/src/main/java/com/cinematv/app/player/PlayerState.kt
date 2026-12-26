@@ -52,6 +52,7 @@ data class PlayerUi(
     val sleepAt: Long = 0L,                // sleep timer: when playback stops (clock time; 0 = off)
     val sleepAtEnd: Boolean = false,       // sleep timer: stop when this title ends
     val sleepMinutes: Int = 0,             // the sleep timer chosen: minutes, -1 = the end of this title, 0 = off
-    val steppedDownAt: Long = 0L,          // when playback, stopping to load again and again, went one quality lower
-    val steppedDownTo: String = "",        // ... to which quality (its label)
+    val steppedAt: Long = 0L,              // when the quality changed by itself (the connection slowed, or recovered)
+    val steppedTo: String = "",            // ... to which quality (its label)
+    val steppedUp: Boolean = false,        // ... up again
 )

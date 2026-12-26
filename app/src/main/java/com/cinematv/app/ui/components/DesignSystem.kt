@@ -520,6 +520,13 @@ fun BoxScope.PickerOverlay(picker: Picker?, onClose: () -> Unit) {
 }
 
 /**
+ * How many of a page's own side panels are open (MainScreen's pages: a choice in Settings, a sort in Movies). Their
+ * dim covers only the page, so the side menu's strip beside it dims with them (`SideRail`); until 1.65 it stayed lit,
+ * a lighter strip down the screen's edge (the owner, 25 Dec). Panels above everything (a card's options) dim it all.
+ */
+val LocalPageShade = androidx.compose.runtime.staticCompositionLocalOf<MutableIntState?> { null }
+
+/**
  * Every side panel's way in and out (pickers, quick options): the page dims and the panel slides in
  * from the screen's edge, from the right (from the left in Arabic, where panels sit on the left).
  * [atStart]: from the other side (a card's quick options when the card is on that side: it stays in view).
@@ -530,6 +537,9 @@ fun BoxScope.PanelLayer(visible: Boolean, atStart: Boolean = false, content: @Co
     AnimatedVisibility(visible, enter = fadeIn(tween(Motion.IN_MS)), exit = fadeOut(tween(Motion.OUT_MS))) {
         Box(Modifier.fillMaxSize().background(Ui.PanelDim))
     }
+    // a page's own panel dims only the page: the side menu's strip beside it is told, and dims with it ([LocalPageShade])
+    val shade = LocalPageShade.current
+    if (visible && shade != null) DisposableEffect(shade) { shade.intValue++; onDispose { shade.intValue-- } }
     // a slide is measured on the screen (never mirrored): a panel at the right comes from the right
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val side = if (rtl != atStart) -1 else 1

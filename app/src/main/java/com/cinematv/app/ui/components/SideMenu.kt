@@ -260,6 +260,11 @@ fun SideRail(
     val bottomSelected = items.firstOrNull { it.key == selected }?.bottom == true
     val bottomKey = remember(items) { items.lastOrNull { it.bottom }?.key }
     val insetPx = with(density) { Ui.PanelInset.toPx() }
+    // A page's own panel open beside the closed menu: the strip dims with the page (its icons, and the screen's edge
+    // the page's dim doesn't reach), as everything behind a panel does ([LocalPageShade])
+    val pageShaded = (LocalPageShade.current?.intValue ?: 0) > 0
+    val shade = animateFloatAsState(if (pageShaded) 1f else 0f, tween(if (pageShaded) Motion.IN_MS else Motion.OUT_MS), label = "railShade")
+    val besidePagePx = with(density) { RAIL_COLLAPSED.toPx() }
     val openWidthPx = with(density) { openWidth.toPx() }
     val iconClosedPx = with(density) { (MENU_PILL_START + MENU_PILL_PAD).toPx() }
     val iconPx = with(density) { MENU_ICON.toPx() }
@@ -311,6 +316,12 @@ fun SideRail(
                         size = androidx.compose.ui.geometry.Size(far * 2 + size.width, size.height),
                     )
                 }
+                val s = shade.value
+                if (s > 0.01f) drawRect(
+                    Ui.PanelDim.copy(alpha = Ui.PanelDim.alpha * s),
+                    topLeft = androidx.compose.ui.geometry.Offset(if (rtl) size.width - besidePagePx else 0f, 0f),
+                    size = androidx.compose.ui.geometry.Size(besidePagePx, size.height),
+                )
             }
     ) {
         // One set of entries: closed, the strip; open, the menu. Each entry has one path between the two.
@@ -326,6 +337,7 @@ fun SideRail(
                 // from under its edge as it widens)
                 .graphicsLayer {
                     val e = openState.value
+                    alpha = 1f - Ui.PanelDim.alpha * shade.value
                     clip = e > 0.001f && e < 0.999f
                     if (clip) shape = MenuShape(panelAt(e, size.width, size.height), cornerAt(e))
                 }

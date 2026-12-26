@@ -116,7 +116,7 @@ internal class ConnectionWatch {
 
     /**
      * The player started or stopped loading. A stop while playing counts ([playing]: under way and meant to play;
-     * not within 3 seconds of a jump). True when that makes three within two minutes: time for a lower quality.
+     * not within 3 seconds of a jump). True when that makes three within two minutes ([QualityControl] weighs it).
      */
     fun loading(loading: Boolean, playing: Boolean, now: Long): Boolean {
         if (loading && playing && now - soughtAt > 3_000) {
@@ -130,9 +130,15 @@ internal class ConnectionWatch {
         return false
     }
 
-    /** One stop has lasted longer than [STALL_STEP_DOWN_MS]: also time for a lower quality. */
+    /** One stop has lasted longer than [STALL_STEP_DOWN_MS] ([QualityControl] weighs it). */
     fun stoppedTooLong(loading: Boolean, now: Long): Boolean =
         stoppedSince > 0 && loading && now - stoppedSince > STALL_STEP_DOWN_MS
+
+    /** Three stops to load within two minutes (up to [now]). */
+    fun threeStops(now: Long): Boolean = recent.count { now - it <= 120_000 } >= 3
+
+    /** How long the stop under way has lasted; 0 = not stopped. */
+    fun stoppedFor(loading: Boolean, now: Long): Long = if (stoppedSince > 0 && loading) now - stoppedSince else 0L
 
     /** Another quality: its stops count afresh. */
     fun newQuality() {

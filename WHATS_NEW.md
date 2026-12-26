@@ -1,0 +1,6 @@
+- On a slow connection, the video goes to the quality it can carry before it stops, in one step
+- When the connection recovers, it goes back up to the quality it started in, and says so
+- A quality you pick for a title stays, whatever the connection does
+- When the internet drops altogether, the quality stays as it was
+- A choice open in Settings (or a sort in Movies) darkens the side menu's strip too
+- In Arabic, ▶ from Settings' list opens the side menu, and ◀ from an option stays on the page

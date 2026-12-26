@@ -17,6 +17,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.cinematv.app.CinemaApp
 import com.cinematv.app.asking
 import com.cinematv.app.attempt
+import com.cinematv.app.data.model.TranscodedFile
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.data.repo.AppSettings
 import com.cinematv.app.triedAgain
@@ -35,12 +36,15 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     private val app = CinemaApp.instance
     private val repo = app.repo
 
+    /** What the player itself reads from the internet (not the TV's copy, not the background download). */
+    private val playerReads = NetworkCount()
+
     val player: ExoPlayer = ExoPlayer.Builder(app)
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(
                 // DefaultDataSource handles file:// (our cached subtitles) and gives http(s) to the video
                 // cache: the TV's copy where there is one, else the internet.
-                DefaultDataSource.Factory(app, MediaCache.playerSource())
+                DefaultDataSource.Factory(app, MediaCache.playerSource(playerReads))
             )
         )
         // Loads up to a minute and a half ahead, then rests until half a minute is left: the rests are
@@ -111,6 +115,10 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     private var sleepJob: Job? = null
     /** Tries again after the connection dropped, and stops to load while playing (a slow one). */
     private val connection = ConnectionWatch()
+    /** Which quality to play as the connection changes. */
+    private val quality = QualityControl()
+    private var fileBytes = LongArray(0)
+    private var sizesJob: Job? = null
     // measured for the details panel (Playback → Playback details): when the file was last started (a title, or a
     // new quality) and how long its picture took (how often this title stopped to load: [connection])
     private var preparedAt = 0L
@@ -152,10 +160,10 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                // playback stopping to load while it was playing (not a seek, a start or a new quality): three stops
-                // within two minutes, one quality lower
+                // playback stopping to load while it was playing (not a seek, a start or a new quality): what
+                // that asks for is weighed at the next tick ([watchQuality])
                 val loading = playbackState == Player.STATE_BUFFERING
-                if (connection.loading(loading, started && player.playWhenReady, System.currentTimeMillis())) stepDownForSlowInternet()
+                connection.loading(loading, started && player.playWhenReady, System.currentTimeMillis())
                 if (playbackState == Player.STATE_READY && !started) {
                     started = true
                     fillAhead()
@@ -200,6 +208,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                     // off, then lower the quality)
                     is Recovery.SameFileAgain -> {
                         connection.failed(System.currentTimeMillis())
+                        quality.connectionFailed()
                         _ui.value = s.copy(buffering = true)
                         retryJob?.cancel()
                         retryJob = viewModelScope.launch {
@@ -215,7 +224,10 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                             prepare(at, true)
                         }
                     }
-                    is Recovery.NextQuality -> switchStream(step.index, userChoice = false)
+                    is Recovery.NextQuality -> {
+                        quality.cantPlayAbove(s.streams[step.index].height)
+                        switchStream(step.index, userChoice = false)
+                    }
                     Recovery.GiveUp -> _ui.value = s.copy(error = playbackMessage(error), loading = false)
                 }
             }
@@ -292,6 +304,11 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 val subIdx = startingSubtitle(subs, settings.subtitlesEnabled, prefs?.subtitle)
                 // Quality: the one picked for this show, else the highest the screen shows.
                 val streamIdx = pickStream(streams, prefs?.qualityHeight, maxStartHeight)
+
+                // Picked for the show and other than the usual: it stays. (The usual one picked before is as if none were.)
+                quality.newTitle(streams.getOrNull(streamIdx)?.height ?: 0, now = android.os.SystemClock.elapsedRealtime(),
+                    byHand = (prefs?.qualityHeight ?: 0) > 0 && streamIdx != pickStream(streams, null, maxStartHeight))
+                measureFiles(id, streams, streamIdx)
 
                 val root = seriesRoot
                 fun line(x: com.cinematv.app.data.repo.EpisodeExtras) =
@@ -451,6 +468,15 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             // Skipping lands on the nearest spot the video can start from at once (at most 4 seconds further
             // in the direction pressed), instead of decoding its way to the exact second: much quicker.
             val back = target < player.currentPosition
+            // the place isn't loaded: the file is read again there anyway, so a recovered connection goes up again now
+            val better = if (back || target > player.bufferedPosition) quality.atJump(target, _ui.value.streams, _ui.value.streamIndex, bitrates(dur)) else null
+            if (better != null && !tvCopy.hasAt(target, dur) && player.playWhenReady && online()) {
+                changeQuality(better, target)
+                delay(150)
+                _ui.value = _ui.value.copy(scrubMs = null)
+                return@launch
+            }
+            quality.jumped()
             player.setSeekParameters(if (back) SeekParameters(4_000_000L, 0L) else SeekParameters(0L, 4_000_000L))
             player.seekTo(target)
             fillFrom(target)
@@ -461,6 +487,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
 
     fun seekTo(ms: Long) {
         connection.sought(System.currentTimeMillis())
+        quality.jumped()
         scrubJob?.cancel()
         _ui.value = _ui.value.copy(scrubMs = null)
         player.setSeekParameters(SeekParameters.EXACT)        // skipping an intro or a scene: to the exact second
@@ -486,16 +513,18 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         seekTo(landing * 1000)
     }
 
-    fun switchStream(index: Int, userChoice: Boolean = true) {
-        val pos = player.currentPosition
+    fun switchStream(index: Int, userChoice: Boolean = true, atMs: Long = player.currentPosition) {
         connection.sought(System.currentTimeMillis())
         connection.newQuality()
+        val heights = _ui.value.streams.map { it.height }
+        quality.changed(heights.getOrElse(_ui.value.streamIndex) { 0 }, heights.getOrElse(index) { 0 }, android.os.SystemClock.elapsedRealtime())
+        if (userChoice) quality.picked()
         _ui.value = _ui.value.copy(streamIndex = index, error = null)
         if (userChoice) {
             val h = _ui.value.streams.getOrNull(index)?.height ?: 0
             seriesRoot?.id?.let { root -> app.appScope.launch { app.stores.saveShowPrefs(root) { it.copy(qualityHeight = h) } } }
         }
-        viewModelScope.launch { prepare(pos, true) }
+        viewModelScope.launch { prepare(atMs, true) }
     }
 
     fun selectSubtitle(index: Int) {
@@ -598,18 +627,54 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
     }.getOrDefault(true)
 
-    /**
-     * Playback keeps stopping to load (3 times in 2 minutes, or once for over 8 seconds): one quality lower from the
-     * same spot, said on screen. For this title only: not kept for the show (the next title starts at its highest
-     * again, as a quality picked in the Quality panel is). Again one lower if it still keeps stopping.
-     */
-    private fun stepDownForSlowInternet() {
-        // no internet at all (not a slow one): a lower quality wouldn't load either; the player's own retries carry on
-        if (!online()) return
+    /** The files' sizes, asked once the title is under way: with its length, how much each quality needs. */
+    private fun measureFiles(id: String, streams: List<TranscodedFile>, startIndex: Int) {
+        fileBytes = LongArray(streams.size)
+        sizesJob?.cancel()
+        val top = streams.getOrNull(startIndex)?.height ?: return
+        if (streams.count { it.height in 1..top } < 2) return           // nothing to change to
+        val bytes = fileBytes
+        sizesJob = viewModelScope.launch {
+            delay(3_000)                                                // the picture comes first
+            for (i in streams.indices.filter { streams[it].height in 1..top }.sortedByDescending { streams[it].height }) {
+                val url = cleanUrl(streams[i].videoUrl.orEmpty())
+                if (!MediaCache.canKeep(url)) continue
+                bytes[i] = withContext(Dispatchers.IO) { MediaCache.knownLength(MediaCache.key(id, streams[i])) ?: MediaCache.remoteLength(url) } ?: 0L
+            }
+        }
+    }
+
+    private fun bitrates(durMs: Long): List<Long> = fileBytes.map { bitrateOf(it, durMs) }
+
+    /** The connection as it is now, and what [QualityControl] says to do about it. */
+    private fun watchQuality(posMs: Long, durMs: Long) {
         val s = _ui.value
-        val lower = stepDown(s.streams, s.streamIndex) ?: return
-        switchStream(lower, userChoice = false)
-        _ui.value = _ui.value.copy(steppedDownAt = System.currentTimeMillis(), steppedDownTo = s.streams[lower].label)
+        if (s.scrubMs != null || s.streams.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val to = quality.step(
+            Reading(
+                now = android.os.SystemClock.elapsedRealtime(), positionMs = posMs, durationMs = durMs,
+                bufferedToMs = player.bufferedPosition, keptToMs = tvCopy.keptUntil(posMs, durMs), speed = s.speed,
+                loading = player.isLoading, fromNetwork = playerReads.active, wantsToPlay = player.playWhenReady,
+                playerBytes = playerReads.bytes, downloadBytes = MediaCache.downloads.bytes,
+                stoppedMs = connection.stoppedFor(s.buffering, now), stoppedTooLong = connection.stoppedTooLong(s.buffering, now),
+                threeStops = connection.threeStops(now), openMs = pictureInMs,
+            ),
+            s.streams, s.streamIndex, bitrates(durMs),
+        ) ?: return
+        // no internet at all (not a slow one): another quality wouldn't load either; the player's own tries carry on
+        if (online()) changeQuality(to)
+    }
+
+    /**
+     * The quality changes by itself, from the same spot (or [atMs]), said on screen. For this title only: not kept for
+     * the show (the next title starts at its highest again).
+     */
+    private fun changeQuality(index: Int, atMs: Long = player.currentPosition) {
+        val s = _ui.value
+        val up = s.streams[index].height > (s.streams.getOrNull(s.streamIndex)?.height ?: 0)
+        switchStream(index, userChoice = false, atMs = atMs)
+        _ui.value = _ui.value.copy(steppedAt = System.currentTimeMillis(), steppedTo = s.streams[index].label, steppedUp = up)
     }
 
     fun setSpeed(speed: Float) {
@@ -726,8 +791,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         if (current && finishedAt(pos, dur, sc.creditsAtMs)) record.finished()
         // only real watching goes into the Cinemana history
         if (current && player.isPlaying) record.played(500, dur)
-        // one long stop to load (over 8 seconds) is enough to go one quality lower
-        if (connection.stoppedTooLong(_ui.value.buffering, System.currentTimeMillis())) stepDownForSlowInternet()
+        if (ours) watchQuality(pos, dur)
         if (player.isPlaying) {
             connection.playing(System.currentTimeMillis())
             if (current && record.saveDue(pos)) record.save()

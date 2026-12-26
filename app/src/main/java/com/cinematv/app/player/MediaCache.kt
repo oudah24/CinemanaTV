@@ -12,6 +12,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.PriorityDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.ContentMetadata
@@ -67,11 +68,12 @@ object MediaCache {
 
     /**
      * What the player reads through: the TV's copy where there is one, else the internet. The player
-     * itself writes nothing (that would lock the rest of the file against the background download).
+     * itself writes nothing (that would lock the rest of the file against the background download). [count]: what it
+     * reads from the internet (the TV's copy isn't counted).
      */
-    fun playerSource(): DataSource.Factory = CacheDataSource.Factory()
+    fun playerSource(count: NetworkCount): DataSource.Factory = CacheDataSource.Factory()
         .setCache(cache)
-        .setUpstreamDataSourceFactory(OkHttpDataSource.Factory(app.network.videoHttp))
+        .setUpstreamDataSourceFactory(OkHttpDataSource.Factory(app.network.videoHttp).setTransferListener(count))
         .setCacheWriteDataSinkFactory(null)
         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
@@ -118,12 +120,31 @@ object MediaCache {
         }
     }.getOrNull()
 
+    /** What the background downloads read from the internet. */
+    internal val downloads = NetworkCount()
+
     internal fun downloadSource(): CacheDataSource = CacheDataSource.Factory()
         .setCache(cache)
-        .setUpstreamDataSourceFactory(PriorityDataSource.Factory(OkHttpDataSource.Factory(app.network.videoHttp), priority, C.PRIORITY_DOWNLOAD))
+        .setUpstreamDataSourceFactory(PriorityDataSource.Factory(OkHttpDataSource.Factory(app.network.videoHttp).setTransferListener(downloads), priority, C.PRIORITY_DOWNLOAD))
         .createDataSourceForDownloading()
 
     internal fun lowOnSpace(): Boolean = runCatching { app.cacheDir.usableSpace < (150L shl 20) }.getOrDefault(true)
+}
+
+/** What one kind of reading (the player's, the downloads') brings in from the internet; on its loading threads. */
+class NetworkCount : TransferListener {
+    private val total = java.util.concurrent.atomic.AtomicLong()
+    val bytes: Long get() = total.get()
+    /** Reading from the internet now, or asking for it (the TV's copy is being read otherwise). */
+    @Volatile var active = false
+        private set
+
+    override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) { active = true }
+    override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) { active = true }
+    override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+        total.addAndGet(bytesTransferred.toLong())
+    }
+    override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) { active = false }
 }
 
 /** A file to keep on the TV: its web address, and its key in the video cache ([MediaCache.key]). */

@@ -25,7 +25,7 @@ import com.cinematv.app.player.pickStream
 import com.cinematv.app.player.resumeStepBackMs
 import com.cinematv.app.player.roomForNext
 import com.cinematv.app.player.startHeightFor
-import com.cinematv.app.player.stepDown
+import com.cinematv.app.player.lowerFor
 import com.cinematv.app.player.usualRate
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -78,14 +78,17 @@ class PlayerTest {
         assertEquals(2160, startHeightFor(2160))
     }
 
+    /** The files' bitrates not known: one lower, as until 1.66. */
+    private fun lower(streams: List<com.cinematv.app.data.model.TranscodedFile>, current: Int) = lowerFor(1.0, 1f, streams, current, emptyList())
+
     @Test fun `when playback keeps stopping to load - one quality lower, none below the lowest`() {
         val streams = copies("2160p", "1080p", "720p", "480p")
-        assertEquals(2, stepDown(streams, 1))
-        assertEquals(1, stepDown(streams, 0))
-        assertNull(stepDown(streams, 3))
-        assertNull(stepDown(emptyList(), 0))
+        assertEquals(2, lower(streams, 1))
+        assertEquals(1, lower(streams, 0))
+        assertNull(lower(streams, 3))
+        assertNull(lower(emptyList(), 0))
         // whatever order the files come in
-        assertEquals(0, stepDown(copies("480p", "1080p", "720p"), 2))
+        assertEquals(0, lower(copies("480p", "1080p", "720p"), 2))
     }
 
     @Test fun `the next episodes got ready on the TV - the next one first, three at most, none after the last`() {

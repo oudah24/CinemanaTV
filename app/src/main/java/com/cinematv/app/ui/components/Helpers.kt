@@ -470,6 +470,15 @@ fun Modifier.enterRemembered(mem: FocusMemory, fallback: () -> Any? = { null }):
     }.focusGroup()
 }
 
+/**
+ * Where an arrow goes from an item, said by the app's direction. Compose reads a focus rule's `start` and `end` by the
+ * window's direction, and the app turns Arabic on only inside it (`LocalLayoutDirection`), so in Arabic they came out
+ * mirrored: ▶ in Settings went to the page instead of the side menu (the owner's TV, 25 Dec). These name the screen's
+ * side for the app's direction ([rtl]: the app's, from `LocalLayoutDirection`).
+ */
+fun androidx.compose.ui.focus.FocusProperties.towardStart(rtl: Boolean, to: FocusRequester) { if (rtl) right = to else left = to }
+fun androidx.compose.ui.focus.FocusProperties.towardEnd(rtl: Boolean, to: FocusRequester) { if (rtl) left = to else right = to }
+
 /** A line of buttons: ▶ past the last one stays there (mirrored in Arabic). */
 @Composable
 fun Modifier.endStop(): Modifier {

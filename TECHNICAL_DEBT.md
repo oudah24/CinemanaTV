@@ -206,8 +206,7 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
     → When those parts are next worked on.
 22. **The app's Arabic is only the app's: Compose's focus reads the window's direction** (found 25 Dec). The app turns
     right-to-left on inside its own composition (`LocalLayoutDirection`); the window (Android's) stays left-to-right.
-    Compose reads a focus rule's `start`/`end` by the window's direction (fixed on dev after 1.65's tested build,
-    3cfad9f: `towardStart`/`towardEnd`; not in the 1.65 release, it comes with the next version), and so,
+    Compose reads a focus rule's `start`/`end` by the window's direction (fixed in 1.66: `towardStart`/`towardEnd`), and so,
     expected from its source, is the "first" item a group gives when entered by a request (`requestFocus(Enter)`:
     the top-left, not the top-right). The app asks for exact items almost everywhere; where it asks a whole page (the
     side menu's `backToPage` fallback), Arabic may land on the page's left side. → Phase 8: setting the window's own

@@ -82,12 +82,6 @@ internal val maxStartHeight: Int by lazy {
     }.getOrDefault(0))
 }
 
-/** One quality lower than [current] among [streams] (the highest below it); null when it's the lowest already. */
-internal fun stepDown(streams: List<TranscodedFile>, current: Int): Int? {
-    val cur = streams.getOrNull(current) ?: return null
-    return streams.indices.filter { streams[it].height in 1 until cur.height }.maxByOrNull { streams[it].height }
-}
-
 /** Watched this far, the title counts as finished: [FINISHED_AT] of it, or its end credits when they're known. */
 internal fun finishedAt(posMs: Long, durMs: Long, creditsAtMs: Long): Boolean =
     durMs > 0 && (posMs.toFloat() / durMs >= FINISHED_AT || (creditsAtMs > 0 && posMs >= creditsAtMs))
@@ -116,7 +110,7 @@ internal fun asksStillWatching(autoPlayedInRow: Int, idleMs: Long): Boolean = au
 /** Paused this long, the player closes so the TV can sleep: 30 minutes, or 5 once "still watching?" went unanswered. */
 internal fun closesAfterPauseMs(asked: Boolean): Long = if (asked) 5 * 60_000L else 30 * 60_000L
 
-/** One stop to load longer than this is enough to go one quality lower. */
+/** One stop to load longer than this: enough for a lower quality, unless nothing comes in at all ([QualityControl]). */
 internal const val STALL_STEP_DOWN_MS = 8_000L
 
 /** Where [video] is as the player saves it ([positionMs] its length when finished). */

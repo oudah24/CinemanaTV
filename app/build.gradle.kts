@@ -21,7 +21,7 @@ android {
         val build = (project.findProperty("buildNumber") as String?)?.toIntOrNull()
         val dev = project.findProperty("buildChannel") == "dev"
         versionCode = build?.plus(100) ?: 3
-        versionName = "1.65" + (if (dev) "-dev" else "") + (build?.let { ".$it" } ?: "")
+        versionName = "1.66" + (if (dev) "-dev" else "") + (build?.let { ".$it" } ?: "")
         // (the screens' pictures say "1.x": the same picture whatever the version, so raising it changes no screen)
         if (project.hasProperty("screens")) versionName = "1.x"
         buildConfigField("boolean", "DEV_BUILD", dev.toString())

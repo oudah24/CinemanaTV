@@ -178,9 +178,10 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
     LaunchedEffect(ui.introSkippedAt) {
         if (ui.introSkippedAt > 0) com.cinematv.app.ui.components.Toaster.show(t("Intro skipped · press ◀ to undo"), 5_000)
     }
-    // Playback kept stopping to load: it went one quality lower by itself, for this title only (say which).
-    LaunchedEffect(ui.steppedDownAt) {
-        if (ui.steppedDownAt > 0) com.cinematv.app.ui.components.Toaster.show(t("Slow connection: switched to") + " " + ui.steppedDownTo, 4_000)
+    // The connection slowed, or recovered: the quality changed by itself, for this title only (say which).
+    LaunchedEffect(ui.steppedAt) {
+        val said = if (ui.steppedUp) t("Connection recovered: back to") else t("Slow connection: switched to")
+        if (ui.steppedAt > 0) com.cinematv.app.ui.components.Toaster.show(said + " " + ui.steppedTo, 4_000)
     }
     // A scene marked as unsuitable for families was skipped ("Skip inappropriate scenes" is on).
     LaunchedEffect(ui.sceneSkippedAt) {

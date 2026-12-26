@@ -56,6 +56,9 @@ internal class TvCopy(scope: CoroutineScope, fileFor: suspend (id: String, fresh
         return if (keptMs > 0) (pos + keptMs).coerceAtMost(dur) else 0L
     }
 
+    /** The TV has at least half a minute of the file from [ms]: a jump there plays at once. */
+    fun hasAt(ms: Long, dur: Long): Boolean = key.isNotEmpty() && dur > 0 && MediaCache.keptAhead(key, ms, dur) >= minOf(30_000L, dur - ms - 1_000)
+
     /** The file's length in bytes, when the cache knows it. */
     fun knownLength(): Long? = MediaCache.knownLength(key)
 

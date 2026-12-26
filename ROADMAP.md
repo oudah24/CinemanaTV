@@ -9,7 +9,7 @@ Status words: **done** (released), **on dev** (built and checked, not released),
 | 1. Visual consolidation | 1.62, 1.63 (both released 24 Dec) | done; the owner's look at 1.63 on his TV pending |
 | 2. Data integrity and account reliability | 1.64 (released 25 Dec as v204) | done; two checks owed by the TV |
 | 3. Architecture and codebase refinement | 1.65 (released 25 Dec as v226) | done; tested on the owner's TV (1.65-dev.220) and approved |
-| 4. Intelligent playback | 1.66 | planned |
+| 4. Intelligent playback | 1.66 | Stage A (quality and buffering) on the test channel, 26 Dec; Stages B and C wait for the owner |
 | 5. Performance and resource intelligence | 1.67 | planned |
 | 6. Search and content discovery | 1.68 | planned |
 | 7. Personalization and an intelligent Home | 1.69 | planned |
@@ -128,6 +128,10 @@ Goals: smarter quality choice, buffering ahead, faster start, adaptive network b
 switching), subtitle and audio reliability. Known inputs: TECHNICAL_DEBT.md #4 (untested downloads), #9 (4K drops).
 **Acceptance:** the TV numbers in PERFORMANCE.md (time to picture, stalls, dropped frames) taken before and after.
 
+**Stage A done (26 Dec)**: which quality, and when to change it (`player/QualityControl.kt`; IMPROVEMENT_LOG.md, 1.66).
+Noticed for later: a change could be seamless if the other file's start were fetched onto the TV first; the next
+episodes are downloaded in the starting quality even when the connection has shown it can't carry it.
+
 ## 5. Performance and resource intelligence (1.67)
 
 Goals: startup, rendering smoothness, memory, network use, image loading, storage, adaptive prefetching, background
@@ -153,11 +157,9 @@ upgrade from 1.x checked, release notes, the stable release for the owner's appr
 
 ## Open items
 
-- **Waiting on the owner** (latest first): his instructions for 1.66 (25 Dec 22:25: "Do not begin version 1.66 until I
-  provide its dedicated development instructions"). Set aside for the next version's first test build: the three
-  changes made after 1.65's tested build (the strip beside a page's panel, Arabic arrows, a build warning; dev
-  680efc6–86293cc), both faults 1.64's too.
-- **Waiting on the owner's TV** (latest first): 1.64 (v204: removing from Continue watching keeps the place and the
+- **Waiting on the owner** (latest first): his instructions for 1.66's Stages B and C.
+- **Waiting on the owner's TV** (latest first): 1.66's Stage A (a slow connection: one change, said on screen; up again
+  once it recovers; a picked quality stays), Settings' arrows in Arabic and the strip beside a panel; 1.64 (v204: removing from Continue watching keeps the place and the
   title comes back when played; Line spacing from ×1.15, each step moving the lines; two accounts with signing out
   and in); 1.63 (v183: the phase 1 checklist: cards beside posters and badges;
   Settings → About → Test builds turned on, which every later version needs); 1.62's looks (fonts, subtitle edges
