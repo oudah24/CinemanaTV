@@ -177,6 +177,9 @@ kept as they are (IMPROVEMENT_LOG.md). Expected: 24 Hz for a 24 fps film once th
 on. The panel now gives the match and why not, the TV's rates, the decoder, the background's share of the download, how
 long the stops lasted, and the time from pressing Play.
 
+**Memory**: the video loaded ahead takes at most 3/8 of the app's limit (72 of 192 MB on the owner's TV; until 1.66 144, and
+the app ran out there on 26 Dec). Owed by the TV: the panel's Memory line at the start of a 4K film and an hour in.
+
 ## Owed by the TV (the first baselines)
 
 With Playback details on, the owner's TV gives the first real numbers; later changes are judged against them:

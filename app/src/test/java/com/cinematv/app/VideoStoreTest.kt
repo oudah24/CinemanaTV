@@ -142,6 +142,27 @@ class VideoStoreTest {
         assertEquals(0L, fillFrom(loadedTo = -1, watched = 0, total = 1_000) { 0L })
     }
 
+    /** The owner's TV, 26 Dec 12:49: out of memory on a 4K film; 192 MB for the whole app, 144 of them the video's. */
+    @Test fun `the video's memory follows the TV's, and it rests between loads`() {
+        assertEquals(72 * mb, com.cinematv.app.player.videoMemory(192 * mb).toLong())
+        assertEquals(48 * mb, com.cinematv.app.player.videoMemory(128 * mb).toLong())
+        assertEquals("never more than the player's own", 144 * mb, com.cinematv.app.player.videoMemory(1_024 * mb).toLong())
+        // 21.9 Mbps played, 43 coming in, half a second at a time
+        val rest = com.cinematv.app.player.MemoryRest((72 * mb).toInt())
+        val played = 21_900_000L / 16; var held = 0L; var most = 0L; var turns = 0; var rested = 0; var was = true
+        for (step in 1..1_200) {
+            val go = rest.loads(wants = held < 72 * mb, held = held.toInt(), aheadMs = held * 500 / played)
+            if (go) held += 43_000_000L / 16 else rested++
+            if (go != was) { turns++; was = go }
+            if (step > 6) held = (held - played).coerceAtLeast(0L)
+            most = maxOf(most, held)
+        }
+        assertTrue("$most", most <= 72 * mb + 43_000_000L / 16)
+        assertTrue("rests $rested of 1200 half seconds", rested > 480)
+        assertTrue("$turns turns in ten minutes", turns < 100)
+        assertTrue("nearly empty: loads", rest.loads(true, (60 * mb).toInt(), 4_000))
+    }
+
     @Test fun `while the cache reads what it holds, nothing goes`() {
         val e = RoomEvictor({ 0L }, { 0L }); val h = Held(e)
         h.add("a", 0, 500, 1); h.add("b", 0, 500, 2)

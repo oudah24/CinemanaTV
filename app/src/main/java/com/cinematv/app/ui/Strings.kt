@@ -161,7 +161,7 @@ object Strings {
         "Smoother films: turn on Match Original Frame Rate in the Fire TV's Display settings" to
             "أفلام أكثر سلاسة: فعّل Match Original Frame Rate في إعدادات العرض في Fire TV",
         "This TV can't keep up: switched to" to "هذا التلفاز لا يواكب الفيديو: تم التبديل إلى", "Cinemana didn't send it: switched to" to "لم يرسله سينمانا: تم التبديل إلى", "This TV can't play it: switched to" to "هذا التلفاز لا يشغّله: تم التبديل إلى",
-        "Decoder" to "مفكّك الترميز", "Frame rate match" to "مطابقة معدل الإطارات", "The TV offers" to "ما يتيحه التلفاز", "Quality changed" to "تغيّرت الجودة",
+        "Memory" to "الذاكرة", "Decoder" to "مفكّك الترميز", "Frame rate match" to "مطابقة معدل الإطارات", "The TV offers" to "ما يتيحه التلفاز", "Quality changed" to "تغيّرت الجودة",
         "the TV's chip" to "شريحة التلفاز", "software" to "برمجي", "can't keep up" to "لا يواكب الفيديو",
         "picked by you" to "اخترتها بنفسك", "preferred:" to "المفضّلة:", "from Play:" to "منذ الضغط على تشغيل:", "in the background:" to "في الخلفية:",
         "matched" to "متطابق", "no: off in the app's Settings" to "لا: متوقفة في إعدادات التطبيق", "no: choose Always in the app's Settings" to "لا: اختر «دائماً» في إعدادات التطبيق",

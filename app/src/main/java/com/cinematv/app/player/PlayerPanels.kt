@@ -301,4 +301,5 @@ internal fun detailLines(s: PlaybackStats, screen: String, match: String, offers
     t("Picture in") to s.pictureIn, t("Stops to load") to s.stops,
     (t("Quality changed") to s.changed).takeIf { s.changed.isNotEmpty() },
     t("This TV") to "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}) · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · " + com.cinematv.app.BuildConfig.VERSION_NAME,
+    t("Memory") to Runtime.getRuntime().let { "${(it.totalMemory() - it.freeMemory()) shr 20} / ${it.maxMemory() shr 20} MB" },
 )

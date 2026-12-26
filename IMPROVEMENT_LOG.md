@@ -500,6 +500,20 @@ by the app's direction, the build's `Locale` warning (1.65's section, #11).
   goes down once where 1.65 stayed (2.5 → 3.5 s).
 - 281 tests; 14 mistakes planted in the decisions, all caught.
 
+### Out of memory on the owner's TV (26 Dec 12:49, build 237)
+
+- **Seen**: "Cinemana closed unexpectedly", OutOfMemoryError in the player's tick (only where the last bytes ran out); the
+  app's limit there is 192 MB.
+- **Likely cause** (source, and his photos): the player's own limit for video in memory is 144 MB whatever the TV, and 4K
+  reaches it: his 4K film rested at about 46 s loaded ahead, which is that. 48 MB were left for the rest of the app. 1.65
+  has the same setting. What else grew isn't known: no memory picture comes with the message. Players are released, and
+  pictures aren't counted in this limit on Android 8 and later.
+- **Now** (`VideoMemory.kt`): three eighths of what the TV gives (72 MB there: about 26 s of that film), resting until a
+  quarter has been played, so the background download still has its turns; other films, under their limits, as before.
+  The rest is on the TV's storage. Not taken: Android's "large heap" (it hides the use, and costs elsewhere).
+- Playback details shows the memory used, so a leak, if there is one, would show.
+- **Verified**: 315 unit tests (2 new; planted mistakes caught). **Expected, not verified**: on the TV.
+
 ### Stage C: the screen's rate, the decoder, the details panel (26 Dec 10:37; source, tests, renders; the TV: not yet)
 
 - **Why 24 and 25 fps stayed at 59.94 Hz** (source): "As the TV is set", the default, asked for nothing before Android 12, and

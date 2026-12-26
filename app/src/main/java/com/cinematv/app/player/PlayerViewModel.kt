@@ -10,7 +10,6 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -47,10 +46,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 DefaultDataSource.Factory(app, MediaCache.playerSource(playerReads))
             )
         )
-        // Loads up to a minute and a half ahead, then rests until half a minute is left: the rests are
-        // when the rest of the file downloads to the TV ([Filler]). It starts playing once a second and a
-        // half is loaded (three after it had to stop and load): the picture comes sooner.
-        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 90_000, 1_500, 3_000).build())
+        .setLoadControl(VideoLoadControl(videoMemory(Runtime.getRuntime().maxMemory())))
         .setSeekBackIncrementMs(10_000)
         .setSeekForwardIncrementMs(10_000)
         // Plays along with the TV's other sounds properly: pauses while the voice assistant listens (and

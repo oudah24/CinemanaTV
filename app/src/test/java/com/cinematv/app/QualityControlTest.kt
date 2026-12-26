@@ -31,7 +31,7 @@ class QualityControlTest {
     /** Plays [minutes] of a video [ofMinutes] long over a connection of [link] bits a second at each second. */
     private fun play(
         new: Boolean, minutes: Int = 10, ofMinutes: Int = 100, known: Boolean = true, onTv: Boolean = false,
-        byHand: Boolean = false, speed: Float = 1f, indexBytes: Long = 0L, link: (Int) -> Double,
+        byHand: Boolean = false, speed: Float = 1f, indexBytes: Long = 0L, rest: Pair<Int, Int> = 90_000 to 30_000, link: (Int) -> Double,
     ): Played {
         val dur = ofMinutes * 60_000L
         val watch = ConnectionWatch().apply { sought(-10_000) }
@@ -51,7 +51,7 @@ class QualityControlTest {
             var bps = link((now / 1000).toInt())
             // loading
             val fromTv = kept[file] > edge
-            if (edge - pos >= 90_000 || edge >= dur) loading = false else if (edge - pos < 30_000) loading = true
+            if (edge - pos >= rest.first || edge >= dur) loading = false else if (edge - pos < rest.second) loading = true
             val ready = control.preparing
             if (new && ready != null && index[ready] > 0) {
                 index[ready] -= (bps / 32).toLong(); readBytes += (bps / 32).toLong(); bps /= 2
@@ -113,6 +113,16 @@ class QualityControlTest {
         assertEquals("$n", emptyList<Pair<Int, Int>>(), n.changes)
         // short breaks
         assertEquals(emptyList<Pair<Int, Int>>(), new(20) { if (it % 20 < 14) 12 * mbps else 0.0 }.changes)
+    }
+
+    /** 4K on a TV with 192 MB: 72 MB of it are 26 s of 21.9 Mbps, loading again at 19 (as a share of these files, here). */
+    @Test fun `less loaded ahead in memory - the same decisions`() {
+        val less = 26_000 to 19_000
+        for (bps in listOf(9.0, 12.0, 20.0)) assertEquals(emptyList<Pair<Int, Int>>(), play(true, 30, rest = less) { bps * mbps }.changes)
+        assertEquals(emptyList<Pair<Int, Int>>(), play(true, 20, rest = less) { if (it % 20 < 14) 12 * mbps else 0.0 }.changes)
+        for (bps in listOf(4.0, 1.0)) {
+            assertEquals("$bps", new(30) { bps * mbps }.toString(), play(true, 30, rest = less) { bps * mbps }.toString())
+        }
     }
 
     @Test fun `too slow a connection - one change, before the stops, and less waiting than before`() {

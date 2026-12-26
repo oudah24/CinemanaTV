@@ -13,6 +13,7 @@
 - A TV that can't play 4K smoothly goes down one quality by itself, and says so
 - The audio track you pick stays when the quality changes, and on the next episode
 - Playback details says more: the frame rate match, the decoder, and how long starts and stops took
+- Long 4K films use much less of the TV's memory, so the app no longer runs out of it
 - Resuming a film shows the picture sooner; it can start a few seconds before where you stopped
 - A long 4K film keeps downloading ahead while you watch; before, it could stop partway
 - Videos kept on the TV always leave it free storage, and what you're watching is the last to make room
