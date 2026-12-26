@@ -7,6 +7,8 @@
 - The next episode's beginning is ready early, in the quality your connection can carry
 - Holding ▶ or ◀ goes straight to where you let go
 - On Home, going up or down to a row always lands on its own card; the row no longer slides a few cards along
+- Holding ▲ or ▼ in Settings, the side panels and the side menu glides evenly
+- The Settings icon at the screen's edge fades in place as you leave, as the other pages' icons do
 - Resuming a film shows the picture sooner; it can start a few seconds before where you stopped
 - A long 4K film keeps downloading ahead while you watch; before, it could stop partway
 - Videos kept on the TV always leave it free storage, and what you're watching is the last to make room

@@ -405,8 +405,8 @@ fun SideRail(
                     },
                     label = "railShown",
                 )
-                // (the page you're on under the strip, joining it or leaving it)
-                val tucking = ownPage && (isSel || closedAlpha > 0f)
+                // (the page you're on, under the strip or, Settings, at the bottom, joining what shows or leaving it)
+                val tucking = !item.strip && (isSel || closedAlpha > 0f)
                 // the page you're on (when it isn't one of the strip's) sits right under the strip's last icon, no gap
                 val own = placedAt[item.key]
                 val anchor = lastStrip?.let { placedAt[it] }
@@ -428,7 +428,9 @@ fun SideRail(
                             // closed, the others wait behind the strip's last icon (the page you're on, when it's under it)
                             val behind = (anchor ?: listY) + c + (if (selectedOwn) pitchPx else 0f) - listY
                             val closedDy = when {
-                                item.bottom -> if (isSel) 0f else behind
+                                // (Settings, just left: it fades where it was, as the others do; it jumped behind the
+                                // strip's last icon and faded there, over it: the owner, 26 Dec)
+                                item.bottom -> if (tucking) 0f else behind
                                 item.strip -> c
                                 isSel -> liftNow + c
                                 closedAlpha > 0f -> heldLift[0] + c

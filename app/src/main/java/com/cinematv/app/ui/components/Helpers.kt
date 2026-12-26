@@ -410,13 +410,23 @@ val HORIZONTAL_ARROWS = setOf(android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.v
  */
 @Composable
 fun Modifier.steadyHold(codes: Set<Int> = VERTICAL_ARROWS): Modifier {
-    val last = remember { LongArray(1) }
-    return onPreviewKeyEvent { e ->
-        if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown || e.nativeKeyEvent.keyCode !in codes) return@onPreviewKeyEvent false
-        val now = android.os.SystemClock.uptimeMillis()
-        if (e.nativeKeyEvent.repeatCount > 0 && now - last[0] < com.cinematv.app.ui.theme.Motion.HELD_STEP_MS) return@onPreviewKeyEvent true
-        last[0] = now
-        false
+    val pace = remember { HeldPace() }
+    return onPreviewKeyEvent { pace.drops(it, codes) }
+}
+
+/** The pace of a held arrow: which of the remote's repeats are dropped ([steadyHold]; lists with one sliding highlight: [glideGroup]). */
+internal class HeldPace {
+    private var last = 0L
+
+    fun drops(e: androidx.compose.ui.input.key.KeyEvent, codes: Set<Int>): Boolean =
+        e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.nativeKeyEvent.keyCode in codes &&
+            drops(e.nativeKeyEvent.repeatCount, android.os.SystemClock.uptimeMillis())
+
+    /** A press always counts; a repeat, only [com.cinematv.app.ui.theme.Motion.HELD_STEP_MS] after the last that did. */
+    fun drops(repeatCount: Int, now: Long): Boolean {
+        if (repeatCount > 0 && now - last < com.cinematv.app.ui.theme.Motion.HELD_STEP_MS) return true
+        last = now
+        return false
     }
 }
 

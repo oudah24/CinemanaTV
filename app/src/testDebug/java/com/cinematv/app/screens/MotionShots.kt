@@ -427,6 +427,39 @@ class MotionShots {
         }
     }
 
+    /**
+     * Leaving Settings, its icon at the bottom of the closed strip shrinks and fades where it is, as a page's icon under
+     * the strip does (it jumped behind the strip's last icon and faded over it: the owner, 26 Dec).
+     */
+    @Test fun settingsIconLeavesInPlace() {
+        var page by mutableStateOf("settings")
+        compose.mainClock.autoAdvance = false
+        compose.activity.setContent {
+            CinemaTheme {
+                Box(Modifier.fillMaxSize().roomBackground()) {
+                    Box(Modifier.fillMaxHeight()) { SideRail(railItems, page, onSelect = {}, controller = RailController()) }
+                }
+            }
+        }
+        compose.settle(3_000)
+        fun middle() = compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Settings"), useUnmergedTree = true)[0]
+            .fetchSemanticsNode().boundsInRoot.center.y
+        val there = middle()
+        assertTrue("at the bottom of the screen", there > compose.activity.window.decorView.height * 0.8f)
+        frame("g-0000")
+        page = "home"
+        var at = 0L
+        for (t in (32L..128L step 32L)) {
+            run(t - at); at = t
+            frame("g-%04d".format(t))
+            assertEquals("still in its place $t ms on", there, middle(), 2f)
+        }
+        run(600)
+        page = "settings"
+        run(400)
+        assertEquals("and back in it", there, middle(), 2f)
+    }
+
     /** ▶ pressed every 110 ms (a held key's pace), five times: a frame just before each press, then as it settles. */
     @Test fun fastSteps() {
         stage()

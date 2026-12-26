@@ -500,6 +500,21 @@ by the app's direction, the build's `Locale` warning (1.65's section, #11).
   goes down once where 1.65 stayed (2.5 → 3.5 s).
 - 281 tests; 14 mistakes planted in the decisions, all caught.
 
+### Settings: its icon leaving the strip, and holding ▲ / ▼ (the owner, 26 Dec 10:14)
+
+- **Its icon** still "overlapped with the other icon": the way a page's icon shrinks and fades in place (25 Dec) was made
+  for pages under the strip only. Settings', at the bottom, jumped behind the strip's last icon as it was left and faded
+  over it. Now it does as the others do, and grows in place when Settings is opened.
+- **Holding ▲ / ▼ "isn't smooth", "a weird movement"** (source): (1) lists sharing the sliding highlight (Settings' two
+  sides, the side panels, pop-ups, the side menu) had no pace for a held arrow, so each of the remote's repeats was a
+  step; (2) the highlight set off from rest at each, so it went in pulses while the list scrolled evenly under it;
+  (3) on Settings' left, each page passed was built beside it. Now: the pace of Home's rows and the grids for all of them
+  (`glideGroup`; the player's episodes and Settings' Home rows too), the highlight keeps its speed from line to line
+  (`carriedSpeed`), and the page opens where the highlight rests. A single press is as before; the search keyboard's
+  ▲ / ▼ and a page of text (About this title) aside, whose own pace stays (text) or is now the lists' (keyboard).
+- **Tests**: `UiSessionTest` (the pace; the speed carried: planted mistakes caught), `MotionShots.settingsIconLeavesInPlace`
+  (GitHub). **Expected, not verified**: how it feels on the TV.
+
 ### Home's rows slid to their fifth card: the cause (the owner, 26 Dec 09:51: "still happening even after the update")
 
 - **Seen by him** on 232: Featured, the second Because you watched and, after starting over, Coming soon, each to its 5th.
@@ -512,7 +527,8 @@ by the app's direction, the build's `Locale` warning (1.65's section, #11).
 - **Now**: every card on screen under a key is kept; a recycled one leaving takes only itself. 232's guard stays.
 - **Tests**: `MotionShots.recycledCardsStayKnownToTheirRow` (real rows recycled; the old way run beside the new one loses
   cards on screen, the new one none), `upAndDownHomesRows` (▼ and ▲ through eight rows at three paces, each landing on the
-  first card); `UiSessionTest` (planted back: caught). 300 unit tests. **Expected, not verified**: on the TV.
+  first card); `UiSessionTest` (planted back: caught). 300 unit tests. **Confirmed on the TV** (the
+  owner, 10:14: "the solution worked").
 - **Probably the same cause** as TECHNICAL_DEBT.md 4c (the top row "refusing" the highlight, 25 Dec): it asks through the
   same list. Not shown; its workarounds stay until the TV says.
 

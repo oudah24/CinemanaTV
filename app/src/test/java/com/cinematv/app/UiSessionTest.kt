@@ -79,6 +79,25 @@ class UiSessionTest {
         assertTrue(m.target("a") === FocusRequester.Default)
     }
 
+    /** An arrow held in a list: a line every 110 ms, whatever the remote's own repeats (the owner, 26 Dec: Settings). */
+    @Test fun `a held arrow goes at the lists' pace`() {
+        val pace = com.cinematv.app.ui.components.HeldPace()
+        assertFalse("the press itself", pace.drops(0, 1_000))
+        val steps = (1..20).filter { !pace.drops(it, 1_000L + it * 50) }          // a repeat every 50 ms
+        assertEquals(listOf(3, 6, 9, 12, 15, 18), steps)
+        assertFalse("a new press is never dropped", pace.drops(0, 2_010))
+    }
+
+    /** The white highlight set off again from rest at every line of a held arrow; it keeps its speed now. */
+    @Test fun `the sliding highlight keeps its speed`() {
+        fun at(x: Float, y: Float) = androidx.compose.ui.geometry.Offset(x, y)
+        val carried = { s: androidx.compose.ui.geometry.Offset, w: androidx.compose.ui.geometry.Offset -> com.cinematv.app.ui.components.carriedSpeed(s, w) }
+        assertEquals(5f, carried(at(0f, 400f), at(0f, 80f)), 0.001f)
+        assertEquals("turned round", 0f, carried(at(0f, 400f), at(0f, -80f)), 0f)
+        assertEquals("already there", 0f, carried(at(0f, 400f), at(0f, 0f)), 0f)
+        assertEquals("across", 0f, carried(at(400f, 0f), at(0f, 80f)), 0f)
+    }
+
     /**
      * Only a window opening while no other of the app's is open starts afresh (1.65's final review): a link from the
      * TV's own Continue watching row can open a second window over the first, which still owns the state below it; and

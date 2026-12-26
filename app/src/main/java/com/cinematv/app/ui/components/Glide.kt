@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.Dp
@@ -127,10 +128,19 @@ class GlideHighlight internal constructor(
 
     internal fun cornerPx(density: Float): Float = corner.value * density
 
+    /** Holding ▲ / ▼ in the group (while one of its items is highlighted: a text that scrolls keeps its own pace). */
+    private val pace = HeldPace()
+    internal fun drops(e: androidx.compose.ui.input.key.KeyEvent): Boolean = focused != null && pace.drops(e, VERTICAL_ARROWS)
+
     internal fun focus(key: Any) {
         focused = key
         // from where it is now (even half way to another item); straight there when it wasn't showing
         val start = if (shown.value > 0.02f && target != null) now() else null
+        // … and as fast as it was going (an arrow held: it stopped and set off again at every line)
+        val was = from; val to = rectOf(target)
+        val speed = if (start == null || restarting || was == null || to == null) Offset.Zero else (to.center - was.center) * travel.velocity
+        val ahead = rectOf(key)
+        val velocity = if (start == null || ahead == null) 0f else carriedSpeed(speed, ahead.center - start.center)
         from = start
         restarting = start != null
         target = key
@@ -140,7 +150,7 @@ class GlideHighlight internal constructor(
             else {
                 travel.snapTo(0f)
                 restarting = false
-                travel.animateTo(1f, spec)
+                travel.animateTo(1f, spec, initialVelocity = velocity)
             }
         }
         fading?.cancel()
@@ -160,6 +170,15 @@ class GlideHighlight internal constructor(
 }
 
 /**
+ * How fast a slide covering [way] sets off when what slides is moving at [speed] (px a second) already: in shares of the
+ * way a second; none when it was going the other way.
+ */
+internal fun carriedSpeed(speed: Offset, way: Offset): Float {
+    val far = way.getDistanceSquared()
+    return if (far < 1f) 0f else ((speed.x * way.x + speed.y * way.y) / far).coerceAtLeast(0f)
+}
+
+/**
  * The highlight a list shares among its lines ([OptionRow]: the side panels, the pop-ups, Settings' pages): null,
  * each line has its own.
  */
@@ -172,8 +191,9 @@ fun rememberGlideHighlight(corner: Dp, spec: AnimationSpec<Float> = Motion.Slide
     return remember(scope, corner, spec) { GlideHighlight(scope, corner, spec) }
 }
 
-/** The group of items sharing [h]: the highlight is drawn behind them, in [color]. */
+/** The group of items sharing [h]: the highlight is drawn behind them, in [color]; holding ▲ / ▼ goes at the lists' pace ([HeldPace]). */
 fun Modifier.glideGroup(h: GlideHighlight, color: Color = Color.White): Modifier = this
+    .onPreviewKeyEvent { h.drops(it) }
     .onPlaced { h.placeGroup(it) }
     .drawBehind {
         val a = h.alpha()

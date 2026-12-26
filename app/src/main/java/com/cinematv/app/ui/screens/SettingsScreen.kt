@@ -150,7 +150,7 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
                     // rows' lines keep their own: picked up, they show it in their own way)
                     val glide = rememberGlideHighlight(Ui.RadiusM)
                     CompositionLocalProvider(LocalGlide provides glide.takeIf { cat != "home" }) {
-                    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).glideGroup(glide).padding(bottom = Ui.Edge)) {
+                    Column(Modifier.fillMaxWidth().weight(1f).then(if (cat == "home") Modifier.steadyHold() else Modifier).verticalScroll(rememberScrollState()).glideGroup(glide).padding(bottom = Ui.Edge)) {
                         when (cat) {
                             "account" -> AccountPane(session?.displayName, session != null, panelFirst, rowMod, signIn) { appState.logout(signedOut) }
                             "subscriptions" -> SubscriptionsPane(session != null, s.preferArabicTitles, panelFirst, rowMod, appState, signIn)
@@ -179,7 +179,12 @@ fun SettingsSection(appState: AppStateViewModel, signIn: () -> Unit, signedOut: 
 private fun CategoryItem(c: SettingsCategory, selected: Boolean, glide: GlideHighlight, modifier: Modifier, onFocus: () -> Unit, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    LaunchedEffect(focused) { if (focused) onFocus() }
+    LaunchedEffect(focused) {
+        if (!focused) return@LaunchedEffect
+        // (▲ / ▼ held: the page beside it opens where the highlight rests, not every one passed on the way)
+        if (KeyLog.holding()) delay(Motion.HELD_STEP_MS + 40)
+        onFocus()
+    }
     Text(
         t(c.label), color = if (selected) Color.White else C.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis,
         style = Txt.listLine.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
