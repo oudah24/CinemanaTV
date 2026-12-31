@@ -12,6 +12,9 @@ known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
   is and isn't: PERFORMANCE.md. Rejected: JankStats and Macrobenchmark (a dependency; a computer needed); a log file to
   send (a photo does). 10 tests (`PerfTest`), four planted mistakes caught; renders 85–89.
   Renders 83–84 differ from the approved ones by one number: the Memory line shows the drawing computer's own memory.
+  Test build 241 (240 failed on a wrong check in a new test, nothing published): 325 tests, 0 build warnings, 146 approved
+  renders the same, 30,009,440 bytes, signed as 1.66. Every figure on the TV is still to come; that a release leaves the code out is expected (from the constant), not checked.
+  Small: "Backgrounds" is cut on the third tab.
 
 - **1.66 released as v239** (the owner, 31 Dec 12:26: "I have completed physical testing of 1.66-dev.238 and approve it for
   stable release"), from build 238's code (release commit 3d59db6: 8b4a93c and notes only). Checked here:
