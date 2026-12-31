@@ -3,6 +3,7 @@ package com.cinematv.app.data.repo
 import android.os.Build
 import com.cinematv.app.data.api.AccountApi
 import com.cinematv.app.data.api.CinemanaApi
+import com.cinematv.app.perf.Perf
 import kotlinx.coroutines.runBlocking
 import okhttp3.Authenticator
 import okhttp3.Interceptor
@@ -205,6 +206,7 @@ class Network(private val stores: Stores, private val refresher: suspend (failed
             .addInterceptor(RetryReads())
             .addInterceptor(headers)
             .authenticator(authenticator)
+            .apply { if (Perf.on) eventListenerFactory(Perf.requests("Cinemana")) }
             .build()
     }
 
@@ -219,6 +221,7 @@ class Network(private val stores: Stores, private val refresher: suspend (failed
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .addInterceptor { c -> c.proceed(c.request().newBuilder().header("User-Agent", Endpoints.USER_AGENT).build()) }
+            .apply { if (Perf.on) eventListenerFactory(Perf.requests("Pictures")) }     // (the clients made from it too, but for these)
             .build()
     }
 
@@ -232,6 +235,7 @@ class Network(private val stores: Stores, private val refresher: suspend (failed
         mediaHttp.newBuilder().dispatcher(okhttp3.Dispatcher())
             .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
             .addInterceptor(VideoTraffic.counter)       // Playback details' download speed
+            .apply { if (Perf.on) eventListenerFactory(Perf.requests("Videos", repeated = false)) }
             .build()
     }
 
@@ -260,6 +264,7 @@ class Network(private val stores: Stores, private val refresher: suspend (failed
         if (dir == null) return mediaHttp
         return mediaHttp.newBuilder()
             .cache(okhttp3.Cache(dir.resolve("lookups"), 24L * 1024 * 1024))
+            .apply { if (Perf.on) eventListenerFactory(Perf.requests("TMDB, TVmaze")) }
             .addNetworkInterceptor { chain ->
                 val answer = chain.proceed(chain.request())
                 val keep = when (chain.request().url.host) {

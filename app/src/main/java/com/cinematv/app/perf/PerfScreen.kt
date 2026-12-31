@@ -1,0 +1,129 @@
+package com.cinematv.app.perf
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.cinematv.app.ui.components.Chip
+import com.cinematv.app.ui.components.tryFocus
+import com.cinematv.app.ui.t
+import com.cinematv.app.ui.theme.C
+import com.cinematv.app.ui.theme.Txt
+import com.cinematv.app.ui.theme.Ui
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Settings → About → Performance (development builds): what [Perf] has counted, renewed every two seconds; Reset starts it over. */
+@Composable
+fun PerfScreen() {
+    var now by remember { mutableStateOf<PerfNow?>(null) }
+    var round by remember { mutableIntStateOf(0) }
+    LaunchedEffect(round) {
+        while (true) {
+            Perf.lookSoon()
+            delay(if (now == null) 150 else 0)
+            now = withContext(Dispatchers.IO) { Perf.now() }
+            delay(2_000)
+        }
+    }
+    now?.let { n -> PerfPage(n, onReset = { Perf.reset(); round++ }) }
+}
+
+@Composable
+internal fun PerfPage(n: PerfNow, open: Int = 0, onReset: () -> Unit) {
+    val tabs = remember(n) { report(n) }
+    var tab by remember { mutableIntStateOf(open) }
+    var sure by remember { mutableStateOf(false) }           // Reset pressed once: once more does it
+    LaunchedEffect(sure) { if (sure) { delay(4_000); sure = false } }
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(50); first.tryFocus() }
+    Column(Modifier.fillMaxSize().background(C.Bg).padding(horizontal = Ui.Edge, vertical = 22.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            tabs.forEachIndexed { i, one ->
+                // (moving onto a tab shows it)
+                Chip(one.name, selected = i == tab, modifier = (if (i == open) Modifier.focusRequester(first) else Modifier).onFocusChanged { if (it.isFocused) { tab = i; sure = false } }) { tab = i }
+            }
+            Chip(if (sure) t("Press OK again to reset") else t("Reset"), selected = false) { if (sure) { sure = false; onReset() } else sure = true }
+        }
+        // what a photo needs to be read later: the build, the TV, how long it was in use, when
+        val when_ = remember(n) { SimpleDateFormat("d MMM yyyy, HH:mm", Locale.US).format(Date(n.at)) }
+        Text(
+            listOf(n.version, "Android ${n.android}", n.tv, when_).joinToString("  ·  ") { shown(it) } +
+                "  ·  " + t("in use for") + " " + shown(clock(n.usedMs)) + "  ·  ${tab + 1} / ${tabs.size}",
+            style = Txt.listNote, maxLines = 1, modifier = Modifier.padding(top = 10.dp, bottom = 12.dp),
+        )
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(36.dp)) {
+            val one = tabs[tab]
+            Column(Modifier.weight(if (one.left.first() is Part.Table) 1.05f else 0.85f), verticalArrangement = Arrangement.spacedBy(14.dp)) { one.left.forEach { PartView(it) } }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) { one.right.forEach { PartView(it) } }
+        }
+    }
+}
+
+@Composable
+private fun PartView(p: Part) {
+    Column(Modifier.fillMaxWidth()) {
+        if (p.title.isNotEmpty()) Text(p.title, style = Txt.listNote.copy(color = C.Text, fontWeight = FontWeight.Bold), maxLines = 1, modifier = Modifier.padding(bottom = 4.dp))
+        when (p) {
+            is Part.Lines -> p.lines.forEach { (what, value) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
+                    Text(what, style = LINE.copy(color = C.TextDim), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(10.dp))
+                    Text(shown(value), style = LINE, maxLines = 1)
+                }
+            }
+            is Part.Table -> {
+                TableRow(p.head, head = true)
+                if (p.rows.isEmpty()) Text("—", style = LINE)
+                p.rows.forEach { TableRow(it, head = false) }
+            }
+        }
+    }
+}
+
+/** A table's line: its first column takes the room it needs, the numbers share the rest, at their column's end. */
+@Composable
+private fun TableRow(cells: List<String>, head: Boolean) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
+        cells.forEachIndexed { i, c ->
+            Text(
+                if (head || i == 0) c else shown(c), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                style = if (head) LINE.copy(color = C.TextDim, fontSize = 12.sp) else LINE.copy(color = if (i == 0) C.TextDim else Color.White),
+                textAlign = if (i == 0) TextAlign.Start else TextAlign.End,
+                modifier = Modifier.weight(if (i == 0) 1.7f else 1f),
+            )
+        }
+    }
+}
+
+private val LINE = Txt.cardMeta.copy(fontSize = 14.sp, lineHeight = 18.sp, color = Color.White)

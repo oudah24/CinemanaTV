@@ -139,6 +139,9 @@ Goals: startup, rendering smoothness, memory, network use, image loading, storag
 work, APK size (29.9 MB in 1.62: fonts 6.2 MB). **Acceptance:** each claim measured on the TV against
 PERFORMANCE.md's baselines; budgets met.
 
+**Stage A (31 Dec)**: measuring on the TV, Settings → About → Performance (test builds only). Nothing optimised. Waiting for
+the owner's photos: they set the baselines and the budgets, and pick what Stage B works on.
+
 ## 6. Search and content discovery (1.68)
 
 Relevance; Arabic and English matching, alternative titles, transliteration, typo tolerance; suggestions, history;

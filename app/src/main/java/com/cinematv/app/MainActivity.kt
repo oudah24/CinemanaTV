@@ -35,6 +35,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.cinematv.app.data.repo.AppSettings
 import com.cinematv.app.data.repo.Trailer
+import com.cinematv.app.perf.Perf
+import com.cinematv.app.perf.PerfScreen
 import com.cinematv.app.player.PlayerScreen
 import com.cinematv.app.player.Start
 import com.cinematv.app.player.TrailerScreen
@@ -57,6 +59,8 @@ import com.cinematv.app.ui.theme.Motion
 object Routes {
     const val LOGIN = "login"
     const val MAIN = "main"
+    /** Settings → About → Performance (development builds: [Perf]). */
+    const val PERFORMANCE = "performance"
     fun details(id: String) = "details/$id"
     /** start: Start.RESUME (silent resume), Start.ASK (ask resume / start over), or a position in ms. */
     fun player(id: String, start: Long = Start.RESUME) = "player/$id/$start"
@@ -93,11 +97,13 @@ class MainActivity : ComponentActivity() {
     private val goBack: () -> Unit = { onBackPressedDispatcher.onBackPressed() }
     /** This window's way to open a title's page, for the quick-options panel ([AppNav]). */
     private var openDetails: ((String) -> Unit)? = null
+    private var openPage: (String) -> Unit = {}
 
     @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as CinemaApp
+        if (Perf.on) Perf.windowMade(this, home = savedInstanceState == null && app.auth.isLoggedIn && WatchNext.linkFrom(intent) == null)
         // a window opened fresh starts as the app does (not one Android recreates with its state, nor one over another)
         UiSession.opened(this, fresh = savedInstanceState == null)
         if (savedInstanceState == null) link = WatchNext.linkFrom(intent)
@@ -128,6 +134,7 @@ class MainActivity : ComponentActivity() {
                                 // a page opening or closing (a fraction of a second): keys wait, so a second press
                                 // never opens a page twice or moves the highlight under the move; Back is kept
                                 // (it stops an opening, or goes back once the page is open)
+                                if (Perf.on && !PageMove.running) e.nativeKeyEvent.let { Perf.key(it.keyCode, it.eventTime, it.repeatCount, down = e.type == KeyEventType.KeyDown) }
                                 if (PageMove.running) {
                                     if (e.type == KeyEventType.KeyUp && e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK) PageMove.backPressed()
                                     return@onPreviewKeyEvent true
@@ -144,6 +151,17 @@ class MainActivity : ComponentActivity() {
                             }
                     ) {
                         val nav = rememberNavController()
+                        // (which page the frames measured belong to; the side menu's pages say so themselves: MainScreen)
+                        if (Perf.on) LaunchedEffect(nav) {
+                            nav.addOnDestinationChangedListener { _, to, _ ->
+                                when (val route = to.route.orEmpty().substringBefore('/').substringBefore('?')) {
+                                    Routes.MAIN -> Perf.main()
+                                    "details" -> Perf.page("title")
+                                    "group" -> Perf.page("list")
+                                    else -> Perf.page(route)
+                                }
+                            }
+                        }
                         // A title's page opens with the staged move (see PageMove): from Home, the title's big picture
                         // and logo glide from Home's top to their places on the page, its words rising in from Home's.
                         val openTitle: (String) -> Unit = { id ->
@@ -153,7 +171,8 @@ class MainActivity : ComponentActivity() {
                         val openTitlePlain: (String) -> Unit = { id -> PageMove.open(id, { nav.navigate(Routes.details(id)) }) }
                         androidx.compose.runtime.SideEffect {
                             openDetails = openTitle
-                            com.cinematv.app.ui.components.AppNav.use(this@MainActivity, openTitle)
+                            openPage = { nav.navigate(it) }
+                            com.cinematv.app.ui.components.AppNav.use(this@MainActivity, openPage, openTitle)
                         }
                         val openPerson: (String, String, List<String>) -> Unit = { id, name, photos -> nav.navigate(Routes.person(id, name, photos)) }
                         NavHost(
@@ -176,6 +195,7 @@ class MainActivity : ComponentActivity() {
                                     nav.navigate(Routes.MAIN) { popUpTo(nav.graph.id) { inclusive = true } }
                                 })
                             }
+                            if (Perf.on) composable(Routes.PERFORMANCE) { PerfScreen() }
                             composable(Routes.MAIN) {
                                 MainScreen(
                                     openDetails = openTitle,
@@ -309,13 +329,16 @@ class MainActivity : ComponentActivity() {
         WatchNext.linkFrom(intent)?.let { link = it }
     }
 
+    private var leftBefore = false
+
     override fun onStart() {
         super.onStart()
+        if (Perf.on) Perf.visible(this, true, again = leftBefore)
         com.cinematv.app.ui.components.Quiet.hidden = false
         // in front again (a second window of the app, opened over this one, closed): the window-level hooks are this
         // one's again (until 1.65 the closed one had taken them back, and Back during a page's opening was lost)
         PageMove.backKey = goBack
-        openDetails?.let { com.cinematv.app.ui.components.AppNav.use(this, it) }
+        openDetails?.let { com.cinematv.app.ui.components.AppNav.use(this, openPage, it) }
     }
 
     /**
@@ -324,6 +347,8 @@ class MainActivity : ComponentActivity() {
      */
     override fun onStop() {
         super.onStop()
+        leftBefore = true
+        if (Perf.on) Perf.visible(this, false, again = false)
         com.cinematv.app.ui.components.Quiet.hidden = true
         WatchNext.sync(application as CinemaApp)
         runCatching { (application as CinemaApp).repo.backdrops.saveNow() }

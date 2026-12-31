@@ -6,6 +6,12 @@ known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
 ## Current state (31 Dec 2026)
 
+- **1.67 Stage A: measuring on the TV** (the owner, 31 Dec 17:53), on `dev`. New `perf/`: `PerfCounts.kt` (plain counting,
+  tested), `Perf.kt` (what listens), `PerfReport.kt` and `PerfScreen.kt` (the page). Uses what's there: Android's frame
+  times, Coil's and OkHttp's own listeners; no dependency added. Only in test builds. Nothing optimised. What each figure
+  is and isn't: PERFORMANCE.md. Rejected: JankStats and Macrobenchmark (a dependency; a computer needed); a log file to
+  send (a photo does). 10 tests (`PerfTest`), three planted mistakes caught; renders 85–89.
+
 - **1.66 released as v239** (the owner, 31 Dec 12:26: "I have completed physical testing of 1.66-dev.238 and approve it for
   stable release"), from build 238's code (release commit 3d59db6: 8b4a93c and notes only). Checked here:
   `releases/latest` = v239 (not a pre-release, tag = 3d59db6), its text WHATS_NEW.md; the APK 1.66.239, versionCode 339
@@ -14,8 +20,7 @@ known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
   licences, the text reader and its 21 model files as 1.65's; 29,993,056 bytes. Against build 238, entry by entry: only
   what the channel and number change. 315 unit tests, no build warnings; Screens for 8b4a93c: 139 as approved, 9 new.
   Source backed up before (`/home/claude/CinemanaTV-v226-pre1.66`); `baseline` = 1.66's 148 renders. His test brought no
-  figures: the numbers of PERFORMANCE.md end at build 231's. versionName stays 1.66 on dev until 1.67's first change;
-  1.67 not started (the owner: "Do not … begin 1.67").
+  figures: the numbers of PERFORMANCE.md end at build 231's. versionName 1.67 since Stage A.
 
 - **1.65 released as v226** (the owner, 22:25: "I have completed physical TV testing of version 1.65-dev.220 and
   approve the architectural refinement work"), from build 220's code (release commit c975bc6: `app/` back to 34adc87,

@@ -1,0 +1,150 @@
+package com.cinematv.app.perf
+
+import com.cinematv.app.player.inOrder
+import com.cinematv.app.ui.t
+import java.util.Locale
+
+data class SpreadNow(val count: Int = 0, val typical: Float? = null, val slow: Float? = null, val worst: Float = 0f)
+data class FramesNow(val drawn: Int = 0, val slowShare: Float = 0f, val droppedShare: Float = 0f, val slow: Float? = null, val worst: Float = 0f)
+
+/** What [Perf] has counted, at one moment. */
+data class PerfNow(
+    val version: String, val android: String, val tv: String, val at: Long, val usedMs: Long, val refreshHz: Float, val starts: List<Start>,
+    val answers: SpreadNow, val pages: SpreadNow, val moving: FramesNow, val frames: List<Pair<String, FramesNow>>, val frozen: Int,
+    val heapMb: Int, val peakHeapMb: Int, val limitMb: Int, val nativeMb: Int, val peakNativeMb: Int,
+    val totalMb: Int, val peakTotalMb: Int, val graphicsMb: Int,
+    val gcCount: Long, val gcMs: Long, val gcWaitedMs: Long, val cpuShare: Float, val ownShare: Float, val threads: Int,
+    val stretches: List<Stretch>,
+    val pictures: List<Pair<String, LaneNow>>, val pictureMemoryMb: Pair<Int, Int>, val pictureTvMb: Int,
+    val requests: List<Pair<String, LaneNow>>, val connections: Int, val repeated: Int, val repeatedTop: List<Pair<String, Int>>,
+)
+
+/** A part of the page: lines (what, how much), or a table (its first line the columns' names). */
+sealed interface Part {
+    val title: String
+    data class Lines(override val title: String, val lines: List<Pair<String, String>>) : Part
+    data class Table(override val title: String, val head: List<String>, val rows: List<List<String>>) : Part
+}
+
+/** One of the page's tabs, each made to fit the screen whole (one photo of it): its left half and its right. */
+data class Tab(val name: String, val left: List<Part>, val right: List<Part>)
+
+internal fun timeText(ms: Float?): String = when {
+    ms == null -> "—"
+    ms < 1_000f -> "${ms.toInt()} ms"
+    else -> String.format(Locale.US, "%.1f s", ms / 1_000f)
+}
+internal fun share(part: Float): String = (part * 100f).let { p -> if (p == 0f || p >= 10f) "${Math.round(p)} %" else String.format(Locale.US, "%.1f %%", p) }
+internal fun sizeText(bytes: Long): String = String.format(Locale.US, if (bytes < 100L shl 20) "%.1f MB" else "%.0f MB", bytes / 1_048_576f)
+
+/** "0:42", "3:05": hours and minutes. */
+internal fun clock(ms: Long): String = "${ms / 3_600_000}:" + String.format(Locale.US, "%02d", ms / 60_000 % 60)
+
+private fun pageName(id: String): String = when (id) {
+    "" -> t("All pages"); "mylist" -> t("My List"); "favorites" -> t("Favourites"); "title" -> t("A title's page")
+    "player" -> t("Player"); "person" -> t("Person"); "list" -> t("Lists"); "login" -> t("Sign in")
+    else -> t(id.replaceFirstChar { it.uppercase() })
+}
+
+private fun startLine(kind: Char, starts: List<Start>): String {
+    val all = starts.filter { it.kind == kind }
+    val last = all.lastOrNull() ?: return "—"
+    return timeText(last.ready.toFloat()) + if (all.size > 1) "  (" + t("typical") + " " + timeText(middle(all.map { it.ready })?.toFloat()) + ", ${all.size})" else ""
+}
+
+private fun spreadText(s: SpreadNow) =
+    if (s.count == 0) "—" else timeText(s.typical) + "  (95 %: " + timeText(s.slow) + ", " + t("worst") + " " + timeText(s.worst) + ")"
+
+private fun framesRow(name: String, f: FramesNow) =
+    listOf(name, "${f.drawn}", share(f.slowShare), share(f.droppedShare), timeText(f.slow), timeText(if (f.drawn == 0) null else f.worst))
+
+private fun laneRow(name: String, l: LaneNow): List<String> {
+    fun of(n: Int) = if (l.asked == 0) "—" else share(n.toFloat() / l.asked)
+    return listOf(name, "${l.asked}", of(l.memory), of(l.tv), of(l.internet), "${l.failed}", timeText(l.typical))
+}
+
+/** The whole page's words, from what was counted. */
+fun report(n: PerfNow): List<Tab> {
+    val cold = n.starts.lastOrNull { it.kind == 'C' }
+    fun step(ms: Int?) = timeText(ms?.takeIf { it > 0 }?.toFloat())
+    val minutes = n.usedMs / 60_000f
+    return listOf(
+        Tab(
+            t("Speed"),
+            left = listOf(
+                Part.Lines(t("Starting, until Home answers"), listOf(
+                    t("Cold (app closed)") to startLine('C', n.starts),
+                    t("Warm (app in memory)") to startLine('W', n.starts),
+                    t("Coming back to it") to startLine('R', n.starts),
+                )),
+                Part.Lines(t("The last cold start"), listOf(
+                    t("Window made") to step(cold?.window), t("First picture") to step(cold?.picture),
+                    t("Home's rows") to step(cold?.rows), t("Ready for the remote") to step(cold?.ready),
+                )),
+                Part.Lines(t("Answering the remote"), listOf(
+                    t("Arrow to picture") to spreadText(n.answers), t("Opening a page") to spreadText(n.pages),
+                    t("Presses counted") to "${n.answers.count} + ${n.pages.count}",
+                )),
+            ),
+            right = listOf(
+                Part.Table(
+                    t("Smoothness") + " · " + String.format(Locale.US, "%.2f Hz", n.refreshHz),
+                    listOf("", t("Frames"), t("Slow"), t("Missed"), "95 %", t("Worst")),
+                    (listOf(framesRow(t("While moving"), n.moving)) + n.frames.map { framesRow(pageName(it.first), it.second) }).take(11),
+                ),
+                Part.Lines("", listOf(t("Froze over 0.7 s") to "${n.frozen}")),
+            ),
+        ),
+        Tab(
+            t("Memory and long use"),
+            left = listOf(
+                Part.Lines(t("Memory (now, highest)"), listOf(
+                    t("The app's own") to "${n.heapMb} MB, ${n.peakHeapMb} MB / ${n.limitMb} MB",
+                    t("Outside its limit") to "${n.nativeMb} MB, ${n.peakNativeMb} MB",
+                    t("In all, on the TV") to "${n.totalMb} MB, ${n.peakTotalMb} MB",
+                    t("Of it, graphics") to "${n.graphicsMb} MB",
+                )),
+                Part.Lines(t("Memory clean-ups"), listOf(
+                    t("How many") to "${n.gcCount}" + if (minutes >= 1f) String.format(Locale.US, " (%.1f / min)", n.gcCount / minutes) else "",
+                    t("Took in all") to timeText(n.gcMs.toFloat()), t("Held the app up") to timeText(n.gcWaitedMs.toFloat()),
+                )),
+                Part.Lines(t("Processor"), listOf(
+                    t("The app (100 % is one core)") to share(n.cpuShare / 100f), t("Of it, this measuring") to String.format(Locale.US, "%.2f %%", n.ownShare),
+                    t("Threads") to "${n.threads}",
+                )),
+            ),
+            right = listOf(
+                Part.Table(
+                    t("Over the session"),
+                    listOf(t("Until"), t("The app's own"), t("In all"), t("Processor"), t("Missed"), t("Internet")),
+                    n.stretches.map { s -> listOf(clock(s.untilMs), "${s.heapMb} MB", if (s.totalMb > 0) "${s.totalMb} MB" else "—", "${s.cpu} %", share(s.droppedShare), sizeText(s.bytes)) },
+                ),
+            ),
+        ),
+        Tab(
+            t("Pictures and internet"),
+            left = listOf(
+                Part.Table(
+                    t("Pictures: where they came from"),
+                    listOf("", t("Asked"), t("Memory"), t("The TV"), t("Internet"), t("Failed"), t("Typical")),
+                    n.pictures.map { laneRow(t(it.first), it.second) },
+                ),
+                Part.Lines(t("Kept pictures"), listOf(
+                    t("In memory") to "${n.pictureMemoryMb.first} / ${n.pictureMemoryMb.second} MB", t("On the TV") to "${n.pictureTvMb} MB",
+                )),
+            ),
+            right = listOf(
+                Part.Table(
+                    t("Internet"),
+                    listOf("", t("Asked"), t("Size"), t("From the TV"), t("Failed"), t("Typical"), "95 %"),
+                    n.requests.map { (name, l) -> listOf(t(name), "${l.asked}", sizeText(l.bytes), "${l.tv}", "${l.failed}", timeText(l.typical), timeText(l.slow)) },
+                ),
+                Part.Lines(t("Asked again within 10 minutes"), listOf(t("In all") to "${n.repeated}") + n.repeatedTop.map { it.first to "${it.second}" }),
+                Part.Lines("", listOf(t("New connections") to "${n.connections}")),
+            ),
+        ),
+    )
+}
+
+/** A value in reading order, in Arabic too. */
+internal fun shown(value: String): String = inOrder(value)

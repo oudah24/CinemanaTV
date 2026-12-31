@@ -102,7 +102,7 @@ fun HomeSection(
         is Load.Loading -> SkeletonRows(2, Modifier.padding(top = headerH))
         is Load.Err -> ErrorState(r.message) { vm.load(reset = true) }
         is Load.Ok -> {
-            LaunchedEffect(Unit) { vm.refreshHistory() }
+            LaunchedEffect(Unit) { if (com.cinematv.app.perf.Perf.on) com.cinematv.app.perf.Perf.homeRows(); vm.refreshHistory() }
             val repo = CinemaApp.instance.repo
             // What the top says: it follows the highlighted card at once (only the big picture waits).
             // (Both are kept while a title's page is open: Back finds Home's top as it was, at once.)
@@ -308,6 +308,7 @@ fun HomeSection(
             // that comes in above it before you've moved (Continue watching known a moment after the rows)
             // becomes the top row, and the highlight goes there.
             var rowsFocused by remember { mutableStateOf(false) }
+            if (com.cinematv.app.perf.Perf.on) LaunchedEffect(rowsFocused) { if (rowsFocused) com.cinematv.app.perf.Perf.homeReady() }
             LaunchedEffect(topKey) {
                 if (returning || FocusRestore.pendingFor("home")) return@LaunchedEffect
                 if (focusedRow < 0) { delay(80); focusTop() }

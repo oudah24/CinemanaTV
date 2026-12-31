@@ -493,6 +493,10 @@ private fun AboutPane(s: AppSettings, first: SafeRequester, rowMod: Modifier, ap
         t("Test builds"), rowMod, icon = Icons.Default.Science, switch = s.testBuilds,
         sub = t("Updates also offer versions still being tested"),
     ) { app.update { it.copy(testBuilds = !it.testBuilds) } }
+    // how the app performs on this TV (test builds only)
+    if (com.cinematv.app.perf.Perf.on) OptionRow(
+        t("Performance"), rowMod, icon = Icons.Default.Speed, sub = t("Speed, memory, pictures and internet, measured on this TV"), chevron = true,
+    ) { com.cinematv.app.ui.components.AppNav.openPage(com.cinematv.app.Routes.PERFORMANCE) }
     // Credits for the picture and episode data (required by both services)
     ListHeading(t("Credits"))
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {

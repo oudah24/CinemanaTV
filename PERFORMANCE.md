@@ -12,7 +12,28 @@ environment, and the owner's TV is the only one. Phase 5 (ROADMAP.md) works from
 | What's inside the APK | `unzip -l`: `classes.dex`, fonts (stored or compressed), native libraries, models | here |
 | Build and render time | the workflow run's start and end (`gh api …/actions/runs/<id>`) | GitHub |
 | Playback on the TV | Playback → Playback details (1.52): video and screen mode, dropped frames, loaded ahead, download speed, time to picture, stops, the TV's Android version | the owner's TV |
-| Startup, memory, scrolling | nothing yet: needs an in-app measure (phase 5) since the owner has no computer tools | — |
+| Startup, answering the remote, smoothness, memory, processor, pictures, requests | Settings → About → Performance (1.67, test builds only: next section) | the owner's TV |
+
+### The Performance page (1.67, `perf/`; test builds only)
+
+Three tabs, each made to fit one photo. "Typical" is the middle value; "95 %" is what 95 of 100 stayed within.
+
+| Figure | What it is | Limits |
+| --- | --- | --- |
+| Cold / warm start | from the process's start (warm: the window's) to the first picture after Home's card has the highlight. Last 8 of each kind kept over restarts | Not counted: signing in, a link from the launcher, a place Android restores, leaving before Home is ready. Android 6: from the app's own first line |
+| Coming back | from the return to the app to its first picture | |
+| Arrow to picture | from the remote's press as Android dates it to the end of the first frame begun after it; held repeats excluded | An arrow that changes nothing isn't counted (0.7 s without a frame); up to one refresh too long when the app was busy; the TV set's own delay isn't in it |
+| Opening a page | from letting go of OK or Back to the page's first frame | Its pictures may come later |
+| Slow, missed | Android's frame times (`FrameMetrics`): slow = longer than one refresh; missed = refreshes that passed while a frame was still being drawn. "While moving": within 0.6 s of an arrow | App frames only, not the video's (Playback details has those). Pop-ups aren't counted (windows of their own); nor a window's first frame, nor this page. Android 7 and newer |
+| Memory | the app's own (its limit: 192 MB on the Cube) and native, every 5 s; in all and graphics (Android's PSS) once a minute | A peak between two looks is missed |
+| Clean-ups, processor | the runtime's own counts; processor time while on screen, 100 % = one core | |
+| Over the session | a minute each at first; never more than 12 lines (two become one) | |
+| Pictures | Coil's listener: from memory, the TV or the internet | |
+| Requests | OkHttp's listener, by kind of server; "asked again": the same address over the internet within 10 minutes | Known by a number in memory, never kept; shown by kind only (no title, name or search) |
+
+Its own cost: one background thread, whose processor time the page shows ("Of it, this measuring"); the few counts
+made on the app's own threads aren't in that figure. **Expected** negligible; the TV's figure is owed. A release has none
+of it (`Perf.on` = `DEV_BUILD`, a constant).
 
 ## Results
 
@@ -188,7 +209,7 @@ With Playback details on, the owner's TV gives the first real numbers; later cha
 1. Time to picture: a film's first start; the next episode when it was downloaded ahead (1.49).
 2. Dropped frames over 10 minutes of a 4K title and of a 1080p one, and whether the screen mode followed the frame rate.
 3. Stops to load during an episode on the usual connection.
-4. Phase 5 adds an in-app measure for startup (to Home's first rows) and memory, readable on the TV.
+4. The first photos of Settings → About → Performance (1.67 Stage A): the baseline for phase 5. Nothing is optimised before them.
 
 ## Expected, not measured
 

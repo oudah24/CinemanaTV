@@ -49,14 +49,19 @@ object AppNav {
     var openDetails: (String) -> Unit = {}
         private set
 
-    fun use(window: Any, open: (String) -> Unit) {
+    /** Opens one of the app's other pages, by its address. */
+    var openPage: (String) -> Unit = {}
+        private set
+
+    fun use(window: Any, page: (String) -> Unit = {}, open: (String) -> Unit) {
         owner = window
         openDetails = open
+        openPage = page
     }
 
     /** [window] closes: its navigation goes with it (another's, taken since, stays). */
     fun release(window: Any) {
-        if (owner === window) { owner = null; openDetails = {} }
+        if (owner === window) { owner = null; openDetails = {}; openPage = {} }
     }
 }
 

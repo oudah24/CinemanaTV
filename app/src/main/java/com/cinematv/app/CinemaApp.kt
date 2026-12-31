@@ -6,6 +6,7 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.cinematv.app.data.repo.AuthRepository
+import com.cinematv.app.perf.Perf
 import com.cinematv.app.data.repo.CinemanaRepository
 import com.cinematv.app.data.repo.Network
 import com.cinematv.app.data.repo.Stores
@@ -26,6 +27,7 @@ class CinemaApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        if (Perf.on) Perf.appStarted()
         CrashReport.install(this)
         stores = Stores(this)
         auth = AuthRepository(stores)
@@ -118,6 +120,7 @@ class CinemaApp : Application(), ImageLoaderFactory {
         .allowRgb565(true)
         // Cinemana's image server sends no-cache headers; images never change, so keep them anyway.
         .respectCacheHeaders(false)
+        .apply { if (Perf.on) eventListenerFactory(Perf.pictures("Cards")) }
         .build()
 
     /**
@@ -130,6 +133,7 @@ class CinemaApp : Application(), ImageLoaderFactory {
             .okHttpClient { network.bigPicturesHttp }
             .memoryCache { MemoryCache.Builder(this).maxSizePercent(if (lowMemory) 0.07 else 0.10).build() }
             .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images-big")).maxSizeBytes(300L * 1024 * 1024).build() }
+            .apply { if (Perf.on) eventListenerFactory(Perf.pictures("Backgrounds")) }
             .build()
     }
 
@@ -146,7 +150,8 @@ class CinemaApp : Application(), ImageLoaderFactory {
 
     /** Cards' pictures fetched ahead of time: kept with the cards' copies, downloaded in the slow lane. */
     val aheadPictures: ImageLoader by lazy {
-        coil.Coil.imageLoader(this).newBuilder().okHttpClient { network.aheadHttp }.build()
+        coil.Coil.imageLoader(this).newBuilder().okHttpClient { network.aheadHttp }
+            .apply { if (Perf.on) eventListenerFactory(Perf.pictures("Made ahead")) }.build()
     }
 
     companion object {

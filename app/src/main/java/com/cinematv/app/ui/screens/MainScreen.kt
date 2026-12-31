@@ -67,6 +67,8 @@ fun MainScreen(
         }
     }
     val appState: AppStateViewModel = viewModel()
+    // (measured as it's made: MainActivity says the rest)
+    if (com.cinematv.app.perf.Perf.on) remember(section) { com.cinematv.app.perf.Perf.section(section) }
 
     // (placed: the staged move back from a title's page knows Home is there)
     // (the room's light: Home's top lights it with the title on show; the other pages put it back to the plain dark)

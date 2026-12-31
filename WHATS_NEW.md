@@ -1,0 +1,1 @@
+- Test builds only: Settings → About → Performance shows how the app runs on this TV

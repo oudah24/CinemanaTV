@@ -1,0 +1,178 @@
+package com.cinematv.app.perf
+
+import kotlin.math.ceil
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+// What the measuring adds up (1.67): plain counting, no Android in it, so the tests can check it. The measuring itself: Perf.kt.
+
+/** How long something took, many times over: how often, the slowest, and what share was within how much. A fixed size, whatever comes. */
+class Spread {
+    private val buckets = IntArray(FINE + MIDDLE + COARSE)
+    var count = 0; private set
+    var worst = 0f; private set
+
+    fun add(ms: Float) {
+        val v = ms.coerceAtLeast(0f)
+        buckets[when {
+            v < 100f -> v.toInt()
+            v < 1_000f -> FINE + ((v - 100f) / 10f).toInt()
+            else -> min(FINE + MIDDLE + ((v - 1_000f) / 100f).toInt(), buckets.lastIndex)
+        }]++
+        count++
+        if (v > worst) worst = v
+    }
+
+    /** The time [share] of them stayed within (0.5: the typical one), to 1 ms under 100 ms, 10 ms under a second, 0.1 s above; null: none yet. */
+    fun within(share: Float): Float? {
+        if (count == 0) return null
+        val wanted = ceil(count * share).toInt().coerceIn(1, count)
+        var sum = 0
+        for (i in buckets.indices) {
+            sum += buckets[i]
+            if (sum >= wanted) return min(worst, when {
+                i < FINE -> i + 1f
+                i < FINE + MIDDLE -> 100f + (i - FINE + 1) * 10f
+                else -> 1_000f + (i - FINE - MIDDLE + 1) * 100f
+            })
+        }
+        return worst
+    }
+
+    private companion object { const val FINE = 100; const val MIDDLE = 90; const val COARSE = 90 }
+}
+
+/** The pictures the app drew of itself (its pages; a video's are the player's, Playback details). */
+class Frames {
+    val times = Spread()
+    /** Longer than one refresh of the screen. */
+    var slow = 0
+    /** Refreshes of the screen that came and went while one was still being drawn. */
+    var dropped = 0
+    val drawn: Int get() = times.count
+    /** The share of refreshes missed, of all it should have drawn. */
+    val droppedShare: Float get() = if (drawn == 0) 0f else dropped.toFloat() / (drawn + dropped)
+    val slowShare: Float get() = if (drawn == 0) 0f else slow.toFloat() / drawn
+}
+
+/**
+ * Refreshes missed because of a frame that took [tookNs], the next one beginning [gapNs] after it, on a screen refreshed
+ * every [refreshNs]. A frame a little over its time costs nothing when the next came right on time (Android draws two at
+ * once); a pause after a frame (nothing moving) isn't a miss, beyond what the frame itself ran over.
+ */
+fun missed(tookNs: Long, gapNs: Long, refreshNs: Long): Int {
+    if (refreshNs <= 0) return 0
+    val over = ceil(tookNs.toDouble() / refreshNs).toInt() - 1
+    val skipped = (gapNs.toDouble() / refreshNs).roundToInt() - 1
+    return min(over, skipped).coerceAtLeast(0)
+}
+
+/** Frames as they come, each counted under every [Frames] it belongs to; a miss is known once the next has begun. */
+class FrameRun {
+    private var beganAt = 0L
+    private var took = 0L
+    private var into: Array<out Frames> = emptyArray()
+
+    fun next(began: Long, tookNs: Long, refreshNs: Long, vararg to: Frames) {
+        if (into.isNotEmpty() && began > beganAt) {
+            val m = missed(took, began - beganAt, refreshNs)
+            if (m > 0) into.forEach { it.dropped += m }
+        }
+        to.forEach { it.times.add(tookNs / 1e6f); if (tookNs > refreshNs) it.slow++ }
+        beganAt = began; took = tookNs; into = to
+    }
+
+    /** The page left, the counts cleared: the last frame says nothing of the next. */
+    fun cut() { into = emptyArray() }
+}
+
+/** One start of the app: from its process ('C', cold), its window with the app still in memory ('W', warm), or coming back to it ('R'). In ms. */
+data class Start(val kind: Char, val ready: Int, val window: Int = 0, val picture: Int = 0, val rows: Int = 0) {
+    fun kept() = "$kind,$ready,$window,$picture,$rows"
+
+    companion object {
+        fun from(kept: String): Start? {
+            val p = kept.split(',')
+            if (p.size != 5 || p[0].length != 1) return null
+            val n = p.drop(1).map { it.toIntOrNull() ?: return null }
+            return Start(p[0][0], n[0], n[1], n[2], n[3])
+        }
+        fun list(kept: String?): List<Start> = kept.orEmpty().split(';').mapNotNull(::from)
+    }
+}
+
+/** The middle one of [ms] (of an even number, the later of the two in the middle). */
+fun middle(ms: List<Int>): Int? = ms.sorted().getOrNull(ms.size / 2)
+
+/** What was asked of the internet before, and is asked again soon after: by kind, never the address itself. */
+class Repeats(private val withinMs: Long = 10 * 60_000L, private val most: Int = 1_500) {
+    private val asked = object : LinkedHashMap<Long, Long>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Long>?) = size > most
+    }
+    private val kinds = HashMap<String, Int>()
+    var count = 0; private set
+
+    fun asked(what: Long, kind: String, now: Long) {
+        val before = asked.put(what, now) ?: return
+        if (now - before > withinMs) return
+        count++
+        if (kind in kinds || kinds.size < 80) kinds[kind] = (kinds[kind] ?: 0) + 1
+    }
+
+    fun top(n: Int): List<Pair<String, Int>> = kinds.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).take(n).map { it.key to it.value }
+}
+
+/** The kind of a request, for the list of repeated ones: its server and the fixed words of its path; numbers, names and files as "#". */
+fun kindOf(host: String, path: List<String>): String {
+    val server = host.split('.').firstOrNull { it !in PLAIN_HOSTS } ?: host
+    val words = path.filter { it.isNotEmpty() && it != "api" && it != "android" }.take(2)
+        .map { w -> if (w.length > 24 || w.any { !(it in 'a'..'z' || it in 'A'..'Z' || it == '_' || it == '-') }) "#" else w }
+    return (listOf(server) + words).joinToString("/")
+}
+private val PLAIN_HOSTS = setOf("www", "api", "image", "static", "cdn", "m")
+
+/** A stretch of the session: how much memory at its end (the app's own at its highest), what it used. */
+data class Stretch(
+    val untilMs: Long, val lastedMs: Long, val heapMb: Int, val totalMb: Int, val cpuMs: Long, val drawn: Int, val dropped: Int, val bytes: Long,
+) {
+    val cpu: Int get() = if (lastedMs <= 0) 0 else (cpuMs * 100 / lastedMs).toInt()
+    val droppedShare: Float get() = if (drawn + dropped == 0) 0f else dropped.toFloat() / (drawn + dropped)
+
+    fun and(next: Stretch) = Stretch(
+        next.untilMs, lastedMs + next.lastedMs, maxOf(heapMb, next.heapMb), if (next.totalMb > 0) next.totalMb else totalMb,
+        cpuMs + next.cpuMs, drawn + next.drawn, dropped + next.dropped, bytes + next.bytes,
+    )
+}
+
+/** The session from its start, in never more than [most] stretches: a minute each at first; when full, two become one. */
+class Timeline(private val most: Int = 12, firstMs: Long = 60_000L) {
+    var stretchMs = firstMs; private set
+    private val kept = ArrayList<Stretch>()
+    val stretches: List<Stretch> get() = kept.toList()
+
+    fun add(s: Stretch) {
+        val last = kept.lastOrNull()
+        // (the last one, until it is about as long as the others are now: a "minute" is up to five seconds more)
+        if (last != null && last.lastedMs + s.lastedMs / 2 <= stretchMs) { kept[kept.lastIndex] = last.and(s); return }
+        if (kept.size == most) {
+            val pairs = kept.chunked(2) { p -> if (p.size == 2) p[0].and(p[1]) else p[0] }
+            kept.clear(); kept += pairs
+            stretchMs *= 2
+            add(s)
+            return
+        }
+        kept += s
+    }
+}
+
+/** Pictures or requests of one kind. */
+class Lane {
+    var asked = 0; var memory = 0; var tv = 0; var internet = 0; var failed = 0; var bytes = 0L
+    var times = Spread(); private set
+    fun clear() { asked = 0; memory = 0; tv = 0; internet = 0; failed = 0; bytes = 0L; times = Spread() }
+    fun copy() = LaneNow(asked, memory, tv, internet, failed, bytes, times.within(0.5f), times.within(0.95f))
+}
+data class LaneNow(
+    val asked: Int = 0, val memory: Int = 0, val tv: Int = 0, val internet: Int = 0, val failed: Int = 0, val bytes: Long = 0,
+    val typical: Float? = null, val slow: Float? = null,
+)
