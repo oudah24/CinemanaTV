@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.cinematv.app.screens.HomeShots" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-26T09:56:49.166Z" hostname="runnervmee2he" time="15.236">
+  <properties/>
+  <testcase name="homeEnglish" classname="com.cinematv.app.screens.HomeShots" time="1.496"/>
+  <testcase name="homeAnotherTitle" classname="com.cinematv.app.screens.HomeShots" time="1.502"/>
+  <testcase name="tokens" classname="com.cinematv.app.screens.HomeShots" time="0.356"/>
+  <testcase name="arabicPageEnglishTitles" classname="com.cinematv.app.screens.HomeShots" time="1.453"/>
+  <testcase name="subtitlesArabic" classname="com.cinematv.app.screens.HomeShots" time="0.795"/>
+  <testcase name="rowFocus" classname="com.cinematv.app.screens.HomeShots" time="1.384"/>
+  <testcase name="englishPageArabicTitles" classname="com.cinematv.app.screens.HomeShots" time="1.456"/>
+  <testcase name="homeArabic" classname="com.cinematv.app.screens.HomeShots" time="1.474"/>
+  <testcase name="subtitles" classname="com.cinematv.app.screens.HomeShots" time="0.81"/>
+  <testcase name="roomFollowsTheCards" classname="com.cinematv.app.screens.HomeShots" time="3.708"/>
+  <testcase name="subtitleEdges" classname="com.cinematv.app.screens.HomeShots" time="0.802"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

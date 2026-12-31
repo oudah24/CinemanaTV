@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.cinematv.app.screens.DiscoveryShots" tests="21" skipped="0" failures="0" errors="0" timestamp="2026-12-26T09:56:14.763Z" hostname="runnervmee2he" time="34.393">
+  <properties/>
+  <testcase name="moviesPageArabic" classname="com.cinematv.app.screens.DiscoveryShots" time="2.3"/>
+  <testcase name="historyEmpty" classname="com.cinematv.app.screens.DiscoveryShots" time="1.477"/>
+  <testcase name="personArabicName" classname="com.cinematv.app.screens.DiscoveryShots" time="0.697"/>
+  <testcase name="moviesPage" classname="com.cinematv.app.screens.DiscoveryShots" time="1.844"/>
+  <testcase name="settingsPanelArabic" classname="com.cinematv.app.screens.DiscoveryShots" time="2.12"/>
+  <testcase name="search" classname="com.cinematv.app.screens.DiscoveryShots" time="1.794"/>
+  <testcase name="settingsArrowsArabic" classname="com.cinematv.app.screens.DiscoveryShots" time="2.148"/>
+  <testcase name="settingsAbout" classname="com.cinematv.app.screens.DiscoveryShots" time="1.488"/>
+  <testcase name="settingsPanel" classname="com.cinematv.app.screens.DiscoveryShots" time="2.011"/>
+  <testcase name="searchArabic" classname="com.cinematv.app.screens.DiscoveryShots" time="1.754"/>
+  <testcase name="saveTrouble" classname="com.cinematv.app.screens.DiscoveryShots" time="1.45"/>
+  <testcase name="settingsSubtitlesClassic" classname="com.cinematv.app.screens.DiscoveryShots" time="1.582"/>
+  <testcase name="saveTroubleArabic" classname="com.cinematv.app.screens.DiscoveryShots" time="1.483"/>
+  <testcase name="signInEnded" classname="com.cinematv.app.screens.DiscoveryShots" time="1.409"/>
+  <testcase name="myListSignedOut" classname="com.cinematv.app.screens.DiscoveryShots" time="1.407"/>
+  <testcase name="settings" classname="com.cinematv.app.screens.DiscoveryShots" time="1.427"/>
+  <testcase name="settingsSubtitlesArabic" classname="com.cinematv.app.screens.DiscoveryShots" time="1.558"/>
+  <testcase name="signInEndedArabic" classname="com.cinematv.app.screens.DiscoveryShots" time="1.471"/>
+  <testcase name="settingsAccountEarlier" classname="com.cinematv.app.screens.DiscoveryShots" time="1.466"/>
+  <testcase name="settingsArabic" classname="com.cinematv.app.screens.DiscoveryShots" time="1.44"/>
+  <testcase name="settingsArrows" classname="com.cinematv.app.screens.DiscoveryShots" time="2.066"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

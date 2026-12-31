@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.cinematv.app.screens.PlayerShots" tests="19" skipped="0" failures="0" errors="0" timestamp="2026-12-26T09:57:58.477Z" hostname="runnervmee2he" time="23.274">
+  <properties/>
+  <testcase name="timeline" classname="com.cinematv.app.screens.PlayerShots" time="1.531"/>
+  <testcase name="episodesArabic" classname="com.cinematv.app.screens.PlayerShots" time="1.112"/>
+  <testcase name="upNextKeepsItsWidth" classname="com.cinematv.app.screens.PlayerShots" time="0.079"/>
+  <testcase name="upNextOverControls" classname="com.cinematv.app.screens.PlayerShots" time="1.501"/>
+  <testcase name="firstButton" classname="com.cinematv.app.screens.PlayerShots" time="1.658"/>
+  <testcase name="controlsArabic" classname="com.cinematv.app.screens.PlayerShots" time="1.447"/>
+  <testcase name="playbackDetails" classname="com.cinematv.app.screens.PlayerShots" time="0.876"/>
+  <testcase name="bright" classname="com.cinematv.app.screens.PlayerShots" time="1.433"/>
+  <testcase name="upNextArabic" classname="com.cinematv.app.screens.PlayerShots" time="1.41"/>
+  <testcase name="brightArabic" classname="com.cinematv.app.screens.PlayerShots" time="1.642"/>
+  <testcase name="subtitlesPanel" classname="com.cinematv.app.screens.PlayerShots" time="1.074"/>
+  <testcase name="upNext" classname="com.cinematv.app.screens.PlayerShots" time="1.412"/>
+  <testcase name="playbackDetailsArabic" classname="com.cinematv.app.screens.PlayerShots" time="0.891"/>
+  <testcase name="episodes" classname="com.cinematv.app.screens.PlayerShots" time="1.087"/>
+  <testcase name="lastButtonArabic" classname="com.cinematv.app.screens.PlayerShots" time="1.607"/>
+  <testcase name="subtitleStyleClassicArabic" classname="com.cinematv.app.screens.PlayerShots" time="1.118"/>
+  <testcase name="resumeDialogArabic" classname="com.cinematv.app.screens.PlayerShots" time="0.957"/>
+  <testcase name="controlsEnglish" classname="com.cinematv.app.screens.PlayerShots" time="1.473"/>
+  <testcase name="resumeDialog" classname="com.cinematv.app.screens.PlayerShots" time="0.966"/>
+  <system-out><![CDATA[FocusRelatedWarning: 
+   FocusRequester is not initialized. Here are some possible fixes:
+
+   1. Remember the FocusRequester: val focusRequester = remember { FocusRequester() }
+   2. Did you forget to add a Modifier.focusRequester() ?
+   3. Are you attempting to request focus during composition? Focus requests should be made in
+   response to some event. Eg Modifier.clickable { focusRequester.requestFocus() }
+
+FocusRelatedWarning: 
+   FocusRequester is not initialized. Here are some possible fixes:
+
+   1. Remember the FocusRequester: val focusRequester = remember { FocusRequester() }
+   2. Did you forget to add a Modifier.focusRequester() ?
+   3. Are you attempting to request focus during composition? Focus requests should be made in
+   response to some event. Eg Modifier.clickable { focusRequester.requestFocus() }
+
+FocusRelatedWarning: 
+   FocusRequester is not initialized. Here are some possible fixes:
+
+   1. Remember the FocusRequester: val focusRequester = remember { FocusRequester() }
+   2. Did you forget to add a Modifier.focusRequester() ?
+   3. Are you attempting to request focus during composition? Focus requests should be made in
+   response to some event. Eg Modifier.clickable { focusRequester.requestFocus() }
+
+FocusRelatedWarning: 
+   FocusRequester is not initialized. Here are some possible fixes:
+
+   1. Remember the FocusRequester: val focusRequester = remember { FocusRequester() }
+   2. Did you forget to add a Modifier.focusRequester() ?
+   3. Are you attempting to request focus during composition? Focus requests should be made in
+   response to some event. Eg Modifier.clickable { focusRequester.requestFocus() }
+
+FocusRelatedWarning: 
+   FocusRequester is not initialized. Here are some possible fixes:
+
+   1. Remember the FocusRequester: val focusRequester = remember { FocusRequester() }
+   2. Did you forget to add a Modifier.focusRequester() ?
+   3. Are you attempting to request focus during composition? Focus requests should be made in
+   response to some event. Eg Modifier.clickable { focusRequester.requestFocus() }
+
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
