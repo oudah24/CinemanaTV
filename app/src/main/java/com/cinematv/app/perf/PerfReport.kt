@@ -46,14 +46,12 @@ private fun pageName(id: String): String = when (id) {
     else -> t(id.replaceFirstChar { it.uppercase() })
 }
 
-private fun startLine(kind: Char, starts: List<Start>): String {
-    val all = starts.filter { it.kind == kind }
-    val last = all.lastOrNull() ?: return "—"
-    return timeText(last.ready.toFloat()) + if (all.size > 1) "  (" + t("typical") + " " + timeText(middle(all.map { it.ready })?.toFloat()) + ", ${all.size})" else ""
+private fun startRow(name: String, kind: Char, starts: List<Start>): List<String> {
+    val all = starts.filter { it.kind == kind }.map { it.ready }
+    return listOf(name, timeText(all.lastOrNull()?.toFloat()), timeText(middle(all)?.toFloat()), "${all.size}")
 }
 
-private fun spreadText(s: SpreadNow) =
-    if (s.count == 0) "—" else timeText(s.typical) + "  (95 %: " + timeText(s.slow) + ", " + t("worst") + " " + timeText(s.worst) + ")"
+private fun spreadRow(name: String, s: SpreadNow) = listOf(name, timeText(s.typical), timeText(s.slow), timeText(if (s.count == 0) null else s.worst), "${s.count}")
 
 private fun framesRow(name: String, f: FramesNow) =
     listOf(name, "${f.drawn}", share(f.slowShare), share(f.droppedShare), timeText(f.slow), timeText(if (f.drawn == 0) null else f.worst))
@@ -72,23 +70,20 @@ fun report(n: PerfNow): List<Tab> {
         Tab(
             t("Speed"),
             left = listOf(
-                Part.Lines(t("Starting, until Home answers"), listOf(
-                    t("Cold (app closed)") to startLine('C', n.starts),
-                    t("Warm (app in memory)") to startLine('W', n.starts),
-                    t("Coming back to it") to startLine('R', n.starts),
+                Part.Table(t("Starting, until Home answers"), listOf("", t("Last"), t("Typical"), t("How many")), listOf(
+                    startRow(t("Cold (app closed)"), 'C', n.starts), startRow(t("Warm (in memory)"), 'W', n.starts), startRow(t("Coming back to it"), 'R', n.starts),
                 )),
                 Part.Lines(t("The last cold start"), listOf(
                     t("Window made") to step(cold?.window), t("First picture") to step(cold?.picture),
                     t("Home's rows") to step(cold?.rows), t("Ready for the remote") to step(cold?.ready),
                 )),
-                Part.Lines(t("Answering the remote"), listOf(
-                    t("Arrow to picture") to spreadText(n.answers), t("Opening a page") to spreadText(n.pages),
-                    t("Presses counted") to "${n.answers.count} + ${n.pages.count}",
+                Part.Table(t("Answering the remote"), listOf("", t("Typical"), "95 %", t("Worst"), t("How many")), listOf(
+                    spreadRow(t("Arrow to picture"), n.answers), spreadRow(t("Opening a page"), n.pages),
                 )),
             ),
             right = listOf(
                 Part.Table(
-                    t("Smoothness") + " · " + String.format(Locale.US, "%.2f Hz", n.refreshHz),
+                    t("Smoothness") + " · " + shown(String.format(Locale.US, "%.2f Hz", n.refreshHz)),
                     listOf("", t("Frames"), t("Slow"), t("Missed"), "95 %", t("Worst")),
                     (listOf(framesRow(t("While moving"), n.moving)) + n.frames.map { framesRow(pageName(it.first), it.second) }).take(11),
                 ),
@@ -116,7 +111,7 @@ fun report(n: PerfNow): List<Tab> {
             right = listOf(
                 Part.Table(
                     t("Over the session"),
-                    listOf(t("Until"), t("The app's own"), t("In all"), t("Processor"), t("Missed"), t("Internet")),
+                    listOf(t("Until"), t("Memory"), t("In all"), t("Processor"), t("Missed"), t("Internet")),
                     n.stretches.map { s -> listOf(clock(s.untilMs), "${s.heapMb} MB", if (s.totalMb > 0) "${s.totalMb} MB" else "—", "${s.cpu} %", share(s.droppedShare), sizeText(s.bytes)) },
                 ),
             ),
@@ -136,8 +131,8 @@ fun report(n: PerfNow): List<Tab> {
             right = listOf(
                 Part.Table(
                     t("Internet"),
-                    listOf("", t("Asked"), t("Size"), t("From the TV"), t("Failed"), t("Typical"), "95 %"),
-                    n.requests.map { (name, l) -> listOf(t(name), "${l.asked}", sizeText(l.bytes), "${l.tv}", "${l.failed}", timeText(l.typical), timeText(l.slow)) },
+                    listOf("", t("Asked"), "MB", t("The TV"), t("Failed"), t("Typical"), "95 %"),
+                    n.requests.map { (name, l) -> listOf(t(name), "${l.asked}", String.format(Locale.US, "%.1f", l.bytes / 1_048_576f), "${l.tv}", "${l.failed}", timeText(l.typical), timeText(l.slow)) },
                 ),
                 Part.Lines(t("Asked again within 10 minutes"), listOf(t("In all") to "${n.repeated}") + n.repeatedTop.map { it.first to "${it.second}" }),
                 Part.Lines("", listOf(t("New connections") to "${n.connections}")),

@@ -264,7 +264,7 @@ class Network(private val stores: Stores, private val refresher: suspend (failed
         if (dir == null) return mediaHttp
         return mediaHttp.newBuilder()
             .cache(okhttp3.Cache(dir.resolve("lookups"), 24L * 1024 * 1024))
-            .apply { if (Perf.on) eventListenerFactory(Perf.requests("TMDB, TVmaze")) }
+            .apply { if (Perf.on) eventListenerFactory(Perf.requests("TMDB")) }
             .addNetworkInterceptor { chain ->
                 val answer = chain.proceed(chain.request())
                 val keep = when (chain.request().url.host) {

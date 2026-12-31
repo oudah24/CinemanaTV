@@ -84,7 +84,7 @@ internal fun PerfPage(n: PerfNow, open: Int = 0, onReset: () -> Unit) {
         )
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(36.dp)) {
             val one = tabs[tab]
-            Column(Modifier.weight(if (one.left.first() is Part.Table) 1.05f else 0.85f), verticalArrangement = Arrangement.spacedBy(14.dp)) { one.left.forEach { PartView(it) } }
+            Column(Modifier.weight(if (tab == 1) 0.85f else 1f), verticalArrangement = Arrangement.spacedBy(14.dp)) { one.left.forEach { PartView(it) } }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) { one.right.forEach { PartView(it) } }
         }
     }
@@ -117,8 +117,8 @@ private fun TableRow(cells: List<String>, head: Boolean) {
     Row(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
         cells.forEachIndexed { i, c ->
             Text(
-                if (head || i == 0) c else shown(c), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-                style = if (head) LINE.copy(color = C.TextDim, fontSize = 12.sp) else LINE.copy(color = if (i == 0) C.TextDim else Color.White),
+                if (i == 0) c else shown(c), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                style = if (head) LINE.copy(color = C.TextDim, fontSize = 13.sp) else LINE.copy(color = if (i == 0) C.TextDim else Color.White),
                 textAlign = if (i == 0) TextAlign.Start else TextAlign.End,
                 modifier = Modifier.weight(if (i == 0) 1.7f else 1f),
             )
@@ -126,4 +126,4 @@ private fun TableRow(cells: List<String>, head: Boolean) {
     }
 }
 
-private val LINE = Txt.cardMeta.copy(fontSize = 14.sp, lineHeight = 18.sp, color = Color.White)
+private val LINE = Txt.cardMeta.copy(fontSize = 16.sp, lineHeight = 20.sp, color = Color.White)

@@ -413,7 +413,7 @@ class StatesShots {
             gcCount = 214, gcMs = 9_840, gcWaitedMs = 412, cpuShare = 38.4f, ownShare = 0.21f, threads = 61,
             stretches = List(12) { com.cinematv.app.perf.Stretch((it + 1) * 625_000L, 625_000L, 90 + it * 4, 380 + it * 9, 240_000L, 3_000, 90 + it, (it + 1) * 41_000_000L) },
             pictures = listOf("Cards" to lane(2_410), "Backgrounds" to lane(312), "Made ahead" to lane(148)), pictureMemoryMb = 42 to 48, pictureTvMb = 318,
-            requests = listOf("Cinemana" to lane(204), "Pictures" to lane(910), "Videos" to lane(1_802), "TMDB, TVmaze" to lane(96)), connections = 41, repeated = 27,
+            requests = listOf("Cinemana" to lane(204), "Pictures" to lane(910), "Videos" to lane(1_802), "TMDB" to lane(96)), connections = 41, repeated = 27,
             repeatedTop = listOf("cinemana/allVideoInfo/id" to 11, "cinemana/videoSeason/id" to 8, "cinemana/transcoddedFiles/id" to 4, "themoviedb/#/tv" to 3, "cinemana/categories" to 1),
         )
         compose.setContent { Page(arabic) { com.cinematv.app.perf.PerfPage(now, open = tab) {} } }

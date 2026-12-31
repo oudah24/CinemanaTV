@@ -10,7 +10,8 @@ known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
   tested), `Perf.kt` (what listens), `PerfReport.kt` and `PerfScreen.kt` (the page). Uses what's there: Android's frame
   times, Coil's and OkHttp's own listeners; no dependency added. Only in test builds. Nothing optimised. What each figure
   is and isn't: PERFORMANCE.md. Rejected: JankStats and Macrobenchmark (a dependency; a computer needed); a log file to
-  send (a photo does). 10 tests (`PerfTest`), three planted mistakes caught; renders 85–89.
+  send (a photo does). 10 tests (`PerfTest`), four planted mistakes caught; renders 85–89.
+  Renders 83–84 differ from the approved ones by one number: the Memory line shows the drawing computer's own memory.
 
 - **1.66 released as v239** (the owner, 31 Dec 12:26: "I have completed physical testing of 1.66-dev.238 and approve it for
   stable release"), from build 238's code (release commit 3d59db6: 8b4a93c and notes only). Checked here:

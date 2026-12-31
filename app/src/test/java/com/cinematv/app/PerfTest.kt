@@ -118,7 +118,9 @@ class PerfTest {
         assertEquals("2:05", clock(7_500_000L)); assertEquals("0:00", clock(0L))
     }
 
-    @Test fun `a release has none of it`() {
-        assertFalse(Perf.on)
+    @Test fun `only a test build measures`() {
+        // (the build's own channel: GitHub runs these for test builds and for releases)
+        assertEquals(BuildConfig.DEV_BUILD, Perf.on)
+        if (!BuildConfig.VERSION_NAME.contains("-dev")) assertFalse(Perf.on)
     }
 }
