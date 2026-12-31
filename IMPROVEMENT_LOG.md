@@ -6,8 +6,16 @@ known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
 ## Current state (31 Dec 2026)
 
-- **1.66: being published** (the owner, 31 Dec 12:26: "I have completed physical testing of 1.66-dev.238 and approve it for
-  stable release"), from build 238's code (8b4a93c; notes only on top).
+- **1.66 released as v239** (the owner, 31 Dec 12:26: "I have completed physical testing of 1.66-dev.238 and approve it for
+  stable release"), from build 238's code (release commit 3d59db6: 8b4a93c and notes only). Checked here:
+  `releases/latest` = v239 (not a pre-release, tag = 3d59db6), its text WHATS_NEW.md; the APK 1.66.239, versionCode 339
+  (1.65: 326; the last test build: 338), com.cinematv.app; v2 1c9ff4f6…603f87, v3 71545bc3…8060 with its rotation record
+  (as 1.65: it installs over 1.65 and every test build); the four fonts stored and the source's byte for byte, the five
+  licences, the text reader and its 21 model files as 1.65's; 29,993,056 bytes. Against build 238, entry by entry: only
+  what the channel and number change. 315 unit tests, no build warnings; Screens for 8b4a93c: 139 as approved, 9 new.
+  Source backed up before (`/home/claude/CinemanaTV-v226-pre1.66`); `baseline` = 1.66's 148 renders. His test brought no
+  figures: the numbers of PERFORMANCE.md end at build 231's. versionName stays 1.66 on dev until 1.67's first change;
+  1.67 not started (the owner: "Do not … begin 1.67").
 
 - **1.65 released as v226** (the owner, 22:25: "I have completed physical TV testing of version 1.65-dev.220 and
   approve the architectural refinement work"), from build 220's code (release commit c975bc6: `app/` back to 34adc87,
@@ -461,7 +469,7 @@ know the old key: nothing changes there (and nothing can, short of a reinstall).
 
 The owner-facing list for each release is WHATS_NEW.md (the release text). These are the full notes.
 
-## 1.66: intelligent playback (phase 4, on dev; started 26 Dec 06:46)
+## 1.66: intelligent playback (phase 4; released 31 Dec 2026 as v239)
 
 Back from the end of 1.65 (made after its tested build, set aside then): the strip beside a page's panel, Arabic arrows
 by the app's direction, the build's `Locale` warning (1.65's section, #11).

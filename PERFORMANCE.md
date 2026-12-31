@@ -34,6 +34,7 @@ environment, and the owner's TV is the only one. Phase 5 (ROADMAP.md) works from
 | dev-build 218 | 1.65 (dev, second stage) | 29,960,288 | one 16 KB step more than 1.64's v204 (29,943,904): `classes.dex` 7,427,040, +14,676 on v204's |
 | dev-build 220 | 1.65 (dev, after the independent review) | 29,960,288 | the same: the file rounds up (`classes.dex` 7,429,780, +2,740) |
 | v226 | 1.65 | 29,960,288 | build 220's code released: one 16 KB step more than 1.64's v204 (`classes.dex` 7,429,768, +17,404 on v204's) |
+| v239 | 1.66 | 29,993,056 | build 238's code released: 32,768 more than 1.65's v226 (`classes.dex` 7,479,384, +49,616) |
 
 ### Code size (`classes.dex` in the release APK, measured here)
 
@@ -58,6 +59,7 @@ environment, and the owner's TV is the only one. Phase 5 (ROADMAP.md) works from
 | 1.65 (dev 220, after the review) | 264 (run here; GitHub's build ran them too) | 139 (80 render tests): 138 as approved, 1 new |
 | 1.65 (dev 224, the owner's TV checks of 25 Dec evening) | 265 (run here; GitHub's build ran them too) | 141 (84 render tests): 138 as approved, 3 new |
 | 1.65 (v226, released: build 220's code) | 264 (run here; GitHub's builds 225 and 226 ran them too) | 139 (80 render tests): 138 as approved, 1 new; now the baseline |
+| 1.66 (v239, released: build 238's code) | 315 (run here; GitHub's builds 238 and 239 ran them too) | 148: 139 as approved, 9 new; now the baseline |
 
 ### Build times (GitHub runs, 24 Dec 2026)
 
