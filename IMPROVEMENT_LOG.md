@@ -4,7 +4,10 @@ What was done, decided, tried and rejected, and how each was verified (newest fi
 notes. Facts here were checked; anything not checked says so. How work is done: CLAUDE.md; what's next: ROADMAP.md;
 known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
-## Current state (25 Dec 2026, 22:45)
+## Current state (31 Dec 2026)
+
+- **1.66: being published** (the owner, 31 Dec 12:26: "I have completed physical testing of 1.66-dev.238 and approve it for
+  stable release"), from build 238's code (8b4a93c; notes only on top).
 
 - **1.65 released as v226** (the owner, 22:25: "I have completed physical TV testing of version 1.65-dev.220 and
   approve the architectural refinement work"), from build 220's code (release commit c975bc6: `app/` back to 34adc87,
