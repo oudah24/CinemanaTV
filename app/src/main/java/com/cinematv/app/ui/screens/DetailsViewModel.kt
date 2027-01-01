@@ -10,6 +10,8 @@ import androidx.lifecycle.viewModelScope
 import com.cinematv.app.data.model.UserListKind
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.data.repo.ProgressEntry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.drop
@@ -183,11 +185,17 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
             val eps = loaded ?: prev?.episodes?.takeIf { prev.video.id == show.id }.orEmpty()
             if (loaded == null) retry.failed() else retry.worked()
             val focusEp = if (isEpisode) v.id else null
+            // (a whole show lined up and named: away from the screen's own thread, 1.67)
+            val (knownExtras, knownMins) = withContext(Dispatchers.Default) {
+                (if (prev?.extras?.isEmpty() == false) null else app.repo.episodeLooks.cachedEpisodeExtras(show, eps)) to
+                    (if (prev?.minutes?.isNotEmpty() == true) null else knownMinutes(show, eps))
+            }
+            val now = (_state.value as? Load.Ok<DetailsState>)?.data ?: prev ?: DetailsState(show)
             _state.value = Load.Ok(
-                (prev ?: DetailsState(show)).copy(
+                now.copy(
                     video = show, episodes = eps, focusEpisodeId = focusEp, complete = loaded != null || eps.isNotEmpty(), lastHint = lastHint,
-                    extras = prev?.extras?.takeIf { !it.isEmpty() } ?: app.repo.episodeLooks.cachedEpisodeExtras(show, eps),
-                    minutes = prev?.minutes?.takeIf { it.isNotEmpty() } ?: knownMinutes(show, eps),
+                    extras = knownExtras ?: now.extras,
+                    minutes = knownMins ?: now.minutes,
                 )
             )
             // Episode names and pictures (looked up once per show, kept on the TV); the page doesn't wait for them.
@@ -200,13 +208,13 @@ class DetailsViewModel(private val id: String, private val lastHint: String? = n
             // How long the episodes run, when Cinemana doesn't say (TMDB, by season); not waited for either.
             if (eps.any { it.durationSeconds <= 0 }) launch {
                 val found = attempt { app.repo.backdrops.episodes.episodeMinutes(show, eps.map { it.seasonNo }.toSet()) }.getOrNull()
-                val mins = episodeMinutes(eps, found.orEmpty())
+                val mins = withContext(Dispatchers.Default) { episodeMinutes(eps, found.orEmpty()) }
                 if (mins.isNotEmpty()) (_state.value as? Load.Ok<DetailsState>)?.let { cur ->
                     _state.value = Load.Ok(cur.data.copy(minutes = mins))
                 }
             }
             // Lists come afterwards (from a recent copy when possible) so the page shows instantly.
-            launch { similar.value = attempt { app.repo.recommendations.similar(show) }.getOrDefault(emptyList()) }
+            launch { similar.value = attempt { withContext(Dispatchers.Default) { app.repo.recommendations.similar(show) } }.getOrDefault(emptyList()) }
             val lists = kotlinx.coroutines.coroutineScope {
                 val myList = async { attempt { app.repo.library.userListCached(UserListKind.WATCH_LATER, 3) }.getOrDefault(emptyList()) }
                 val fav = async { attempt { app.repo.library.userListCached(UserListKind.FAVORITES, 3) }.getOrDefault(emptyList()) }

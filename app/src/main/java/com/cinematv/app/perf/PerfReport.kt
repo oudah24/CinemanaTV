@@ -167,7 +167,7 @@ fun report(n: PerfNow): List<Tab> {
                 )),
                 Part.Lines(t("Pictures that failed"), n.pictures.map { it.second }.let { all ->
                     val gone = all.sumOf { it.gone }; val unreadable = all.sumOf { it.unreadable }
-                    listOf(t("Not there") to "$gone", t("Not readable") to "$unreadable", t("On the way") to "${all.sumOf { it.failed } - gone - unreadable}")
+                    listOf(t("Not there") to "$gone", t("Not readable") to "$unreadable" + (all.flatMap { it.why.entries }.groupBy({ it.key }, { it.value }).maxByOrNull { it.value.sum() }?.let { " · " + it.key } ?: ""), t("On the way") to "${all.sumOf { it.failed } - gone - unreadable}")
                 }),
             ),
             right = listOf(

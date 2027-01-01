@@ -186,6 +186,9 @@ class PerfTest {
         assertEquals("WideCard", ownName(at("com.cinematv.app.ui.components.BannersKt\$WideCard\$2\$1", "invoke")))
         assertEquals("PosterWarmer.prepare", ownName(at("com.cinematv.app.ui.components.PosterWarmer\$prepare\$1", "invokeSuspend")))
         assertEquals("Library.marks", ownName(at("com.cinematv.app.data.repo.Library", "marks")))
+        assertNull("a part the build made, under any name", ownName(at("com.cinematv.app.player.ConnectionWatch\$\$ExternalSyntheticLambda0", "invoke")))
+        assertNull("several put in one by the build", ownName(at("com.cinematv.app.player.WatchRecord\$save\$1", "invokeSuspend")) { true })
+        assertEquals("the next one in the code is named instead", "HomeSection", workIn(arrayOf(at("com.cinematv.app.NetworkFade", "getCacheValue"), at("com.cinematv.app.ui.screens.HomeSectionKt", "HomeSection"), at("androidx.compose.runtime.Recomposer", "x"))) { it.endsWith("NetworkFade") }!!.own)
         assertNull("the measuring itself", ownName(at("com.cinematv.app.perf.Perf", "key"))); assertNull(ownName(at("androidx.compose.ui.node.LayoutNode", "place")))
     }
 

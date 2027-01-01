@@ -108,27 +108,30 @@ internal object SeasonMatch {
             val mine = own.getValue(s).toSet()
             return there.size == mine.size && there.containsAll(mine)
         }
-        fun cost(s: Int, from: Int, to: Int) = when {
-            from == to -> 0.0
-            fits(s, s + from) -> 1.75
-            else -> 0.25
-        }
         val n = list.size
         val m = SHIFTS.size
+        // (each season against each shift once: until 1.67 they were counted again for every pair of seasons, and a show
+        // of many seasons held the TV up for a tenth of a second)
+        val fit = Array(n) { i -> BooleanArray(m) { k -> fits(list[i], list[i] + SHIFTS[k]) } }
+        fun cost(i: Int, from: Int, to: Int) = when {
+            from == to -> 0.0
+            fit[i][from] -> 1.75
+            else -> 0.25
+        }
         val score = Array(n) { DoubleArray(m) { Double.NaN } }
         val back = Array(n) { IntArray(m) { -1 } }
         for (i in 0 until n) {
             val s = list[i]
             for (k in 0 until m) {
                 val d = SHIFTS[k]
-                if (s + d <= 0 || !fits(s, s + d)) continue
+                if (s + d <= 0 || !fit[i][k]) continue
                 val value = (if (exact(s, s + d)) 2.0 else 1.0) + (if (d == 0) 0.25 else 0.0)
-                var best = value - cost(s, 0, d)
+                var best = value - cost(i, 0, k)          // (the first shift is none)
                 var from = -1
                 for (j in 0 until i) for (q in 0 until m) {
                     val before = score[j][q]
                     if (before.isNaN() || list[j] + SHIFTS[q] >= s + d) continue
-                    val total = before + value - cost(s, SHIFTS[q], d)
+                    val total = before + value - cost(i, q, k)
                     if (total > best + 1e-9) { best = total; from = j * m + q }
                 }
                 score[i][k] = best

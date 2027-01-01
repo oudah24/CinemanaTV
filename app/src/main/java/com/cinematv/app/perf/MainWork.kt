@@ -15,7 +15,7 @@ data class Work(val kind: WorkKind, val own: String)
 enum class WorkKind { AHEAD, TREE, CARDS, REMAKING, PLACING, DRAWING, KEYS, COROUTINE, OTHER }
 
 /** [stack] as the thread stood, the innermost call first; null: it was waiting for something to do. */
-internal fun workIn(stack: Array<StackTraceElement>): Work? {
+internal fun workIn(stack: Array<StackTraceElement>, merged: (String) -> Boolean = ::mergedInBuild): Work? {
     if (stack.isEmpty() || stack.take(3).any { it.methodName == "nativePollOnce" }) return null
     fun any(vararg names: String) = stack.any { f -> names.any { it in f.className } }
     val kind = when {
@@ -30,12 +30,13 @@ internal fun workIn(stack: Array<StackTraceElement>): Work? {
         any("DispatchedTask", "AndroidUiDispatcher") -> WorkKind.COROUTINE
         else -> WorkKind.OTHER
     }
-    return Work(kind, stack.firstNotNullOfOrNull(::ownName) ?: stack.first { !it.className.startsWith("java.") }.let { it.className.substringAfterLast('.').substringBefore('$') + "." + it.methodName })
+    return Work(kind, stack.firstNotNullOfOrNull { ownName(it, merged) } ?: stack.first { !it.className.startsWith("java.") }.let { it.className.substringAfterLast('.').substringBefore('$') + "." + it.methodName })
 }
 
-/** The app's function [f] is in, as it's called in the code ("BannerArt", "HomeViewModel.load"); null: not the app's, or a part with no name. */
-internal fun ownName(f: StackTraceElement): String? {
-    if (!f.className.startsWith("com.cinematv.app.") || ".perf." in f.className) return null
+/** The app's function [f] is in, as it's called in the code ("BannerArt", "HomeViewModel.load"); null: not the app's, or a part with no name ([merged]: several
+ * put in one by the build, under the name of any of them: 247 named the player's classes while Home was open). */
+internal fun ownName(f: StackTraceElement, merged: (String) -> Boolean = ::mergedInBuild): String? {
+    if (!f.className.startsWith("com.cinematv.app.") || ".perf." in f.className || "$$" in f.className || merged(f.className)) return null
     val parts = f.className.substringAfterLast('.').split('$').filter { p -> p.isNotEmpty() && p.any { it.isLetter() } && "Lambda" !in p && "Singletons" !in p && p != "Companion" && "lambda" !in p }
     val method = f.methodName.substringBefore('$').substringBefore('-').takeIf { it !in PLAIN_METHODS && it.isNotEmpty() }
     val first = parts.firstOrNull() ?: return method
@@ -43,6 +44,12 @@ internal fun ownName(f: StackTraceElement): String? {
     return if (first.endsWith("Kt")) parts.getOrNull(1) ?: method
         else listOfNotNull(first, parts.getOrNull(1) ?: method).joinToString(".")
 }
+/** Whether the build put several classes in the one called [name]: it then marks it with a field of its own (R8's "$r8$classId"). */
+private fun mergedInBuild(name: String): Boolean = mergedKnown.getOrPut(name) {
+    runCatching { Class.forName(name, false, Work::class.java.classLoader).declaredFields.any { "r8\$classId" in it.name } }.getOrDefault(false)
+}
+private val mergedKnown = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
 private val PLAIN_METHODS = setOf("invoke", "invokeSuspend", "run", "emit", "<init>", "<clinit>", "access", "create")
 
 /** A tick of the watch: the time up to [until] (ns), [ms] long, of which the thread ran [ran] and waited for a processor [queued]. */

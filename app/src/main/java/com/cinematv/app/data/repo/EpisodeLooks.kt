@@ -2,8 +2,10 @@ package com.cinematv.app.data.repo
 
 import com.cinematv.app.attempt
 import com.cinematv.app.data.model.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Continue watching's episode looks (each episode's still, names and length), kept in the app's files between starts
@@ -46,8 +48,12 @@ class EpisodeLooks internal constructor(
     /**
      * The episode's own still, name and length (looked up once per show, then remembered): the name
      * Cinemana gives it, else TVmaze's; its length Cinemana's, else TMDB's — as on the show's page.
+     * Worked out away from the screen's own thread (1.67): each of Continue watching's cards asks a few seconds after every
+     * start, and a show's whole list is lined up and named for it. Until then that was done on the caller's: the screen's.
      */
-    suspend fun episodeLook(showId: String, videoId: String, ar: Boolean): EpisodeLook {
+    suspend fun episodeLook(showId: String, videoId: String, ar: Boolean): EpisodeLook = withContext(Dispatchers.Default) { lookNow(showId, videoId, ar) }
+
+    private suspend fun lookNow(showId: String, videoId: String, ar: Boolean): EpisodeLook {
         readKeptLooks()
         val key = nameKey(videoId, ar)
         if (key in looksChecked && stills.containsKey(videoId) && episodeNames.containsKey(key) && episodeLengths.containsKey(videoId)) return cachedEpisodeLook(videoId, ar)
@@ -176,9 +182,11 @@ class EpisodeLooks internal constructor(
 
     /**
      * Episode names and pictures: TVmaze's, with TMDB's where TVmaze has none (a show TVmaze doesn't know,
-     * or knows without pictures: TMDB is asked only then). Null when neither could answer.
+     * or knows without pictures: TMDB is asked only then). Null when neither could answer. Away from the screen's thread.
      */
-    suspend fun episodeExtras(show: Video, eps: List<Video>): EpisodeExtras? {
+    suspend fun episodeExtras(show: Video, eps: List<Video>): EpisodeExtras? = withContext(Dispatchers.Default) { extrasNow(show, eps) }
+
+    private suspend fun extrasNow(show: Video, eps: List<Video>): EpisodeExtras? {
         val mode = backdrops.episodes.episodeNames(show.id)
         val matcher = matcherFor(mode)
         val tv = attempt { episodeInfo.forShow(show, eps, matcher) }.getOrNull()

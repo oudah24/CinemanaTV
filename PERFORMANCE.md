@@ -114,6 +114,7 @@ of it (`Perf.on` = `DEV_BUILD`, a constant).
 | 1.65 (dev 220, after the review) | 264 (run here; GitHub's build ran them too) | 139 (80 render tests): 138 as approved, 1 new |
 | 1.65 (dev 224, the owner's TV checks of 25 Dec evening) | 265 (run here; GitHub's build ran them too) | 141 (84 render tests): 138 as approved, 3 new |
 | 1.65 (v226, released: build 220's code) | 264 (run here; GitHub's builds 225 and 226 ran them too) | 139 (80 render tests): 138 as approved, 1 new; now the baseline |
+| 1.67 (dev 248, Stage C) | 348 (run here; GitHub's build runs them too) | as 247 |
 | 1.67 (dev 247, Stage C) | 346 (run here; GitHub's build ran them too) | 155: 146 as approved, 7 new (the Performance page, Home opened), 2 differ by the live memory figure; and 3 tests of the real picture loader |
 | 1.66 (v239, released: build 238's code) | 315 (run here; GitHub's builds 238 and 239 ran them too) | 148: 139 as approved, 9 new; now the baseline |
 
@@ -321,6 +322,21 @@ after a start, other work on the thread while Home's lists make their cards (sta
 247's file): "ConnectionWatch" and "WatchRecord.save" are such merged pieces, and "NetworkFade.getCacheValue" is the picture loader looking in its memory.
 "SeasonMatch.seasons" is real: a show's seasons are lined up with TMDB's on the app's thread (`DetailsViewModel`, **source**).
 **Not known**: what "not readable" pictures are (damaged, or an empty address counted as one); whether 1.3 s is a slower start than 244's 1.0 s.
+
+### Build 247, three cold starts, 1 Jan 14:13 (the owner's photo)
+
+**1.1 s**, last and typical of 3 (target under 1.3; 244: 1.0): window 142 ms, first picture 650, rows 932. So the 1.3 s of the rough test was one
+slow start. In the 24 s in use, Settings stalled 115 ms, 104 of it other work, seen in `SeasonMatch.seasons`: away from any title's page.
+
+### Build 248: episodes' work off the screen's thread
+
+**Source**: 4 s after every start each Continue watching card checks its episode's look (`EpisodeLooks.episodeLook`), and did it on the screen's
+thread: the show's whole list lined up with TVmaze's and TMDB's (up to three times over) and every episode named. That's when the rough test
+stalled "with nothing pressed"; how much of it this explains is **not known** until 248's photos. A title's page did the same as it loaded.
+Now both are done elsewhere, and "More like this" is scored elsewhere too. Lining up a show, on this computer (not the TV), without compiling, as a
+fresh install runs: 25 seasons 89 → 11 ms, 12 seasons 17 → 4.6 ms; the same answers in 3,000 random shows (**tests**).
+The Stalls page passes over names the build merged, and the next name in the code is given; "Not readable" says what kind.
+**Compare with 247**: the rough test's first minute (missed 14 %), "Nothing pressed" (264, other work 2.4 s), the cold start (1.1 s).
 
 ## Measured on the TV (the owner's photos of Playback details)
 

@@ -278,7 +278,10 @@ object Perf {
         override fun onError(request: coil.request.ImageRequest, result: coil.request.ErrorResult) = synchronized(lock) {
             lane.asked++; lane.failed++
             val e = result.throwable
-            if (e is coil.network.HttpException) { if (e.response.code in 400..499) lane.gone++ } else if (e !is java.io.IOException) lane.unreadable++
+            if (e is coil.network.HttpException) { if (e.response.code in 400..499) lane.gone++ } else if (e !is java.io.IOException) {
+                lane.unreadable++
+                e.javaClass.simpleName.removeSuffix("Exception").let { k -> lane.why[k] = (lane.why[k] ?: 0) + 1 }
+            }
         }
     }
 

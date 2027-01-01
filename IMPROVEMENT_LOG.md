@@ -6,6 +6,10 @@ known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
 ## Current state (1 Jan 2027)
 
+- **1.67 Stage C, second build** (the owner's photo of three cold starts, 1 Jan 14:13), test build 248. The season matching seen on Settings led to
+  the cause: Continue watching's cards check their episodes' looks 4 s after each start, on the screen's thread. Moved off it
+  (`EpisodeLooks.episodeLook`, `episodeExtras`; `DetailsViewModel`), and `SeasonMatch.seasons` counts each season once (the same answers). The thread
+  watch passes over classes the build merged (R8 marks them with a field). Nothing of the look changed. 2 more unit tests, 3 planted mistakes caught.
 - **1.67 Stage C: pictures, what's kept, background work** (the owner, 1 Jan 13:17, closing Stage B with Home's 5 % outstanding), test build
   247. Nothing of the look, the player or the budgets changed. What was found in 246 and what each change answers: PERFORMANCE.md.
   *One download*: `PictureLoads.Shared` stands before the picture loader's own fetcher: the second to want a picture waits for the first

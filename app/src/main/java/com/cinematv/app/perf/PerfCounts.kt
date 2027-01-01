@@ -173,13 +173,15 @@ class Lane {
     var asked = 0; var memory = 0; var tv = 0; var internet = 0; var failed = 0; var bytes = 0L
     /** Of the failed: not there (the server says so), not readable; the others, the way to it. */
     var gone = 0; var unreadable = 0
+    /** What the not readable ones said, by kind. */
+    val why = HashMap<String, Int>()
     var times = Spread(); private set
-    fun clear() { asked = 0; memory = 0; tv = 0; internet = 0; failed = 0; bytes = 0L; gone = 0; unreadable = 0; times = Spread() }
-    fun copy() = LaneNow(asked, memory, tv, internet, failed, bytes, times.within(0.5f), times.within(0.95f), gone, unreadable)
+    fun clear() { asked = 0; memory = 0; tv = 0; internet = 0; failed = 0; bytes = 0L; gone = 0; unreadable = 0; why.clear(); times = Spread() }
+    fun copy() = LaneNow(asked, memory, tv, internet, failed, bytes, times.within(0.5f), times.within(0.95f), gone, unreadable, why.toMap())
 }
 data class LaneNow(
     val asked: Int = 0, val memory: Int = 0, val tv: Int = 0, val internet: Int = 0, val failed: Int = 0, val bytes: Long = 0,
-    val typical: Float? = null, val slow: Float? = null, val gone: Int = 0, val unreadable: Int = 0,
+    val typical: Float? = null, val slow: Float? = null, val gone: Int = 0, val unreadable: Int = 0, val why: Map<String, Int> = emptyMap(),
 )
 
 /** What was going on when a frame was made, by what came just before it (told by its time, not by what it did). */
