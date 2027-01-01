@@ -133,11 +133,13 @@ class ArtworkCoverageTest {
         assertFalse(b.cards.cachedArt(saint)!!.hasWide)
     }
 
-    @Test fun `a film never gets a still, and TVmaze isn't asked`() {
+    @Test fun `a film never gets a still, and TVmaze isn't asked for pictures`() {
         val fake = tvmazeOnly()
         val b = backdrops(fake)
         runBlocking { b.cards.cardArt(Video(nb = "9003", enTitle = "Some Film", year = "2026", kind = "1")); delay(300) }
-        assertFalse(fake.asked.any { it.path == "/singlesearch/shows" })
+        // (finding out which title it is may ask TVmaze's search, as before: never its pictures or episodes)
+        assertFalse(fake.asked.any { it.path.startsWith("/shows/") || "/season/" in it.path })
+        assertFalse(b.cards.cachedArtOf("9003")!!.hasWide)
     }
 
     // --- later finds, and cards kept from before
