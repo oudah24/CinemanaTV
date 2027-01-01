@@ -31,6 +31,31 @@ Three tabs, each made to fit one photo. "Typical" is the middle value; "95 %" is
 | Pictures | Coil's listener: from memory, the TV or the internet | |
 | Requests | OkHttp's listener, by kind of server; "asked again": the same address over the internet within 10 minutes | Known by a number in memory, never kept; shown by kind only (no title, name or search) |
 
+**Stalls** (since build 246; every figure above is counted as before): a stall is a frame of 80 ms or more in all (the Cube's
+easiest take about 33). The Speed tab lists the 6 longest, the Stalls tab 12, and all of them added up by moment.
+
+| Column | | |
+| --- | --- | --- |
+| In all | measured | Android's total, the wait for the screen included: so longer than "Worst" above, which is the app's own work |
+| Waiting, Making, Placing, Drawing, Handing over | measured | Android's parts: the app's thread busy with something else when the frame was due; keys and Compose making what changed; measuring and placing (a list makes its cards here); writing the drawing down; handing it over with new pictures |
+| Graphics | measured, as what's left | the graphics chip and the wait for the screen |
+| Page, When | told by the clock | the moment is what came just before: starting; within 3 s of a start; within 1.5 s of a page coming on by Back, or by opening it; within 0.6 s of an arrow; none of these |
+| Probably | **a guess** | names the part that is over half of the frame, if one is; not proof of a cause |
+
+### The standard test (3 minutes; the same way for every build)
+
+Before: the build installed, opened once and left a minute on Home; then Settings → About → Performance → Reset, and Back to Home.
+One press a second (not held) unless it says so.
+
+1. **Rows, 40 s**: from the top row ▼ 10 times, ▲ 10 times; then ▶ 10 times, ◀ 10 times.
+2. **Back, 60 s**: on the Featured row's first card: OK, wait 5 s, Back, wait 4 s, ▶. Six titles in all.
+3. **Pages, 50 s**: side menu → Movies: ▼ 10, ▲ 10. Side menu → Series: ▼ 10, ▲ 10.
+4. **Nothing, 20 s**: side menu → Home, hands off.
+5. Settings → About → Performance: photograph Speed and Stalls (the other two when asked).
+
+Starts are a test of their own: Reset, then three times force stop and open, three times Back → Exit and open; photograph Speed.
+Compare only tests done this way; what was measured before 246 wasn't.
+
 Its own cost: one background thread, whose processor time the page shows ("Of it, this measuring"); the few counts
 made on the app's own threads aren't in that figure. **Expected** negligible; the TV's figure is owed. A release has none
 of it (`Perf.on` = `DEV_BUILD`, a constant).

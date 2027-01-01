@@ -82,32 +82,36 @@ internal fun PerfPage(n: PerfNow, open: Int = 0, onReset: () -> Unit) {
                 "  ·  " + t("in use for") + " " + shown(lasted(n.usedMs)) + "  ·  ${tab + 1} / ${tabs.size}",
             style = Txt.listNote, maxLines = 1, modifier = Modifier.padding(top = 10.dp, bottom = 12.dp),
         )
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(36.dp)) {
-            val one = tabs[tab]
-            Column(Modifier.weight(if (tab == 1) 0.85f else 1f), verticalArrangement = Arrangement.spacedBy(14.dp)) { one.left.forEach { PartView(it) } }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) { one.right.forEach { PartView(it) } }
+        val one = tabs[tab]
+        if (one.left.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(36.dp)) {
+            val gap = if (one.small) 8.dp else 14.dp
+            Column(Modifier.weight(if (tab == 1) 0.85f else 1f), verticalArrangement = Arrangement.spacedBy(gap)) { one.left.forEach { PartView(it, one.small) } }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(gap)) { one.right.forEach { PartView(it, one.small) } }
         }
+        one.under.forEach { Spacer(Modifier.height(10.dp)); PartView(it, one.small) }
     }
 }
 
 @Composable
-private fun PartView(p: Part) {
+private fun PartView(p: Part, small: Boolean) {
+    val line = if (small) SMALL else LINE
+    val pad = if (small) 0.dp else 1.dp
     Column(Modifier.fillMaxWidth()) {
-        if (p.title.isNotEmpty()) Text(p.title, style = Txt.listNote.copy(color = C.Text, fontWeight = FontWeight.Bold), maxLines = 1, modifier = Modifier.padding(bottom = 4.dp))
+        if (p.title.isNotEmpty()) Text(p.title, style = Txt.listNote.copy(color = C.Text, fontWeight = FontWeight.Bold), maxLines = 1, modifier = Modifier.padding(bottom = if (small) 1.dp else 4.dp))
         when (p) {
             is Part.Lines -> p.lines.forEach { (what, value) ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
-                    Text(what, style = LINE.copy(color = C.TextDim), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth().padding(vertical = pad)) {
+                    Text(what, style = line.copy(color = C.TextDim), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(10.dp))
-                    Text(shown(value), style = LINE, maxLines = 1)
+                    Text(shown(value), style = line, maxLines = 1)
                 }
             }
             is Part.Table -> {
                 // (each column as wide as its longest words, so none is cut or runs into the next)
                 val wide = p.head.indices.map { i -> maxOf(p.head[i].length * 0.85f, p.rows.maxOfOrNull { it.getOrElse(i) { "" }.length } ?.toFloat() ?: 0f) + 2f }
-                TableRow(p.head, wide, head = true)
-                if (p.rows.isEmpty()) Text("—", style = LINE)
-                p.rows.forEach { TableRow(it, wide, head = false) }
+                TableRow(p.head, wide, line, pad, head = true)
+                if (p.rows.isEmpty()) Text("—", style = line)
+                p.rows.forEach { TableRow(it, wide, line, pad, head = false) }
             }
         }
     }
@@ -115,12 +119,12 @@ private fun PartView(p: Part) {
 
 /** A table's line: the room shared by [wide], the numbers at their column's end. */
 @Composable
-private fun TableRow(cells: List<String>, wide: List<Float>, head: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
+private fun TableRow(cells: List<String>, wide: List<Float>, line: androidx.compose.ui.text.TextStyle, pad: androidx.compose.ui.unit.Dp, head: Boolean) {
+    Row(Modifier.fillMaxWidth().padding(vertical = pad)) {
         cells.forEachIndexed { i, c ->
             Text(
                 if (i == 0) c else shown(c), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-                style = if (head) LINE.copy(color = C.TextDim, fontSize = 13.sp) else LINE.copy(color = if (i == 0) C.TextDim else Color.White),
+                style = if (head) line.copy(color = C.TextDim, fontSize = 13.sp) else line.copy(color = if (i == 0) C.TextDim else Color.White),
                 textAlign = if (i == 0) TextAlign.Start else TextAlign.End,
                 modifier = Modifier.weight(wide[i]),
             )
@@ -128,4 +132,5 @@ private fun TableRow(cells: List<String>, wide: List<Float>, head: Boolean) {
     }
 }
 
+private val SMALL = Txt.cardMeta.copy(fontSize = 14.sp, lineHeight = 17.sp, color = Color.White)
 private val LINE = Txt.cardMeta.copy(fontSize = 16.sp, lineHeight = 20.sp, color = Color.White)

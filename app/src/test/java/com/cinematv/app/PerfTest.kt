@@ -1,10 +1,14 @@
 package com.cinematv.app
 
 import com.cinematv.app.perf.FrameRun
+import com.cinematv.app.perf.Before
 import com.cinematv.app.perf.Frames
+import com.cinematv.app.perf.Moment
 import com.cinematv.app.perf.Perf
 import com.cinematv.app.perf.Repeats
 import com.cinematv.app.perf.Spread
+import com.cinematv.app.perf.Stall
+import com.cinematv.app.perf.Stalls
 import com.cinematv.app.perf.Start
 import com.cinematv.app.perf.Stretch
 import com.cinematv.app.perf.Timeline
@@ -124,6 +128,29 @@ class PerfTest {
         assertEquals("0 %", share(0f)); assertEquals("4.1 %", share(0.041f)); assertEquals("12 %", share(0.123f))
         assertEquals("2:05", clock(7_500_000L)); assertEquals("0:00", clock(0L))
         assertEquals("45 s", lasted(45_900L)); assertEquals("12 min", lasted(12 * 60_000L)); assertEquals("2 h 05 min", lasted(7_500_000L))
+    }
+
+    @Test fun `a frame's moment - by what came just before it`() {
+        fun at(ms: Int) = ms * 1_000_000L + 1
+        fun moment(made: Int, starting: Boolean = false, started: Int? = null, page: Int? = null, back: Boolean = false, arrow: Int? = null) =
+            Before(starting, started?.let(::at) ?: 0, page?.let(::at) ?: 0, back, arrow?.let(::at) ?: 0).momentOf(at(made))
+        assertEquals(Moment.STARTING to -1, moment(500, starting = true, page = 400))
+        assertEquals(Moment.STARTED to 2_000, moment(3_000, started = 1_000, arrow = 2_900))
+        assertEquals(Moment.BACK to 300, moment(10_300, started = 1_000, page = 10_000, back = true, arrow = 10_200))
+        assertEquals(Moment.OPENING to 1_500, moment(11_500, page = 10_000))
+        assertEquals(Moment.MOVING to 400, moment(12_000, page = 10_000, arrow = 11_600))
+        assertEquals(Moment.IDLE to -1, moment(20_000, started = 1_000, page = 10_000, arrow = 11_600)); assertEquals(Moment.IDLE to -1, moment(20_000))
+        assertEquals("made before the page came on: not its", Moment.MOVING to 200, moment(9_900, page = 10_000, arrow = 9_700))
+    }
+
+    @Test fun `stalls - the longest kept, all added up by moment, a cause named only when one part is over half`() {
+        fun stall(total: Int, layout: Int = 0, sync: Int = 0, m: Moment = Moment.BACK) = Stall(m, 300, "home", total, 5, 10, layout, 5, sync)
+        val s = Stalls(most = 3)
+        s.add(stall(100, layout = 60)); s.add(stall(300, sync = 200)); s.add(stall(90)); s.add(stall(200, layout = 90, m = Moment.IDLE)); s.add(stall(85))
+        assertEquals(listOf(300, 200, 100), s.longest.map { it.total })
+        assertEquals("sync", 4, s.longest[0].most); assertNull("no one part", s.longest[1].most); assertEquals("layout", 2, s.longest[2].most)
+        assertEquals("what's left is the graphics chip's and the wait for the screen", 80, s.longest[0].render); assertEquals(300, s.longest[0].parts.sum())
+        assertEquals("those not listed too", listOf(4, 20, 40, 60, 20, 200, 235), s.of(Moment.BACK)); assertEquals(1, s.of(Moment.IDLE)[0]); assertEquals(List(7) { 0 }, s.of(Moment.MOVING))
     }
 
     @Test fun `only a test build measures`() {

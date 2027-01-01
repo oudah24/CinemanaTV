@@ -144,7 +144,8 @@ PERFORMANCE.md's baselines; budgets met.
 
 **Stage B (1 Jan, test builds 244, 245)**: starting and Home (IMPROVEMENT_LOG.md). Cold 1.0 s and warm 0.26–0.31 s on the TV
 (targets met); Home's missed refreshes 7.3 % in 244 (target 5 %): 9.8 % in 245, with more titles opened and closed:
-not met, the cause not yet known (PERFORMANCE.md). Moving about: 1.2 %. For Stage C:
+not met, the cause not yet known (PERFORMANCE.md). Moving about: 1.2 %.
+246 is 244 with the list of stalls: waiting for the owner's photos of the standard test (PERFORMANCE.md). For Stage C:
 pictures asked for twice, the room for kept pictures, the other requests (PERFORMANCE.md, causes 3 and 4).
 
 ## 6. Search and content discovery (1.68)

@@ -6,11 +6,16 @@ known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
 ## Current state (31 Dec 2026)
 
+- **1.67 Stage B, measuring the stalls** (the owner, 1 Jan 12:43), test build 246. 245's rendering changes undone: the app's
+  screens are 244's line for line (checked with git; the render test of coming back to Home stays). The Performance page lists
+  the longest stalls with Android's own parts, and adds all of them up by moment (`Stall`, `Stalls`, `Before`); the figures before it
+  are counted as they were; the parts are only asked of Android for a frame of 80 ms or more. What's measured and what's a
+  guess, and the standard test: PERFORMANCE.md. Nothing optimised.
 - **1.67 Stage B, second round** (1 Jan, his photos of 244: PERFORMANCE.md), test build 245. Starts meet the targets; Home's missed
   refreshes didn't (7.3 %). Home come back to from a title was still made whole in one frame: now the highlight's row at once and
   the rows below it a card a frame (`CardsMade(back)`), behind the same fade. ▼ or ▶ pressed in the first moment made all of Home at
   once (the 273 ms of 244): now only the card it goes to (`CardsMade.pressed`). 2 more unit tests, a render test of coming back.
-  On his TV (12:37): no gain on Home (9.8 %, worst 558 ms); kept for now, to be judged once the long frames' parts are known. The
+  On his TV (12:37): no gain on Home (9.8 %, worst 558 ms); undone in 246. The
   guess behind it was from the code, not measured: the next step measures first.
 - **1.67 Stage B: starting and Home** (the owner, 1 Jan 11:44), test build 244 on `dev`. Nothing of the look changed; the
   measuring (`perf/`) untouched.

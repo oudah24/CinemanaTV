@@ -41,6 +41,8 @@ object Perf {
     private var whole = Frames()
     private val run = FrameRun()
     private var frozen = 0
+    private var stalls = Stalls()
+    private val moments = java.util.EnumMap<Moment, Frames>(Moment::class.java)
     private var answers = Spread()
     private var pages = Spread()
     private val pictureLanes = LinkedHashMap<String, Lane>()
@@ -72,6 +74,10 @@ object Perf {
     @Volatile private var askedAt = 0L          // an arrow just pressed, its picture not drawn yet: when the remote sent it
     @Volatile private var askedHere = 0L        // ... and when it got here
     @Volatile private var okAt = 0L             // the last OK or Back
+    @Volatile private var wasBack = false       // … and which
+    @Volatile private var pageAt = 0L           // when the page on now came on, and whether by Back
+    @Volatile private var pageByBack = false
+    @Volatile private var startedAt = 0L        // when the last start was over
     @Volatile private var openedFrom = 0L       // a page opened by it, not drawn yet
     @Volatile private var openedAt = 0L
     private var visibleSince = 0L
@@ -135,8 +141,10 @@ object Perf {
                 arrowAt = here
                 if (repeat == 0) { askedHere = 0L; askedAt = sentAt * 1_000_000L; askedHere = here }
             }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BACK ->
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BACK -> {
+                wasBack = code == KeyEvent.KEYCODE_BACK
                 okAt = sentAt * 1_000_000L       // (let go of too: that's when most of them act)
+            }
         }
     }
 
@@ -152,6 +160,7 @@ object Perf {
         if (name != sectionOn) inMain = false
         page = name
         val now = System.nanoTime()
+        pageByBack = wasBack && okAt > 0 && now - okAt < PAGE_NS; pageAt = now
         if (name != "home") starting?.let { if (it.kind != 'R') starting = null }
         if (okAt > 0 && now - okAt < PAGE_NS && name != SELF) { openedFrom = 0L; openedAt = now; openedFrom = okAt }
         okAt = 0L
@@ -172,7 +181,15 @@ object Perf {
             // (Android 7: no time of its own on a frame; about when it's told here, then)
             val due = if (Build.VERSION.SDK_INT >= 26) m.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP) else System.nanoTime() - took
             val late = if (Build.VERSION.SDK_INT >= 26) (m.getMetric(FrameMetrics.VSYNC_TIMESTAMP) - due).coerceIn(0L, work) else 0L
-            frame(due, late, work, took, first = m.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L)
+            frame(due, late, work, took, first = m.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L) { moment, after, page ->
+                // (a long one's parts, asked only then)
+                fun part(id: Int) = ms(m.getMetric(id))
+                Stall(
+                    moment, after, page, ms(took), wait = part(FrameMetrics.UNKNOWN_DELAY_DURATION),
+                    build = part(FrameMetrics.INPUT_HANDLING_DURATION) + part(FrameMetrics.ANIMATION_DURATION),
+                    layout = part(FrameMetrics.LAYOUT_MEASURE_DURATION), draw = part(FrameMetrics.DRAW_DURATION), sync = part(FrameMetrics.SYNC_DURATION),
+                )
+            }
         }
     }
 
@@ -181,14 +198,14 @@ object Perf {
      * work on it, and how long until it was with the screen ([took]). What happened before the app's work on a frame ended
      * is in that frame: that's the one to wait for after a press, a page opened or Home ready.
      */
-    private fun frame(due: Long, late: Long, work: Long, took: Long, first: Boolean) {
+    private fun frame(due: Long, late: Long, work: Long, took: Long, first: Boolean, long: (Moment, Int, String) -> Stall) {
         val end = due + took
         val made = due + work
         val start = starting?.takeIf { it.kind != 'R' }
         starting?.let { s ->
             if (s.picture == 0) s.picture = ms(end - s.from)
             val ready = s.readyAt
-            if (ready > 0 && made >= ready) { starting = null; started(Start(s.kind, ms(end - s.from), s.window, s.picture, s.rows)) }
+            if (ready > 0 && made >= ready) { starting = null; if (s.kind != 'R') startedAt = made; started(Start(s.kind, ms(end - s.from), s.window, s.picture, s.rows)) }
         }
         val asked = askedAt; val here = askedHere
         if (here > 0 && made >= here) {
@@ -207,9 +224,12 @@ object Perf {
             val began = due + late; val own = work - late
             // (until Home answers, its making: on its own, or a short session's figures would be mostly that)
             val mine = frames.getOrPut(if (start != null) STARTING else on) { Frames() }
-            if (start != null) run.next(began, own, late, refreshNs, mine)
-            else if (began - arrowAt in 0L..MOVING_NS) run.next(began, own, late, refreshNs, whole, mine, moving)
-            else run.next(began, own, late, refreshNs, whole, mine)
+            val (moment, after) = Before(start != null, startedAt, pageAt, pageByBack, arrowAt).momentOf(made)
+            val then = moments.getOrPut(moment) { Frames() }
+            if (start != null) run.next(began, own, late, refreshNs, mine, then)
+            else if (began - arrowAt in 0L..MOVING_NS) run.next(began, own, late, refreshNs, whole, mine, then, moving)
+            else run.next(began, own, late, refreshNs, whole, mine, then)
+            if (took >= Stall.FROM_MS * 1_000_000L) stalls.add(long(moment, after, on))
             if (work > 700_000_000L) frozen++
         }
     }
@@ -367,6 +387,7 @@ object Perf {
                 stretches = timeline.stretches,
                 pictures = pictureLanes.map { it.key to it.value.copy() }, pictureMemoryMb = memory, pictureTvMb = disk,
                 requests = requestLanes.map { it.key to it.value.copy() }, connections = connections, repeated = repeats.count, repeatedTop = repeats.top(5),
+                stalls = stalls.longest, moments = Moment.values().map { m -> MomentNow(m, moments[m]?.now() ?: FramesNow(), moments[m]?.dropped ?: 0, stalls.of(m)) },
             )
         }
     }
@@ -386,7 +407,7 @@ object Perf {
     fun reset() {
         kept().edit().clear().apply()
         synchronized(lock) {
-            frames = HashMap(); moving = Frames(); whole = Frames(); run.cut(); frozen = 0
+            frames = HashMap(); moving = Frames(); whole = Frames(); run.cut(); frozen = 0; stalls = Stalls(); moments.clear()
             answers = Spread(); pages = Spread(); connections = 0; repeats = Repeats(); timeline = Timeline()
             clear(pictureLanes); clear(requestLanes)
             usedMs = 0L; peakHeap = 0L; peakNative = 0L; peakTotal = weight.totalMb

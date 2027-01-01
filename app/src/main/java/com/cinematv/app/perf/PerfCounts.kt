@@ -179,3 +179,59 @@ data class LaneNow(
     val asked: Int = 0, val memory: Int = 0, val tv: Int = 0, val internet: Int = 0, val failed: Int = 0, val bytes: Long = 0,
     val typical: Float? = null, val slow: Float? = null,
 )
+
+/** What was going on when a frame was made, by what came just before it (told by its time, not by what it did). */
+enum class Moment { STARTING, STARTED, BACK, OPENING, MOVING, IDLE }
+
+/** The times the moment of a frame is told from, all on one clock (ns; 0: never). */
+class Before(val starting: Boolean, val startedAt: Long, val pageAt: Long, val pageByBack: Boolean, val arrowAt: Long) {
+    /** The moment of a frame whose making ended at [made], and how long after what it's named for (ms; -1: nothing). */
+    fun momentOf(made: Long): Pair<Moment, Int> {
+        fun after(at: Long, within: Long) = at > 0 && made - at in 0..within * 1_000_000L
+        fun ms(at: Long) = ((made - at) / 1_000_000L).toInt()
+        return when {
+            starting -> Moment.STARTING to -1
+            after(pageAt, PAGE_MS) && pageAt > startedAt -> (if (pageByBack) Moment.BACK else Moment.OPENING) to ms(pageAt)
+            after(startedAt, STARTED_MS) -> Moment.STARTED to ms(startedAt)
+            after(arrowAt, ARROW_MS) -> Moment.MOVING to ms(arrowAt)
+            else -> Moment.IDLE to -1
+        }
+    }
+    private companion object { const val PAGE_MS = 1_500L; const val STARTED_MS = 3_000L; const val ARROW_MS = 600L }
+}
+
+/**
+ * A frame that took long, and its parts as Android measured them (ms): [wait]: due, but the app's thread was busy with
+ * something else; [build]: keys and the page being made (Compose makes what changed here); [layout]: measured and placed
+ * (lists make their cards here); [draw]: its drawing written down; [sync]: handed over, new pictures with it. [render] is
+ * what's left of [total]: drawn by the graphics chip, and waiting for the screen.
+ */
+data class Stall(
+    val moment: Moment, val after: Int, val page: String, val total: Int,
+    val wait: Int, val build: Int, val layout: Int, val draw: Int, val sync: Int,
+) {
+    val render: Int get() = (total - wait - build - layout - draw - sync).coerceAtLeast(0)
+    val parts: List<Int> get() = listOf(wait, build, layout, draw, sync, render)
+    /** The part (its place in [parts]) that took more than half of it: what it was probably about; null: no one part did. */
+    val most: Int? get() = parts.indices.firstOrNull { parts[it] * 2 > total }
+
+    companion object { /** From how long a frame counts as a stall (ms): three refreshes more than the Cube's easiest. */ const val FROM_MS = 80 }
+}
+
+/** The longest stalls, longest first, and all of them added up by moment. */
+class Stalls(private val most: Int = 12) {
+    private val kept = ArrayList<Stall>()
+    private val sums = java.util.EnumMap<Moment, IntArray>(Moment::class.java)     // how many, then each part (ms)
+    val longest: List<Stall> get() = kept.toList()
+
+    fun add(s: Stall) {
+        val sum = sums.getOrPut(s.moment) { IntArray(7) }
+        sum[0]++
+        s.parts.forEachIndexed { i, ms -> sum[i + 1] += ms }
+        val at = kept.indexOfFirst { it.total < s.total }.let { if (it < 0) kept.size else it }
+        if (at < most) { kept.add(at, s); if (kept.size > most) kept.removeAt(kept.lastIndex) }
+    }
+
+    /** How many at [m], and the time each part took in them all together (ms). */
+    fun of(m: Moment): List<Int> = sums[m]?.toList() ?: List(7) { 0 }
+}

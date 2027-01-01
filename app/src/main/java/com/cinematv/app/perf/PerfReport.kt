@@ -17,7 +17,11 @@ data class PerfNow(
     val stretches: List<Stretch>,
     val pictures: List<Pair<String, LaneNow>>, val pictureMemoryMb: Pair<Int, Int>, val pictureTvMb: Int,
     val requests: List<Pair<String, LaneNow>>, val connections: Int, val repeated: Int, val repeatedTop: List<Pair<String, Int>>,
+    val stalls: List<Stall> = emptyList(), val moments: List<MomentNow> = emptyList(),
 )
+
+/** The frames of a [moment]: as counted, refreshes missed, and its stalls ([Stalls.of]). */
+data class MomentNow(val moment: Moment, val frames: FramesNow, val missed: Int, val stalls: List<Int>)
 
 /** A part of the page: lines (what, how much), or a table (its first line the columns' names). */
 sealed interface Part {
@@ -26,8 +30,8 @@ sealed interface Part {
     data class Table(override val title: String, val head: List<String>, val rows: List<List<String>>) : Part
 }
 
-/** One of the page's tabs, each made to fit the screen whole (one photo of it): its left half and its right. */
-data class Tab(val name: String, val left: List<Part>, val right: List<Part>)
+/** One of the page's tabs, each made to fit the screen whole (one photo of it): its left half and its right, and what's under both. */
+data class Tab(val name: String, val left: List<Part>, val right: List<Part>, val under: List<Part> = emptyList(), val small: Boolean = false)
 
 internal fun timeText(ms: Float?): String = when {
     ms == null -> "—"
@@ -68,6 +72,26 @@ private fun laneRow(name: String, l: LaneNow): List<String> {
     return listOf(name, "${l.asked}", of(l.memory), of(l.tv), of(l.internet), "${l.failed}", timeText(l.typical))
 }
 
+private fun momentName(m: Moment): String = when (m) {
+    Moment.STARTING -> t("Starting"); Moment.STARTED -> t("Just started"); Moment.BACK -> t("After Back")
+    Moment.OPENING -> t("Opening a page"); Moment.MOVING -> t("Moving"); Moment.IDLE -> t("Nothing pressed")
+}
+
+private fun partNames() = listOf(t("Waiting"), t("Making"), t("Placing"), t("Drawing"), t("Handing over"), t("Graphics"))
+
+/** The longest stalls: what Android measured, and last, apart, what it was probably about. */
+private fun stallTable(stalls: List<Stall>, n: Int) = Part.Table(
+    t("Longest stalls") + " (ms) · " + t("measured, but “Probably”: a guess from the part over half"),
+    listOf(t("Page"), t("When"), t("In all")) + partNames() + t("Probably"),
+    stalls.take(n).map { s ->
+        listOf(pageName(s.page), momentName(s.moment) + if (s.after >= 0) String.format(Locale.US, " +%.1f s", s.after / 1_000f) else "", "${s.total}") +
+            s.parts.map { "$it" } + when (s.most) {
+                0 -> t("other work in the way"); 1 -> t("making the page"); 2 -> t("making its cards"); 3 -> t("drawing it")
+                4 -> t("its pictures"); 5 -> t("the graphics chip"); else -> t("no one part")
+            }
+    },
+)
+
 /** The whole page's words, from what was counted. */
 fun report(n: PerfNow): List<Tab> {
     val cold = n.starts.lastOrNull { it.kind == 'C' }
@@ -96,6 +120,7 @@ fun report(n: PerfNow): List<Tab> {
                 ),
                 Part.Lines("", listOf(t("Froze over 0.7 s") to "${n.frozen}")),
             ),
+            under = listOf(stallTable(n.stalls, 6)), small = true,
         ),
         Tab(
             t("Memory and long use"),
@@ -143,6 +168,17 @@ fun report(n: PerfNow): List<Tab> {
                 ),
                 Part.Lines(t("Asked again within 10 minutes"), listOf(t("In all") to "${n.repeated}") + n.repeatedTop.map { it.first to "${it.second}" }),
                 Part.Lines("", listOf(t("New connections") to "${n.connections}")),
+            ),
+        ),
+        Tab(
+            t("Stalls"), left = emptyList(), right = emptyList(), small = true,
+            under = listOf(
+                Part.Table(
+                    t("By moment: frames, refreshes missed, and the stalls (80 ms or more) with the time in them"),
+                    listOf("", t("Frames"), t("Missed"), t("Stalls")) + partNames(),
+                    n.moments.map { m -> listOf(momentName(m.moment), "${m.frames.drawn}", "${m.missed}", "${m.stalls[0]}") + m.stalls.drop(1).map { timeText(it.toFloat()) } },
+                ),
+                stallTable(n.stalls, 12),
             ),
         ),
     )
