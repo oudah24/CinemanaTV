@@ -16,6 +16,8 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import com.cinematv.app.ui.components.tryFocus
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.focusRequester
