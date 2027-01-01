@@ -244,6 +244,30 @@ that can't be read: not known which), 4 video requests failed, clean-ups held th
 Compare like with like: a few minutes after installing, as 242 was. Android compiles an app's code when the TV is idle, some
 time after an install; until then it runs slower (**expected** from Android's documentation; not measured on the Cube).
 
+### Build 246 (244's app, with the stalls), 1 Jan 13:09, 5–6 minutes
+
+More than the standard test (Search, Favourites, History and My List too, 34 pages opened): a good reading, not yet the strict
+reference. Home 7.4 % missed (95 % 29 ms, worst 328); moving 1.0 %; a title's page 1.8 %, Series 2.3 %, Movies 4.6 %, Search 2.2 %;
+all pages 4.3 %. Arrow to picture 34 / 52 / 69 ms; the app's memory 66 MB at most; the measuring 0.93 %; asked again 107 (TMDB
+pictures 51, TMDB series 20, history 9).
+
+| Moment | Frames | Refreshes missed | Share of the 864 | Stalls | Waiting | Making | Drawing | Graphics |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Nothing pressed (from 0.6 s after an arrow) | 7,746 | 477 | 55 % | 38 | 2.3 s | 0.65 s | 1.2 s | 0.55 s |
+| Opening a page | 1,723 | 145 | 17 % | 32 | 1.6 s | 0.39 s | 1.6 s | 0.26 s |
+| After Back | 1,031 | 128 | 15 % | 27 | 2.0 s | 0.38 s | 1.9 s | 0.31 s |
+| Moving | 8,605 | 114 | 13 % | 16 | 0.61 s | 0.45 s | 0.42 s | 0.22 s |
+
+**Measured**: over half of the misses come while resting; in the longest stalls the app's thread was busy with something else
+when the frame was due (10 of 12: 122–275 ms); handing over pictures takes next to nothing (21 ms in 113 stalls), nor is the
+graphics chip the limit. 9 of the 12 longest are on Home.
+**How to read it**: "Placing" is 0 throughout: Compose measures and places within Android's drawing step (**expected** from its
+source), so "Drawing" holds the lists' making of cards too, and the page's guess "drawing it" says too little. A long frame also
+shows as the next one's "Waiting" (293 ms drawing, then 293 waiting): the sums count some of it twice.
+**Not known**: what the other work is. On resting, the big picture comes in, the rows below are made ahead, and the picture warmer
+and text reader start (**source**): any of them may be it. Android can name each piece of work on the app's thread; nothing
+is to be changed before it has.
+
 ## Measured on the TV (the owner's photos of Playback details)
 
 26 Dec 2026, 08:04, just after 1.66-dev.228 was offered (the panel doesn't name the build). Bob's Burgers, 1080p, 25 fps, H.264,
