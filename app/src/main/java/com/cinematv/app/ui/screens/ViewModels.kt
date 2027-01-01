@@ -52,10 +52,11 @@ internal fun Throwable.friendly(): String = when (this) {
 private val app get() = CinemaApp.instance
 
 class AppStateViewModel : ViewModel() {
-    val settings: StateFlow<AppSettings> = app.stores.settings.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
-    val progress: StateFlow<Map<String, ProgressEntry>> = app.stores.progress.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    // (each starts as last read: the first screen is made once, not once empty and again a moment later)
+    val settings: StateFlow<AppSettings> = app.stores.settings.stateIn(viewModelScope, SharingStarted.Eagerly, app.stores.settingsNow ?: AppSettings())
+    val progress: StateFlow<Map<String, ProgressEntry>> = app.stores.progress.stateIn(viewModelScope, SharingStarted.Eagerly, app.stores.progressNow())
     val session = app.stores.session.stateIn(viewModelScope, SharingStarted.Eagerly, app.stores.cachedSession)
-    val seriesWatch = app.stores.seriesWatch.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    val seriesWatch = app.stores.seriesWatch.stateIn(viewModelScope, SharingStarted.Eagerly, app.stores.seriesWatchNow())
 
     fun update(t: (AppSettings) -> AppSettings) = viewModelScope.launch { app.stores.updateSettings(t) }
     fun logout(done: () -> Unit) = viewModelScope.launch { app.auth.logout(); done() }

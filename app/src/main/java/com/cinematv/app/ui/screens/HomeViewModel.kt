@@ -1,5 +1,9 @@
 package com.cinematv.app.ui.screens
 
+import com.cinematv.app.HomeReady
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.cinematv.app.CinemaApp
 import com.cinematv.app.stopIfCancelled
 import com.cinematv.app.attempt
@@ -18,7 +22,10 @@ import kotlinx.coroutines.launch
 private val app get() = CinemaApp.instance
 
 class HomeViewModel : ViewModel() {
-    private val _rows = MutableStateFlow<Load<List<Row>>>(Load.Loading)
+    // (a window opened again has its rows at once: kept in memory, once the cards' saved pictures are known too)
+    private val _rows = MutableStateFlow<Load<List<Row>>>(
+        app.repo.catalog.homeNow()?.takeIf { app.repo.backdrops.savedReady }?.let { Load.Ok(it) } ?: Load.Loading,
+    )
     val rows: StateFlow<Load<List<Row>>> = _rows
     /** Recently watched: one card per show, newest first (server history merged with this TV). */
     private val _history = MutableStateFlow<List<com.cinematv.app.data.repo.WatchedItem>>(emptyList())
@@ -64,18 +71,26 @@ class HomeViewModel : ViewModel() {
     /**
      * Shows the saved copy of Home straight away, then swaps in the fresh one from Cinemana
      * (only if it actually changed, so nothing moves under the highlight for no reason).
+     * With rows to show, Cinemana is asked once Home is on screen and answers the remote; not at all when it
+     * sent them minutes ago (the app opened again), unless [anyway] (Home chosen in the side menu).
      */
-    fun load(reset: Boolean = false, quietly: Boolean = false) = viewModelScope.launch {
+    fun load(reset: Boolean = false, quietly: Boolean = false, anyway: Boolean = false) = viewModelScope.launch {
         if (reset || (_rows.value !is Load.Ok && !(quietly && _rows.value is Load.Err))) {
             // the saved copy of Home and the cards' saved pictures are read side by side (a moment each); the
             // first cards show their pictures at once
             val saved = async { attempt { app.repo.catalog.cachedHome() }.getOrNull() }
             attempt { app.repo.backdrops.loadSaved() }
             val cached = saved.await()
+            // (what you're in the middle of is known first: its row is the top one, where the highlight lands)
+            kotlinx.coroutines.withTimeoutOrNull(1_000) { app.stores.progress.first() }
             _rows.value = if (cached != null) Load.Ok(cached) else Load.Loading
-            cached?.let { prefetchImages(it) }
         }
         if (reset) dropMore { false }
+        (_rows.value as? Load.Ok)?.let { shown ->
+            prefetchImages(shown.data)
+            if (!reset && !quietly && !anyway) HomeReady.await()
+            if (!reset && !quietly && !anyway && app.repo.catalog.homeIsFresh()) { afterHome(); return@launch }
+        }
         attempt { app.repo.catalog.home() }
             .onSuccess { fresh ->
                 val cur = (_rows.value as? Load.Ok<List<Row>>)?.data
@@ -83,7 +98,8 @@ class HomeViewModel : ViewModel() {
                     // a row keeps the titles it loaded further along only if its own titles didn't change
                     val same = cur.orEmpty().associate { moreKey(it) to signature(listOf(it)) }
                     dropMore { k -> fresh.any { r -> moreKey(r) == k && same[k] == signature(listOf(r)) } }
-                    _rows.value = Load.Ok(fresh)
+                    // (a row that came the same stays the same one: its cards aren't made again)
+                    _rows.value = Load.Ok(withContext(Dispatchers.Default) { keepSame(cur.orEmpty(), fresh) })
                 }
                 prefetchImages(fresh)
                 retry.worked()
@@ -92,6 +108,10 @@ class HomeViewModel : ViewModel() {
                 if (_rows.value !is Load.Ok) _rows.value = Load.Err(it.friendly())
                 retry.failed()
             }
+        afterHome()
+    }
+
+    private fun afterHome() {
         refreshHistory()
         // new season / new episode alerts (cheap: at most every 6 hours per show)
         app.appScope.launch { attempt { app.repo.subscriptions.checkNewEpisodes() } }
@@ -171,7 +191,7 @@ class HomeViewModel : ViewModel() {
      */
     fun refresh() {
         dropMore { false }
-        load()
+        load(anyway = true)
     }
 
     private fun signature(rows: List<Row>) = rows.joinToString("|") { r ->
@@ -201,14 +221,21 @@ class HomeViewModel : ViewModel() {
     }
 
     fun refreshHistory() = viewModelScope.launch {
-        allHistory = attempt { app.repo.library.groupByShow(app.repo.library.watchHistory()) }.getOrDefault(allHistory)
+        // (hundreds of titles put in order: away from the screen's own thread)
+        allHistory = attempt { withContext(Dispatchers.Default) { app.repo.library.groupByShow(app.repo.library.watchHistory()) } }.getOrDefault(allHistory)
         showHistory()
         // Recommendations follow the two most recent titles; only rebuilt when those change.
         val head = _history.value.take(3).joinToString(",") { it.showId }
         if (head.isNotBlank() && head != becauseFor) {
             becauseFor = head
-            val recs = attempt { app.repo.recommendations.becauseYouWatched(_history.value) }.getOrDefault(emptyList())
+            val recs = attempt { withContext(Dispatchers.Default) { app.repo.recommendations.becauseYouWatched(_history.value) } }.getOrDefault(emptyList())
             because.value = recs
         }
     }
+}
+
+/** [fresh], each row that is just as it was in [shown] being that very one (so what shows it has nothing to do again). */
+internal fun keepSame(shown: List<Row>, fresh: List<Row>): List<Row> {
+    val was = shown.associateBy { it.id to it.title }
+    return fresh.map { r -> was[r.id to r.title]?.takeIf { it == r } ?: r }
 }

@@ -266,6 +266,63 @@ class DiscoveryShots {
      */
     @Test fun settingsPanel() = settingsPanel(false, "81-settings-panel")
 
+    /**
+     * The real Home opening with the rows kept in memory (1.67): the highlight is on the top row's first card within a
+     * few frames, its cards still coming one by one; ▼ pressed in that first moment goes to the row below all the
+     * same, ▶ along it, and everything is there in the end (the picture).
+     */
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    private fun homeOpens(early: Boolean, name: String?) {
+        Strings.arabic = false
+        val app = CinemaApp.instance
+        runBlocking {
+            app.stores.updateSettings { it.copy(arabicUi = false) }
+            app.repo.backdrops.loadSaved()
+            app.repo.catalog.seedHomeForTests(listOf(0 to "Action", 20 to "Drama", 40 to "Comedy").map { (from, title) ->
+                com.cinematv.app.data.repo.Row("t$from", title, Fake.videos(from, 10))
+            })
+        }
+        com.cinematv.app.ui.components.FocusMemories.reset(); com.cinematv.app.ui.components.FocusRestore.reset()
+        val rail = com.cinematv.app.ui.components.RailController()
+        compose.mainClock.autoAdvance = false
+        compose.activity.setContent {
+            val input = LocalInputModeManager.current
+            SideEffect { input.requestInputMode(InputMode.Keyboard) }
+            CinemaTheme {
+                val appState: AppStateViewModel = viewModel()
+                Box(Modifier.fillMaxSize().roomBackground()) {
+                    Box(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED).focusRequester(rail.page).verticalStop()) {
+                        com.cinematv.app.ui.screens.HomeSection(appState, {}, { _, _ -> }, { _, _ -> })
+                    }
+                    SideRail(railItems, "home", onSelect = {}, controller = rail)
+                }
+            }
+        }
+        // the title under the highlight, by its number (Home's top follows it)
+        fun on() = ViewModelProvider(compose.activity)[com.cinematv.app.ui.screens.HomeViewModel::class.java].header.value?.video?.nb?.toInt()?.minus(90_000)
+        var frames = 0
+        while (on() == null && frames < 60) { frames++; compose.mainClock.advanceTimeByFrame(); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+        assertEquals("the highlight's first place", 0, on())
+        assertTrue("there after $frames frames", frames <= 8)
+        fun press(key: androidx.compose.ui.input.key.Key, code: Int) {
+            com.cinematv.app.ui.components.KeyLog.record(code)
+            compose.onRoot().performKeyInput { pressKey(key) }
+            compose.settle(700)
+        }
+        if (!early) compose.settle(1_500)
+        press(androidx.compose.ui.input.key.Key.DirectionDown, android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("▼: the row below, its first card", 20, on())
+        press(androidx.compose.ui.input.key.Key.DirectionRight, android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals(21, on())
+        press(androidx.compose.ui.input.key.Key.DirectionUp, android.view.KeyEvent.KEYCODE_DPAD_UP)
+        assertEquals("▲: back to the card left there", 0, on())
+        if (name != null) { compose.settle(1_600); compose.activity.window.decorView.captureRoboImage("build/screens/$name.png") }
+    }
+
+    @Test fun homeOpens() = homeOpens(early = false, name = "90-home-opened")
+
+    @Test fun homeOpensAndDownAtOnce() = homeOpens(early = true, name = null)
+
     @Test fun settingsPanelArabic() = settingsPanel(true, "82-settings-panel-ar")
 
     private fun settingsPanel(arabic: Boolean, name: String) {

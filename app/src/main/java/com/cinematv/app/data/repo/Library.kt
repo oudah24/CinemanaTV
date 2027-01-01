@@ -242,23 +242,45 @@ class Library internal constructor(
         }
     }
 
+    /** Each account's [WatchedMark], kept beside its copy of the history. */
+    private val marks = object {
+        private fun file(uid: String) = cacheDir?.resolve("watched_$uid.mark")
+        fun of(uid: String): WatchedMark? = runCatching { file(uid)?.takeIf { it.exists() }?.let { gson.fromJson(it.readText(), WatchedMark::class.java) } }.getOrNull()
+        fun put(uid: String, mark: WatchedMark?) { runCatching { file(uid)?.let { f -> if (mark == null) f.delete() else f.writeText(gson.toJson(mark)) } } }
+    }
+
+    /** The ids on one page of the history (an error is thrown: nothing is concluded from it). */
+    private suspend fun watchedPage(uid: String, page: Int): List<String> {
+        if (page == 0) auth.ensureFresh()
+        return api.userList(page.toString(), uid, UserListKind.WATCHED.code).data.orEmpty().mapNotNull { it.nb }
+    }
+
     private fun refreshWatched(uid: String) {
         if (watchedRefreshing) return
         watchedRefreshing = true
         com.cinematv.app.CinemaApp.instance.appScope.launch {
             try {
-                var fresh = userList(UserListKind.WATCHED, 25)
+                // nothing watched since, here or on another device: the copy shown is still right
+                if (marks.of(uid)?.still(System.currentTimeMillis()) { page -> watchedPage(uid, page) } == true) {
+                    listCache.computeIfPresent(uid + ":" + UserListKind.WATCHED.code) { _, c -> c.copy(at = System.currentTimeMillis()) }
+                    return@launch
+                }
+                val pages = ArrayList<List<String>>()
+                var fresh = userList(UserListKind.WATCHED, 25, pages)
                 // Shorter than the copy shown (not through this TV: its own changes start the list afresh):
                 // Cinemana sometimes sends part of it. Asked again in a few seconds; a shorter list is only
                 // believed when it comes twice, and the copy shown stays meanwhile.
                 val shown = listCache[uid + ":" + UserListKind.WATCHED.code]?.items
                 if (shown != null && fresh.size < shown.size) {
                     kotlinx.coroutines.delay(3_000)
-                    fresh = userList(UserListKind.WATCHED, 25)
+                    pages.clear()
+                    fresh = userList(UserListKind.WATCHED, 25, pages)
                 }
                 if (fresh.isNotEmpty()) {
                     listCache[uid + ":" + UserListKind.WATCHED.code] = Cached(fresh, System.currentTimeMillis(), 25)
-                    attempt { watchedFile(uid)?.writeText(gson.toJson(fresh)) }
+                    // (the mark goes first and comes back last: never one of a list that wasn't kept)
+                    marks.put(uid, null)
+                    attempt { watchedFile(uid)?.writeText(gson.toJson(fresh)) }.onSuccess { marks.put(uid, WatchedMark.of(pages, System.currentTimeMillis())) }
                     // (an answer for the account before, when another signed in meanwhile, is only kept for it)
                     if (stores.signedInUserId() == uid) {
                         watchedList.value = fresh
@@ -321,7 +343,8 @@ class Library internal constructor(
 
     private fun invalidate(kind: UserListKind) { stores.signedInUserId()?.let { listCache.remove(it + ":" + kind.code) } }
 
-    suspend fun userList(kind: UserListKind, maxPages: Int = 5): List<Video> {
+    /** [read]: the ids of each page read, in order (for [WatchedMark]). */
+    suspend fun userList(kind: UserListKind, maxPages: Int = 5, read: MutableList<List<String>>? = null): List<Video> {
         val uid = stores.signedInUserId() ?: return emptyList()
         auth.ensureFresh()
         val out = LinkedHashMap<String, Video>()
@@ -333,6 +356,7 @@ class Library internal constructor(
             val results = coroutineScope {
                 pages.map { pg -> async { listOrNone { api.userList(pg.toString(), uid, kind.code).data.orEmpty() } } }.map { it.await() }
             }
+            read?.addAll(results.map { p -> p.mapNotNull { it.nb } })
             var done = false
             for (items in results) {
                 val before = out.size

@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -333,7 +334,11 @@ class Stores(private val context: Context) {
     val settings: Flow<AppSettings> = combine(
         context.prefs.data.map { p -> settingsOf(p) }.distinctUntilChanged(),
         accounts.data.map { it?.searches.orEmpty() }.distinctUntilChanged(),
-    ) { s, searches -> s.copy(recentSearches = searches) }.shared()
+    ) { s, searches -> s.copy(recentSearches = searches) }.onEach { settingsNow = it }.shared()
+
+    /** The settings as last read, for a screen that starts with them at once (null until read once). */
+    @Volatile var settingsNow: AppSettings? = null
+        private set
 
     private fun settingsOf(p: Preferences): AppSettings = run {
         AppSettings(
@@ -456,6 +461,7 @@ class Stores(private val context: Context) {
 
     /** The saved positions as last read, for a menu that must answer at once (empty until read once). */
     fun progressNow(): Map<String, ProgressEntry> = accounts.data.value?.progress ?: emptyMap()
+    fun seriesWatchNow(): Map<String, SeriesWatch> = accounts.data.value?.seriesWatch ?: emptyMap()
 
     /** [owner]'s places (another account's too: a save of theirs that lands after they signed out). */
     suspend fun progressOf(owner: String): Map<String, ProgressEntry> { ready(); return accounts.read(owner).progress }

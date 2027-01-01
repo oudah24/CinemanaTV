@@ -50,17 +50,20 @@ class CinemaApp : Application(), ImageLoaderFactory {
         appScope.launch {
             // the connections' clients are made here, in the background (the first screen never waits for them)
             attempt { network.cinemana; network.mediaHttp }
+            HomeReady.await()          // (Home asks for the history itself, from the TV's copy)
             attempt { if (stores.cachedSession != null) repo.library.watchedServer() }
         }
         // Settings → Pictures follow the saved settings; the cards' saved pictures are ready for the first cards
         appScope.launch { stores.settings.collect { com.cinematv.app.ui.components.PictureSettings.apply(it) } }
         appScope.launch { attempt { repo.backdrops.loadSaved() } }
+        // … and Home's saved rows, read while the window is being made
+        if (auth.isLoggedIn) appScope.launch { attempt { repo.catalog.cachedHome() } }
         // Continue watching's episode names and pictures from the last time: its cards have them at once
         appScope.launch { attempt { repo.episodeLooks.readKeptLooks() } }
         // (once: the qualities kept for shows from before 1.50 are cleared: titles start at their highest)
-        appScope.launch { attempt { stores.clearShowQualitiesOnce() } }
-        // the videos kept on the TV: opened now, so the first video doesn't wait for it
-        com.cinematv.app.player.MediaCache.warm()
+        appScope.launch { HomeReady.await(); attempt { stores.clearShowQualitiesOnce() } }
+        // the videos kept on the TV: opened once Home is there, so the first video doesn't wait for it
+        appScope.launch { HomeReady.await(); com.cinematv.app.player.MediaCache.warm() }
         // changes made without internet (history, My List) go to Cinemana now, and whenever the
         // connection comes back
         appScope.launch { kotlinx.coroutines.delay(5_000); attempt { repo.library.flushOutbox() } }
@@ -91,6 +94,7 @@ class CinemaApp : Application(), ImageLoaderFactory {
             )
         }
         appScope.launch {
+            HomeReady.await()
             attempt {
                 Class.forName("androidx.media3.exoplayer.ExoPlayer")
                 Class.forName("androidx.media3.ui.PlayerView")

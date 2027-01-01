@@ -75,6 +75,7 @@ fun MainScreen(
     LaunchedEffect(section) { if (section != "home") RoomLight.light(null) }
     // a page's own side panel open: the side menu's strip dims with the page (LocalPageShade)
     val pageShade = remember { mutableIntStateOf(0) }
+    val rowWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - RAIL_COLLAPSED
     CompositionLocalProvider(com.cinematv.app.ui.components.LocalPageShade provides pageShade) {
     Box(Modifier.fillMaxSize().roomBackground().onPlaced { PageMove.placed(PageMove.HOME) }) {
         // [rail.page] highlights the page's top when a page has nothing of its own to highlight.
@@ -99,7 +100,7 @@ fun MainScreen(
                 },
                 label = "section",
             ) { s ->
-                CompositionLocalProvider(LocalSection provides s) {
+                CompositionLocalProvider(LocalSection provides s, com.cinematv.app.ui.components.LocalRowWidth provides rowWidth) {
                 when (s) {
                     "home" -> HomeSection(appState, openDetails, playViaDetails, openGroup, restart = homeRestart)
                     "search" -> SearchSection(appState, openDetails)

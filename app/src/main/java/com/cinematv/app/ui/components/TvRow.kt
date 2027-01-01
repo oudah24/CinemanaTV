@@ -13,7 +13,7 @@ import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListState
@@ -35,6 +35,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -186,7 +187,14 @@ fun <T> TvRow(
         if (memory.rowIndex != null && memory.rowRestart != restartNow) { memory.rowIndex = null; memory.last = null }
         memory.rowIndex?.let { Triple(it, memory.rowOffset, memory.rowShift) }
     }
-    val st = state ?: rememberLazyListState(kept?.first ?: base, kept?.second ?: 0)
+    // (made ahead below the screen, a row's cards are made one by one between frames, as many as will be in sight:
+    // Compose makes two on its own, and the others all together in the frame the row is first measured in)
+    val inSight = kotlin.math.ceil(screenPx / with(density) { (frame.cardWidth + Ui.Gap).toPx() }).toInt().coerceIn(2, 12)
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+    val st = state ?: rememberLazyListState(
+        kept?.first ?: base, kept?.second ?: 0, remember(inSight) { androidx.compose.foundation.lazy.LazyListPrefetchStrategy(inSight) },
+    )
+    val made = LocalCardsMade.current
 
     // Read only where they're needed (drawing, effects), so moving along the row never recomposes it.
     val rowFocused = remember { mutableStateOf(false) }
@@ -206,8 +214,14 @@ fun <T> TvRow(
         }
     }
 
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val widthPx = if (constraints.hasBoundedWidth) constraints.maxWidth.toFloat() else Float.MAX_VALUE / 4
+    // How wide the row is: the page's width ([LocalRowWidth]), or as it turns out to be. (Until 1.67 a
+    // BoxWithConstraints told: it makes what's in it only as it's measured, so Compose, making a row ahead, never saw
+    // the cards in it, and made them all in one frame as the row came near.)
+    val pageWidth = LocalRowWidth.current
+    val measured = remember { mutableIntStateOf(0) }
+    val guessPx = if (pageWidth != Dp.Unspecified) with(density) { pageWidth.roundToPx() } else screenPx.toInt()
+    Box(modifier.fillMaxWidth().onSizeChanged { if (it.width > 0 && kotlin.math.abs(it.width - (if (measured.intValue > 0) measured.intValue else guessPx)) > 1) measured.intValue = it.width }) {
+        val widthPx = (if (measured.intValue > 0) measured.intValue else guessPx).toFloat()
         val edgePx = with(density) { Ui.Edge.toPx() }
         val gapPx = with(density) { Ui.Gap.toPx() }
         val stepPx = with(density) { frame.cardWidth.toPx() } + gapPx
@@ -459,7 +473,10 @@ fun <T> TvRow(
                         if (!rowFocused.value && KeyLog.navigating()) entryCard()?.let { canFocus = it == s }
                     }.onFocusChanged { if (it.hasFocus) { focusedAt.intValue = i; focusedEntry[0] = key(entries[i % n]) } }) {
                         // a card's own contents scroll as usual; the row draws the ring
-                        CompositionLocalProvider(LocalBringIntoViewSpec provides outerSpec, LocalRowRing provides true) {
+                        // (Home opening: a card whose turn hasn't come yet keeps its place empty: [CardsMade])
+                        val turn = if (made == null) true else remember(made, i) { derivedStateOf { i - home0 < made() } }.value
+                        if (!turn) androidx.compose.foundation.layout.Spacer(Modifier.width(frame.cardWidth))
+                        else CompositionLocalProvider(LocalBringIntoViewSpec provides outerSpec, LocalRowRing provides true) {
                             card(entries[i % n], i - home0, s)
                         }
                     }
@@ -467,6 +484,28 @@ fun <T> TvRow(
             }
         }
     }
+}
+
+/** How wide the page's rows are, told by the page (unspecified: the screen's width). */
+val LocalRowWidth = androidx.compose.runtime.staticCompositionLocalOf { Dp.Unspecified }
+
+/** How many of its first cards a row has on screen by now, while Home opens ([CardsMade]); null: all of them, as always. */
+internal val LocalCardsMade = androidx.compose.runtime.compositionLocalOf<(() -> Int)?> { null }
+
+/**
+ * Home put on screen a card at a time as it opens (1.67): the top row's first two cards in the first frame, so the
+ * highlight is there and the remote works, then one more each frame, row after row, and then everything. (All at once,
+ * it was one frame of about 0.7 s on the owner's TV, and nothing answered until it was over.)
+ */
+internal class CardsMade(private val perRow: Int = 6, private val rows: Int = 2) {
+    private val count = mutableIntStateOf(2)
+    val done: Boolean get() = count.intValue >= perRow * rows
+    /** How many rows are there by now. */
+    val rowsNow: Int get() = if (done) Int.MAX_VALUE else (count.intValue - 1) / perRow + 1
+    /** How many cards row [i] has by now. */
+    fun cardsOf(i: Int): Int = if (done) Int.MAX_VALUE else (count.intValue - i * perRow).coerceAtLeast(0)
+    fun next() { if (!done) count.intValue++ }
+    fun all() { count.intValue = perRow * rows }
 }
 
 /** A Back handler that is on while [on] is (read here, so turning it on or off redraws nothing else). */

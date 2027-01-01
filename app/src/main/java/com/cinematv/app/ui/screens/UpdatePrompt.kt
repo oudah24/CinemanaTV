@@ -44,15 +44,23 @@ object UpdateUi {
     /** What a check asks (tests only replace it: GitHub's answer, or none, as they need). */
     internal var checker: suspend () -> UpdateInfo? = { Updater.check() }
 
+    /** When a check last found nothing newer (the app's own, not a window's). */
+    internal var nothingNewAt: Long? = null
+    private const val AGAIN_MS = 10 * 60_000L
+
     suspend fun check(manual: Boolean) {
         if (!manual && checkedThisWindow) return
         checkedThisWindow = true
+        // (the window opened again minutes after a check that found nothing: GitHub isn't asked again yet)
+        val now = System.nanoTime() / 1_000_000L
+        if (!manual && nothingNewAt?.let { now - it < AGAIN_MS } == true) return
         checking = true
         // (cut short, as when Settings closes during a check: nothing is concluded, and "checking" ends; until 1.65 a
         // check cut short was taken for a failed one, and About then said it couldn't check)
         val result = try { attempt { checker() } } finally { checking = false }
         val found = result.getOrNull()
         if (found != null) { info = found; showing = true }
+        nothingNewAt = if (found == null && result.isSuccess) now else null
         lastResult = when {
             found != null -> null
             result.isFailure -> t("Couldn't check for updates. Check the connection and try again.")

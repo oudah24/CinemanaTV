@@ -315,6 +315,37 @@ class PanelShots {
         }
     }
 
+    /** Home opening: a row's cards come as they're given their turn, each in its own place, and then all of them (1.67). */
+    @Test fun aRowIsMadeACardAtATime() {
+        val made = com.cinematv.app.ui.components.CardsMade()
+        val there = java.util.TreeSet<Int>()
+        val at = HashMap<Int, Float>()
+        compose.setContent {
+            Page(false) {
+                androidx.compose.runtime.CompositionLocalProvider(com.cinematv.app.ui.components.LocalCardsMade provides { made.cardsOf(0) }) {
+                    com.cinematv.app.ui.components.TvRow(
+                        Fake.videos(1, 9), key = { it.id }, frame = com.cinematv.app.ui.components.CardFrames.Wide,
+                        memory = androidx.compose.runtime.remember { com.cinematv.app.ui.components.FocusMemory() }, home = true,
+                    ) { v, i, _ ->
+                        androidx.compose.runtime.SideEffect { there += i }
+                        com.cinematv.app.ui.components.BannerCard(
+                            v, false, Modifier.onGloballyPositioned { at[i] = it.positionInRoot().x }, onFocus = {}, onClick = {},
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals(listOf(0, 1), there.toList())
+        compose.runOnIdle { made.next() }; compose.waitForIdle()
+        org.junit.Assert.assertEquals(listOf(0, 1, 2), there.toList())
+        compose.runOnIdle { made.all() }; compose.waitForIdle()
+        org.junit.Assert.assertTrue("$there", there.size >= 4)
+        // (a place kept empty is as wide as its card: nothing moved as they came)
+        val step = at.getValue(1) - at.getValue(0)
+        for (i in 2..3) org.junit.Assert.assertEquals(step * i, at.getValue(i) - at.getValue(0), 1f)
+    }
+
     @Test fun sideMenuEnglish() = sideMenu(false, "15-side-menu")
 
     @Test fun sideMenuArabic() = sideMenu(true, "16-side-menu-ar")

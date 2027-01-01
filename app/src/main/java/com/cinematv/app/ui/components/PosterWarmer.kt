@@ -74,6 +74,7 @@ object PosterWarmer {
 
     private fun startWorker() {
         CinemaApp.instance.appScope.launch {
+            com.cinematv.app.HomeReady.await()               // (the app opening: what's in sight comes first)
             while (true) {
                 // nothing while a video plays; scrolling and the app in the background wait too
                 while (paused || Quiet.busy) delay(if (paused || Quiet.hidden) 1_000 else 150)

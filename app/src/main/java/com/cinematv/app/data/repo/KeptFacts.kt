@@ -104,6 +104,8 @@ internal class FactKeeper(file: File?, private val scope: CoroutineScope, privat
     private val readStarted = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private val savedRead = kotlinx.coroutines.CompletableDeferred<Unit>()
+    /** Whether [loadSaved] is done. */
+    val ready: Boolean get() = savedRead.isCompleted
 
     /**
      * Reads what was saved (once, at start) so cards and backgrounds can use it straight away. Everyone

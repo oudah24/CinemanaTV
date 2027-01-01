@@ -51,6 +51,7 @@ class Backdrops(
      * just because the list wasn't read yet, then changes).
      */
     suspend fun loadSaved() = keeper.loadSaved()
+    val savedReady: Boolean get() = keeper.ready
 
     /** Saves what changed, now (the app goes to the background, where it may be closed). */
     fun saveNow() = keeper.saveNow()

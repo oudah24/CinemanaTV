@@ -127,9 +127,10 @@ fun HomeSection(
                 header = if (cur != null && cur.key == h.key && cur.resolved) cur.copy(badge = h.badge, line = h.line, titleText = h.titleText) else h
             }
             // As you rest on a card: its title's full details, and the year of the episode it's about.
-            LaunchedEffect(header?.key) {
-                val h = header ?: return@LaunchedEffect
-                if (h.resolved) return@LaunchedEffect
+            // (followed here, not read by the page: until 1.67 every card passed had all of Home gone through again)
+            LaunchedEffect(ar) { snapshotFlow { header?.key }.collectLatest {
+                val h = header ?: return@collectLatest
+                if (h.resolved) return@collectLatest
                 delay(180)
                 var show = h.video
                 // a saved card often lacks some of the title's details (its genres, its story): the full ones are asked for
@@ -139,7 +140,7 @@ fun HomeSection(
                 if (h.episodeId != null && year.isNullOrBlank())
                     attempt { repo.catalog.info(h.episodeId) }.getOrNull()?.year?.takeIf { it.isNotBlank() && it != "0" }?.let { year = it }
                 if (header?.key == h.key) header = h.copy(video = show ?: h.video, year = year, resolved = true)
-            }
+            } }
 
             val scope = rememberCoroutineScope()
             val lastRowStep = remember { LongArray(1) }   // when a held ▲/▼ last moved to another row
@@ -311,7 +312,7 @@ fun HomeSection(
             if (com.cinematv.app.perf.Perf.on) LaunchedEffect(rowsFocused) { if (rowsFocused) com.cinematv.app.perf.Perf.homeReady() }
             LaunchedEffect(topKey) {
                 if (returning || FocusRestore.pendingFor("home")) return@LaunchedEffect
-                if (focusedRow < 0) { delay(80); focusTop() }
+                if (focusedRow < 0) { androidx.compose.runtime.withFrameNanos { }; focusTop() }     // (once it's laid out)
                 else if (!moved && rowsFocused) { attempt { listState.scrollToItem(0) }; focusTop() }
             }
             // Back while browsing the rows below: back up to the top row (its own Back first takes a row
@@ -385,10 +386,19 @@ fun HomeSection(
                 focusTop()
             }
 
+            // Home opening: on screen a card at a time, the top row's first (not when Back returns to a card further on)
+            val making = remember { if (returning) null else CardsMade() }
+            LaunchedEffect(Unit) {
+                while (making?.done == false) { androidx.compose.runtime.withFrameNanos { }; making.next() }
+                snapshotFlow { rowsFocused }.first { it }
+                androidx.compose.runtime.withFrameNanos { }
+                com.cinematv.app.HomeReady.reached()
+            }
+
             Box(Modifier.fillMaxSize()) {
                 HeroBackdropOf(backdrop, Modifier)
                 Column(Modifier.fillMaxSize()) {
-                    HomeHeader(header, ar, Modifier.fillMaxWidth().height(headerH))
+                    HomeHeaderOf(vm.header, ar, Modifier.fillMaxWidth().height(headerH))
                     // The rows' vertical position is managed explicitly (the highlighted row comes to the top
                     // of this area), so the list's own "nudge into view" that made the screen bob is off.
                     val defaultSpec = androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current
@@ -405,6 +415,18 @@ fun HomeSection(
                                 if (gliding) return@onPreviewKeyEvent code in GLIDE_WAIT_KEYS
                                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                 moved = true
+                                // ▼ in the first moment, the row below not made yet: made now, and then gone to
+                                if (making?.done == false) {
+                                    making.all()
+                                    if (code == AndroidKeyEvent.KEYCODE_DPAD_DOWN) {
+                                        scope.launch {
+                                            repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+                                            KeyLog.moving()
+                                            focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
+                                        }
+                                        return@onPreviewKeyEvent true
+                                    }
+                                }
                                 when {
                                     code != AndroidKeyEvent.KEYCODE_DPAD_UP && code != AndroidKeyEvent.KEYCODE_DPAD_DOWN -> false
                                     // Holding ▲/▼: one row at a steady pace the list keeps up with (no pile of
@@ -418,7 +440,7 @@ fun HomeSection(
                     ) {
                         // (rows of one kind reuse each other's parts as they scroll in and out)
                         itemsIndexed(
-                            rowEntries, key = { _, row -> row.first },
+                            if (making == null || making.done) rowEntries else rowEntries.take(making.rowsNow), key = { _, row -> row.first },
                             contentType = { _, row -> when (row.first) { HOME_CONTINUE -> 1; HOME_RECENT -> 2; else -> 0 } },
                         ) { i, (rowKey, content) ->
                             Box(Modifier.onFocusChanged {
@@ -432,6 +454,7 @@ fun HomeSection(
                                 CompositionLocalProvider(
                                     androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec,
                                     LocalRowsRestart provides rowsRestart.intValue,
+                                    com.cinematv.app.ui.components.LocalCardsMade provides remember(making, i) { making?.let { m -> { m.cardsOf(i) } } },
                                 ) { content() }
                             }
                         }
@@ -453,6 +476,10 @@ private val GLIDE_WAIT_KEYS = setOf(
 private object NoVerticalNudge : androidx.compose.foundation.gestures.BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
 }
+
+/** [HomeHeader] reading the card itself: a new one under the highlight redraws the top, and nothing else of Home. */
+@Composable
+private fun HomeHeaderOf(info: State<HeaderInfo?>, ar: Boolean, modifier: Modifier) = HomeHeader(info.value, ar, modifier)
 
 /**
  * The top of Home: about the highlighted card, over its title's big picture (on the right, fading into

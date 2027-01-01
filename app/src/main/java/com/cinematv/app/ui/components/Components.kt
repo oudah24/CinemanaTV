@@ -276,6 +276,7 @@ fun MediaRow(
     // arrow is held (rows racing past would only flicker).
     val firstShow = remember { mutableStateOf(!KeyLog.holding()) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(900); firstShow.value = false }
+    val shownAt = remember { android.os.SystemClock.uptimeMillis() }
     val unique = remember(items) { items.distinctBy { it.id } }
     // the cards further along the row get their pictures ready while you look at the first ones
     LaunchedEffect(unique) { PosterWarmer.warm(unique) }
@@ -291,7 +292,8 @@ fun MediaRow(
             val returning = key != null && FocusRestore.isTarget(key)
             val reveal = remember { androidx.compose.animation.core.Animatable(if (firstShow.value && index in 0 until 8 && !returning) 0f else 1f) }
             LaunchedEffect(Unit) {
-                if (reveal.value < 1f) { kotlinx.coroutines.delay(index * 45L); reveal.animateTo(1f, androidx.compose.animation.core.tween(Motion.IN_MS)) }
+                // (from the row's own start: a card made a few frames after it doesn't wait as long again)
+                if (reveal.value < 1f) { kotlinx.coroutines.delay(shownAt + index * 45L - android.os.SystemClock.uptimeMillis()); reveal.animateTo(1f, androidx.compose.animation.core.tween(Motion.IN_MS)) }
             }
             // (only a fade: a card that moved while it appeared would be brought to the wrong place)
             Box(Modifier.graphicsLayer { alpha = reveal.value }) {

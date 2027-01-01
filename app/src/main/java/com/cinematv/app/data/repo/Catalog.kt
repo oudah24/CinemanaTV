@@ -1,5 +1,6 @@
 package com.cinematv.app.data.repo
 
+import kotlinx.coroutines.sync.withLock
 import com.cinematv.app.stopIfCancelled
 import com.cinematv.app.attempt
 import com.cinematv.app.data.model.*
@@ -44,12 +45,12 @@ class Catalog internal constructor(
         val renewing = com.cinematv.app.CinemaApp.instance.appScope.async { attempt { auth.ensureFresh() } }
         kotlinx.coroutines.withTimeoutOrNull(4_000) { renewing.await() }
         val s = stores.currentSettings()
-        val banner = async { attempt { api.banner(s.parentalLevel) }.getOrDefault(emptyList()) }
+        val banner = async { attempt { api.banner(s.parentalLevel) } }
         val groups = async { attempt { api.homeGroups(s.contentLang, s.parentalLevel).groups } }
-        val recent = async { attempt { api.recentlyAdded(s.parentalLevel) }.getOrDefault(emptyList()) }
-        val collections = async { attempt { api.collections(s.parentalLevel) }.getOrDefault(emptyList()) }
+        val recent = async { attempt { api.recentlyAdded(s.parentalLevel) } }
+        val collections = async { attempt { api.collections(s.parentalLevel) } }
         val rows = mutableListOf<Row>()
-        banner.await().takeIf { it.isNotEmpty() }?.let { rows += Row("banner", "Featured", it, wide = true) }
+        banner.await().getOrDefault(emptyList()).takeIf { it.isNotEmpty() }?.let { rows += Row("banner", "Featured", it, wide = true) }
         val groupRows = mutableListOf<Row>()
         // Home's own rows didn't come (a bad connection): an error, never a Home of the banner alone (the copy
         // from last time stays on screen, and it's asked again)
@@ -63,10 +64,10 @@ class Catalog internal constructor(
             }
         }
         // As in the official app: "Recently added" after the first two rows, the collections after five.
-        val recentItems = recent.await().filter { !it.nb.isNullOrBlank() }.distinctBy { it.id }
+        val recentItems = recent.await().getOrDefault(emptyList()).filter { !it.nb.isNullOrBlank() }.distinctBy { it.id }
         if (recentItems.isNotEmpty()) groupRows.add(minOf(2, groupRows.size), Row(HOME_NEW, HOME_NEW, recentItems, builtin = true))
         // (a collection may come without its titles: its page then asks for them)
-        val franchises = collections.await().filter { c ->
+        val franchises = collections.await().getOrDefault(emptyList()).filter { c ->
             !c.id.isNullOrBlank() && c.name.isNotBlank() &&
                 (!c.content.isNullOrEmpty() || !c.imgObjUrl.isNullOrBlank() || !c.imgMediumThumbObjUrl.isNullOrBlank())
         }
@@ -77,7 +78,10 @@ class Catalog internal constructor(
         }
         rows += groupRows
         if (rows.isEmpty()) throw IllegalStateException(com.cinematv.app.ui.t("Couldn't load Cinemana. Check your connection (the service is only reachable from some networks)."))
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { saveHomeCache(s.contentLang + "_" + s.parentalLevel, rows) }
+        // (fresh only if every part came: with one missing, the next window asks again)
+        val whole = banner.await().isSuccess && recent.await().isSuccess && collections.await().isSuccess
+        homeKept = HomeKept(homeKey(s), rows, if (whole) System.currentTimeMillis() else 0L)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { saveHomeCache(homeKey(s), rows) }
         rows
     }
 
@@ -92,9 +96,32 @@ class Catalog internal constructor(
 
     /** The Home rows from last time (null if none / unreadable). Read away from the screen's own thread. */
     suspend fun cachedHome(): List<Row>? {
-        val s = stores.currentSettings()
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { readHome(s.contentLang + "_" + s.parentalLevel) }
+        val key = homeKey(stores.currentSettings())
+        return homeReading.withLock {
+            homeKept?.takeIf { it.key == key }?.rows
+                ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { readHome(key) }?.also { homeKept = HomeKept(key, it, 0L) }
+        }
     }
+
+    /**
+     * Home's rows kept in memory while the app is (1.67): a window opened again has them at once. [key]: what they were
+     * asked for (the language and the parental level; Home's rows are the same for every account). [at]: when Cinemana
+     * sent them (0: read from the TV's copy).
+     */
+    private class HomeKept(val key: String, val rows: List<Row>, val at: Long)
+    @Volatile private var homeKept: HomeKept? = null
+    private val homeReading = kotlinx.coroutines.sync.Mutex()
+    private fun homeKey(s: AppSettings) = s.contentLang + "_" + s.parentalLevel
+    private fun keptNow(): HomeKept? = homeKept?.takeIf { k -> stores.settingsNow?.let { homeKey(it) } == k.key }
+
+    /** Tests only: Home's rows as kept from a while ago ([at] 0) or just sent by Cinemana. */
+    internal suspend fun seedHomeForTests(rows: List<Row>, at: Long = 0L) { homeKept = HomeKept(homeKey(stores.currentSettings()), rows, at) }
+
+    /** Home's rows if they're in memory, for the settings as they are. */
+    fun homeNow(): List<Row>? = keptNow()?.rows
+
+    /** Cinemana sent Home's rows a few minutes ago: a window opened again doesn't ask for them. */
+    fun homeIsFresh(now: Long = System.currentTimeMillis()): Boolean = keptNow()?.let { now - it.at in 0 until HOME_FRESH_MS } == true
 
     private fun readHome(key: String): List<Row>? {
         return runCatching {
@@ -212,8 +239,16 @@ class Catalog internal constructor(
 
     suspend fun info(id: String, force: Boolean = false): Video {
         if (!force) infoCache[id]?.let { return it }
-        return api.videoInfo(id).also { infoCache[id] = it; backdrops.noteCast(it) }
+        // (asked by two at once, as Home's top and its Continue watching card do: one request, both have the answer)
+        val turn = infoTurns.getOrPut(id) { kotlinx.coroutines.sync.Mutex() }
+        try {
+            return turn.withLock {
+                if (!force) infoCache[id]?.let { return it }
+                api.videoInfo(id).also { infoCache[id] = it; backdrops.noteCast(it) }
+            }
+        } finally { if (!turn.isLocked) infoTurns.remove(id, turn) }
     }
+    private val infoTurns = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
 
     fun cachedInfo(id: String): Video? = infoCache[id]
 
@@ -313,3 +348,6 @@ class Catalog internal constructor(
         rowItems.values.forEach(::addAll)
     }
 }
+
+/** How long Home's rows from Cinemana count as fresh for a window opened again (Home chosen in the side menu always asks). */
+private const val HOME_FRESH_MS = 10 * 60_000L

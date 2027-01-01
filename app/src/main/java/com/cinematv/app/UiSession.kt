@@ -55,5 +55,6 @@ object UiSession {
         PageMove.reset()
         ShownPicture.reset()
         HeroZoom.reset()
+        HomeReady.reset()
     }
 }
