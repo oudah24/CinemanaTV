@@ -33,14 +33,17 @@ class Backdrops(
     tvmaze: EpisodeTitles,
     /** The app's own files: the small database is kept there (see [keptFile]). */
     keepDir: File? = null,
+    /** TMDB's key (tests: a stand-in). */
+    tmdbKey: String = com.cinematv.app.BuildConfig.TMDB_API_KEY,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val tmdb: Tmdb = Tmdb(http)
+    private val tmdb: Tmdb = Tmdb(http, tmdbKey)
     private val keeper: FactKeeper = FactKeeper(keptFile(cacheDir, keepDir, "saved.db"), scope) { listOf(languages, backgrounds, cards, writing, episodes) }
     internal val languages: TitleLanguages = TitleLanguages(cacheDir, keeper) { checkLanguage(it) }
     private val matcher: TmdbMatcher = TmdbMatcher(tmdb, tvmaze, languages)
     internal val backgrounds: TitleBackgrounds = TitleBackgrounds(cacheDir, tmdb, matcher, tvmaze, keeper, scope)
-    internal val cards: CardLooks = CardLooks(cacheDir, tmdb, matcher, languages, backgrounds, keeper, scope)
+    internal val cards: CardLooks = CardLooks(cacheDir, tmdb, matcher, tvmaze, languages, backgrounds, keeper, scope)
+        .also { cards -> backgrounds.found = cards::pageFound }
     internal val writing: PictureWriting = PictureWriting(cacheDir, keeper)
     internal val episodes: EpisodesOnTmdb = EpisodesOnTmdb(cacheDir, tmdb, matcher, keeper)
     internal val extras: TitleExtras = TitleExtras(tmdb, matcher)

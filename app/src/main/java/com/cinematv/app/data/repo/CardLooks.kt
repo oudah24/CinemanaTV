@@ -9,7 +9,9 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -29,6 +31,7 @@ internal class CardLooks(
     cacheDir: File?,
     private val tmdb: Tmdb,
     private val matcher: TmdbMatcher,
+    private val tvmaze: EpisodeTitles,
     private val languages: TitleLanguages,
     private val backgrounds: TitleBackgrounds,
     private val keeper: FactKeeper,
@@ -113,10 +116,10 @@ internal class CardLooks(
      */
     suspend fun cardArt(video: Video, ahead: Boolean = false, show: (suspend () -> Video?)? = null): CardArt? {
         val id = video.showId
-        arts[id]?.let { return it }
+        arts[id]?.let { finish(video, show); return it }
         if (tmdb.noKey) return null
         keeper.loadSaved()
-        arts[id]?.let { return it }
+        arts[id]?.let { finish(video, show); return it }
         // a lookup that failed a moment ago (TMDB busy, the internet down) waits a while before it's asked again
         artFailures[id]?.let { (at, _) -> if (System.currentTimeMillis() - at < ART_RETRY_MS) return null }
         val job = artInflight.getOrPut(id) {
@@ -145,11 +148,114 @@ internal class CardLooks(
             if (root != null) found = ask(root, true) ?: return null
         }
         // no wide picture of its own (not found on TMDB now, or none there): the title page's, saved on the TV
-        if (!found.hasWide) borrowed(video.showId, found)?.let { found = it }
+        if (!found.hasOwnWide) borrowed(video.showId, found)?.let { found = it }
         arts[video.showId] = found
         artFailures.remove(video.showId)
-        changed(ART, video.showId)
+        // a show with no plain wide picture: the other places are asked behind the cards on screen, which show what there
+        // is meanwhile; kept once they have answered (the app closed before that: looked up again)
+        if (found.scene.isEmpty() && (video.isSeries || video.isEpisode || full?.isSeries == true)) {
+            unfinished[video.showId] = false
+            finish(video, show)
+        } else changed(ART, video.showId)
         return found
+    }
+
+    // ------------------------------------------------------------ cards with no plain wide picture on TMDB (1.67)
+
+    /**
+     * Titles whose cards have no plain wide picture and whose other places ([finish]) weren't asked yet; true: TMDB is
+     * asked again first (a card kept from before, shown meanwhile as it was).
+     */
+    private val unfinished = ConcurrentHashMap<String, Boolean>()
+
+    /** Titles whose page's pictures were already offered to the card ([pageFound]). */
+    private val offered: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** One title at a time: this is for cards already on screen with their poster, never in anyone's way. */
+    private val finishing = Semaphore(1)
+
+    /** Waits for a moment when nothing else needs the TV (set by the app: Home ready, no video, the remote at rest). */
+    @Volatile var quiet: suspend () -> Unit = {}
+
+    /** Titles whose cards have better pictures now than a moment ago: the ones on screen change ([cachedArt]). */
+    val improved = kotlinx.coroutines.flow.MutableSharedFlow<String>(
+        extraBufferCapacity = 64, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+    )
+
+    /**
+     * Completes the card of a title TMDB has no plain wide picture for, once, behind everything else: its page's saved
+     * pictures, TVmaze's backgrounds, then an early episode's still ([CardArt.spare]). Until 1.67 a card took only its
+     * page's pictures, only TMDB's ones, and only if the page had been opened before the card was first looked up; then it
+     * stayed a poster for a month. Nothing to do: returns at once.
+     */
+    fun finish(video: Video, show: (suspend () -> Video?)? = null) {
+        val id = video.showId
+        if (tmdb.noKey || id.isBlank()) return
+        val again = unfinished.remove(id) ?: return
+        scope.launch {
+            finishing.withPermit {
+                quiet()
+                val asked = attempt { finishNow(video, again, show) }.getOrDefault(false)
+                // not answered now (the internet, TVmaze busy): the next time the card shows
+                if (!asked && arts.containsKey(id)) unfinished[id] = again
+                // (TVmaze takes 20 questions in 10 seconds; a show is five at most)
+                delay(FINISH_PACE_MS)
+            }
+        }
+    }
+
+    /** [finish]'s work; false: one of the places didn't answer. */
+    private suspend fun finishNow(video: Video, again: Boolean, show: (suspend () -> Video?)?): Boolean {
+        val id = video.showId
+        val before = arts[id] ?: return true
+        // the show itself, with its IMDb id (a card can be one of its episodes, or come without it)
+        val root = video.takeIf { it.id == id && imdbOf(it) != null } ?: attempt { show?.invoke() }.getOrNull() ?: video.takeIf { it.id == id } ?: return false
+        val isShow = video.isSeries || video.isEpisode || root.isSeries
+        var art = before
+        if (again) art = tmdb.aheadGate.withPermit { withContext(Dispatchers.IO) { tmdbArt(root, isShow) } }.filledFrom(before)
+        if (!art.hasOwnWide) borrowed(id, art)?.let { art = it }
+        var answered = true
+        if (art.scene.isEmpty() && isShow) {
+            val page = pagePicturesForCard(attempt { backgrounds.saved(id) }.getOrNull().orEmpty())
+                .filter { it != art.titled && it != art.titledAr }
+            val tv = attempt { tvmaze.cardPictures(root) }.getOrNull()
+            val stills = tmdb.aheadGate.withPermit { withContext(Dispatchers.IO) { attempt { tmdbStills(root) }.getOrNull() } }
+            answered = tv != null && stills != null
+            val spare = sparePictures(page, tv?.backgrounds.orEmpty(), stills.orEmpty(), tv?.stills.orEmpty())
+            if (spare.isNotEmpty()) {
+                // (its name there too, when TMDB gave none: the text reader knows the title by it on TVmaze's pictures)
+                art = art.with(spare, tv?.name.orEmpty())
+                if (artFoundOn[id].isNullOrEmpty() && stills.isNullOrEmpty() && page.isEmpty()) noteFoundOn(id, FROM_TVMAZE)
+            }
+        }
+        // (looked up again or forgotten meanwhile: that one counts)
+        if (!arts.replace(id, before, art)) return true
+        if (answered || art.hasWide) changed(ART, id)
+        if (artRow(art) != artRow(before)) improved.tryEmit(id)
+        return answered
+    }
+
+    /** A title's page knows its pictures ([TitleBackgrounds.found]): its card takes them when it has no plain one. */
+    fun pageFound(video: Video) {
+        val id = video.showId
+        val art = arts[id] ?: return                       // (not looked up yet: it takes them then)
+        if (art.scene.isNotEmpty() || !offered.add(id)) return
+        unfinished.putIfAbsent(id, false)
+        finish(video) { video }
+    }
+
+    /**
+     * Stills of a show's first three episodes on TMDB, at a card's size (never later ones: they can give the story away):
+     * wide ones sharp enough for a card, without writing by TMDB's marks, the best liked of each. Empty: none, or the
+     * show isn't there. Throws when TMDB can't be reached.
+     */
+    private fun tmdbStills(show: Video): List<String> {
+        val (kind, id) = matcher.findOnTmdb(show, true) ?: return emptyList()
+        if (kind != "tv") return emptyList()
+        return (1..3).mapNotNull { n ->
+            val body = tmdb.get("https://api.themoviedb.org/3/tv/$id/season/1/episode/$n/images") ?: return@mapNotNull null
+            bestStill(JSONObject(body))
+        }.map { "https://image.tmdb.org/t/p/w780$it" }
     }
 
     /**
@@ -194,7 +300,7 @@ internal class CardLooks(
         val failed = artFailures[showId]?.second
         if (art == null && on == null && failed == null) return null
         val wide = if (on == FROM_PAGE) cardPictureCache[showId]?.size ?: 1
-            else listOf(art?.titled, art?.titledAr, art?.scene).count { !it.isNullOrEmpty() }
+            else listOf(art?.titled, art?.titledAr, art?.scene).count { !it.isNullOrEmpty() } + (art?.spare?.size ?: 0)
         return ArtNote(on, failed, wide)
     }
 
@@ -307,6 +413,8 @@ internal class CardLooks(
 
     /** Forgets the title's card (looked up again when it shows: its cast turned out Arabic). */
     fun forget(showId: String) {
+        unfinished.remove(showId)
+        offered.remove(showId)
         if (arts.remove(showId) != null) changed(ART, showId)
     }
 
@@ -331,9 +439,19 @@ internal class CardLooks(
         val now = System.currentTimeMillis()
         db.read(ART, 6000).forEach { r ->
             val (art, version) = artFromRow(r.value, r.at) ?: return@forEach
-            // an old one is dropped (looked up again when its card shows)
-            if (keptArtFresh(art, version, now)) arts.putIfAbsent(r.key, art) else changed(ART, r.key)
+            if (!takeKept(r.key, art, version, now)) changed(ART, r.key)
         }
+    }
+
+    /**
+     * A card kept from an earlier start: an old one with wide pictures is dropped (false: looked up again when its card
+     * shows); one without a plain wide picture is used as it is, and completed behind it ([finish]) when it's due again.
+     */
+    internal fun takeKept(id: String, art: CardArt, version: Int, now: Long): Boolean {
+        val fresh = keptArtFresh(art, version, now)
+        if (!fresh && art.hasOwnWide) return false
+        if (arts.putIfAbsent(id, art) == null && art.scene.isEmpty() && (!fresh || version < ART_VERSION)) unfinished[id] = !fresh
+        return true
     }
 
     override fun readOld(): Map<String, Collection<String>> {
@@ -357,28 +475,55 @@ internal class CardLooks(
  * 8 = a film with a common name is searched again among its year's titles (The Message: "الرسالة");
  * 9 = a film found through its director (or actors), and a card with no wide picture of its own takes the
  * title page's saved pictures.
+ * 10 = a show found by the beginning of its Japanese name, and a card with no plain wide picture takes its page's,
+ * TVmaze's, or an early episode's still ([CardArt.spare]).
  * Titles an older version found nothing for (or no wide picture) are looked for again.
  */
-internal const val ART_VERSION = 9
+internal const val ART_VERSION = 10
+/** How long after one title's card was completed the next one's turn comes ([CardLooks.finish], ms). */
+private const val FINISH_PACE_MS = 2_500L
 /** A card's pictures whose lookup failed are asked for again after this long (ms). */
 private const val ART_RETRY_MS = 60_000L
 
 /** A saved card look still used: not one an older version's search found no wide picture for, and not old. */
 internal fun keptArtFresh(art: CardArt, version: Int, now: Long): Boolean {
     // looked for again: an older version's search found nothing, or no wide picture (it finds more now)
-    if ((art.isEmpty || !art.hasWide) && version < ART_VERSION) return false
-    // looked up again after a month; a title not found, after a week (the search gets better)
-    val keep = if (art.isEmpty) 7L else 30L
+    if (!art.hasWide && version < ART_VERSION) return false
+    // looked up again after a month; one that has only other places' pictures, after a week; one with no wide picture at
+    // all, after three days (a new show's pictures come in its first weeks: until 1.67 it stayed a poster for a month)
+    val keep = if (art.hasOwnWide) 30L else if (art.hasWide) 7L else 3L
     return now - art.at < keep * 24 * 3600_000L
 }
 
 /** [art] as the database keeps it: its pictures without TMDB's shared part, its names, the format's [ART_VERSION]. */
 internal fun artRow(art: CardArt): String =
-    JSONArray(listOf(pack(art.titled), pack(art.titledAr), pack(art.scene), pack(art.logo), pack(art.logoAr), pack(art.poster), art.name, art.nameAr, ART_VERSION)).toString()
+    JSONArray(listOf(pack(art.titled), pack(art.titledAr), pack(art.scene), pack(art.logo), pack(art.logoAr), pack(art.poster), art.name, art.nameAr, ART_VERSION) +
+        (if (art.spare.isEmpty()) emptyList() else listOf(JSONArray(art.spare.map(::pack))))).toString()
 
 /** A kept look read back ([at]: when it was looked up), with the format's version it was kept in; null: unreadable. */
 internal fun artFromRow(value: String, at: Long): Pair<CardArt, Int>? {
     val a = runCatching { JSONArray(value) }.getOrNull() ?: return null
     fun s(i: Int) = unpack(a.optString(i))
-    return CardArt(s(0), s(1), s(2), s(3), s(4), s(5), a.optString(6), a.optString(7), at = at) to a.optInt(8, 1)
+    val spare = a.optJSONArray(9)?.let { l -> (0 until l.length()).map { unpack(l.optString(it)) }.filter { it.isNotEmpty() } }.orEmpty()
+    return CardArt(s(0), s(1), s(2), s(3), s(4), s(5), a.optString(6), a.optString(7), at = at, spare = spare) to a.optInt(8, 1)
+}
+
+/**
+ * The other pictures a card without a plain one of TMDB's may use, in order: backgrounds (the title page's, TVmaze's), two
+ * at most, then stills (TMDB's: a card's size; TVmaze's), two at most.
+ */
+internal fun sparePictures(page: List<String>, tvmaze: List<String>, stills: List<String>, tvmazeStills: List<String>): List<String> =
+    ((page + tvmaze).distinct().take(2) + (stills + tvmazeStills).distinct().take(2)).distinct()
+
+/** The best liked of an episode's stills on TMDB ([j]: its images) that's wide, sharp enough for a card and not marked with a language; null: none. */
+internal fun bestStill(j: JSONObject): String? {
+    val a = j.optJSONArray("stills") ?: return null
+    return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+        .filter { o ->
+            val w = o.optInt("width"); val h = o.optInt("height")
+            w >= 780 && h > 0 && w.toFloat() / h in 1.5f..2.1f && o.optString("file_path").startsWith("/") &&
+                (o.isNull("iso_639_1") || o.optString("iso_639_1").let { it.isBlank() || it == "xx" || it == "null" })
+        }
+        .maxWithOrNull(compareBy({ if (it.optInt("vote_count") > 0) it.optDouble("vote_average") else 0.0 }, { it.optInt("width") }))
+        ?.optString("file_path")
 }

@@ -9,23 +9,40 @@ private val TMDB_SIZE = Regex("/t/p/[^/]+/")
  * What a title's wide card is made from (TMDB; "" = none): wide pictures with the title written on
  * them ([titled], [titledAr]: English, Arabic), one without writing ([scene]), the title's logo
  * ([logo], [logoAr]: transparent, light enough for a dark picture), its [poster], and its names on TMDB
- * ([name], [nameAr]). [at]: when it was looked up. See [CardLooks.cardArt].
+ * ([name], [nameAr]). [at]: when it was looked up. [spare]: for a title with no plain wide picture on TMDB, others of
+ * the same title, in order (the page's and TVmaze's backgrounds, then an early episode's still): used only where nothing
+ * is written on them. See [CardLooks.cardArt].
  */
 class CardArt(
     val titled: String = "", val titledAr: String = "", val scene: String = "",
     val logo: String = "", val logoAr: String = "", val poster: String = "",
     val name: String = "", val nameAr: String = "",
     val at: Long = System.currentTimeMillis(),
+    val spare: List<String> = emptyList(),
 ) {
-    val isEmpty: Boolean
-        get() = titled.isEmpty() && titledAr.isEmpty() && scene.isEmpty() && logo.isEmpty() && logoAr.isEmpty() && poster.isEmpty()
+    val isEmpty: Boolean get() = !hasWide && logo.isEmpty() && logoAr.isEmpty() && poster.isEmpty()
 
-    /** Has a wide picture (with or without the title written on it). */
-    val hasWide: Boolean get() = titled.isNotEmpty() || titledAr.isNotEmpty() || scene.isNotEmpty()
+    /** Has a wide picture of its own on TMDB (with or without the title written on it). */
+    val hasOwnWide: Boolean get() = titled.isNotEmpty() || titledAr.isNotEmpty() || scene.isNotEmpty()
+
+    /** Has a wide picture ([spare] ones count). */
+    val hasWide: Boolean get() = hasOwnWide || spare.isNotEmpty()
+
+    /** The same with other [spare] pictures (and a [name] where it has none), looked up now. */
+    fun with(spare: List<String>, name: String = ""): CardArt =
+        CardArt(titled, titledAr, scene, logo, logoAr, poster, this.name.ifEmpty { name }, nameAr, spare = spare)
+
+    /** What [before] had and this lookup didn't find again is kept (TMDB's search may not bring a title up this time). */
+    fun filledFrom(before: CardArt): CardArt = CardArt(
+        titled.ifEmpty { before.titled }, titledAr.ifEmpty { before.titledAr }, scene.ifEmpty { before.scene }, logo.ifEmpty { before.logo },
+        logoAr.ifEmpty { before.logoAr }, poster.ifEmpty { before.poster }, name.ifEmpty { before.name }, nameAr.ifEmpty { before.nameAr },
+        spare = spare.ifEmpty { before.spare },
+    )
 
     /**
      * The look a card gets, the same way for every title: the picture with the title written on it;
-     * else the plain picture with the logo; else the plain picture with the name; else the poster.
+     * else the plain picture with the logo; else the plain picture with the name; else a [spare] one with the logo
+     * or the name; else the poster.
      * [arabic] (Arabic titles, or a title in Arabic): the Arabic picture and logo come first.
      * [plainOnly]: cards whose bottom says where you are (Continue watching, History) never show a picture
      * with the title written on it (it would sit under the bar and the time): the plain picture with the
@@ -44,9 +61,15 @@ class CardArt(
      *    Arabic ([ownArabic]: Wanees's Diaries, its Arabic title on its picture); for an Arabic copy of a
      *    foreign title it's other writing (a sign, Buzz Lightyear's box on Toy Story's), and the Arabic logo
      *    is added as usual.
+     *  - a [spare] picture (not TMDB's word that it's plain) only when nothing is seen on it: the title written big on
+     *    it shows as it is; anything else written on it (another alphabet's title, subtitles: [low], writing low on the
+     *    picture) leaves it out, and until it's read the poster stays.
      * [Decision.next]: the picture whose answer is still needed (the pick is final when it's null).
      */
-    fun decide(arabic: Boolean, read: ((String) -> Writing?)?, plainOnly: Boolean = false, ownArabic: Boolean = false): Decision {
+    fun decide(
+        arabic: Boolean, read: ((String) -> Writing?)?, plainOnly: Boolean = false, ownArabic: Boolean = false,
+        low: (String) -> Boolean = { false },
+    ): Decision {
         val logoFor = if (arabic) logoAr.ifEmpty { logo } else logo
         val options = buildList {
             if (arabic) {
@@ -82,6 +105,13 @@ class CardArt(
         // (or the name) as on a plain one
         unsure?.let { return Decision(ArtPick(ArtKind.TITLED, it), null) }
         tiny?.let { return Decision(if (logoFor.isNotEmpty()) ArtPick(ArtKind.LOGO, it, logoFor) else ArtPick(ArtKind.SCENE, it), null) }
+        for (p in spare) {
+            val plain = if (logoFor.isNotEmpty()) ArtPick(ArtKind.LOGO, p, logoFor) else ArtPick(ArtKind.SCENE, p)
+            if (read == null) return Decision(plain, null)
+            val answer = read(p) ?: return Decision(ArtPick(ArtKind.POSTER, poster), p, unread = plain)
+            if (answer == Writing.NONE && !low(p)) return Decision(plain, null)
+            if (answer == Writing.BIG && !plainOnly) return Decision(ArtPick(ArtKind.TITLED, p), null)
+        }
         return Decision(ArtPick(ArtKind.POSTER, poster), null)
     }
 
@@ -109,12 +139,18 @@ class CardArt(
         }
         if (scene.isNotEmpty()) add(plain(scene))
         more.forEach { add(plain(it)) }
+        spare.forEach { add(plain(it)) }
         add(ArtPick(ArtKind.POSTER, poster))
     }.distinctBy { it.picture }
 
     /** The logo for the top of a page, at its size ([arabic]: the Arabic one first); "" = none. */
     fun bigLogo(arabic: Boolean): String =
         (if (arabic) logoAr.ifEmpty { logo } else logo).replace("/t/p/w300/", "/t/p/w500/")
+
+    companion object {
+        /** The most pictures the text reader is asked about for one card (three of TMDB's, then the [spare] ones). */
+        const val READS = 8
+    }
 }
 
 /**
@@ -135,8 +171,11 @@ object Corners {
  */
 enum class Writing { BIG, SMALL, NONE, TWICE, OTHER }
 
-/** A card's look ([pick]) and the picture still to be read before it's final ([next], null = final). */
-class Decision(val pick: ArtPick, val next: String?)
+/**
+ * A card's look ([pick]) and the picture still to be read before it's final ([next], null = final); [unread]: the look
+ * when that picture can't be read.
+ */
+class Decision(val pick: ArtPick, val next: String?, val unread: ArtPick = pick)
 
 /** How a wide card looks (see [CardArt.decide]). */
 enum class ArtKind { TITLED, LOGO, SCENE, POSTER }
@@ -159,6 +198,8 @@ data class ArtPick(val kind: ArtKind, val picture: String, val logo: String = ""
 
 /** Where a card's pictures came from when they're the title page's ([CardLooks.artNote]: About's Pictures line). */
 const val FROM_PAGE = "page"
+/** The same, when they're TVmaze's (the title isn't on TMDB, or has none there). */
+const val FROM_TVMAZE = "tvmaze"
 
 /** The title page's saved pictures (TMDB's, at the screen's size) at a card's size: TMDB's only, each once. */
 internal fun pagePicturesForCard(urls: List<String>): List<String> =

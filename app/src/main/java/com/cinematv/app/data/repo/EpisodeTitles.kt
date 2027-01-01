@@ -116,6 +116,44 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
         return refreshAsync(show, dir?.resolve("${show.id}.json"), d.tvId).await()?.takeIf { it.picsChecked }?.backdrops
     }
 
+    /** What TVmaze has for a show's card ([cardPictures]): its name there, background pictures and early episodes' stills. */
+    internal class CardPictures(val name: String = "", val backgrounds: List<String> = emptyList(), val stills: List<String> = emptyList())
+
+    /**
+     * A show's pictures on TVmaze for its card, when TMDB has none: its backgrounds, the smallest file first (a card needs
+     * no more than 780 pixels; TVmaze has no size between its small one and the original), and the stills of the first
+     * three episodes of season 1 (nothing later: a still can give the story away). Only when the show found there is
+     * surely this one (the same IMDb id, or one of its names: [namesSame]): a name search can bring up another show of
+     * the same year. Empty: none, or not sure; null: TVmaze couldn't be asked now.
+     */
+    internal suspend fun cardPictures(show: Video): CardPictures? {
+        val backgrounds = backdrops(show) ?: return null
+        val data = memory[show.id] ?: return null
+        val stills = (1..3).mapNotNull { data.images["1:$it"] }.filter { "/medium_" !in it }
+        if (data.tvId <= 0 || (backgrounds.isEmpty() && stills.isEmpty())) return CardPictures()
+        val about = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            gate.withPermit { attempt { get("https://api.tvmaze.com/shows/${data.tvId}?embed=akas") ?: "" }.getOrNull() }
+        } ?: return null
+        val j = runCatching { JSONObject(about) }.getOrNull() ?: return CardPictures()
+        if (!isThisShow(show, j)) return CardPictures()
+        return CardPictures(
+            j.optString("name").takeIf { it != "null" && latinName(it) }.orEmpty(),
+            backgrounds.sortedBy { if (it.width > 0) it.width else Int.MAX_VALUE }.map { it.url }, stills,
+        )
+    }
+
+    /** Whether TVmaze's show [j] (with its other names) is [show]: the same IMDb id, or one of its names. */
+    private fun isThisShow(show: Video, j: JSONObject): Boolean {
+        val imdb = j.optJSONObject("externals")?.optString("imdb").orEmpty()
+        if (imdb.startsWith("tt") && imdb == imdbOf(show)) return true
+        val name = show.enTitle?.let(::tidyName)?.takeIf { it.isNotBlank() } ?: return false
+        return namesOf(j).any { namesSame(name, it, japanese = j.optString("language") == "Japanese") }
+    }
+
+    /** A TVmaze show's name and its other names. */
+    private fun namesOf(j: JSONObject): List<String> = listOf(j.optString("name")) + (j.optJSONObject("_embedded")?.optJSONArray("akas")
+        ?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("name") } }.orEmpty())
+
     private fun extras(data: ShowEpisodes, episodes: List<Video>, matcher: Matcher?): EpisodeExtras {
         if (data.keys.isEmpty() && data.airs.isEmpty()) return EpisodeExtras()
         val keyOf = matcher?.invoke(episodes, data.keys) ?: match(data.keys + data.airs.keys, episodes)
@@ -351,12 +389,11 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
         val j = JSONObject(body)
         fun plain(t: String) = t.lowercase().replace(APOSTROPHES, "").replace(NON_WORD, " ").trim()
         val want = plain(name)
-        val names = listOf(j.optString("name")) + (j.optJSONObject("_embedded")?.optJSONArray("akas")
-            ?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("name") } }.orEmpty())
+        val names = namesOf(j)
         val premiered = j.optString("premiered").take(4).toIntOrNull()
         val yearFits = premiered != null && premiered in (year - 15)..(year + 1)
         val own = plain(j.optString("name"))
-        val sameName = names.any { plain(it) == want }
+        val sameName = names.any { plain(it) == want || namesSame(name, it, japanese = j.optString("language") == "Japanese") }
         val close = own.isNotEmpty() && (own.startsWith(want) || want.startsWith(own))
         if (!yearFits || !(sameName || close)) return null
         val ext = j.optJSONObject("externals") ?: return null

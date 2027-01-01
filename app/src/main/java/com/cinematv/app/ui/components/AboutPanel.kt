@@ -88,6 +88,7 @@ internal fun AboutContent(start: Video, ar: Boolean, onClose: () -> Unit) {
                 n.failed != null -> t("TMDB didn't answer") + " (\u2066" + n.failed.take(40) + "\u2069)"
                 n.on == "" -> t("Not found on TMDB")
                 n.on == com.cinematv.app.data.repo.FROM_PAGE -> t("The title page's pictures")
+                n.on == com.cinematv.app.data.repo.FROM_TVMAZE -> "\u2066TVmaze\u2069"
                 n.on != null -> "\u2066TMDB " + n.on + "\u2069"
                 else -> t("Saved on the TV")
             }

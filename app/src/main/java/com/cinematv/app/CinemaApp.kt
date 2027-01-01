@@ -55,7 +55,11 @@ class CinemaApp : Application(), ImageLoaderFactory {
         }
         // Settings → Pictures follow the saved settings; the cards' saved pictures are ready for the first cards
         appScope.launch { stores.settings.collect { com.cinematv.app.ui.components.PictureSettings.apply(it) } }
-        appScope.launch { attempt { repo.backdrops.loadSaved() } }
+        appScope.launch {
+            // (the cards still without a picture are completed behind everything else: never while a video plays)
+            repo.backdrops.cards.quiet = com.cinematv.app.ui.components.PosterWarmer::quietMoment
+            attempt { repo.backdrops.loadSaved() }
+        }
         // … and Home's saved rows, read while the window is being made
         if (auth.isLoggedIn) appScope.launch { attempt { repo.catalog.cachedHome() } }
         // Continue watching's episode names and pictures from the last time: its cards have them at once

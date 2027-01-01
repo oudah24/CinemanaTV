@@ -154,7 +154,9 @@ internal class TmdbMatcher(private val tmdb: Tmdb, private val tvmaze: EpisodeTi
      * often names anime in Japanese written in Latin letters: "Sousou no Frieren" is TMDB's "Frieren:
      * Beyond Journey's End"), checked in its other names, with the year. For a show, the one result
      * whose name only goes on after Cinemana's ("… The Origin" → "… The Origin - Advent of the Red
-     * Comet"), in the right years, is kept as [ByName.close] (used when nothing surer is found).
+     * Comet"), in the right years, is kept as [ByName.close] (used when nothing surer is found); else the one
+     * result with another name that goes on after Cinemana's ([namesSame]: "Kashita Maryoku" is TMDB's "Magic Repo
+     * Man", also known as "Kashita Maryoku wa Ribo Barai de Kyousei Choushuu").
      */
     private fun byEnglishName(name: String, year: Int?, isShow: Boolean): ByName? {
         val type = if (isShow) "tv" else "movie"
@@ -166,8 +168,12 @@ internal class TmdbMatcher(private val tmdb: Tmdb, private val tvmaze: EpisodeTi
         val same = results.filter(::named)
         if (year == null) return ByName(same.singleOrNull(), null)             // without a year only when there's no doubt
         closest(same.filter { yearFits(it, year, isShow) })?.let { return ByName(it, null) }
+        // (a show whose other name only begins as Cinemana's does, a shortened Japanese one: kept as close, see [namesSame])
+        val begins = ArrayList<JSONObject>()
         for (o in results.filter { yearFits(it, year, isShow) }.take(3)) {
-            if (otherNames(o, isShow).any { plainName(it) == want }) return ByName(o, null)
+            val others = otherNames(o, isShow)
+            if (others.any { plainName(it) == want }) return ByName(o, null)
+            if (isShow && others.any { namesSame(name, it, japanese = o.optString("original_language") == "ja") }) begins += o
         }
         // a common name: the first page may be all other titles of that name (the best known first); a film is
         // searched again among that year's titles ([yearsAround])
@@ -177,6 +183,7 @@ internal class TmdbMatcher(private val tmdb: Tmdb, private val tvmaze: EpisodeTi
         }
         val close = if (!isShow || want.length < 4) null
             else results.filter { o -> yearFits(o, year, isShow) && NAME_KEYS.any { k -> plainName(o.optString(k)).startsWith("$want ") } }.singleOrNull()
+                ?: begins.singleOrNull()
         return ByName(null, close)
     }
 
