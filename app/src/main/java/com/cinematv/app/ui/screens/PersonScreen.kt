@@ -27,6 +27,7 @@ import com.cinematv.app.ui.components.ErrorState
 import com.cinematv.app.ui.components.PersonPhoto
 import com.cinematv.app.ui.components.SkeletonGrid
 import com.cinematv.app.ui.t
+import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.Ui
 import com.cinematv.app.ui.theme.hasArabic
 import com.cinematv.app.ui.theme.linesFor
