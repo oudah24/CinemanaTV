@@ -190,6 +190,7 @@ object Strings {
         "Slow" to "بطيئة",
         "Missed" to "فائتة",
         "Worst" to "الأسوأ",
+        "While starting" to "أثناء التشغيل",
         "While moving" to "أثناء التنقل",
         "Froze over 0.7 s" to "تجمّد أكثر من 0.7 ثانية",
         "Memory and long use" to "الذاكرة والاستخدام الطويل",

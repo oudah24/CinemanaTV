@@ -74,7 +74,6 @@ object Perf {
     @Volatile private var okAt = 0L             // the last OK or Back
     @Volatile private var openedFrom = 0L       // a page opened by it, not drawn yet
     @Volatile private var openedAt = 0L
-    @Volatile private var openedNow = false     // (drawn in the frame it was opened in)
     private var visibleSince = 0L
     private var lookedAt = 0L
 
@@ -143,18 +142,18 @@ object Perf {
 
     /** The page of the side menu's on now ([section]), or was when another opened over it ([main]: back to it). */
     @Volatile private var sectionOn = "home"
-    fun section(name: String) { sectionOn = name; if (inMain) page(name, drawnNow = true) }
+    fun section(name: String) { sectionOn = name; if (inMain) page(name) }
     fun main() { inMain = true; page(sectionOn) }
     @Volatile private var inMain = true
 
-    /** Another page is on. [drawnNow]: it's made in the very frame being drawn (the side menu's pages). */
-    fun page(name: String, drawnNow: Boolean = false) {
+    /** Another page is on. */
+    fun page(name: String) {
         if (name == page) return
         if (name != sectionOn) inMain = false
         page = name
         val now = System.nanoTime()
         if (name != "home") starting?.let { if (it.kind != 'R') starting = null }
-        if (okAt > 0 && now - okAt < PAGE_NS && name != SELF) { openedNow = drawnNow; openedFrom = okAt; openedAt = now }
+        if (okAt > 0 && now - okAt < PAGE_NS && name != SELF) { openedFrom = 0L; openedAt = now; openedFrom = okAt }
         okAt = 0L
     }
 
@@ -165,27 +164,39 @@ object Perf {
         override fun onFrameMetricsAvailable(window: Window, m: FrameMetrics, dropCountSinceLastInvocation: Int) {
             val took = m.getMetric(FrameMetrics.TOTAL_DURATION)
             if (took <= 0) return
+            // the app's own work on it, without the wait for the screen after it: on the Cube (Android 9) that wait puts every
+            // frame at two refreshes, the easiest too (the owner's photos, 1 Jan 2027: "slow" 100 %, missed 1.2 %)
+            val work = m.getMetric(FrameMetrics.UNKNOWN_DELAY_DURATION) + m.getMetric(FrameMetrics.INPUT_HANDLING_DURATION) +
+                m.getMetric(FrameMetrics.ANIMATION_DURATION) + m.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION) +
+                m.getMetric(FrameMetrics.DRAW_DURATION) + m.getMetric(FrameMetrics.SYNC_DURATION)
             // (Android 7: no time of its own on a frame; about when it's told here, then)
-            val began = if (Build.VERSION.SDK_INT >= 26) m.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP) else System.nanoTime() - took
-            frame(began, took, first = m.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L)
+            val due = if (Build.VERSION.SDK_INT >= 26) m.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP) else System.nanoTime() - took
+            val late = if (Build.VERSION.SDK_INT >= 26) (m.getMetric(FrameMetrics.VSYNC_TIMESTAMP) - due).coerceIn(0L, work) else 0L
+            frame(due, late, work, took, first = m.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L)
         }
     }
 
-    /** A frame drawn, on [worker]: when it was due to begin, and how long until it was handed to the screen (ns). */
-    internal fun frame(began: Long, took: Long, first: Boolean) {
-        val end = began + took
+    /**
+     * A frame drawn, on [worker] (ns): when it was due ([due]), how much later it began, how long from [due] the app was at
+     * work on it, and how long until it was with the screen ([took]). What happened before the app's work on a frame ended
+     * is in that frame: that's the one to wait for after a press, a page opened or Home ready.
+     */
+    private fun frame(due: Long, late: Long, work: Long, took: Long, first: Boolean) {
+        val end = due + took
+        val made = due + work
+        val start = starting?.takeIf { it.kind != 'R' }
         starting?.let { s ->
             if (s.picture == 0) s.picture = ms(end - s.from)
             val ready = s.readyAt
-            if (ready > 0 && end >= ready) { starting = null; started(Start(s.kind, ms(end - s.from), s.window, s.picture, s.rows)) }
+            if (ready > 0 && made >= ready) { starting = null; started(Start(s.kind, ms(end - s.from), s.window, s.picture, s.rows)) }
         }
         val asked = askedAt; val here = askedHere
-        if (here > 0 && began >= here) {
+        if (here > 0 && made >= here) {
             askedHere = 0L
-            if (began - here < ANSWER_NS) synchronized(lock) { answers.add((end - asked) / 1e6f) }
+            if (due - here < ANSWER_NS) synchronized(lock) { answers.add((end - asked) / 1e6f) }
         }
         val from = openedFrom; val at = openedAt
-        if (from > 0 && (if (openedNow) end else began) >= at) {
+        if (from > 0 && made >= at) {
             openedFrom = 0L
             synchronized(lock) { pages.add((end - from) / 1e6f) }
         }
@@ -193,9 +204,13 @@ object Perf {
         // (a window's first frame is its start; this page's own frames would only say how it draws itself)
         if (first || on == SELF) { synchronized(lock) { run.cut() }; return }
         synchronized(lock) {
-            val here2 = frames.getOrPut(on) { Frames() }
-            if (began - arrowAt in 0L..MOVING_NS) run.next(began, took, refreshNs, whole, here2, moving) else run.next(began, took, refreshNs, whole, here2)
-            if (took > 700_000_000L) frozen++
+            val began = due + late; val own = work - late
+            // (until Home answers, its making: on its own, or a short session's figures would be mostly that)
+            val mine = frames.getOrPut(if (start != null) STARTING else on) { Frames() }
+            if (start != null) run.next(began, own, late, refreshNs, mine)
+            else if (began - arrowAt in 0L..MOVING_NS) run.next(began, own, late, refreshNs, whole, mine, moving)
+            else run.next(began, own, late, refreshNs, whole, mine)
+            if (work > 700_000_000L) frozen++
         }
     }
 
@@ -327,6 +342,7 @@ object Perf {
 
     /** The page these numbers are on (its own frames aren't counted). */
     const val SELF = "performance"
+    private const val STARTING = "starting"
 
     /** Everything so far, read off the main thread (it reads files, and weighs the app if that's a while ago). */
     @OptIn(coil.annotation.ExperimentalCoilApi::class)

@@ -24,8 +24,8 @@ Three tabs, each made to fit one photo. "Typical" is the middle value; "95 %" is
 | Coming back | from the return to the app to its first picture | |
 | Arrow to picture | from the remote's press as Android dates it to the end of the first frame begun after it; held repeats excluded | An arrow that changes nothing isn't counted (0.7 s without a frame); up to one refresh too long when the app was busy; the TV set's own delay isn't in it |
 | Opening a page | from letting go of OK or Back to the page's first frame | Its pictures may come later |
-| Slow, missed | Android's frame times (`FrameMetrics`): slow = longer than one refresh; missed = refreshes that passed while a frame was still being drawn. "While moving": within 0.6 s of an arrow | App frames only, not the video's (Playback details has those). Pop-ups aren't counted (windows of their own); nor a window's first frame, nor this page. Android 7 and newer |
-| Memory | the app's own (its limit: 192 MB on the Cube) and native, every 5 s; in all and graphics (Android's PSS) once a minute | A peak between two looks is missed |
+| Slow, missed, 95 %, worst | Android's frame times (`FrameMetrics`), since build 242 the app's own work on a frame only (241 counted the wait for the screen too: its "slow" and "95 %" say nothing). Slow = longer than one refresh; missed = refreshes that passed while the app was busy. "While starting": until Home answers, in no other row. "While moving": within 0.6 s of an arrow | App frames only, not the video's (Playback details has those). Pop-ups aren't counted (windows of their own); nor a window's first frame, nor this page. Android 7 and newer |
+| Memory | the app's own (its limit: 192 MB on the Cube) and native, every 5 s; in all and graphics (Android's PSS) once a minute | The Cube doesn't tell graphics memory ("—"; 0 MB in 241), so "in all" is without it. A peak between two looks is missed |
 | Clean-ups, processor | the runtime's own counts; processor time while on screen, 100 % = one core | |
 | Over the session | a minute each at first; never more than 12 lines (two become one) | |
 | Pictures | Coil's listener: from memory, the TV or the internet | |
@@ -128,7 +128,32 @@ The poster blur (48×72, three box passes each way): 0.28 ms a poster warmed up,
 | `classes.dex` | 8 MB | 7.29 MB |
 | Build on GitHub | 6 min | 3.7–3.9 min |
 | Time to picture, dropped frames | set from the first TV baseline | 1.1 s, 0.3 s; 0 (26 Dec, 1080p) |
-| Startup, memory | set from the first TV baseline | not measured |
+| Startup | set with Stage B | cold 1.6–1.8 s, warm 0.36–0.52 s (1 Jan, 241) |
+| Memory | 192 MB (the Cube's limit for the app's own) | 47 MB at most, Home and Settings only (1 Jan, 241) |
+
+## Measured on the TV: the app itself (the owner's photos of the Performance page)
+
+1 Jan 2027, 10:02–10:10, 1.67-dev.241 (1.66's code and the measuring), the Cube. Home and Settings only: no title opened,
+nothing played, 3 minutes at the longest.
+
+| Figure | Measured |
+| --- | --- |
+| Cold start, until Home answers | 1.7, 1.8, 1.6 s (window 142–168 ms, first picture 672–795 ms, Home's rows 1.2–1.3 s) |
+| Warm start | 370, 516, 384, 358 ms |
+| Arrow to picture | typical 33 ms, 95 % 80 ms, worst 262 ms (79 presses) |
+| The longest frame at a cold start | 806, 698, 683 ms: once each time, on Home |
+| Missed refreshes | 29 % in the minute of a cold start, 2.3 % in the next, 7.2 % in the third (two warm starts in it). 241's way of counting: may be a little high |
+| Memory | the app's own 25–47 MB of 192; in all 93–112 MB (without graphics) |
+| Processor | 31 % of one core over 3 minutes, mostly starting; the measuring 0.48 % |
+| Cards' pictures | 184 asked: 84 % from memory, 16 % from the TV, none from the internet; from the TV typically 220 ms |
+| Requests at a cold start | 45–63 to Cinemana, 1.4–3.6 MB, typically 0.47–0.69 s, 95 % 0.9–1.6 s |
+| Asked again within 10 minutes | 28 after one cold and three warm starts: each warm start asks for all of Home again (banner, collections, newest, groups) and GitHub twice; `allVideoInfo` 2–3 times within one cold start |
+
+Not valid in 241, corrected in 242: "slow", "95 %" of frames, "opening a page" (it could take the frame before the
+page's: 16 ms).
+
+What it points to for Stage B (nothing changed yet): (1) the one frame of about 0.7 s while Home is made; (2) Home asked
+for again on each warm start; (3) kept pictures taking 220 ms from the TV.
 
 ## Measured on the TV (the owner's photos of Playback details)
 
@@ -209,7 +234,8 @@ With Playback details on, the owner's TV gives the first real numbers; later cha
 1. Time to picture: a film's first start; the next episode when it was downloaded ahead (1.49).
 2. Dropped frames over 10 minutes of a 4K title and of a 1080p one, and whether the screen mode followed the frame rate.
 3. Stops to load during an episode on the usual connection.
-4. The first photos of Settings → About → Performance (1.67 Stage A): the baseline for phase 5. Nothing is optimised before them.
+4. Settings → About → Performance (build 242 or later): a few minutes of browsing with titles opened, and after an hour of
+   watching. (Starts: measured 1 Jan.)
 
 ## Expected, not measured
 

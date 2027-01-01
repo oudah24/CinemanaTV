@@ -79,7 +79,7 @@ internal fun PerfPage(n: PerfNow, open: Int = 0, onReset: () -> Unit) {
         val when_ = remember(n) { SimpleDateFormat("d MMM yyyy, HH:mm", Locale.US).format(Date(n.at)) }
         Text(
             listOf(n.version, "Android ${n.android}", n.tv, when_).joinToString("  ·  ") { shown(it) } +
-                "  ·  " + t("in use for") + " " + shown(clock(n.usedMs)) + "  ·  ${tab + 1} / ${tabs.size}",
+                "  ·  " + t("in use for") + " " + shown(lasted(n.usedMs)) + "  ·  ${tab + 1} / ${tabs.size}",
             style = Txt.listNote, maxLines = 1, modifier = Modifier.padding(top = 10.dp, bottom = 12.dp),
         )
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(36.dp)) {
@@ -103,24 +103,26 @@ private fun PartView(p: Part) {
                 }
             }
             is Part.Table -> {
-                TableRow(p.head, head = true)
+                // (each column as wide as its longest words, so none is cut or runs into the next)
+                val wide = p.head.indices.map { i -> maxOf(p.head[i].length * 0.85f, p.rows.maxOfOrNull { it.getOrElse(i) { "" }.length } ?.toFloat() ?: 0f) + 2f }
+                TableRow(p.head, wide, head = true)
                 if (p.rows.isEmpty()) Text("—", style = LINE)
-                p.rows.forEach { TableRow(it, head = false) }
+                p.rows.forEach { TableRow(it, wide, head = false) }
             }
         }
     }
 }
 
-/** A table's line: its first column takes the room it needs, the numbers share the rest, at their column's end. */
+/** A table's line: the room shared by [wide], the numbers at their column's end. */
 @Composable
-private fun TableRow(cells: List<String>, head: Boolean) {
+private fun TableRow(cells: List<String>, wide: List<Float>, head: Boolean) {
     Row(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
         cells.forEachIndexed { i, c ->
             Text(
                 if (i == 0) c else shown(c), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                 style = if (head) LINE.copy(color = C.TextDim, fontSize = 13.sp) else LINE.copy(color = if (i == 0) C.TextDim else Color.White),
                 textAlign = if (i == 0) TextAlign.Start else TextAlign.End,
-                modifier = Modifier.weight(if (i == 0) 1.7f else 1f),
+                modifier = Modifier.weight(wide[i]),
             )
         }
     }

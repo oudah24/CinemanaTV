@@ -45,7 +45,7 @@ class Spread {
 /** The pictures the app drew of itself (its pages; a video's are the player's, Playback details). */
 class Frames {
     val times = Spread()
-    /** Longer than one refresh of the screen. */
+    /** The app's own part of it longer than one refresh of the screen. */
     var slow = 0
     /** Refreshes of the screen that came and went while one was still being drawn. */
     var dropped = 0
@@ -56,30 +56,33 @@ class Frames {
 }
 
 /**
- * Refreshes missed because of a frame that took [tookNs], the next one beginning [gapNs] after it, on a screen refreshed
- * every [refreshNs]. A frame a little over its time costs nothing when the next came right on time (Android draws two at
- * once); a pause after a frame (nothing moving) isn't a miss, beyond what the frame itself ran over.
+ * Refreshes missed between two frames, on a screen refreshed every [refreshNs]: the first kept the app busy for [workNs],
+ * the next was drawn for a refresh [gapNs] later, [lateNs] after the one it was due for (the app busy with something else
+ * besides). A frame a little over its time costs nothing when the next came right on time (Android draws two at once); a
+ * pause after a frame (nothing moving) isn't a miss, beyond what the frame itself ran over.
  */
-fun missed(tookNs: Long, gapNs: Long, refreshNs: Long): Int {
+fun missed(workNs: Long, gapNs: Long, lateNs: Long, refreshNs: Long): Int {
     if (refreshNs <= 0) return 0
-    val over = ceil(tookNs.toDouble() / refreshNs).toInt() - 1
+    val over = ceil(workNs.toDouble() / refreshNs).toInt() - 1
     val skipped = (gapNs.toDouble() / refreshNs).roundToInt() - 1
-    return min(over, skipped).coerceAtLeast(0)
+    return maxOf(min(over, skipped), (lateNs.toDouble() / refreshNs).roundToInt(), 0)
 }
 
 /** Frames as they come, each counted under every [Frames] it belongs to; a miss is known once the next has begun. */
 class FrameRun {
     private var beganAt = 0L
-    private var took = 0L
+    private var worked = 0L
     private var into: Array<out Frames> = emptyArray()
 
-    fun next(began: Long, tookNs: Long, refreshNs: Long, vararg to: Frames) {
+    /** [began]: the refresh it was drawn for, [lateNs] after the one it was due for; [workNs]: the app's own work on it from there. */
+    fun next(began: Long, workNs: Long, lateNs: Long, refreshNs: Long, vararg to: Frames) {
         if (into.isNotEmpty() && began > beganAt) {
-            val m = missed(took, began - beganAt, refreshNs)
+            val m = missed(worked, began - beganAt, lateNs, refreshNs)
             if (m > 0) into.forEach { it.dropped += m }
         }
-        to.forEach { it.times.add(tookNs / 1e6f); if (tookNs > refreshNs) it.slow++ }
-        beganAt = began; took = tookNs; into = to
+        val all = lateNs + workNs
+        to.forEach { it.times.add(all / 1e6f); if (all > refreshNs) it.slow++ }
+        beganAt = began; worked = workNs; into = to
     }
 
     /** The page left, the counts cleared: the last frame says nothing of the next. */

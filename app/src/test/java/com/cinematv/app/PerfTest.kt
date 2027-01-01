@@ -10,6 +10,7 @@ import com.cinematv.app.perf.Stretch
 import com.cinematv.app.perf.Timeline
 import com.cinematv.app.perf.clock
 import com.cinematv.app.perf.kindOf
+import com.cinematv.app.perf.lasted
 import com.cinematv.app.perf.middle
 import com.cinematv.app.perf.missed
 import com.cinematv.app.perf.share
@@ -39,27 +40,33 @@ class PerfTest {
         val one = Spread(); one.add(412f); assertEquals(412f, one.within(0.95f)!!, 0f)
     }
 
-    @Test fun `missed refreshes - only while a frame was still being drawn`() {
-        assertEquals("in time", 0, missed(ms(9.0), hz60, hz60))
-        assertEquals("a little over, the next right on time", 0, missed(ms(20.0), hz60, hz60))
-        assertEquals("over by one", 1, missed(ms(20.0), 2 * hz60, hz60))
-        assertEquals("nothing moving for a second", 0, missed(ms(9.0), 60 * hz60, hz60))
-        assertEquals("over by one, then nothing moving", 1, missed(ms(20.0), 60 * hz60, hz60))
-        assertEquals("a long one", 5, missed(ms(98.0), 6 * hz60, hz60))
-        assertEquals("no rate known", 0, missed(ms(98.0), 6 * hz60, 0))
+    @Test fun `missed refreshes - only while the app was busy`() {
+        fun lost(work: Double, gap: Int, late: Double = 0.0) = missed(ms(work), gap * hz60, ms(late), hz60)
+        assertEquals("in time", 0, lost(9.0, 1))
+        assertEquals("a little over, the next right on time", 0, lost(20.0, 1))
+        assertEquals("over by one", 1, lost(20.0, 2))
+        assertEquals("nothing moving for a second", 0, lost(9.0, 60))
+        assertEquals("over by one, then nothing moving", 1, lost(20.0, 60))
+        assertEquals("a long one", 5, lost(98.0, 6))
+        assertEquals("a long one, the next due right after it: counted once", 4, lost(98.0, 5, late = 4 * 16.68))
+        assertEquals("busy with something else, between two easy frames", 5, lost(4.0, 6, late = 5 * 16.68))
+        assertEquals("no rate known", 0, missed(ms(98.0), 6 * hz60, 0, 0))
     }
 
     @Test fun `frames are counted under their page, a miss under the page it began on`() {
         val run = FrameRun(); val home = Frames(); val title = Frames(); val all = Frames()
-        run.next(0L, ms(10.0), hz60, all, home)
-        run.next(hz60, ms(40.0), hz60, all, home)
-        run.next(4 * hz60, ms(10.0), hz60, all, title)        // two refreshes missed by Home's last
+        run.next(0L, ms(10.0), 0, hz60, all, home)
+        run.next(hz60, ms(40.0), 0, hz60, all, home)
+        run.next(4 * hz60, ms(10.0), 0, hz60, all, title)        // two refreshes missed by Home's last
         assertEquals(2, home.dropped); assertEquals(0, title.dropped); assertEquals(2, all.dropped)
         assertEquals(1, home.slow); assertEquals(2, home.drawn); assertEquals(1, title.drawn); assertEquals(3, all.drawn)
         assertEquals(2f / 5f, all.droppedShare, 1e-6f)
+        // late by two refreshes: that's part of how long it took
+        run.next(7 * hz60, ms(10.0), 2 * hz60, hz60, all, title)
+        assertEquals(2, title.dropped); assertEquals(1, title.slow); assertEquals(43.4f, title.times.worst, 0.1f)
         // cut (the page left, the counts cleared): the next frame blames nobody
-        run.next(5 * hz60, ms(200.0), hz60, all); run.cut()
-        run.next(60 * hz60, ms(10.0), hz60, all); assertEquals(2, all.dropped)
+        run.next(8 * hz60, ms(200.0), 0, hz60, all); run.cut()
+        run.next(60 * hz60, ms(10.0), 0, hz60, all); assertEquals(4, all.dropped)
     }
 
     @Test fun `the starts kept are read back, a damaged one left out`() {
@@ -116,6 +123,7 @@ class PerfTest {
         assertEquals("—", timeText(null)); assertEquals("999 ms", timeText(999f)); assertEquals("3.4 s", timeText(3_420f))
         assertEquals("0 %", share(0f)); assertEquals("4.1 %", share(0.041f)); assertEquals("12 %", share(0.123f))
         assertEquals("2:05", clock(7_500_000L)); assertEquals("0:00", clock(0L))
+        assertEquals("45 s", lasted(45_900L)); assertEquals("12 min", lasted(12 * 60_000L)); assertEquals("2 h 05 min", lasted(7_500_000L))
     }
 
     @Test fun `only a test build measures`() {

@@ -37,12 +37,19 @@ internal fun timeText(ms: Float?): String = when {
 internal fun share(part: Float): String = (part * 100f).let { p -> if (p == 0f || p >= 10f) "${Math.round(p)} %" else String.format(Locale.US, "%.1f %%", p) }
 internal fun sizeText(bytes: Long): String = String.format(Locale.US, if (bytes < 100L shl 20) "%.1f MB" else "%.0f MB", bytes / 1_048_576f)
 
+/** How long in all: "45 s", "12 min", "2 h 05 min". */
+internal fun lasted(ms: Long): String = when {
+    ms < 60_000 -> "${ms / 1_000} s"
+    ms < 3_600_000 -> "${ms / 60_000} min"
+    else -> "${ms / 3_600_000} h " + String.format(Locale.US, "%02d min", ms / 60_000 % 60)
+}
+
 /** "0:42", "3:05": hours and minutes. */
 internal fun clock(ms: Long): String = "${ms / 3_600_000}:" + String.format(Locale.US, "%02d", ms / 60_000 % 60)
 
 private fun pageName(id: String): String = when (id) {
     "" -> t("All pages"); "mylist" -> t("My List"); "favorites" -> t("Favourites"); "title" -> t("A title's page")
-    "player" -> t("Player"); "person" -> t("Person"); "list" -> t("Lists"); "login" -> t("Sign in")
+    "player" -> t("Player"); "person" -> t("Person"); "list" -> t("Lists"); "login" -> t("Sign in"); "starting" -> t("While starting")
     else -> t(id.replaceFirstChar { it.uppercase() })
 }
 
@@ -85,7 +92,7 @@ fun report(n: PerfNow): List<Tab> {
                 Part.Table(
                     t("Smoothness") + " · " + shown(String.format(Locale.US, "%.2f Hz", n.refreshHz)),
                     listOf("", t("Frames"), t("Slow"), t("Missed"), "95 %", t("Worst")),
-                    (listOf(framesRow(t("While moving"), n.moving)) + n.frames.map { framesRow(pageName(it.first), it.second) }).take(11),
+                    (listOf(framesRow(t("While moving"), n.moving)) + n.frames.map { framesRow(pageName(it.first), it.second) }).take(12),
                 ),
                 Part.Lines("", listOf(t("Froze over 0.7 s") to "${n.frozen}")),
             ),
@@ -97,7 +104,7 @@ fun report(n: PerfNow): List<Tab> {
                     t("The app's own") to "${n.heapMb} MB, ${n.peakHeapMb} MB / ${n.limitMb} MB",
                     t("Outside its limit") to "${n.nativeMb} MB, ${n.peakNativeMb} MB",
                     t("In all, on the TV") to "${n.totalMb} MB, ${n.peakTotalMb} MB",
-                    t("Of it, graphics") to "${n.graphicsMb} MB",
+                    t("Of it, graphics") to if (n.graphicsMb > 0) "${n.graphicsMb} MB" else "—"      // (the Cube doesn't tell),
                 )),
                 Part.Lines(t("Memory clean-ups"), listOf(
                     t("How many") to "${n.gcCount}" + if (minutes >= 1f) String.format(Locale.US, " (%.1f / min)", n.gcCount / minutes) else "",

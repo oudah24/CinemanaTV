@@ -14,7 +14,11 @@ known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
   Renders 83–84 differ from the approved ones by one number: the Memory line shows the drawing computer's own memory.
   Test build 241 (240 failed on a wrong check in a new test, nothing published): 325 tests, 0 build warnings, 146 approved
   renders the same, 30,009,440 bytes, signed as 1.66. Every figure on the TV is still to come; that a release leaves the code out is expected (from the constant), not checked.
-  Small: "Backgrounds" is cut on the third tab.
+  **His photos (1 Jan, 22 of them)** gave the starts and showed three mistakes of the measuring, corrected in 242: "slow" was
+  100 % with 1.2 % missed (Android's frame time holds the wait for the screen, two refreshes on the Cube: now the app's own
+  work, and misses from the refresh a frame was really drawn for); "opening a page" could be the frame before it (16 ms:
+  now the first whose work ended after the page was opened); "graphics 0 MB" is "the TV doesn't tell". Starting has its own
+  row, apart from Home's. The third tab's columns no longer run together; the session's length in minutes and seconds.
 
 - **1.66 released as v239** (the owner, 31 Dec 12:26: "I have completed physical testing of 1.66-dev.238 and approve it for
   stable release"), from build 238's code (release commit 3d59db6: 8b4a93c and notes only). Checked here:

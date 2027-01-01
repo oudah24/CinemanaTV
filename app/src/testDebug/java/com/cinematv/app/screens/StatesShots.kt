@@ -402,14 +402,14 @@ class StatesShots {
     private fun performance(arabic: Boolean, tab: Int, name: String) {
         Strings.arabic = arabic
         fun frames(n: Int) = com.cinematv.app.perf.FramesNow(n, 0.123f, 0.041f, 31f, 412f)
-        fun lane(n: Int) = com.cinematv.app.perf.LaneNow(n, n / 2, n / 4, n / 4, 2, n * 90_000L, 84f, 1_240f)
+        fun lane(n: Int) = com.cinematv.app.perf.LaneNow(n, n / 2, n / 4, n / 4, 2, n * 90_000L, 210f, 912f)
         val now = com.cinematv.app.perf.PerfNow(
             version = "1.67-dev.240", android = "9", tv = "AFTGAZL", at = 1_798_740_000_000L, usedMs = 7_500_000L, refreshHz = 59.94f,
             starts = listOf(com.cinematv.app.perf.Start('C', 3_420, 610, 930, 2_760), com.cinematv.app.perf.Start('C', 3_180, 580, 900, 2_510),
                 com.cinematv.app.perf.Start('W', 940), com.cinematv.app.perf.Start('W', 890), com.cinematv.app.perf.Start('R', 120)),
             answers = com.cinematv.app.perf.SpreadNow(842, 34f, 71f, 390f), pages = com.cinematv.app.perf.SpreadNow(37, 180f, 460f, 1_310f),
-            moving = frames(8_214), frames = listOf("" to 61_402, "home" to 30_120, "title" to 9_842, "player" to 8_120, "search" to 4_410, "movies" to 3_911, "mylist" to 2_204, "settings" to 1_508, "person" to 802, "history" to 485).map { it.first to frames(it.second) }, frozen = 3,
-            heapMb = 96, peakHeapMb = 171, limitMb = 192, nativeMb = 88, peakNativeMb = 140, totalMb = 402, peakTotalMb = 611, graphicsMb = 148,
+            moving = frames(8_214), frames = listOf("" to 61_402, "home" to 30_120, "starting" to 163, "title" to 9_842, "player" to 8_120, "search" to 4_410, "movies" to 3_911, "mylist" to 2_204, "settings" to 1_508, "person" to 802, "history" to 485).map { it.first to frames(it.second) }, frozen = 3,
+            heapMb = 96, peakHeapMb = 171, limitMb = 192, nativeMb = 88, peakNativeMb = 140, totalMb = 402, peakTotalMb = 611, graphicsMb = 0,
             gcCount = 214, gcMs = 9_840, gcWaitedMs = 412, cpuShare = 38.4f, ownShare = 0.21f, threads = 61,
             stretches = List(12) { com.cinematv.app.perf.Stretch((it + 1) * 625_000L, 625_000L, 90 + it * 4, 380 + it * 9, 240_000L, 3_000, 90 + it, (it + 1) * 41_000_000L) },
             pictures = listOf("Cards" to lane(2_410), "Backgrounds" to lane(312), "Made ahead" to lane(148)), pictureMemoryMb = 42 to 48, pictureTvMb = 318,
