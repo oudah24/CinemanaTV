@@ -417,8 +417,11 @@ class StatesShots {
             requests = listOf("Cinemana" to lane(204), "Pictures" to lane(910), "Videos" to lane(1_802), "TMDB" to lane(96)), connections = 41, repeated = 27,
             repeatedTop = listOf("cinemana/allVideoInfo/id" to 11, "cinemana/videoSeason/id" to 8, "cinemana/transcoddedFiles/id" to 4, "themoviedb/#/tv" to 3, "cinemana/categories" to 1),
             stalls = List(12) { i ->
-                com.cinematv.app.perf.Stall(com.cinematv.app.perf.Moment.values()[(i + 2) % 6], if (i % 6 in 2..3) 340 + i else -1, listOf("home", "title", "movies")[i % 3], 558 - i * 30, 12, 40 + i, if (i % 2 == 0) 320 - i * 8 else 90, 22, if (i % 2 == 1) 260 - i * 6 else 18)
+                com.cinematv.app.perf.Stall(com.cinematv.app.perf.Moment.values()[(i + 2) % 6], if (i % 6 in 2..3) 340 + i else -1, listOf("home", "title", "movies")[i % 3], 558 - i * 30, 12, 40 + i, if (i % 2 == 0) 320 - i * 8 else 112, if (i % 2 == 1) 260 - i * 6 else 18,
+                    queued = 14 + i, work = if (i == 5) null else com.cinematv.app.perf.Work(com.cinematv.app.perf.WorkKind.values()[i % 9], listOf("BannerArt", "HomeViewModel.prefetchImages", "SubtitleText", "MediaRow")[i % 4]))
             },
+            works = List(9) { i -> com.cinematv.app.perf.Work(com.cinematv.app.perf.WorkKind.values()[i], listOf("BannerArt", "HomeViewModel.prefetchImages", "SubtitleText", "MediaRow")[i % 4]) to List(6) { 2_140 - i * 210 + it } },
+            downloadedAgain = 112, picturesDownloaded = 726,
             moments = com.cinematv.app.perf.Moment.values().map { m -> com.cinematv.app.perf.MomentNow(m, frames(2_974), 184, listOf(12, 140, 620, 2_310, 240, 1_180, 890)) },
         )
         compose.setContent { Page(arabic) { com.cinematv.app.perf.PerfPage(now, open = tab) {} } }

@@ -278,7 +278,8 @@ fun MediaRow(
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(900); firstShow.value = false }
     val shownAt = remember { android.os.SystemClock.uptimeMillis() }
     val unique = remember(items) { items.distinctBy { it.id } }
-    // the cards further along the row get their pictures ready while you look at the first ones
+    // the row's first cards get their pictures ready, then the ones the highlight is going to, and when you rest the others
+    val at = remember { IntArray(1) }
     LaunchedEffect(unique) { PosterWarmer.warm(unique) }
     // Entering the row returns to the card you left here; the first time, to its first card.
     val mem = rememberFocusMemory(focusKeyPrefix?.let { "row:$it" })
@@ -299,7 +300,11 @@ fun MediaRow(
             Box(Modifier.graphicsLayer { alpha = reveal.value }) {
                 BannerCard(
                     v, preferArabic, focusKey = key,
-                    onFocus = { onFocus(v) }, onMenu = { QuickOptions.forVideo(v, preferArabic, menuExtra(v)) }, onClick = { onClick(v) },
+                    onFocus = {
+                        PosterWarmer.coming(comingCards(unique.size, at[0], index).map { unique[it] })
+                        at[0] = index
+                        onFocus(v)
+                    }, onMenu = { QuickOptions.forVideo(v, preferArabic, menuExtra(v)) }, onClick = { onClick(v) },
                 )
             }
         }

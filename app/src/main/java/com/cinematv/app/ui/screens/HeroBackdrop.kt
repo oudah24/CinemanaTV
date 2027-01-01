@@ -275,8 +275,11 @@ private fun Slideshow(titleId: String, list: List<String>, modifier: Modifier, s
     }.getOrDefault(false)
     LaunchedEffect(p) {
         val upcoming = p.second ?: return@LaunchedEffect
-        delay(2_500)                      // after this visit's first picture
-        fetch(upcoming)
+        // for another visit: after this one's first picture and a while on it, when nothing on screen wants the internet,
+        // and only kept on the TV (until 1.67 it was made at the screen's size too, and took the place of pictures in use)
+        delay(5_000)
+        while (com.cinematv.app.ui.components.Quiet.busy || com.cinematv.app.ui.components.PictureLoads.busy) delay(300)
+        attempt { com.cinematv.app.ui.components.PictureLoads.keep(loader, ctx, upcoming) }
     }
     LaunchedEffect(pics, turns, seconds) {
         if (pics.size < 2 || !turns) return@LaunchedEffect
@@ -299,6 +302,7 @@ private fun Slideshow(titleId: String, list: List<String>, modifier: Modifier, s
             // drawn: the carried picture can give way to it (one from the TV's storage fades in first)
             onSuccess = { r ->
                 val fades = !landing && r.result.dataSource != coil.decode.DataSource.MEMORY_CACHE
+                if (fades) com.cinematv.app.ui.components.Quiet.fading(PICTURE_FADE_MS)
                 spot?.drawnNow(url, if (fades) PICTURE_FADE_MS else 0)
             },
         )

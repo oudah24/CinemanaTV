@@ -298,7 +298,7 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     val series = remember(items) { items.filter { it.isSeries || it.isEpisode } }
     val shown = when (tab) { "movies" -> movies; "series" -> series; else -> items }
     // the first results' posters are got ready once the results settle (not for every letter typed)
-    LaunchedEffect(shown) { kotlinx.coroutines.delay(400); PosterWarmer.warm(shown.take(12)) }
+    LaunchedEffect(shown) { kotlinx.coroutines.delay(400); PosterWarmer.warm(shown.take(12), soon = 12) }
     val showTabs = typed.isNotBlank() && items.isNotEmpty()
     // Back from the suggestions or results returns to the keyboard; the next Back goes Home.
     var resultsFocused by remember { mutableStateOf(false) }
@@ -315,7 +315,7 @@ fun SearchSection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
         (rows.firstOrNull { it.wide }?.items.orEmpty() + rows.firstOrNull { !it.wide && it.collections == null }?.items.orEmpty())
             .filter { !it.nb.isNullOrBlank() }.distinctBy { it.showId }.take(18)
     }
-    LaunchedEffect(popular) { if (popular.isNotEmpty()) PosterWarmer.warm(popular.take(12)) }
+    LaunchedEffect(popular) { if (popular.isNotEmpty()) PosterWarmer.warm(popular.take(12), soon = 12) }
 
     Row(Modifier.fillMaxSize().padding(start = Ui.Edge, top = Ui.EdgeTop)) {
         // ---------- what you typed, and the keyboard ----------

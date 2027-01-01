@@ -4,8 +4,20 @@ What was done, decided, tried and rejected, and how each was verified (newest fi
 notes. Facts here were checked; anything not checked says so. How work is done: CLAUDE.md; what's next: ROADMAP.md;
 known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
-## Current state (31 Dec 2026)
+## Current state (1 Jan 2027)
 
+- **1.67 Stage C: pictures, what's kept, background work** (the owner, 1 Jan 13:17, closing Stage B with Home's 5 % outstanding), test build
+  247. Nothing of the look, the player or the budgets changed. What was found in 246 and what each change answers: PERFORMANCE.md.
+  *One download*: `PictureLoads.Shared` stands before the picture loader's own fetcher: the second to want a picture waits for the first
+  one's download, then takes the TV's copy. First written as an interceptor; rejected on review: a card whose picture was already in memory
+  would have waited too. What's on screen waits 1.5 s at most behind one fetched ahead. `Tmdb.get` does the same for its questions.
+  *Ahead*: `AheadQueue`, three lines: the 4 cards the highlight is going to (the latest wish only), what a page or row has in sight, and the
+  rest, one title at a time after 2.5 s of rest. All of it waits while pictures on screen load (4 s at most), an arrow moves, a page
+  turns or a big picture fades in. Pictures fetched ahead are kept without being made (they were decoded and let go).
+  *The next visit's background*: kept on the TV only; it was made at the screen's size and pushed out pictures in use.
+  *Diagnostics*: `MainWatch` names the work on the app's thread instead of the page's guess ("Probably", removed); "Placing" and "Drawing" are
+  one; a stall's wait for the frame before it is that one's. Failures by why, and downloads made before, counted.
+  13 more unit tests (8 planted mistakes, each caught), 3 tests of the real picture loader on GitHub.
 - **1.67 Stage B, measuring the stalls** (the owner, 1 Jan 12:43), test build 246. 245's rendering changes undone: the app's
   screens are 244's line for line (checked with git; the render test of coming back to Home stays). The Performance page lists
   the longest stalls with Android's own parts, and adds all of them up by moment (`Stall`, `Stalls`, `Before`); the figures before it

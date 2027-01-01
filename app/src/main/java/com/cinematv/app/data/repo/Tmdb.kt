@@ -51,6 +51,17 @@ internal class Tmdb(private val http: OkHttpClient, key: String = BuildConfig.TM
      * Works with either kind of TMDB key: the short "API Key" or the long "Read Access Token".
      */
     fun get(url: String, fresh: Boolean = false): String? {
+        // The same thing wanted by two at once (a title's card and its background find it on TMDB side by side): the second
+        // waits for the first and has the answer kept on the TV. (Series and finds were asked again 28 times in six
+        // minutes on the owner's TV; how many of them for this, the next photos tell.)
+        val mine = java.util.concurrent.CountDownLatch(1)
+        val other = if (fresh) null else asking.putIfAbsent(url, mine)
+        if (other != null) { other.await(20, java.util.concurrent.TimeUnit.SECONDS); return ask(url, false) }
+        try { return ask(url, fresh) } finally { asking.remove(url, mine); mine.countDown() }
+    }
+    private val asking = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CountDownLatch>()
+
+    private fun ask(url: String, fresh: Boolean): String? {
         val token = key.startsWith("eyJ")
         val full = if (token) url else url + (if ('?' in url) "&" else "?") + "api_key=" + key
         val req = Request.Builder().url(full).header("Accept", "application/json")

@@ -171,13 +171,15 @@ class Timeline(private val most: Int = 12, firstMs: Long = 60_000L) {
 /** Pictures or requests of one kind. */
 class Lane {
     var asked = 0; var memory = 0; var tv = 0; var internet = 0; var failed = 0; var bytes = 0L
+    /** Of the failed: not there (the server says so), not readable; the others, the way to it. */
+    var gone = 0; var unreadable = 0
     var times = Spread(); private set
-    fun clear() { asked = 0; memory = 0; tv = 0; internet = 0; failed = 0; bytes = 0L; times = Spread() }
-    fun copy() = LaneNow(asked, memory, tv, internet, failed, bytes, times.within(0.5f), times.within(0.95f))
+    fun clear() { asked = 0; memory = 0; tv = 0; internet = 0; failed = 0; bytes = 0L; gone = 0; unreadable = 0; times = Spread() }
+    fun copy() = LaneNow(asked, memory, tv, internet, failed, bytes, times.within(0.5f), times.within(0.95f), gone, unreadable)
 }
 data class LaneNow(
     val asked: Int = 0, val memory: Int = 0, val tv: Int = 0, val internet: Int = 0, val failed: Int = 0, val bytes: Long = 0,
-    val typical: Float? = null, val slow: Float? = null,
+    val typical: Float? = null, val slow: Float? = null, val gone: Int = 0, val unreadable: Int = 0,
 )
 
 /** What was going on when a frame was made, by what came just before it (told by its time, not by what it did). */
@@ -202,36 +204,47 @@ class Before(val starting: Boolean, val startedAt: Long, val pageAt: Long, val p
 
 /**
  * A frame that took long, and its parts as Android measured them (ms): [wait]: due, but the app's thread was busy with
- * something else; [build]: keys and the page being made (Compose makes what changed here); [layout]: measured and placed
- * (lists make their cards here); [draw]: its drawing written down; [sync]: handed over, new pictures with it. [render] is
- * what's left of [total]: drawn by the graphics chip, and waiting for the screen.
+ * something else (the frame before it isn't counted: [Stall.own]); [build]: keys and the page being made (Compose makes what
+ * changed here); [layout]: placed, lists making their cards, and the drawing written down (Compose does all of it in
+ * Android's drawing step); [sync]: handed over, new pictures with it. [render] is what's left of [total]: drawn by the
+ * graphics chip, and waiting for the screen. [queued]: how long of it the app's thread wanted a processor and had none.
+ * [work]: what the thread was seen doing the longest ([MainWatch]); null: not looked at.
  */
 data class Stall(
     val moment: Moment, val after: Int, val page: String, val total: Int,
-    val wait: Int, val build: Int, val layout: Int, val draw: Int, val sync: Int,
+    val wait: Int, val build: Int, val layout: Int, val sync: Int, val queued: Int = 0, val work: Work? = null,
 ) {
-    val render: Int get() = (total - wait - build - layout - draw - sync).coerceAtLeast(0)
-    val parts: List<Int> get() = listOf(wait, build, layout, draw, sync, render)
-    /** The part (its place in [parts]) that took more than half of it: what it was probably about; null: no one part did. */
-    val most: Int? get() = parts.indices.firstOrNull { parts[it] * 2 > total }
+    val render: Int get() = (total - wait - build - layout - sync).coerceAtLeast(0)
+    val parts: List<Int> get() = listOf(wait, build, layout, sync, render)
 
-    companion object { /** From how long a frame counts as a stall (ms): three refreshes more than the Cube's easiest. */ const val FROM_MS = 80 }
+    companion object {
+        /** From how long a frame counts as a stall (ms): three refreshes more than the Cube's easiest. */
+        const val FROM_MS = 80
+
+        /**
+         * How much of a frame's wait was for the one before it (ns): that one's work went on until [beforeEnded], this
+         * one was due at [due] and waited [wait]. It's the other's time, counted there (until 1.67's Stage C it was
+         * counted in both).
+         */
+        fun ofBefore(beforeEnded: Long, due: Long, wait: Long): Long = (beforeEnded - due).coerceIn(0L, wait.coerceAtLeast(0L))
+    }
 }
 
 /** The longest stalls, longest first, and all of them added up by moment. */
 class Stalls(private val most: Int = 12) {
     private val kept = ArrayList<Stall>()
-    private val sums = java.util.EnumMap<Moment, IntArray>(Moment::class.java)     // how many, then each part (ms)
+    private val sums = java.util.EnumMap<Moment, IntArray>(Moment::class.java)     // how many, each part, no processor (ms)
     val longest: List<Stall> get() = kept.toList()
 
     fun add(s: Stall) {
         val sum = sums.getOrPut(s.moment) { IntArray(7) }
         sum[0]++
         s.parts.forEachIndexed { i, ms -> sum[i + 1] += ms }
+        sum[6] += s.queued
         val at = kept.indexOfFirst { it.total < s.total }.let { if (it < 0) kept.size else it }
         if (at < most) { kept.add(at, s); if (kept.size > most) kept.removeAt(kept.lastIndex) }
     }
 
-    /** How many at [m], and the time each part took in them all together (ms). */
+    /** How many at [m], the time each part took in them all together, and how long no processor was free (ms). */
     fun of(m: Moment): List<Int> = sums[m]?.toList() ?: List(7) { 0 }
 }

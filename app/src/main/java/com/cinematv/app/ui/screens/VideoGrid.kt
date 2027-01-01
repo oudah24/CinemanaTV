@@ -188,7 +188,7 @@ fun VideoGrid(
     val state = rememberGridState()
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     // the page's posters are got ready in the background (the ones further down before you get there)
-    LaunchedEffect(items) { PosterWarmer.warm(items, cardLogos = signsOf != null) }
+    LaunchedEffect(items) { PosterWarmer.warm(items, cardLogos = signsOf != null, soon = 12) }
     var seenReplaced by remember { mutableIntStateOf(replaced) }
     LaunchedEffect(replaced) {
         if (replaced != seenReplaced) { seenReplaced = replaced; attempt { state.scrollToItem(0) } }

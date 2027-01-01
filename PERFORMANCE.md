@@ -31,16 +31,25 @@ Three tabs, each made to fit one photo. "Typical" is the middle value; "95 %" is
 | Pictures | Coil's listener: from memory, the TV or the internet | |
 | Requests | OkHttp's listener, by kind of server; "asked again": the same address over the internet within 10 minutes | Known by a number in memory, never kept; shown by kind only (no title, name or search) |
 
-**Stalls** (since build 246; every figure above is counted as before): a stall is a frame of 80 ms or more in all (the Cube's
-easiest take about 33). The Speed tab lists the 6 longest, the Stalls tab 12, and all of them added up by moment.
+**Stalls** (since build 246, corrected in 247; every figure above is counted as before): a stall is a frame of 80 ms or more in all
+(the Cube's easiest take about 33), its wait for the frame before it left out. The Speed tab lists the 6 longest; the Stalls tab adds
+all of them up by moment, and lists what the app's thread was seen doing.
 
 | Column | | |
 | --- | --- | --- |
-| In all | measured | Android's total, the wait for the screen included: so longer than "Worst" above, which is the app's own work |
-| Waiting, Making, Placing, Drawing, Handing over | measured | Android's parts: the app's thread busy with something else when the frame was due; keys and Compose making what changed; measuring and placing (a list makes its cards here); writing the drawing down; handing it over with new pictures |
+| In all | measured | Android's total, the wait for the screen included: so longer than "Worst" above, which is the app's own work. Without the wait for the frame before (247; 246 counted that time in both) |
+| Other work, Making, Placing and drawing, Handing over | measured | Android's parts: the app's thread busy with something else when the frame was due (246's "Waiting"); keys and Compose making what changed; placing, lists making their cards, and writing the drawing down, one figure since Compose does all of it in Android's drawing step; handing it over with new pictures |
+| No processor | measured | how long of it the app's thread wanted a processor and none was free (Android's count, every 30 ms); part of the others, not added to them |
+| Seen at | **seen**, by samples | what the app's thread was doing when looked at during the stall, by the app's own function nearest to it; a look is taken only after 30 ms busy without a break, at most one in 50 ms. "—": not caught |
 | Graphics | measured, as what's left | the graphics chip and the wait for the screen |
 | Page, When | told by the clock | the moment is what came just before: starting; within 3 s of a start; within 1.5 s of a page coming on by Back, or by opening it; within 0.6 s of an arrow; none of these |
-| Probably | **a guess** | names the part that is over half of the frame, if one is; not proof of a cause |
+
+"What the app's thread was seen doing" adds the same looks up over the whole session, in stalls or not. A look stops the thread for
+a moment (**expected** 1–2 ms), so 247 is a little slower in its busiest moments than without it.
+
+**Pictures**, since 247: those that failed, by why (not there: the server said so; not readable; on the way: the connection); and
+how many downloaded ones had been downloaded on this TV before (let go by its room for pictures, or never kept): known by a number in
+a file of their own, test builds only, counted from 247 on, so the first days say little.
 
 ### The standard test (3 minutes; the same way for every build)
 
@@ -51,7 +60,7 @@ One press a second (not held) unless it says so.
 2. **Back, 60 s**: on the Featured row's first card: OK, wait 5 s, Back, wait 4 s, ▶. Six titles in all.
 3. **Pages, 50 s**: side menu → Movies: ▼ 10, ▲ 10. Side menu → Series: ▼ 10, ▲ 10.
 4. **Nothing, 20 s**: side menu → Home, hands off.
-5. Settings → About → Performance: photograph Speed and Stalls (the other two when asked).
+5. Settings → About → Performance: photograph Speed and Stalls (the other two when asked; Stage C: Pictures and internet too).
 
 Starts are a test of their own: Reset, then three times force stop and open, three times Back → Exit and open; photograph Speed.
 Compare only tests done this way; what was measured before 246 wasn't.
@@ -105,6 +114,7 @@ of it (`Perf.on` = `DEV_BUILD`, a constant).
 | 1.65 (dev 220, after the review) | 264 (run here; GitHub's build ran them too) | 139 (80 render tests): 138 as approved, 1 new |
 | 1.65 (dev 224, the owner's TV checks of 25 Dec evening) | 265 (run here; GitHub's build ran them too) | 141 (84 render tests): 138 as approved, 3 new |
 | 1.65 (v226, released: build 220's code) | 264 (run here; GitHub's builds 225 and 226 ran them too) | 139 (80 render tests): 138 as approved, 1 new; now the baseline |
+| 1.67 (dev 247, Stage C) | 346 (run here; GitHub's build runs them too) | the renders, and 3 tests of the real picture loader |
 | 1.66 (v239, released: build 238's code) | 315 (run here; GitHub's builds 238 and 239 ran them too) | 148: 139 as approved, 9 new; now the baseline |
 
 ### Build times (GitHub runs, 24 Dec 2026)
@@ -267,6 +277,23 @@ shows as the next one's "Waiting" (293 ms drawing, then 293 waiting): the sums c
 **Not known**: what the other work is. On resting, the big picture comes in, the rows below are made ahead, and the picture warmer
 and text reader start (**source**): any of them may be it. Android can name each piece of work on the app's thread; nothing
 is to be changed before it has.
+
+### Stage C (build 247): what was found, what changed, what to look for
+
+246 is the reference, though its session was longer than the standard test and had more pages: compare shares, not sums.
+
+| In 246 (**TV**) | Cause (found in the **source**; how much of it each one explains isn't known) | Change | In 247's photos |
+| --- | --- | --- | --- |
+| TMDB pictures asked again: 51 of 726 in 6 minutes | the card, the warmer, the text reader and the room's colour each ask; none knew another was at it | one download for all (`PictureLoads.Shared`) | "asked again", tmdb/t/p |
+| TMDB series asked again: 20, find 8 | a title's card and its background look it up side by side | the second waits for the first's answer (`Tmdb.get`) | "asked again", themoviedb |
+| some of the 51 too: small logos | each lookup downloads a title's logo to see if it's light, again after its cast is known | the answer is kept while the app runs | the same |
+| 278 pictures made ahead, all downloaded | every card of every row of Home queued, started at each rest | the cards ahead of the highlight, then what's in sight, then the rest one at a time after 2.5 s of rest | "Made ahead"; Cards' "from the internet" shouldn't grow |
+| 55 % of misses with nothing pressed | not known: everything above starts at rest | the same, and the thread is now watched | Stalls: "Nothing pressed", and what was seen |
+| backgrounds 52 % from the internet | the next visit's first picture was downloaded and made at the screen's size after 2.5 s | downloaded only, after 5 s and when nothing else loads | Backgrounds: memory's share |
+| 12 pictures failed | not known | counted by why | Pictures that failed |
+| the TV's room full (518 of 520 MB) | not known if it costs anything | counted; no budget changed | Downloaded, and of them before |
+
+Every line of the change column: **tests** and **source**; its effect on the TV: **expected**, owed by 247's photos.
 
 ## Measured on the TV (the owner's photos of Playback details)
 

@@ -126,6 +126,8 @@ measured; never invent a number; never weaken a test to make code pass; add a re
   belongs to the app (settings, caches) doesn't.
 - What the first screen doesn't need waits for it: `HomeReady.await()` (1.67). No `BoxWithConstraints` around a lazy row inside a
   list: its items can't be made ahead (a page tells its rows' width with `LocalRowWidth`).
+- A picture loader gets `PictureLoads.Shared` as its first fetcher (one download for all who want a picture; 1.67), and pictures wanted
+  only later go through `PosterWarmer` or `PictureLoads.keep`, never a request of their own.
 - A list that places its items its own way implements `GlidingSpec` (the app's glide, set once); a focus group that
   redirects uses `onEnter`/`onExit` with `goTo` (Helpers.kt), as Compose runs them.
 

@@ -210,7 +210,7 @@ class HomeViewModel : ViewModel() {
             else -> r.items.drop(from).take(to - from).map { com.cinematv.app.ui.components.PosterWarmer.Ahead.Card(it) }
         }
         com.cinematv.app.ui.components.PosterWarmer.ahead(
-            rows.flatMap { pictures(it, 0, 8) } + rows.flatMap { pictures(it, 8, Int.MAX_VALUE) }
+            rows.flatMap { pictures(it, 0, 8) } + rows.flatMap { pictures(it, 8, Int.MAX_VALUE) }, soon = 0,     // (the rows in sight ask for theirs: MediaRow)
         )
     }
 

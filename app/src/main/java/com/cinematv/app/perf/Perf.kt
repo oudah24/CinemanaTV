@@ -42,6 +42,10 @@ object Perf {
     private val run = FrameRun()
     private var frozen = 0
     private var stalls = Stalls()
+    private var works = WorkSums()
+    private val ticks = Ticks()
+    /** The app's work on the frame before, until when (on [worker]). */
+    private var beforeEnded = 0L
     private val moments = java.util.EnumMap<Moment, Frames>(Moment::class.java)
     private var answers = Spread()
     private var pages = Spread()
@@ -80,7 +84,7 @@ object Perf {
     @Volatile private var startedAt = 0L        // when the last start was over
     @Volatile private var openedFrom = 0L       // a page opened by it, not drawn yet
     @Volatile private var openedAt = 0L
-    private var visibleSince = 0L
+    @Volatile private var visibleSince = 0L
     private var lookedAt = 0L
 
     // ---- starting ----
@@ -125,7 +129,8 @@ object Perf {
             if (shown) {
                 visibleSince = SystemClock.uptimeMillis(); lookedAt = visibleSince
                 worker.postDelayed(look, LOOK_MS)
-            } else if (visibleSince > 0) { lookNow(); visibleSince = 0L }
+                watch.start()
+            } else if (visibleSince > 0) { lookNow(); visibleSince = 0L; watch.stop(); downloaded.save() }
             synchronized(lock) { run.cut(); cpuAt = Process.getElapsedCpuTime() }
         }
     }
@@ -181,13 +186,20 @@ object Perf {
             // (Android 7: no time of its own on a frame; about when it's told here, then)
             val due = if (Build.VERSION.SDK_INT >= 26) m.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP) else System.nanoTime() - took
             val late = if (Build.VERSION.SDK_INT >= 26) (m.getMetric(FrameMetrics.VSYNC_TIMESTAMP) - due).coerceIn(0L, work) else 0L
+            val before = beforeEnded
+            beforeEnded = due + work
             frame(due, late, work, took, first = m.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L) { moment, after, page ->
-                // (a long one's parts, asked only then)
+                // (a long one's parts, asked only then; without its wait for the frame before)
+                val waited = m.getMetric(FrameMetrics.UNKNOWN_DELAY_DURATION)
+                val others = Stall.ofBefore(before, due, waited)
+                if (took - others < Stall.FROM_MS * 1_000_000L) return@frame null
                 fun part(id: Int) = ms(m.getMetric(id))
+                val (seen, queued) = ticks.between(due + others, due + work)
                 Stall(
-                    moment, after, page, ms(took), wait = part(FrameMetrics.UNKNOWN_DELAY_DURATION),
+                    moment, after, page, ms(took - others), wait = ms(waited - others),
                     build = part(FrameMetrics.INPUT_HANDLING_DURATION) + part(FrameMetrics.ANIMATION_DURATION),
-                    layout = part(FrameMetrics.LAYOUT_MEASURE_DURATION), draw = part(FrameMetrics.DRAW_DURATION), sync = part(FrameMetrics.SYNC_DURATION),
+                    layout = part(FrameMetrics.LAYOUT_MEASURE_DURATION) + part(FrameMetrics.DRAW_DURATION), sync = part(FrameMetrics.SYNC_DURATION),
+                    queued = queued, work = seen,
                 )
             }
         }
@@ -198,7 +210,7 @@ object Perf {
      * work on it, and how long until it was with the screen ([took]). What happened before the app's work on a frame ended
      * is in that frame: that's the one to wait for after a press, a page opened or Home ready.
      */
-    private fun frame(due: Long, late: Long, work: Long, took: Long, first: Boolean, long: (Moment, Int, String) -> Stall) {
+    private fun frame(due: Long, late: Long, work: Long, took: Long, first: Boolean, long: (Moment, Int, String) -> Stall?) {
         val end = due + took
         val made = due + work
         val start = starting?.takeIf { it.kind != 'R' }
@@ -229,10 +241,20 @@ object Perf {
             if (start != null) run.next(began, own, late, refreshNs, mine, then)
             else if (began - arrowAt in 0L..MOVING_NS) run.next(began, own, late, refreshNs, whole, mine, then, moving)
             else run.next(began, own, late, refreshNs, whole, mine, then)
-            if (took >= Stall.FROM_MS * 1_000_000L) stalls.add(long(moment, after, on))
+            if (took >= Stall.FROM_MS * 1_000_000L) long(moment, after, on)?.let { stalls.add(it) }
             if (work > 700_000_000L) frozen++
         }
     }
+
+    // ---- what the app's thread does ----
+
+    private val watch by lazy { MainWatch(on = { visibleSince > 0 && page != "player" && page != SELF }) { t ->
+        ticks.add(t)
+        t.work?.let { w ->
+            val moment = Before(starting?.let { it.kind != 'R' } == true, startedAt, pageAt, pageByBack, arrowAt).momentOf(t.until).first
+            synchronized(lock) { works.add(w, moment, t.ms) }
+        }
+    } }
 
     // ---- pictures and requests ----
 
@@ -253,7 +275,11 @@ object Perf {
             }
             Unit
         }
-        override fun onError(request: coil.request.ImageRequest, result: coil.request.ErrorResult) = synchronized(lock) { lane.asked++; lane.failed++; Unit }
+        override fun onError(request: coil.request.ImageRequest, result: coil.request.ErrorResult) = synchronized(lock) {
+            lane.asked++; lane.failed++
+            val e = result.throwable
+            if (e is coil.network.HttpException) { if (e.response.code in 400..499) lane.gone++ } else if (e !is java.io.IOException) lane.unreadable++
+        }
     }
 
     /** OkHttp's listener for a client's requests ([lane]: whose). [repeated]: count those asked again (not a video's parts). */
@@ -276,6 +302,7 @@ object Perf {
         private fun done(call: okhttp3.Call, failed: Boolean) {
             val req = call.request()
             val what = if (repeated && internet && !failed) identity(req) else 0L
+            if (what != 0L && PICTURE.containsMatchIn(req.url.encodedPath)) downloaded.add(what)
             synchronized(lock) {
                 lane.asked++
                 lane.bytes += bytes
@@ -289,6 +316,36 @@ object Perf {
                 if (what != 0L) repeats.asked(what, kindOf(req.url.host, req.url.pathSegments), SystemClock.uptimeMillis())
             }
         }
+    }
+
+    private val PICTURE = Regex("""\.(jpe?g|png|webp)$""", RegexOption.IGNORE_CASE)
+
+    /**
+     * The pictures downloaded on this TV since this was first counted, by number ([identity]), kept over restarts: one
+     * downloaded again was let go by the TV's room for pictures, or never kept. (The latest 20,000.)
+     */
+    private val downloaded = object {
+        private val file get() = java.io.File(CinemaApp.instance.filesDir, "performance_pictures")
+        private val known by lazy {
+            val s = LinkedHashSet<Long>()
+            runCatching { java.io.DataInputStream(file.inputStream().buffered()).use { d -> repeat(d.readInt()) { s += d.readLong() } } }
+            s
+        }
+        private var changed = false
+        var again = 0; private set
+        var all = 0; private set
+        @Synchronized fun add(id: Long) {
+            all++
+            if (!known.add(id)) { again++; return }
+            changed = true
+            if (known.size > 20_000) known.remove(known.first())
+        }
+        @Synchronized fun save() {
+            if (!changed) return
+            changed = false
+            runCatching { java.io.DataOutputStream(file.outputStream().buffered()).use { d -> d.writeInt(known.size); known.forEach(d::writeLong) } }
+        }
+        @Synchronized fun clear() { again = 0; all = 0 }
     }
 
     /** A number standing for a request (its address and form), to know it again: neither can be read back from it. 0: not one to count (signing in, anything sent that isn't a plain form). */
@@ -387,6 +444,7 @@ object Perf {
                 stretches = timeline.stretches,
                 pictures = pictureLanes.map { it.key to it.value.copy() }, pictureMemoryMb = memory, pictureTvMb = disk,
                 requests = requestLanes.map { it.key to it.value.copy() }, connections = connections, repeated = repeats.count, repeatedTop = repeats.top(5),
+                works = works.top(9), watched = watch.works, downloadedAgain = downloaded.again, picturesDownloaded = downloaded.all,
                 stalls = stalls.longest, moments = Moment.values().map { m -> MomentNow(m, moments[m]?.now() ?: FramesNow(), moments[m]?.dropped ?: 0, stalls.of(m)) },
             )
         }
@@ -399,7 +457,7 @@ object Perf {
     fun lookSoon() {
         worker.post {
             lookNow()
-            ownCpu = SystemClock.currentThreadTimeMillis()
+            ownCpu = SystemClock.currentThreadTimeMillis() + watch.costMs
         }
     }
 
@@ -407,7 +465,7 @@ object Perf {
     fun reset() {
         kept().edit().clear().apply()
         synchronized(lock) {
-            frames = HashMap(); moving = Frames(); whole = Frames(); run.cut(); frozen = 0; stalls = Stalls(); moments.clear()
+            frames = HashMap(); moving = Frames(); whole = Frames(); run.cut(); frozen = 0; stalls = Stalls(); moments.clear(); works = WorkSums(); downloaded.clear()
             answers = Spread(); pages = Spread(); connections = 0; repeats = Repeats(); timeline = Timeline()
             clear(pictureLanes); clear(requestLanes)
             usedMs = 0L; peakHeap = 0L; peakNative = 0L; peakTotal = weight.totalMb

@@ -11,14 +11,21 @@ import com.cinematv.app.perf.Stall
 import com.cinematv.app.perf.Stalls
 import com.cinematv.app.perf.Start
 import com.cinematv.app.perf.Stretch
+import com.cinematv.app.perf.Tick
+import com.cinematv.app.perf.Ticks
 import com.cinematv.app.perf.Timeline
+import com.cinematv.app.perf.Work
+import com.cinematv.app.perf.WorkKind
+import com.cinematv.app.perf.WorkSums
 import com.cinematv.app.perf.clock
 import com.cinematv.app.perf.kindOf
 import com.cinematv.app.perf.lasted
 import com.cinematv.app.perf.middle
 import com.cinematv.app.perf.missed
+import com.cinematv.app.perf.ownName
 import com.cinematv.app.perf.share
 import com.cinematv.app.perf.timeText
+import com.cinematv.app.perf.workIn
 import okhttp3.FormBody
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -143,14 +150,58 @@ class PerfTest {
         assertEquals("made before the page came on: not its", Moment.MOVING to 200, moment(9_900, page = 10_000, arrow = 9_700))
     }
 
-    @Test fun `stalls - the longest kept, all added up by moment, a cause named only when one part is over half`() {
-        fun stall(total: Int, layout: Int = 0, sync: Int = 0, m: Moment = Moment.BACK) = Stall(m, 300, "home", total, 5, 10, layout, 5, sync)
+    @Test fun `stalls - the longest kept, all added up by moment`() {
+        fun stall(total: Int, layout: Int = 0, sync: Int = 0, m: Moment = Moment.BACK, queued: Int = 0) = Stall(m, 300, "home", total, 5, 10, layout, sync, queued)
         val s = Stalls(most = 3)
-        s.add(stall(100, layout = 60)); s.add(stall(300, sync = 200)); s.add(stall(90)); s.add(stall(200, layout = 90, m = Moment.IDLE)); s.add(stall(85))
+        s.add(stall(100, layout = 65)); s.add(stall(300, sync = 200, queued = 7)); s.add(stall(90)); s.add(stall(200, layout = 90, m = Moment.IDLE)); s.add(stall(85))
         assertEquals(listOf(300, 200, 100), s.longest.map { it.total })
-        assertEquals("sync", 4, s.longest[0].most); assertNull("no one part", s.longest[1].most); assertEquals("layout", 2, s.longest[2].most)
-        assertEquals("what's left is the graphics chip's and the wait for the screen", 80, s.longest[0].render); assertEquals(300, s.longest[0].parts.sum())
-        assertEquals("those not listed too", listOf(4, 20, 40, 60, 20, 200, 235), s.of(Moment.BACK)); assertEquals(1, s.of(Moment.IDLE)[0]); assertEquals(List(7) { 0 }, s.of(Moment.MOVING))
+        assertEquals("what's left is the graphics chip's and the wait for the screen", 85, s.longest[0].render); assertEquals(300, s.longest[0].parts.sum())
+        assertEquals("those not listed too", listOf(4, 20, 40, 65, 200, 250, 7), s.of(Moment.BACK)); assertEquals(1, s.of(Moment.IDLE)[0]); assertEquals(List(7) { 0 }, s.of(Moment.MOVING))
+    }
+
+    @Test fun `stalls - waiting for the frame before is that one's time, not counted twice`() {
+        // the one before worked until 300; this one was due at 100 and waited 250: 200 of it for that one
+        assertEquals(200L, Stall.ofBefore(beforeEnded = 300, due = 100, wait = 250))
+        assertEquals("never more than it waited", 250L, Stall.ofBefore(beforeEnded = 900, due = 100, wait = 250))
+        assertEquals("the one before long done", 0L, Stall.ofBefore(beforeEnded = 50, due = 100, wait = 250))
+        assertEquals("no frame before", 0L, Stall.ofBefore(beforeEnded = 0, due = 100, wait = 250))
+    }
+
+    private fun at(cls: String, method: String) = StackTraceElement(cls, method, null, -1)
+
+    @Test fun `the app's thread - what it's doing is told from where it stands in the code`() {
+        assertNull("waiting for something to do", workIn(arrayOf(at("android.os.MessageQueue", "nativePollOnce"), at("android.os.MessageQueue", "next"), at("android.os.Looper", "loop"))))
+        assertNull(workIn(emptyArray()))
+        val compose = arrayOf(at("androidx.compose.runtime.ComposerImpl", "start"), at("com.cinematv.app.ui.components.BannersKt", "BannerArt"), at("com.cinematv.app.ui.components.BannersKt\$WideCard\$2\$1", "invoke"))
+        val inList = compose + arrayOf(at("androidx.compose.ui.layout.LayoutNodeSubcompositionsState", "subcompose"), at("androidx.compose.ui.layout.SubcomposeLayoutState", "x"))
+        assertEquals(Work(WorkKind.CARDS, "BannerArt"), workIn(inList))
+        assertEquals("made ahead, though a list's card too", WorkKind.AHEAD, workIn(inList + at("androidx.compose.foundation.lazy.layout.AndroidPrefetchScheduler", "run"))!!.kind)
+        assertEquals(WorkKind.REMAKING, workIn(compose + at("androidx.compose.runtime.Recomposer", "performRecompose"))!!.kind)
+        assertEquals(Work(WorkKind.COROUTINE, "HomeViewModel.load"), workIn(arrayOf(at("java.util.ArrayList", "add"), at("com.cinematv.app.ui.screens.HomeViewModel\$load\$1", "invokeSuspend"), at("kotlinx.coroutines.DispatchedTask", "run"))))
+        assertEquals("none of the app's own: Android's, by name", Work(WorkKind.OTHER, "Choreographer.doFrame"), workIn(arrayOf(at("java.lang.Object", "wait"), at("android.view.Choreographer", "doFrame"))))
+    }
+
+    @Test fun `the app's own functions are named as in the code`() {
+        assertEquals("BannerArt", ownName(at("com.cinematv.app.ui.components.BannersKt", "BannerArt")))
+        assertEquals("WideCard", ownName(at("com.cinematv.app.ui.components.BannersKt\$WideCard\$2\$1", "invoke")))
+        assertEquals("PosterWarmer.prepare", ownName(at("com.cinematv.app.ui.components.PosterWarmer\$prepare\$1", "invokeSuspend")))
+        assertEquals("Library.marks", ownName(at("com.cinematv.app.data.repo.Library", "marks")))
+        assertNull("the measuring itself", ownName(at("com.cinematv.app.perf.Perf", "key"))); assertNull(ownName(at("androidx.compose.ui.node.LayoutNode", "place")))
+    }
+
+    @Test fun `the watch - what was seen within a stall, and how long no processor was free`() {
+        val a = Work(WorkKind.CARDS, "a"); val b = Work(WorkKind.DRAWING, "b")
+        fun t(ms: Int) = ms * 1_000_000L
+        val ticks = Ticks()
+        ticks.add(Tick(t(30), 30f, 30f, 0f, a)); ticks.add(Tick(t(60), 30f, 20f, 10f, b)); ticks.add(Tick(t(90), 30f, 15f, 15f, b)); ticks.add(Tick(t(120), 30f, 1f, 0f, null))
+        assertEquals(b to 25, ticks.between(t(0), t(120)))
+        assertEquals("only what's within it", a to 0, ticks.between(t(0), t(30)))
+        assertEquals("part of a tick, by its share", a to 5, ticks.between(t(10), t(45)))
+        assertEquals("not looked at", null to 0, ticks.between(t(500), t(600)))
+        val sums = WorkSums(most = 2)
+        sums.add(a, Moment.IDLE, 30f); sums.add(b, Moment.BACK, 90f); sums.add(a, Moment.BACK, 20f); sums.add(Work(WorkKind.KEYS, "c"), Moment.IDLE, 500f)
+        assertEquals("the longest first; no more kinds than there's room for", listOf(b, a), sums.top(5).map { it.first })
+        assertEquals(30, sums.top(5)[1].second[Moment.IDLE.ordinal]); assertEquals(20, sums.top(5)[1].second[Moment.BACK.ordinal])
     }
 
     @Test fun `only a test build measures`() {

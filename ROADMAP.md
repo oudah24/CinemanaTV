@@ -10,7 +10,7 @@ Status words: **done** (released), **on dev** (built and checked, not released),
 | 2. Data integrity and account reliability | 1.64 (released 25 Dec as v204) | done; two checks owed by the TV |
 | 3. Architecture and codebase refinement | 1.65 (released 25 Dec as v226) | done; tested on the owner's TV (1.65-dev.220) and approved |
 | 4. Intelligent playback | 1.66 (released 31 Dec as v239) | done; tested on the owner's TV (1.66-dev.238) and approved |
-| 5. Performance and resource intelligence | 1.67 | next, on the owner's word |
+| 5. Performance and resource intelligence | 1.67 | Stages A and B done; Stage C on the owner's TV (test build 247) |
 | 6. Search and content discovery | 1.68 | planned |
 | 7. Personalization and an intelligent Home | 1.69 | planned |
 | 8. Stability and release candidate | 1.70 | planned |
@@ -146,8 +146,14 @@ PERFORMANCE.md's baselines; budgets met.
 (targets met); Home's missed refreshes 7.3 % in 244 (target 5 %): 9.8 % in 245, with more titles opened and closed:
 not met, the cause not yet known (PERFORMANCE.md). Moving about: 1.2 %.
 246 (244 with the list of stalls): Home 7.4 %, over half of it all while nothing is pressed, the app's thread busy with other
-work not yet named (PERFORMANCE.md). The owner decides: Stage C, naming that work first, or one more round here. For Stage C:
-pictures asked for twice, the room for kept pictures, the other requests (PERFORMANCE.md, causes 3 and 4).
+work not yet named (PERFORMANCE.md).
+**Stage B closed by the owner (1 Jan 13:17)**. Outstanding: Home's missed refreshes under 5 % (7.4 % in 246), looked at again after Stage C.
+
+**Stage C (1 Jan, test build 247)**: pictures, what's kept and background work. One download for all who want a picture; TMDB asked once;
+what's fetched ahead follows the highlight and waits for what's on screen; the thread's work seen by name; stalls counted once.
+**Done when**: the work behind the stalls at rest is named on the TV; fewer pictures and TMDB questions asked again than 246's;
+no more card pictures waited for; starts as in 244; then Home's 5 % is measured again. After it, only if the photos show it: the
+work named, the room for kept pictures, pictures that fail for good.
 
 ## 6. Search and content discovery (1.68)
 
@@ -168,7 +174,7 @@ upgrade from 1.x checked, release notes, the stable release for the owner's appr
 
 ## Open items
 
-- **Waiting on the owner** (latest first): his instructions for 1.67.
+- **Waiting on the owner** (latest first): build 247's photos (Speed, Pictures and internet, Stalls) after the standard test.
 - **Waiting on the owner's TV** (latest first): 1.66 tested and approved as a whole (31 Dec), without figures: a photo of the panel in a long 4K film (Memory, Frame rate match) would give 1.67 its start; (a 4K film resumed partway and its downloads ahead: seen working, 26 Dec 09:17 and 09:30; no Wi-Fi-off tests: he doesn't do them); 1.66's Stages A and B (the next episode's start, holding ▶, Play from a title's page; a slow connection: one change, said on screen; up again
   once it recovers; a picked quality stays), Settings' arrows in Arabic and the strip beside a panel; 1.64 (v204: removing from Continue watching keeps the place and the
   title comes back when played; Line spacing from ×1.15, each step moving the lines; two accounts with signing out

@@ -16,9 +16,12 @@ import kotlinx.coroutines.launch
  * the card is highlighted, instead of its name first. Plain pictures (collections) are fetched the
  * same way.
  *
- * Works quietly in the background, two titles at a time and in a download lane of its own (what's on
- * screen always loads first), newest request first (the page you just opened goes before the rest of
- * Home), and waits while a video plays so it never takes the video's bandwidth.
+ * Works quietly in the background, in a download lane of its own, and waits while a video plays so it never takes the
+ * video's bandwidth, while the highlight moves, and while pictures for what's on screen load ([PictureLoads.busy]).
+ * In this order (1.67, [AheadQueue]): the cards the highlight is going to ([coming]: the latest wish only, a row passed is
+ * forgotten); what a page or row just shown has in sight, newest first, two titles at a time; and the rest of it, one at
+ * a time, only once you've rested a while. (Until then everything was one line, and resting on a card started on
+ * hundreds of titles.)
  */
 object PosterWarmer {
     /** One thing to get ready: a title's card, or a plain picture. */
@@ -28,11 +31,8 @@ object PosterWarmer {
         data class Picture(val url: String) : Ahead
     }
 
-    private class Task(val key: String, val item: Ahead)
-
     private val lock = Any()
-    private val queue = ArrayDeque<Task>()
-    private val done = LinkedHashSet<String>()
+    private val queue = AheadQueue<Ahead>()
     private var workers = 0
     /** At once (one on a TV short of memory). */
     private val WORKERS = if (CinemaApp.instance.lowMemory) 1 else 2
@@ -45,27 +45,25 @@ object PosterWarmer {
     fun playerOpened() { players.incrementAndGet() }
     fun playerClosed() { players.updateAndGet { (it - 1).coerceAtLeast(0) } }
 
-    /** Titles' cards about to be shown ([cardLogos]: see [Ahead.Card]). */
-    fun warm(videos: List<Video>, cardLogos: Boolean = false) = ahead(videos.map { Ahead.Card(it, cardLogos) })
+    /** Titles' cards about to be shown ([cardLogos]: see [Ahead.Card]), the first [soon] of the new ones before the rest. */
+    fun warm(videos: List<Video>, cardLogos: Boolean = false, soon: Int = CARDS_IN_SIGHT + 1) = ahead(videos.map { Ahead.Card(it, cardLogos) }, soon)
 
     /** Plain pictures about to be shown. */
     fun prefetch(urls: List<String>) = ahead(urls.filter { it.isNotBlank() }.map { Ahead.Picture(it) })
 
     /** Several kinds at once, in the order they should be ready. */
-    fun ahead(items: List<Ahead>) {
-        if (items.isEmpty()) return
-        val tasks = items.map { Task(keyOf(it), it) }
-        synchronized(lock) {
-            val fresh = tasks.filter { it.key !in done }.distinctBy { it.key }
-            if (fresh.isEmpty()) return
-            // newest first: these go before everything already waiting, in their own order
-            val keys = fresh.mapTo(HashSet()) { it.key }
-            queue.removeAll { it.key in keys }
-            fresh.asReversed().forEach { queue.addFirst(it) }
-            while (queue.size > 800) queue.removeLast()          // an endless list never piles up
-            while (workers < WORKERS) { workers++; startWorker() }
-        }
+    fun ahead(items: List<Ahead>, soon: Int = CARDS_IN_SIGHT + 1) = synchronized(lock) {
+        queue.add(items.map { keyOf(it) to it }, soon)
+        startWorkers()
     }
+
+    /** The cards the highlight is going to, the nearest first: instead of those it was going to before. */
+    fun coming(videos: List<Video>) = synchronized(lock) {
+        queue.coming(videos.map { v -> Ahead.Card(v).let { keyOf(it) to it } })
+        startWorkers()
+    }
+
+    private fun startWorkers() { while (workers < WORKERS && !queue.isEmpty) { workers++; startWorker() } }
 
     private fun keyOf(a: Ahead): String = when (a) {
         is Ahead.Card -> "c:" + a.video.showId + ":" + a.cardLogo + ":" + PictureSettings.hdPosters + ":" + PictureSettings.arabicTitles + ":" + TitleReader.on
@@ -76,37 +74,46 @@ object PosterWarmer {
         CinemaApp.instance.appScope.launch {
             com.cinematv.app.HomeReady.await()               // (the app opening: what's in sight comes first)
             while (true) {
-                // nothing while a video plays; scrolling and the app in the background wait too
-                while (paused || Quiet.busy) delay(if (paused || Quiet.hidden) 1_000 else 150)
-                // taken off the list and the worker count lowered together: nothing is ever left waiting
-                val task = synchronized(lock) { queue.removeFirstOrNull() ?: run { workers--; null } } ?: return@launch
-                synchronized(lock) {
-                    done += task.key
-                    if (done.size > 5_000) done.remove(done.first())
+                // nothing while a video plays; scrolling, pictures on screen and the app in the background come first
+                var waited = 0
+                while (paused || Quiet.busy || (PictureLoads.busy && waited < SCREEN_FIRST_MS)) {
+                    val step = if (paused || Quiet.hidden) 1_000 else 150
+                    delay(step.toLong()); waited += step
                 }
-                attempt { prepare(task.item) }
+                // taken off the list and the worker count lowered together: nothing is ever left waiting
+                var later = false
+                val task = synchronized(lock) {
+                    val rested = Quiet.restedMs() >= REST_MS
+                    val next = queue.next(rested && laterNow == 0)
+                    later = next?.second == true
+                    if (later) laterNow++
+                    // (one is enough to wait for the rest's turn)
+                    if (next == null && (queue.isEmpty || workers > 1)) { workers--; return@launch }
+                    next?.first
+                }
+                if (task == null) { delay(500); continue }
+                try { attempt { prepare(task, later) } } finally { if (later) synchronized(lock) { laterNow-- } }
             }
         }
     }
 
-    // (the disk cache is looked at directly: what's already on the TV isn't fetched again)
-    @OptIn(coil.annotation.ExperimentalCoilApi::class)
-    private suspend fun prepare(item: Ahead) {
+    /** How many of "the rest" are being made ready now (lock): one at most. */
+    private var laterNow = 0
+    /** How long you've rested before "the rest" gets its turn (ms). */
+    private const val REST_MS = 2_500L
+    /** Waiting for pictures on screen that don't come (a server not answering) ends after this (ms). */
+    private const val SCREEN_FIRST_MS = 4_000
+
+    private suspend fun prepare(item: Ahead, later: Boolean) {
         val app = CinemaApp.instance
         val urls = when (item) {
             is Ahead.Picture -> listOf(item.url)
             is Ahead.Card -> picturesOf(item.video, item.cardLogo)
         }
-        val loader = app.aheadPictures
         for (url in urls) {
-            // already on the TV: nothing to do
-            if (loader.diskCache?.openSnapshot(url)?.use { true } == true) continue
-            loader.execute(
-                coil.request.ImageRequest.Builder(app).data(url)
-                    .size(60, 60)                                            // only to keep it: decoded tiny
-                    .memoryCachePolicy(coil.request.CachePolicy.DISABLED)
-                    .build()
-            )
+            // (the rest of a page gives way in the middle of a title too)
+            while (later && Quiet.busy) delay(150)
+            PictureLoads.keep(app.aheadPictures, app, url)
         }
     }
 
@@ -140,5 +147,53 @@ object PosterWarmer {
         }
         val smallLogo = if (cardLogo) (if (arabic) art.logoAr.ifEmpty { art.logo } else art.logo) else ""
         return (card + smallLogo + art.bigLogo(arabic)).filter { it.isNotEmpty() }.distinct()
+    }
+}
+
+/**
+ * What's to be made ready, in three lines: the cards the highlight is going to (each new wish replaces the last), what's
+ * in sight on a page just shown (newest first), and the rest (newest first too). Nothing is given twice, except a wish
+ * let go before its turn.
+ */
+internal class AheadQueue<T>(private val most: Int = 800, private val remembered: Int = 5_000) {
+    private class Task<T>(val key: String, val item: T)
+    private var coming = ArrayDeque<Task<T>>()
+    private val soon = ArrayDeque<Task<T>>()
+    private val later = ArrayDeque<Task<T>>()
+    private val done = LinkedHashSet<String>()
+
+    val isEmpty: Boolean get() = coming.isEmpty() && soon.isEmpty() && later.isEmpty()
+
+    /** [items], the first [first] of those not yet done before all that waits, the rest before the other rest. */
+    fun add(items: List<Pair<String, T>>, first: Int) {
+        val fresh = items.filter { it.first !in done }.distinctBy { it.first }.map { Task(it.first, it.second) }
+        if (fresh.isEmpty()) return
+        val (near, far) = fresh.take(first) to fresh.drop(first)
+        val nearKeys = near.mapTo(HashSet()) { it.key }
+        // (one already in the nearer line stays there)
+        val waiting = soon.mapTo(HashSet()) { it.key }
+        val farNew = far.filter { it.key !in waiting }
+        val farKeys = farNew.mapTo(HashSet()) { it.key }
+        soon.removeAll { it.key in nearKeys }
+        later.removeAll { it.key in nearKeys || it.key in farKeys }
+        near.asReversed().forEach { soon.addFirst(it) }
+        farNew.asReversed().forEach { later.addFirst(it) }
+        // (an endless list never piles up)
+        while (soon.size > most) soon.removeLast()
+        while (later.size > most) later.removeLast()
+    }
+
+    fun coming(items: List<Pair<String, T>>) {
+        coming = ArrayDeque(items.filter { it.first !in done }.distinctBy { it.first }.map { Task(it.first, it.second) })
+    }
+
+    /** The next one, and whether it's of the rest (given only when [rested]); null: nothing for now. */
+    fun next(rested: Boolean): Pair<T, Boolean>? {
+        val ofRest = coming.isEmpty() && soon.isEmpty()
+        val task = coming.removeFirstOrNull() ?: soon.removeFirstOrNull() ?: (if (rested) later.removeFirstOrNull() else null) ?: return null
+        if (!ofRest) { soon.removeAll { it.key == task.key }; later.removeAll { it.key == task.key } }
+        done += task.key
+        if (done.size > remembered) done.remove(done.first())
+        return task.item to ofRest
     }
 }

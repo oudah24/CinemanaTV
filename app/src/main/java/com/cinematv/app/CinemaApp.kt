@@ -124,6 +124,7 @@ class CinemaApp : Application(), ImageLoaderFactory {
         .allowRgb565(true)
         // Cinemana's image server sends no-cache headers; images never change, so keep them anyway.
         .respectCacheHeaders(false)
+        .components { add(com.cinematv.app.ui.components.PictureLoads.counted); add(com.cinematv.app.ui.components.PictureLoads.Shared("cards")) }
         .apply { if (Perf.on) eventListenerFactory(Perf.pictures("Cards")) }
         .build()
 
@@ -135,6 +136,7 @@ class CinemaApp : Application(), ImageLoaderFactory {
         bigMade = true
         coil.Coil.imageLoader(this).newBuilder()
             .okHttpClient { network.bigPicturesHttp }
+            .components { add(com.cinematv.app.ui.components.PictureLoads.counted); add(com.cinematv.app.ui.components.PictureLoads.Shared("big")) }
             .memoryCache { MemoryCache.Builder(this).maxSizePercent(if (lowMemory) 0.07 else 0.10).build() }
             .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images-big")).maxSizeBytes(300L * 1024 * 1024).build() }
             .apply { if (Perf.on) eventListenerFactory(Perf.pictures("Backgrounds")) }
@@ -155,6 +157,7 @@ class CinemaApp : Application(), ImageLoaderFactory {
     /** Cards' pictures fetched ahead of time: kept with the cards' copies, downloaded in the slow lane. */
     val aheadPictures: ImageLoader by lazy {
         coil.Coil.imageLoader(this).newBuilder().okHttpClient { network.aheadHttp }
+            .components { add(com.cinematv.app.ui.components.PictureLoads.Shared("cards", ahead = true)) }
             .apply { if (Perf.on) eventListenerFactory(Perf.pictures("Made ahead")) }.build()
     }
 

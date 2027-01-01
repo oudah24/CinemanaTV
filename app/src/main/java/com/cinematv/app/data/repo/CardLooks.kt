@@ -264,7 +264,15 @@ internal class CardLooks(
     }
 
     /** Whether a logo reads over a dark picture: its drawn part is light enough on average. */
-    private fun isLight(url: String): Boolean = runCatching {
+    private fun isLight(url: String): Boolean {
+        lightLogos[url]?.let { return it }
+        // (a title looked up again, its cast known now, had its logos downloaded again each time)
+        return runCatching { lightNow(url) }.onSuccess { lightLogos[url] = it }.getOrDefault(false)
+    }
+    private val lightLogos = BoundedCache<String, Boolean>(1_000)
+
+    /** Throws when the picture can't be reached. */
+    private fun lightNow(url: String): Boolean {
         val bytes = tmdb.picture(url) ?: return false
         val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return false
         var sum = 0.0
@@ -278,8 +286,8 @@ internal class CardLooks(
             sum += (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
             n++
         }
-        n > 0 && sum / n >= 0.27
-    }.getOrDefault(false)
+        return n > 0 && sum / n >= 0.27
+    }
 
     private fun readArts() {
         runCatching {

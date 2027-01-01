@@ -7,6 +7,8 @@ import java.util.Locale
 data class SpreadNow(val count: Int = 0, val typical: Float? = null, val slow: Float? = null, val worst: Float = 0f)
 data class FramesNow(val drawn: Int = 0, val slowShare: Float = 0f, val droppedShare: Float = 0f, val slow: Float? = null, val worst: Float = 0f)
 
+private val WORK_MOMENTS = listOf(Moment.IDLE, Moment.BACK, Moment.OPENING, Moment.MOVING, Moment.STARTED, Moment.STARTING)
+
 /** What [Perf] has counted, at one moment. */
 data class PerfNow(
     val version: String, val android: String, val tv: String, val at: Long, val usedMs: Long, val refreshHz: Float, val starts: List<Start>,
@@ -18,6 +20,7 @@ data class PerfNow(
     val pictures: List<Pair<String, LaneNow>>, val pictureMemoryMb: Pair<Int, Int>, val pictureTvMb: Int,
     val requests: List<Pair<String, LaneNow>>, val connections: Int, val repeated: Int, val repeatedTop: List<Pair<String, Int>>,
     val stalls: List<Stall> = emptyList(), val moments: List<MomentNow> = emptyList(),
+    val works: List<Pair<Work, List<Int>>> = emptyList(), val watched: Boolean = true, val downloadedAgain: Int = 0, val picturesDownloaded: Int = 0,
 )
 
 /** The frames of a [moment]: as counted, refreshes missed, and its stalls ([Stalls.of]). */
@@ -77,18 +80,20 @@ private fun momentName(m: Moment): String = when (m) {
     Moment.OPENING -> t("Opening a page"); Moment.MOVING -> t("Moving"); Moment.IDLE -> t("Nothing pressed")
 }
 
-private fun partNames() = listOf(t("Waiting"), t("Making"), t("Placing"), t("Drawing"), t("Handing over"), t("Graphics"))
+private fun partNames() = listOf(t("Other work"), t("Making"), t("Placing, drawing"), t("Handing over"), t("Graphics"), t("No processor"))
 
-/** The longest stalls: what Android measured, and last, apart, what it was probably about. */
+private fun workName(w: Work): String = w.own + " · " + when (w.kind) {
+    WorkKind.AHEAD -> t("made ahead"); WorkKind.TREE -> t("for accessibility"); WorkKind.CARDS -> t("a list's cards"); WorkKind.REMAKING -> t("remade")
+    WorkKind.PLACING -> t("placed"); WorkKind.DRAWING -> t("drawn"); WorkKind.KEYS -> t("a key's"); WorkKind.COROUTINE -> t("the app's own"); WorkKind.OTHER -> t("Android's")
+}
+
+/** The longest stalls: all of it measured; last, what the app's thread was seen doing meanwhile. */
 private fun stallTable(stalls: List<Stall>, n: Int) = Part.Table(
-    t("Longest stalls") + " (ms) · " + t("measured, but “Probably”: a guess from the part over half"),
-    listOf(t("Page"), t("When"), t("In all")) + partNames() + t("Probably"),
+    t("Longest stalls") + " (ms) · " + t("last: what the app's thread was seen doing"),
+    listOf(t("Page"), t("When"), t("In all")) + partNames() + t("Seen at"),
     stalls.take(n).map { s ->
         listOf(pageName(s.page), momentName(s.moment) + if (s.after >= 0) String.format(Locale.US, " +%.1f s", s.after / 1_000f) else "", "${s.total}") +
-            s.parts.map { "$it" } + when (s.most) {
-                0 -> t("other work in the way"); 1 -> t("making the page"); 2 -> t("making its cards"); 3 -> t("drawing it")
-                4 -> t("its pictures"); 5 -> t("the graphics chip"); else -> t("no one part")
-            }
+            s.parts.map { "$it" } + "${s.queued}" + (s.work?.let(::workName) ?: "—")
     },
 )
 
@@ -158,7 +163,12 @@ fun report(n: PerfNow): List<Tab> {
                 ),
                 Part.Lines(t("Kept pictures"), listOf(
                     t("In memory") to "${n.pictureMemoryMb.first} / ${n.pictureMemoryMb.second} MB", t("On the TV") to "${n.pictureTvMb} MB",
+                    t("Downloaded, and of them before") to "${n.picturesDownloaded}, ${n.downloadedAgain}",
                 )),
+                Part.Lines(t("Pictures that failed"), n.pictures.map { it.second }.let { all ->
+                    val gone = all.sumOf { it.gone }; val unreadable = all.sumOf { it.unreadable }
+                    listOf(t("Not there") to "$gone", t("Not readable") to "$unreadable", t("On the way") to "${all.sumOf { it.failed } - gone - unreadable}")
+                }),
             ),
             right = listOf(
                 Part.Table(
@@ -174,11 +184,15 @@ fun report(n: PerfNow): List<Tab> {
             t("Stalls"), left = emptyList(), right = emptyList(), small = true,
             under = listOf(
                 Part.Table(
-                    t("By moment: frames, refreshes missed, and the stalls (80 ms or more) with the time in them"),
+                    t("By moment: refreshes missed, and the stalls (80 ms or more) with the time in them, each counted once"),
                     listOf("", t("Frames"), t("Missed"), t("Stalls")) + partNames(),
                     n.moments.map { m -> listOf(momentName(m.moment), "${m.frames.drawn}", "${m.missed}", "${m.stalls[0]}") + m.stalls.drop(1).map { timeText(it.toFloat()) } },
                 ),
-                stallTable(n.stalls, 12),
+                Part.Table(
+                    if (n.watched) t("What the app's thread was seen doing while busy without a break (ms)") else t("This TV doesn't tell what the app's thread does"),
+                    listOf(t("Work"), t("In all")) + WORK_MOMENTS.map(::momentName),
+                    n.works.map { (w, ms) -> listOf(workName(w), "${ms.sum()}") + WORK_MOMENTS.map { "${ms[it.ordinal]}" } },
+                ),
             ),
         ),
     )
