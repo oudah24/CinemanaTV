@@ -81,12 +81,12 @@ class StabilityTest {
 
     @Before fun fresh() {
         runBlocking { RoomLight.reset() }
-        FocusMemories.reset(); FocusRestore.reset(); ShownPicture.reset(); PageMove.reset()
+        FocusMemories.reset(); FocusRestore.reset(); ShownPicture.reset(); PageMove.reset(); PageMove.onForTests = true
         File("build/scratch").mkdirs()
         compose.mainClock.autoAdvance = false
     }
 
-    @After fun english() { Strings.arabic = false; PageMove.reset() }
+    @After fun english() { Strings.arabic = false; PageMove.reset(); PageMove.onForTests = null }
 
     /** Every clock moves [ms]: the screen's, Android's, and the real one (the pictures' threads). */
     private fun pass(ms: Long, step: Long = 16, real: Long = 4) {
@@ -240,6 +240,10 @@ class StabilityTest {
     private fun inAndOut(rtl: Boolean) {
         val (into, out) = if (rtl) KeyEvent.KEYCODE_DPAD_RIGHT to KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_LEFT to KeyEvent.KEYCODE_DPAD_RIGHT
         menu(rtl)
+        val trace = StringBuilder("rail " + compose.onAllNodes(hasContentDescription("Home") and hasClickAction()).fetchSemanticsNodes().joinToString { it.boundsInRoot.toString() } + " | " + where())
+        key(into); repeat(10) { trace.append(" > ").append(rail.isOpen).append(" ").append(where()); pass(16) }
+        println("TRACE $rtl $trace"); System.err.println("TRACE $rtl $trace")
+        key(out); pass(500)
         // every page, from its own place in the menu
         for (item in railItems) {
             section = item.key; pass(500)

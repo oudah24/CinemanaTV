@@ -17,7 +17,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -51,12 +53,22 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
     // One that doesn't come in time (or at all) isn't waited for: the last title's picture goes, its own comes when it can.
     var on by remember { mutableStateOf(OnShow(wanted, covers = false)) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(wanted) {
-        if (wanted == on.title) return@LaunchedEffect
-        val covers = if (wanted == null) false else kotlinx.coroutines.withTimeoutOrNull(HOLD_MS) {
-            attempt { backdropReady(ctx, wanted.first, wanted.second) }.getOrDefault(false)
-        } ?: false
-        on = OnShow(wanted, covers)
+    val wantedNow by rememberUpdatedState(wanted)
+    LaunchedEffect(Unit) {
+        var fading: kotlinx.coroutines.Job? = null
+        snapshotFlow { wantedNow }.collectLatest { next ->
+            if (next == on.title) return@collectLatest
+            val covers = if (next == null) false else kotlinx.coroutines.withTimeoutOrNull(HOLD_MS) {
+                attempt { backdropReady(ctx, next.first, next.second) }.getOrDefault(false)
+            } ?: false
+            // (a fade under way is let finish first: cut short, the picture still under it went at once)
+            fading?.join()
+            on = OnShow(next, covers)
+            fading = this@LaunchedEffect.launch {
+                val from = withFrameNanos { it }
+                while (withFrameNanos { it } - from < (HERO_FADE_MS + 50) * 1_000_000L) { /* a frame at a time */ }
+            }
+        }
     }
     val target = on.title
     // another title's picture fading in: it can't be carried to a title's page meanwhile ([PageMove])

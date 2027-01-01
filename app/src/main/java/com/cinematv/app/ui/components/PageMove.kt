@@ -83,7 +83,9 @@ import kotlin.math.roundToInt
  * memory keeps the pages' plain fades.
  */
 object PageMove {
-    val on: Boolean get() = !CinemaApp.instance.lowMemory
+    val on: Boolean get() = onForTests ?: !CinemaApp.instance.lowMemory
+    /** Tests only: their made-up TV is short of memory. */
+    internal var onForTests: Boolean? = null
 
     private const val OUT_MS = 170          // the page you're on fades away (what's carried stays)
     private const val MOVE_MS = 480         // the carried parts glide to their places; the new page comes in
