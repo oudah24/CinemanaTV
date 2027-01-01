@@ -41,6 +41,7 @@ import com.cinematv.app.data.repo.Decision
 import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.Txt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.onSubscription
 
 /** No card pictures to be had (sharp card pictures off, TMDB not reachable): the card is built from Cinemana's poster. */
 private val NO_ART = CardArt()
@@ -65,17 +66,28 @@ fun rememberCardArt(video: Video?): CardArt? {
     val id = video?.showId.orEmpty()
     val known = remember(id, on) { if (!on || video == null || id.isBlank()) NO_ART else repo.backdrops.cards.cachedArt(video) }
     val art by produceKeyedState(known, id, on) {
-        if (value != null || video == null) return@produceKeyedState
-        repo.backdrops.cards.cachedArt(video)?.let { value = it; return@produceKeyedState }
-        delay(200)
-        repeat(ART_TRIES) { n ->
-            val found = attempt { repo.backdrops.cards.cardArt(video) { repo.catalog.cachedInfo(id) ?: repo.catalog.info(id) } }.getOrNull()
-            if (found != null) { value = found; return@produceKeyedState }
-            if (value == null) value = NO_ART
-            // (not a failed lookup: none to be had, nothing to wait for)
-            val wait = repo.backdrops.cards.artRetryIn(id) ?: return@produceKeyedState
-            if (n < ART_TRIES - 1) delay(wait + 500)
+        if (video == null || !on || id.isBlank()) return@produceKeyedState
+        val cards = repo.backdrops.cards
+        val show: suspend () -> Video? = { repo.catalog.cachedInfo(id) ?: repo.catalog.info(id) }
+        if (value == null) cards.cachedArt(video)?.let { value = it }
+        if (value == null) {
+            delay(200)
+            var n = 0
+            while (true) {
+                val found = attempt { cards.cardArt(video, show = show) }.getOrNull()
+                if (found != null) { value = found; break }
+                if (value == null) value = NO_ART
+                // (not a failed lookup: none to be had, nothing to wait for)
+                val wait = cards.artRetryIn(id) ?: return@produceKeyedState
+                if (++n >= ART_TRIES) return@produceKeyedState
+                delay(wait + 500)
+            }
         }
+        // no plain wide picture on TMDB: the other places are asked behind it, and this card changes when they have one
+        // (or when the title's page finds it)
+        if (value?.scene?.isNotEmpty() == true) return@produceKeyedState
+        cards.finish(video, show)
+        cards.improved.onSubscription { emit(id) }.collect { if (it == id) cards.cachedArt(video)?.let { a -> value = a } }
     }
     return art
 }
@@ -112,7 +124,11 @@ private fun rememberCardPick(video: Video, art: CardArt?, arabic: Boolean, plain
     // a moment's patience for the reader's answer (no look that changes a moment later)
     var patient by remember(art) { mutableStateOf(true) }
     LaunchedEffect(art) { delay(READER_PATIENCE_MS); patient = false }
-    return decision?.takeIf { it.next == null || !patient }?.pick
+    // (better pictures found while it's on screen: what it shows stays until the new ones are read)
+    val last = remember(video.showId, plainOnly) { arrayOfNulls<ArtPick>(1) }
+    val pick = decision?.takeIf { it.next == null || !patient }?.pick ?: last[0]
+    SideEffect { last[0] = pick }
+    return pick
 }
 
 /**
@@ -135,17 +151,17 @@ private fun rememberAutomaticDecision(video: Video, art: CardArt?, arabic: Boole
     val reading = answers != null
     // a title made in Arabic: unreadable writing on its plain picture is its Arabic title (see CardArt.decide)
     val ownArabic = CinemaApp.instance.repo.backdrops.languages.isArabicOriginal(video)
-    var decision by remember(art, arabic, reading, plainOnly, ownArabic) { mutableStateOf(art?.decide(arabic, answers, plainOnly, ownArabic)) }
+    var decision by remember(art, arabic, reading, plainOnly, ownArabic) { mutableStateOf(art?.decide(arabic, answers, plainOnly, ownArabic, TitleReader::lowWriting)) }
     LaunchedEffect(art, arabic, reading, plainOnly, ownArabic) {
         if (art == null || answers == null) return@LaunchedEffect
         try {
             val names = TitleReader.namesOf(video, art)
-            for (step in 0 until 4) {
-                val d = art.decide(arabic, answers, plainOnly, ownArabic)
+            for (step in 0 until CardArt.READS) {
+                val d = art.decide(arabic, answers, plainOnly, ownArabic, TitleReader::lowWriting)
                 decision = d
                 val next = d.next ?: break
                 // couldn't be read (no picture, reader off): the look TMDB's marks give
-                if (TitleReader.read(next, names, soon = true) == null) { decision = Decision(d.pick, null); break }
+                if (TitleReader.read(next, names, soon = true) == null) { decision = Decision(d.unread, null); break }
             }
         } catch (e: Exception) {
             stopIfCancelled()
@@ -161,7 +177,9 @@ private fun rememberAutomaticDecision(video: Video, art: CardArt?, arabic: Boole
  *  1. TMDB's wide picture with the title written on it;
  *  2. else its plain wide picture with the title's logo at the bottom corner, over a soft shade;
  *  3. else the plain picture with the name written in the app's own style, in the same place;
- *  4. else (not on TMDB, or no wide pictures) a card built from the poster: the poster's colours
+ *  4. else another wide picture of the title with nothing written on it (its page's, TVmaze's, an early episode's
+ *     still: [CardArt.spare]), with the logo or the name the same way;
+ *  5. else a card built from the poster: the poster's colours
  *     softly blurred behind, the poster itself at the far side, the name on a dark side.
  * Never a poster stretched to fit. Arabic titles (or a title in Arabic): the Arabic picture and logo
  * come first. The text reader (Settings → Pictures) checks the pictures' marks (see [CardArt.decide]).

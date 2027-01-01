@@ -167,6 +167,8 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
 
 ## Low
 
+- **A title's page trusts TVmaze's search by name and year alone** (found 1 Jan, `EpisodeTitles.findShow`): a show without an IMDb id could get another show's
+  backgrounds and episode names. Cards check its names too (`cardPictures`). No case seen. → If a page ever shows a wrong title's picture.
 - **Renders 50/51 move a little on their own** (seen 24 Dec, runs 67–71): the lit windows of one made-up poster (Neon
   Tide's) differ between runs by a few hundred pixels, up to 27 of 255, with no change to the app. Not from the app;
   don't chase it unless it grows. → When the renders are next worked on.

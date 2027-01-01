@@ -70,6 +70,19 @@ object PosterWarmer {
         is Ahead.Picture -> "u:" + a.url
     }
 
+    /**
+     * Waits for a moment to ask about pictures no one is waiting for: Home ready, no video, the app on screen; scrolling
+     * ends, and pictures on screen come first, for a few seconds at most.
+     */
+    suspend fun quietMoment() {
+        com.cinematv.app.HomeReady.await()
+        var waited = 0
+        while (paused || Quiet.hidden || ((Quiet.busy || PictureLoads.busy) && waited < SCREEN_FIRST_MS)) {
+            val step = if (paused || Quiet.hidden) 1_000 else 150
+            delay(step.toLong()); waited += step
+        }
+    }
+
     private fun startWorker() {
         CinemaApp.instance.appScope.launch {
             com.cinematv.app.HomeReady.await()               // (the app opening: what's in sight comes first)
@@ -125,19 +138,18 @@ object PosterWarmer {
         val repo = CinemaApp.instance.repo
         val cinemana = listOfNotNull(v.thumb)
         if (!PictureSettings.hdPosters) return cinemana
-        val art = repo.backdrops.cards.cachedArt(v)
-            ?: attempt { repo.backdrops.cards.cardArt(v, ahead = true) { repo.catalog.cachedInfo(v.showId) ?: repo.catalog.info(v.showId) } }.getOrNull()
+        val art = attempt { repo.backdrops.cards.cardArt(v, ahead = true) { repo.catalog.cachedInfo(v.showId) ?: repo.catalog.info(v.showId) } }.getOrNull()
             ?: return cinemana
         val arabic = PictureSettings.arabicTitles || repo.backdrops.languages.isArabicVersion(v)
         val ownArabic = repo.backdrops.languages.isArabicOriginal(v)
         // the text reader reads the pictures the card may show first, so the card has its final look at once
         val answers = TitleReader.answers()
         // (cards with the logo small in the top corner never use a picture with the title written on it)
-        var decision = art.decide(arabic, answers, plainOnly = cardLogo, ownArabic = ownArabic)
-        for (step in 0 until 4) {
+        var decision = art.decide(arabic, answers, plainOnly = cardLogo, ownArabic = ownArabic, low = TitleReader::lowWriting)
+        for (step in 0 until com.cinematv.app.data.repo.CardArt.READS) {
             val next = decision.next ?: break
             kotlinx.coroutines.withTimeoutOrNull(12_000) { TitleReader.read(next, TitleReader.namesOf(v, art)) } ?: break
-            decision = art.decide(arabic, answers, plainOnly = cardLogo, ownArabic = ownArabic)
+            decision = art.decide(arabic, answers, plainOnly = cardLogo, ownArabic = ownArabic, low = TitleReader::lowWriting)
         }
         val pick = decision.pick
         val card = when (pick.kind) {

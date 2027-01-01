@@ -35,13 +35,13 @@ class CardLooksTest {
         assertNull(artFromRow("not a list", 0))
     }
 
-    @Test fun `a kept look is looked up again after a month, a title not found after a week`() {
+    @Test fun `a kept look is looked up again after a month, a title with no wide picture after three days`() {
         val day = 24 * 3600_000L
         val now = 100 * day
         assertTrue(keptArtFresh(CardArt(scene = "s", at = now - 30 * day + 1), ART_VERSION, now))
         assertFalse(keptArtFresh(CardArt(scene = "s", at = now - 30 * day), ART_VERSION, now))
-        assertTrue(keptArtFresh(CardArt(at = now - 7 * day + 1), ART_VERSION, now))
-        assertFalse(keptArtFresh(CardArt(at = now - 7 * day), ART_VERSION, now))
+        assertTrue(keptArtFresh(CardArt(at = now - 3 * day + 1), ART_VERSION, now))
+        assertFalse(keptArtFresh(CardArt(at = now - 3 * day), ART_VERSION, now))
     }
 
     @Test fun `an older version's look with nothing wide is looked for again at once (it finds more now)`() {

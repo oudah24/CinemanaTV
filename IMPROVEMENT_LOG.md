@@ -6,6 +6,25 @@ known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
 ## Current state (1 Jan 2027)
 
+- **1.67 artwork coverage** (the owner, 1 Jan 20:00: cards showing a poster though the title's page has wide pictures), test build 258. Causes, read in the
+  code; what the sites have, read on their public pages (TMDB's picture pages can't be read from here):
+  (1) a card took its page's pictures only if the page had been opened *before* the card was first looked up, and only TMDB's; (2) a page's backgrounds
+  come from TVmaze too, which a card never asked; (3) a card with no wide picture was then kept so for a month, and nothing told it of a later find;
+  (4) Cinemana shortens anime's Japanese names, and a show's other names were only taken when the same in full.
+  *The four*: Majutsu wo Kiwamete… and Tensei Shita Daiseijo: TVmaze has one background each (1, 2), and TMDB has the first under its English name (4). Kashita
+  Maryoku: TMDB's "Magic Repo Man", also known as "Kashita Maryoku wa Ribo Barai de Kyousei Choushuu" (4). Tsuihou Sareta Tensei Juukishi: TVmaze has
+  posters only; it needs TMDB's picture (4) or a still. Whether TMDB's search brings them up by the short name: **expected**.
+  *Now*: `CardArt.spare`, for a title TMDB has no plain wide picture for: its page's and TVmaze's backgrounds, then stills of season 1's first three episodes
+  (TMDB's at 780, TVmaze's), used only when the text reader sees nothing on them (the title written big: as it is, without a name over it).
+  Order: TMDB's picture with the title, plain with the logo, plain with the name, spare, poster, name. `CardLooks.finish` asks for them behind the
+  cards on screen, one title every 2.5 s, never during a video; the card on screen changes when they come (`improved`), its old look staying
+  until they're read. A page tells its card (`TitleBackgrounds.found`). Kept cards without a picture show as they were and are completed (version 10); then
+  due again after 3 days (a month before), or a week with spare ones. `namesSame`: a Japanese name's beginning (two words, 12 letters), spelling evened
+  out; the only such result, and only when nothing surer is found. TVmaze's pictures only when its show has the same IMDb id or one of its names: the page itself is
+  less strict (the year and TVmaze's search), left as it is.
+  *Rejected*: TMDB's pictures marked in other languages (a Japanese title under ours); asking TVmaze before a card first shows (slower cards). *Not
+  covered*: a still only Cinemana has (its size isn't known). TVmaze has no card-sized copy: its smallest sharp file is downloaded once and made at the card's size.
+  Verified: **tests** 372 + 113 on GitHub (15 new, and a card changing on screen); **renders** 94, 95 (English, Arabic), the others as before. **Expected**: real titles on the TV.
 - **The owner on build 254 (1 Jan 18:37): "They worked"**: the four points below are confirmed on the **TV**, in his words, without details (whether a
   whole night of sleep was part of it isn't said). Not a go-ahead to release.
 - **1.67 stabilization**, test build 254 (the owner's four points, 1 Jan 17:45; performance work paused, Stage D not begun). Causes, each read in the code:

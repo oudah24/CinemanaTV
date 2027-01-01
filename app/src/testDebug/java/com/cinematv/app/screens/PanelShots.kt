@@ -225,6 +225,51 @@ class PanelShots {
         }
     }
 
+    /**
+     * Cards of titles TMDB has no plain wide picture for (1.67): another place's picture with the name written on it, or
+     * the logo's place; the poster only when there's nothing else. Top: the usual cards; below: cards whose bottom says
+     * where you are. The first one is on screen with its poster when its picture is found: it changes there.
+     */
+    private fun otherPictures(arabic: Boolean, name: String) {
+        Strings.arabic = arabic
+        val cards = CinemaApp.instance.repo.backdrops.cards
+        val v = (1..4).map { i -> Fake.video(i).copy(nb = (97_000 + i).toString(), kind = "2") }
+        fun art(i: Int, spare: List<String>) = CardArt(poster = Fake.poster(i), name = v[i - 1].enTitle!!, nameAr = v[i - 1].arTitle!!, spare = spare)
+        arts()[v[0].showId] = art(1, emptyList())                       // a poster until its picture is found
+        arts()[v[1].showId] = art(2, listOf(Fake.backdrop(2)))
+        arts()[v[2].showId] = art(3, listOf(Fake.backdrop(3), Fake.backdrop(6)))
+        arts()[v[3].showId] = art(4, emptyList())                       // nothing anywhere: the poster stays
+        try {
+            compose.setContent {
+                Page(arabic) {
+                    RoomFollows(remember { mutableStateOf(v[0]) })
+                    Column(Modifier.padding(start = 48.dp, top = 60.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { v.forEach { BannerCard(it, arabic) {} } }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            v.forEach { BannerCard(it, arabic, line = "S1 · E3", titleTop = true) {} }
+                        }
+                    }
+                }
+            }
+            compose.settle(1_500)
+            compose.onAllNodes(hasClickAction())[0].performSemanticsAction(SemanticsActions.RequestFocus)
+            compose.settle(2_400)
+            assertEquals("its poster meanwhile", Fake.poster(1), Covers.focused.value?.picture)
+            compose.shoot("$name-before", 800)
+            arts()[v[0].showId] = art(1, listOf(Fake.backdrop(1)))
+            assertTrue(cards.improved.tryEmit(v[0].showId))
+            compose.settle(3_000)
+            assertEquals("its picture, found while the card is on screen", Fake.backdrop(1), Covers.focused.value?.picture)
+            compose.shoot(name, 800)
+        } finally {
+            v.forEach { arts().remove(it.showId) }
+        }
+    }
+
+    @Test fun otherPicturesEnglish() = otherPictures(false, "94-other-pictures")
+
+    @Test fun otherPicturesArabic() = otherPictures(true, "95-other-pictures-ar")
+
     /** About: the whole story in the panel, as wide as panels go (its lines are long). */
     @Test fun about() {
         val v = Fake.video(4)

@@ -114,6 +114,7 @@ of it (`Perf.on` = `DEV_BUILD`, a constant).
 | 1.65 (dev 220, after the review) | 264 (run here; GitHub's build ran them too) | 139 (80 render tests): 138 as approved, 1 new |
 | 1.65 (dev 224, the owner's TV checks of 25 Dec evening) | 265 (run here; GitHub's build ran them too) | 141 (84 render tests): 138 as approved, 3 new |
 | 1.65 (v226, released: build 220's code) | 264 (run here; GitHub's builds 225 and 226 ran them too) | 139 (80 render tests): 138 as approved, 1 new; now the baseline |
+| 1.67 (dev 258, artwork) | 372 | the same as 254's, 4 new; 113 screen tests |
 | 1.67 (dev 254, stabilization) | 357 | 132 as approved, 25 changed or new, each looked into; 8 tests of real screens (artwork, menu, pictures) |
 | 1.67 (dev 248, Stage C) | 348 (run here; GitHub's build runs them too) | as 247 |
 | 1.67 (dev 247, Stage C) | 346 (run here; GitHub's build ran them too) | 155: 146 as approved, 7 new (the Performance page, Home opened), 2 differ by the live memory figure; and 3 tests of the real picture loader |

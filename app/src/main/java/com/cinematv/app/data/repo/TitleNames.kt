@@ -73,6 +73,28 @@ internal fun squeezed(t: String) =
 /** A name reduced to plain words for comparing ("Frieren: Beyond Journey's End" → "frieren beyond journeys end"). */
 internal fun plainName(t: String) = t.lowercase().replace(APOSTROPHES, "").replace(NON_WORD, " ").trim()
 
+/**
+ * A name for comparing Japanese written in Latin letters, which sites spell their own way: [plainName] without accents,
+ * long vowels written once, "wo" as "o" ("Jûkishi" = "Juukishi", "Majutsu wo" = "Majutsu o").
+ */
+private fun romajiPlain(t: String): String =
+    java.text.Normalizer.normalize(plainName(t), java.text.Normalizer.Form.NFD).replace(MARKS, "").split(' ')
+        .joinToString(" ") { w -> if (w == "wo") "o" else w.replace("ou", "o").replace("oo", "o").replace("uu", "u") }
+
+/**
+ * Whether [theirs] (one of a title's names on TMDB or TVmaze) is the title Cinemana calls [ours]: the same name, or the
+ * long name Cinemana's is the beginning of. Cinemana often shortens an anime's Japanese name ("Tensei Shita Daiseijo"
+ * is "Tensei Shita Daiseijo wa, Seijo de Aru Koto wo Hitakakusu"). Only a beginning that says enough: four words, or
+ * two of a [japanese] title, and 12 letters.
+ */
+internal fun namesSame(ours: String, theirs: String, japanese: Boolean): Boolean {
+    val a = romajiPlain(ours)
+    val b = romajiPlain(theirs)
+    if (a.isEmpty() || b.isEmpty()) return false
+    if (a == b) return true
+    return a.length >= 12 && a.count { it == ' ' } + 1 >= (if (japanese) 2 else 4) && b.startsWith("$a ")
+}
+
 /** A collection's own name, without the word "Collection" ("Mobile Suit Gundam: The Origin"). */
 internal fun collectionName(j: JSONObject): String =
     j.optString("name").trim().takeIf { it != "null" }.orEmpty().replace(COLLECTION_AT_END, "").trim()

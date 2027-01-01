@@ -60,6 +60,10 @@ object TitleReader {
     /** The reader's answers for [CardArt.decide] (null: the reader is off, TMDB's marks are trusted). */
     fun answers(): ((String) -> Writing?)? = if (on) ::known else null
 
+    /** Whether writing was found low on the picture at [url] (subtitles), when it was read: for [CardArt.decide]. */
+    fun lowWriting(url: String): Boolean =
+        (backdrops.writing.cornersOf(url) ?: 0) and (Corners.BOTTOM_LEFT or Corners.BOTTOM_RIGHT) != 0
+
     /** The names the title may be written under on its pictures. */
     fun namesOf(video: Video, art: CardArt?): List<String> =
         listOfNotNull(video.enTitle, video.title(false), art?.name).filter { it.isNotBlank() }.distinct()
