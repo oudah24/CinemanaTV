@@ -188,7 +188,9 @@ class StabilityTest {
 
     // ---- the side menu
 
+    /** A key of the remote, as the app's window takes it (MainActivity notes it first). */
     private fun key(code: Int) {
+        com.cinematv.app.ui.components.KeyLog.record(code)
         compose.activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
         compose.activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
     }
@@ -217,6 +219,7 @@ class StabilityTest {
             }
         }
         pass(2_000, step = 80, real = 10)
+        com.cinematv.app.ui.components.KeyLog.record(KeyEvent.KEYCODE_DPAD_UP)
         compose.onAllNodes(hasText(titles[0].enTitle!!, substring = true) and hasClickAction())[0].performSemanticsAction(SemanticsActions.RequestFocus)
         pass(600)
         assertTrue("the highlight starts on the page's first card: ${where()}", where().contains(titles[0].enTitle!!))
@@ -240,10 +243,6 @@ class StabilityTest {
     private fun inAndOut(rtl: Boolean) {
         val (into, out) = if (rtl) KeyEvent.KEYCODE_DPAD_RIGHT to KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_LEFT to KeyEvent.KEYCODE_DPAD_RIGHT
         menu(rtl)
-        val trace = StringBuilder("rail " + compose.onAllNodes(hasContentDescription("Home") and hasClickAction()).fetchSemanticsNodes().joinToString { it.boundsInRoot.toString() } + " | " + where())
-        key(into); repeat(10) { trace.append(" > ").append(rail.isOpen).append(" ").append(where()); pass(16) }
-        println("TRACE $rtl $trace"); System.err.println("TRACE $rtl $trace")
-        key(out); pass(500)
         // every page, from its own place in the menu
         for (item in railItems) {
             section = item.key; pass(500)
@@ -251,6 +250,7 @@ class StabilityTest {
             lit(item.label, "into the menu on ${item.key}")
             key(out); pass(400)
             assertFalse("out of it again", rail.isOpen)
+            assertTrue("back on the page's own card: ${where()}", where().contains("The Long Horizon"))
         }
         section = "home"; pass(500)
         // in, out and in again before the screen has drawn once: open, not a closed strip with the highlight lost on it
@@ -262,7 +262,7 @@ class StabilityTest {
         key(KeyEvent.KEYCODE_DPAD_DOWN); pass(400)
         lit("Movies", "▼"); assertEquals("home", section)
         compose.activity.onBackPressedDispatcher.onBackPressed(); pass(500)
-        assertFalse("Back closes it", rail.isOpen)
+        assertFalse("Back closes it", rail.isOpen); assertTrue("… back on its card: ${where()}", where().contains("The Long Horizon"))
         key(into); pass(500)
         lit("Home", "in again: on the page you're on, not where you were in the menu")
     }
