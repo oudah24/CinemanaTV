@@ -129,7 +129,8 @@ The poster blur (48×72, three box passes each way): 0.28 ms a poster warmed up,
 | Build on GitHub | 6 min | 3.7–3.9 min |
 | Time to picture, dropped frames | set from the first TV baseline | 1.1 s, 0.3 s; 0 (26 Dec, 1080p) |
 | Startup | set with Stage B | cold 1.6–1.8 s, warm 0.36–0.52 s (1 Jan, 241) |
-| Memory | 192 MB (the Cube's limit for the app's own) | 47 MB at most, Home and Settings only (1 Jan, 241) |
+| Memory | 192 MB (the Cube's limit for the app's own) | 75 MB at most in an hour, no growth (1 Jan, 242) |
+| Missed refreshes on Home | set with Stage B | 10 % (the other pages 1.6–3.5 %; 1 Jan, 242) |
 
 ## Measured on the TV: the app itself (the owner's photos of the Performance page)
 
@@ -152,8 +153,43 @@ nothing played, 3 minutes at the longest.
 Not valid in 241, corrected in 242: "slow", "95 %" of frames, "opening a page" (it could take the frame before the
 page's: 16 ms).
 
-What it points to for Stage B (nothing changed yet): (1) the one frame of about 0.7 s while Home is made; (2) Home asked
-for again on each warm start; (3) kept pictures taking 220 ms from the TV.
+**The baseline**: the same day, 1.67-dev.242. 10:30 after 3 minutes of browsing (Home, titles, Movies, Series; not Search);
+11:36 after 1 h 01 min, watching included, without a reset between.
+
+| Figure | Browsing (3 min) | After 1 h 01 min |
+| --- | --- | --- |
+| Arrow to picture: typical / 95 % / worst | 35 / 61 / 89 ms (131) | 36 / 63 / 89 ms (159) |
+| Opening a page | 210 / 272 / 272 ms (18) | 200 / 250 / 272 ms (24) |
+| Missed (and the worst frame): while moving | 2.5 % (192 ms) | 2.3 % (192 ms) |
+| … Home | 10 % (328 ms; 95 % 37 ms) | 10 % (328 ms; 95 % 34 ms) |
+| … a title's page | 3.2 % (279 ms) | 3.5 % (536 ms) |
+| … Movies, Series | 1.6 %, 2.3 % (188, 208 ms) | the same |
+| … Settings, Player | 6.9 %, — | 3.4 %, 2.5 % (388 ms) |
+| … while starting (17 frames) | 78 % (689 ms) | the same |
+| Cold start | 1.8 s (the fourth) | |
+| Coming back to the app | | 105 ms (once) |
+| The app's own memory, highest | 51 MB | 75 MB; 50–72 MB in each stretch, not growing |
+| In all (without graphics) | 162 MB | 150 MB, highest 176 MB |
+| Clean-ups | 44 (11.3 a minute) | 77 (1.3 a minute); never held the app up |
+| Processor (one core) | 90 % | 16 %; 0–21 % in the stretches after the browsing |
+| The measuring | 0.86 % | 0.23 % |
+| Cards: memory / TV / internet | 50 / 35 / 15 % of 2,538 | 51 / 34 / 15 % of 2,603 |
+| Pictures downloaded | 816, 76.9 MB (typically 0.55 s, 95 % 4.0 s) | 820, 77.0 MB |
+| Cinemana, TMDB requests | 224 (5.9 MB), 331 (1.0 MB) | 279, 331 |
+| Asked again within 10 minutes | 106: TMDB pictures 37, history 28, Cinemana posters 11, `allVideoInfo` 8, TMDB find 6 | 108 |
+| Kept pictures: memory, TV | 56 of 61 MB, 518 of 520 MB | 22 MB, 518 MB |
+
+**What it points to for Stage B** (nothing changed yet; the causes from the **source**, their share **expected**):
+1. Home, the least smooth page, and its one frame of about 0.7 s at a cold start: header, rows and cards are all made in
+   the frame the saved Home arrives, and remade if the fresh one differs.
+2. Requests made again: every return to Home asks for the whole watch history (`HomeSection` → `refreshHistory` →
+   `watchHistory`, several pages), whether or not anything was watched; every warm start makes a new `HomeViewModel`, which
+   asks for all of Home.
+3. Pictures asked for twice: the card, the warmer (`PosterWarmer`) and the text reader each fetch the same address by
+   themselves, and nothing joins two downloads of one picture under way.
+4. The room for pictures on the TV is full (518 of 520 MB), so older ones are deleted and downloaded again; whether more
+   room helps is to be measured.
+Not worth work now: memory (no growth, 39 % of the limit), processor while watching, answering the remote.
 
 ## Measured on the TV (the owner's photos of Playback details)
 
@@ -234,8 +270,7 @@ With Playback details on, the owner's TV gives the first real numbers; later cha
 1. Time to picture: a film's first start; the next episode when it was downloaded ahead (1.49).
 2. Dropped frames over 10 minutes of a 4K title and of a 1080p one, and whether the screen mode followed the frame rate.
 3. Stops to load during an episode on the usual connection.
-4. Settings → About → Performance (build 242 or later): a few minutes of browsing with titles opened, and after an hour of
-   watching. (Starts: measured 1 Jan.)
+4. Settings → About → Performance: the baseline is complete (1 Jan, 242); again after Stage B. Search hasn't been measured.
 
 ## Expected, not measured
 

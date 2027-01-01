@@ -19,6 +19,8 @@ known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
   work, and misses from the refresh a frame was really drawn for); "opening a page" could be the frame before it (16 ms:
   now the first whose work ended after the page was opened); "graphics 0 MB" is "the TV doesn't tell". Starting has its own
   row, apart from Home's. The third tab's columns no longer run together; the session's length in minutes and seconds.
+  **The baseline (1 Jan 11:36, 242)**: browsing and an hour, in PERFORMANCE.md. The corrected figures agree with each other
+  ("slow" 4–5 %, missed 5–6 % in all). Stage A is complete.
 
 - **1.66 released as v239** (the owner, 31 Dec 12:26: "I have completed physical testing of 1.66-dev.238 and approve it for
   stable release"), from build 238's code (release commit 3d59db6: 8b4a93c and notes only). Checked here:

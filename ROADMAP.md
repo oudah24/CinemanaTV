@@ -140,7 +140,7 @@ work, APK size (29.9 MB in 1.62: fonts 6.2 MB). **Acceptance:** each claim measu
 PERFORMANCE.md's baselines; budgets met.
 
 **Stage A (31 Dec)**: measuring on the TV, Settings → About → Performance (test builds only). Nothing optimised.
-Starts measured on 1 Jan (PERFORMANCE.md, with what they point to for Stage B); browsing and an hour of watching are owed.
+**Stage A done (1 Jan)**: the baseline is in PERFORMANCE.md, with four causes for Stage B, which waits for the owner's go-ahead.
 
 ## 6. Search and content discovery (1.68)
 
