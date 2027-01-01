@@ -6,6 +6,8 @@ known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
 ## Current state (1 Jan 2027)
 
+- **The owner on build 254 (1 Jan 18:37): "They worked"**: the four points below are confirmed on the **TV**, in his words, without details (whether a
+  whole night of sleep was part of it isn't said). Not a go-ahead to release.
 - **1.67 stabilization**, test build 254 (the owner's four points, 1 Jan 17:45; performance work paused, Stage D not begun). Causes, each read in the code:
   *Episode 19 started again after the sleep timer on 20*: the next episode starts inside the player, whose page keeps the address it was opened
   with ("player/19"). The TV asleep, Android closes the app, and later opens it on its saved pages: 19, finished, from its start, and 19's new place
