@@ -359,6 +359,7 @@ fun FallbackImage(
     moreFor: String? = null,          // title id: when every picture fails, ask its details for more
     onLoaded: (() -> Unit)? = null,   // a picture is showing
     onShown: ((String) -> Unit)? = null,   // … and which
+    alignment: Alignment = Alignment.Center,   // the part kept when it's cut to its place
     fallback: @Composable () -> Unit,
 ) {
     var extra by remember(urls, moreFor) { mutableStateOf(moreFor?.let { MorePictures.known(it) }.orEmpty()) }
@@ -374,7 +375,7 @@ fun FallbackImage(
     }
     val url = list[index]
     AsyncImage(
-        model = url, contentDescription = contentDescription, contentScale = ContentScale.Crop,
+        model = url, contentDescription = contentDescription, contentScale = ContentScale.Crop, alignment = alignment,
         onSuccess = { onLoaded?.invoke(); onShown?.invoke(url) },
         onError = { r -> BrokenImages.note(url, r.result.throwable); index = firstFrom(index + 1) },
         modifier = modifier,
@@ -429,38 +430,41 @@ fun ProgressStrip(progress: Float, modifier: Modifier = Modifier) {
     }
 }
 
-/** Round photo + name + role, used in t("Cast & crew"). [photo]: another photo, for when Cinemana's is missing or fails. */
+/** A person's card in "Cast & crew": [PersonPhoto], name, role. [photo]: another photo, for when Cinemana's is missing or fails. */
 @Composable
 fun PersonCard(
     person: com.cinematv.app.data.model.Person, focusKey: String? = null, modifier: Modifier = Modifier,
     photo: String? = null, onClick: () -> Unit,
 ) {
     var cardFocused by remember { mutableStateOf(false) }
-    Column(modifier.width(112.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier.size(96.dp)
+    Column(modifier.width(Ui.Person)) {
+        PersonPhoto(
+            listOf(person.image, photo), person.name,
+            Modifier.size(Ui.Person)
                 .restoreFocus(focusKey)
                 .onFocusChanged { cardFocused = it.hasFocus }
-                .tvFocusable(shape = Ui.Pill, focusedScale = Motion.GROW_ROUND, onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() })
-                .background(C.SurfaceHi, Ui.Pill),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(person.name.take(1).uppercase(), color = C.TextDim, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-            val photos = remember(person.image, photo) { listOfNotNull(person.image, photo).filter { it.isNotBlank() }.distinct() }
-            var failed by remember(photos) { mutableIntStateOf(0) }
-            photos.getOrNull(failed)?.let { url ->
-                AsyncImage(
-                    model = url, contentDescription = person.name, contentScale = ContentScale.Crop,
-                    onError = { failed++ },
-                    modifier = Modifier.fillMaxSize().clip(Ui.Pill),
-                )
-            }
-        }
+                .tvFocusable(onClick = { focusKey?.let { FocusRestore.save(it) }; onClick() }),
+        )
         Spacer(Modifier.height(8.dp))
         CardTitleText(person.name, cardFocused, style = Txt.cardTitle.copy(fontSize = 14.sp))
         Text(person.role.takeIf { it.isNotBlank() }?.let { com.cinematv.app.ui.t(it) } ?: " ", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
+
+/**
+ * A person's photo, square, with the cards' corners (round until 1.67): the first of [photos] that loads, over the initial
+ * of [name] (there while it loads, and when there's none). A portrait is cut from below: its face stays whole.
+ */
+@Composable
+fun PersonPhoto(photos: List<String?>, name: String, modifier: Modifier, initial: androidx.compose.ui.unit.TextUnit = 34.sp) {
+    Box(modifier.clip(Ui.ShapeM).background(C.SurfaceHi), contentAlignment = Alignment.Center) {
+        Text(name.take(1).uppercase(), color = C.TextDim, fontSize = initial, fontWeight = FontWeight.Bold)
+        FallbackImage(photos, name, Modifier.fillMaxSize(), alignment = FACE) {}
+    }
+}
+
+/** The part of a portrait kept in a square: from a little below its top (a 2:3 photo's face is in its upper half). */
+private val FACE = androidx.compose.ui.BiasAlignment(0f, -0.7f)
 
 /**
  * A tile with no picture (a numbered episode, a title whose poster is missing): made of the room's own light, a little

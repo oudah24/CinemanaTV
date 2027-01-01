@@ -147,6 +147,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
     private var pausedSince = 0L
     /** The player left the screen while paused (the screensaver came on, the TV slept, another app opened). */
     private var awayDuringPause = false
+    /** The app isn't on screen: a title still loading then waits, paused, and no next one starts. */
+    private var offScreen = false
     /**
      * What's written down about the title playing (its place, finished, the history), for the account the player was
      * opened for. Declared before init, which loads the first title: declared after it, its start would overwrite what
@@ -173,7 +175,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                _ui.value = _ui.value.copy(wantPlay = playWhenReady)
+                _ui.value = _ui.value.copy(wantPlay = playWhenReady, asleep = _ui.value.asleep && !playWhenReady)
                 pausedSince = if (playWhenReady) 0L else System.currentTimeMillis()
             }
 
@@ -440,8 +442,8 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         if (takenUp) takenUpAt = positionMs
         player.setMediaItem(builder.build(), positionMs)
         player.prepare()
-        player.playWhenReady = playWhenReady
-        _ui.value = _ui.value.copy(loading = false, wantPlay = playWhenReady)
+        player.playWhenReady = playWhenReady && !offScreen
+        _ui.value = _ui.value.copy(loading = false, wantPlay = playWhenReady && !offScreen)
     }
 
     /**
@@ -518,9 +520,13 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
 
     /** The player is no longer on screen (lifecycle stop): it pauses, and Play later steps back a little. */
     fun onStopped() {
+        offScreen = true
         awayDuringPause = true
         player.pause()
     }
+
+    /** The player is on screen (again). */
+    fun onStarted() { offScreen = false }
 
     /**
      * ◀/▶ while seeking: the target moves immediately on screen, and the player seeks once the
@@ -668,7 +674,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         repeat(20) { i -> player.volume = volume * (1f - (i + 1) / 20f); delay(150) }
         player.pause()
         player.volume = volume
-        _ui.value = _ui.value.copy(sleepAt = 0L, sleepAtEnd = false, sleepMinutes = 0)
+        _ui.value = _ui.value.copy(sleepAt = 0L, sleepAtEnd = false, sleepMinutes = 0, asleep = true)
         record.save(force = true)
     }
 
@@ -851,16 +857,23 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
         if (!playingCurrent()) return
         // A file cut short isn't "watched", and nothing plays next by itself; the Up next card still offers the next
         // episode.
-        if (cutShort(player.currentPosition, player.duration)) { record.save(force = true); return }
+        if (cutShort(player.currentPosition, player.duration)) { record.save(force = true); if (_ui.value.sleepAtEnd) sleepsHere(); return }
         record.finished()     // (once per title)
         // sleep timer "at the end of this one": nothing plays next by itself
-        if (_ui.value.sleepAtEnd) { _ui.value = _ui.value.copy(sleepAtEnd = false, sleepMinutes = 0); player.pause(); return }
+        if (_ui.value.sleepAtEnd) { sleepsHere(); return }
         viewModelScope.launch {
             if (_ui.value.next != null && settings.autoplayNext) {
                 delay(800)
-                if (_ui.value.ended && !_ui.value.stillWatching) playNext(auto = true)
+                // (not once the app has been left in that moment: the next one would start behind the screensaver)
+                if (_ui.value.ended && !_ui.value.stillWatching && !offScreen) playNext(auto = true)
             }
         }
+    }
+
+    /** The sleep timer's "end of this one" is here: nothing goes on by itself, and the app opens on Home next. */
+    private fun sleepsHere() {
+        player.pause()
+        _ui.value = _ui.value.copy(sleepAtEnd = false, sleepMinutes = 0, asleep = true)
     }
 
     // ------------------------------------------------------------ as it plays

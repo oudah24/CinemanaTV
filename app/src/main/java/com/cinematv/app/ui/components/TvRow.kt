@@ -56,8 +56,8 @@ class CardFrame(val cardWidth: Dp, val width: Dp, val height: Dp, val corner: Dp
 
 object CardFrames {
     val Wide = CardFrame(Ui.Wide, Ui.Wide, Ui.Wide * (9f / 16f), Ui.RadiusM, Motion.GROW)
-    /** Cast & crew: a round photo in the middle of a slightly wider card. */
-    val Person = CardFrame(112.dp, 96.dp, 96.dp, 48.dp, Motion.GROW_ROUND, inset = 8.dp)
+    /** Cast & crew: a square photo, with every card's corners and growth. */
+    val Person = CardFrame(Ui.Person, Ui.Person, Ui.Person, Ui.RadiusM, Motion.GROW)
 }
 
 /**
