@@ -191,15 +191,24 @@ page's: 16 ms).
    room helps is to be measured.
 Not worth work now: memory (no growth, 39 % of the limit), processor while watching, answering the remote.
 
-**Stage B (1 Jan, build 244) works on 1 and 2.** Targets, to be compared with the table above (the TV's figures are owed):
+**Stage B (1 Jan, build 244) works on 1 and 2.** Measured on the TV at 12:14–12:20, minutes after installing it, as 242 was:
 
-| Figure | 242 | Target |
-| --- | --- | --- |
-| Cold start | 1.6–1.8 s | under 1.3 s |
-| Warm start | 0.36–0.52 s | under 0.35 s |
-| Missed refreshes on Home | 10 % | under 5 % |
-| Requests to Cinemana at a cold start | 45–63 | fewer: an unchanged watch history takes 2, not up to 25 |
-| Asked again: history; Home and GitHub on a warm start within 10 minutes | 28; all of Home, 2 | about 2 for each check, every 3 minutes at most; none |
+| Figure | 242 | Target | 244 |
+| --- | --- | --- | --- |
+| Cold start | 1.6–1.8 s | under 1.3 s | **1.0 s** (typical of three; window 169 ms, first picture 616, Home's rows 867) |
+| Warm start | 0.36–0.52 s | under 0.35 s | **258 ms** last, 306 typical of three; 227 in the next session |
+| The longest frame while starting | 689 ms | | 352 ms |
+| Missed refreshes on Home, browsing | 10 % (95 % 37 ms) | under 5 % | **7.3 %** (95 % 25 ms; worst 272 ms): not there |
+| … in 49 s of one cold and three warm starts | | | 16 % (the cards coming one a frame count as Home's, not as starting) |
+| Requests to Cinemana, one cold and three warm starts | 45–63 for the cold one alone | fewer | 31, none asked twice |
+| Asked again, browsing | 106 (history 28) | fewer | 49 (history 6; Home, GitHub none) |
+| A title's page; Series | 3.2 %; 2.3 % | | 5.4 %; 3.8 % (45 pages opened, not 18: not like for like) |
+| Search (its first figures) | not measured | | 5.3 % (95 % 26 ms) |
+| The app's memory, highest; processor | 51 MB; 90 % | | 66 MB; 71 % |
+
+Build 245 takes on what 7.3 % still held (**source**): Home remade in one frame at each Back from a title. Its figure is owed.
+Seen and left for Stage C: 21 cards' pictures failed with no request failing (a picture Cinemana or TMDB doesn't have, or one
+that can't be read: not known which), 4 video requests failed, clean-ups held the app up 140 ms once.
 
 Compare like with like: a few minutes after installing, as 242 was. Android compiles an app's code when the TV is idle, some
 time after an install; until then it runs slower (**expected** from Android's documentation; not measured on the Cube).

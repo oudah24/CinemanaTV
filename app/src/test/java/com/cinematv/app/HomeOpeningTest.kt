@@ -29,8 +29,25 @@ class HomeOpeningTest {
         assertEquals(2, m.rowsNow); assertEquals(1, m.cardsOf(1)); assertFalse(m.done)
         repeat(5) { m.next() }
         assertTrue(m.done); assertEquals(Int.MAX_VALUE, m.rowsNow); assertEquals(Int.MAX_VALUE, m.cardsOf(0)); assertEquals(Int.MAX_VALUE, m.cardsOf(9))
-        // a key pressed meanwhile: all of it at once
-        val n = CardsMade(); n.all(); assertTrue(n.done)
+    }
+
+    @Test fun `a key pressed before all of Home is there finds its card`() {
+        val m = CardsMade()
+        assertTrue("▼: pressed again by the app, once the card is there", m.pressed(down = true))
+        assertFalse("only that card is made for it", m.done); assertEquals(2, m.rowsNow); assertEquals(1, m.cardsOf(1)); assertEquals(2, m.cardsOf(0))
+        m.next(); assertEquals("the rest goes on", 3, m.cardsOf(0)); assertEquals(1, m.cardsOf(1))
+        assertTrue(m.pressed(down = true)); assertTrue("a second one: everything", m.done)
+        assertFalse("nothing to wait for any more", m.pressed(down = true))
+        // ▶: the card beside is there
+        val n = CardsMade(); assertFalse(n.pressed(down = false)); assertFalse(n.done); assertFalse(n.pressed(down = false)); assertTrue(n.done)
+    }
+
+    @Test fun `Home come back to - the highlight's row whole at once, those below it a card a frame`() {
+        val m = CardsMade(back = true)
+        assertEquals(1, m.rowsNow); assertEquals(Int.MAX_VALUE, m.cardsOf(0)); assertEquals(0, m.cardsOf(1))
+        assertEquals("the rows above are never held back", Int.MAX_VALUE, m.cardsOf(-2))
+        m.next(); assertEquals(2, m.rowsNow); assertEquals(1, m.cardsOf(1))
+        repeat(5) { m.next() }; assertTrue(m.done)
     }
 
     @Test fun `what can wait goes on once Home answers, or after a while without it`() = runBlocking {

@@ -386,8 +386,9 @@ fun HomeSection(
                 focusTop()
             }
 
-            // Home opening: on screen a card at a time, the top row's first (not when Back returns to a card further on)
-            val making = remember { if (returning) null else CardsMade() }
+            // Home opening, or come back to: on screen a card at a time, the highlight's row first. (Until now all of it was
+            // made again in one frame at every Back from a title: about 0.27 s on the owner's TV.)
+            val making = remember { if (returning && backRow == null) null else CardsMade(back = returning) }
             LaunchedEffect(Unit) {
                 while (making?.done == false) { androidx.compose.runtime.withFrameNanos { }; making.next() }
                 snapshotFlow { rowsFocused }.first { it }
@@ -416,16 +417,13 @@ fun HomeSection(
                                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                 moved = true
                                 // ▼ in the first moment, the row below not made yet: made now, and then gone to
-                                if (making?.done == false) {
-                                    making.all()
-                                    if (code == AndroidKeyEvent.KEYCODE_DPAD_DOWN) {
-                                        scope.launch {
-                                            repeat(2) { androidx.compose.runtime.withFrameNanos { } }
-                                            KeyLog.moving()
-                                            focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
-                                        }
-                                        return@onPreviewKeyEvent true
+                                if (making?.pressed(down = code == AndroidKeyEvent.KEYCODE_DPAD_DOWN) == true) {
+                                    scope.launch {
+                                        repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+                                        KeyLog.moving()
+                                        focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
                                     }
+                                    return@onPreviewKeyEvent true
                                 }
                                 when {
                                     code != AndroidKeyEvent.KEYCODE_DPAD_UP && code != AndroidKeyEvent.KEYCODE_DPAD_DOWN -> false
@@ -439,8 +437,10 @@ fun HomeSection(
                         contentPadding = PaddingValues(top = 2.dp, bottom = 300.dp),
                     ) {
                         // (rows of one kind reuse each other's parts as they scroll in and out)
+                        // (the row come back to, by its key: one coming in above it meanwhile changes nothing)
+                        val first = if (backRow == null) 0 else rowEntries.indexOfFirst { it.first == backRow }.coerceAtLeast(0)
                         itemsIndexed(
-                            if (making == null || making.done) rowEntries else rowEntries.take(making.rowsNow), key = { _, row -> row.first },
+                            if (making == null || making.done) rowEntries else rowEntries.take(first + making.rowsNow), key = { _, row -> row.first },
                             contentType = { _, row -> when (row.first) { HOME_CONTINUE -> 1; HOME_RECENT -> 2; else -> 0 } },
                         ) { i, (rowKey, content) ->
                             Box(Modifier.onFocusChanged {
@@ -454,7 +454,7 @@ fun HomeSection(
                                 CompositionLocalProvider(
                                     androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides defaultSpec,
                                     LocalRowsRestart provides rowsRestart.intValue,
-                                    com.cinematv.app.ui.components.LocalCardsMade provides remember(making, i) { making?.let { m -> { m.cardsOf(i) } } },
+                                    com.cinematv.app.ui.components.LocalCardsMade provides remember(making, i - first) { making?.let { m -> { m.cardsOf(i - first) } } },
                                 ) { content() }
                             }
                         }

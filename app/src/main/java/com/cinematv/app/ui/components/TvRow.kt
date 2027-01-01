@@ -195,6 +195,7 @@ fun <T> TvRow(
         kept?.first ?: base, kept?.second ?: 0, remember(inSight) { androidx.compose.foundation.lazy.LazyListPrefetchStrategy(inSight) },
     )
     val made = LocalCardsMade.current
+    val firstShown = remember { st.firstVisibleItemIndex }      // (a row left further along shows from there)
 
     // Read only where they're needed (drawing, effects), so moving along the row never recomposes it.
     val rowFocused = remember { mutableStateOf(false) }
@@ -474,7 +475,7 @@ fun <T> TvRow(
                     }.onFocusChanged { if (it.hasFocus) { focusedAt.intValue = i; focusedEntry[0] = key(entries[i % n]) } }) {
                         // a card's own contents scroll as usual; the row draws the ring
                         // (Home opening: a card whose turn hasn't come yet keeps its place empty: [CardsMade])
-                        val turn = if (made == null) true else remember(made, i) { derivedStateOf { i - home0 < made() } }.value
+                        val turn = if (made == null) true else remember(made, i) { derivedStateOf { i - firstShown < made() } }.value
                         if (!turn) androidx.compose.foundation.layout.Spacer(Modifier.width(frame.cardWidth))
                         else CompositionLocalProvider(LocalBringIntoViewSpec provides outerSpec, LocalRowRing provides true) {
                             card(entries[i % n], i - home0, s)
@@ -493,19 +494,39 @@ val LocalRowWidth = androidx.compose.runtime.staticCompositionLocalOf { Dp.Unspe
 internal val LocalCardsMade = androidx.compose.runtime.compositionLocalOf<(() -> Int)?> { null }
 
 /**
- * Home put on screen a card at a time as it opens (1.67): the top row's first two cards in the first frame, so the
+ * Home put on screen a card at a time (1.67): as it opens, the top row's first two cards in the first frame, so the
  * highlight is there and the remote works, then one more each frame, row after row, and then everything. (All at once,
- * it was one frame of about 0.7 s on the owner's TV, and nothing answered until it was over.)
+ * it was one frame of about 0.7 s on the owner's TV, and nothing answered until it was over.) [back]: Home come back to
+ * from a title: the row with the highlight whole at once, the rows below it a card a frame.
+ * Rows are counted from the first one in sight ("0": Home's top row, or the one come back to).
  */
-internal class CardsMade(private val perRow: Int = 6, private val rows: Int = 2) {
-    private val count = mutableIntStateOf(2)
+internal class CardsMade(private val back: Boolean = false, private val perRow: Int = 6, private val rows: Int = 2) {
+    private val count = mutableIntStateOf(if (back) perRow else 2)
+    private val below = androidx.compose.runtime.mutableStateOf(false)
+    private var keys = 0
     val done: Boolean get() = count.intValue >= perRow * rows
     /** How many rows are there by now. */
-    val rowsNow: Int get() = if (done) Int.MAX_VALUE else (count.intValue - 1) / perRow + 1
+    val rowsNow: Int get() = if (done) Int.MAX_VALUE else maxOf((count.intValue - 1) / perRow + 1, if (below.value) 2 else 1)
     /** How many cards row [i] has by now. */
-    fun cardsOf(i: Int): Int = if (done) Int.MAX_VALUE else (count.intValue - i * perRow).coerceAtLeast(0)
+    fun cardsOf(i: Int): Int = when {
+        done || i < 0 || (back && i == 0) -> Int.MAX_VALUE
+        else -> (count.intValue - i * perRow).coerceAtLeast(if (i == 1 && below.value) 1 else 0)
+    }
     fun next() { if (!done) count.intValue++ }
     fun all() { count.intValue = perRow * rows }
+
+    /**
+     * A key pressed before all is there. The first finds what it needs: the card beside, or (▼, [down]) the row below's
+     * first card, made for it now; after a second one everything is made at once. Whether ▼ is to be pressed again by
+     * the app, the card it goes to being there only in a moment.
+     */
+    fun pressed(down: Boolean): Boolean {
+        if (done) return false
+        if (++keys > 1) all()
+        val waits = down && cardsOf(1) < 2
+        if (down) below.value = true
+        return waits || (down && keys > 1)
+    }
 }
 
 /** A Back handler that is on while [on] is (read here, so turning it on or off redraws nothing else). */

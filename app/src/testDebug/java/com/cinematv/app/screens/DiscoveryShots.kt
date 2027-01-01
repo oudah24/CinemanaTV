@@ -272,7 +272,10 @@ class DiscoveryShots {
      * same, ▶ along it, and everything is there in the end (the picture).
      */
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
-    private fun homeOpens(early: Boolean, name: String?) {
+    private fun homeOpens(
+        early: Boolean, name: String?, shown: androidx.compose.runtime.State<Boolean> = androidx.compose.runtime.mutableStateOf(true),
+        then: ((on: () -> Int?, press: (androidx.compose.ui.input.key.Key, Int) -> Unit) -> Unit)? = null,
+    ) {
         Strings.arabic = false
         val app = CinemaApp.instance
         runBlocking {
@@ -292,7 +295,7 @@ class DiscoveryShots {
                 val appState: AppStateViewModel = viewModel()
                 Box(Modifier.fillMaxSize().roomBackground()) {
                     Box(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED).focusRequester(rail.page).verticalStop()) {
-                        com.cinematv.app.ui.screens.HomeSection(appState, {}, { _, _ -> }, { _, _ -> })
+                        if (shown.value) com.cinematv.app.ui.screens.HomeSection(appState, {}, { _, _ -> }, { _, _ -> })
                     }
                     SideRail(railItems, "home", onSelect = {}, controller = rail)
                 }
@@ -316,10 +319,28 @@ class DiscoveryShots {
         assertEquals(21, on())
         press(androidx.compose.ui.input.key.Key.DirectionUp, android.view.KeyEvent.KEYCODE_DPAD_UP)
         assertEquals("▲: back to the card left there", 0, on())
+        then?.invoke(::on, ::press)
         if (name != null) { compose.settle(1_600); compose.activity.window.decorView.captureRoboImage("build/screens/$name.png") }
     }
 
     @Test fun homeOpens() = homeOpens(early = false, name = "90-home-opened")
+
+    /** Back from a title opened from the second row: that row at the top, its card highlighted, and ▼ goes on from there. */
+    @Test fun homeComeBackTo() {
+        val shown = androidx.compose.runtime.mutableStateOf(true)
+        homeOpens(early = false, name = null, shown = shown) { on, press ->
+            press(androidx.compose.ui.input.key.Key.DirectionDown, android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+            press(androidx.compose.ui.input.key.Key.DirectionRight, android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+            val card = on()
+            com.cinematv.app.ui.components.FocusRestore.save("home|row:Drama/" + (90_000 + card!!))
+            shown.value = false; compose.settle(300)
+            ViewModelProvider(compose.activity)[com.cinematv.app.ui.screens.HomeViewModel::class.java].header.value = null
+            shown.value = true; compose.settle(1_500)
+            assertEquals("the card that was opened", card, on())
+            press(androidx.compose.ui.input.key.Key.DirectionDown, android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+            assertEquals("the row below it", 40, on())
+        }
+    }
 
     @Test fun homeOpensAndDownAtOnce() = homeOpens(early = true, name = null)
 

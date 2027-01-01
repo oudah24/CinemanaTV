@@ -6,6 +6,10 @@ known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
 ## Current state (31 Dec 2026)
 
+- **1.67 Stage B, second round** (1 Jan, his photos of 244: PERFORMANCE.md), test build 245. Starts meet the targets; Home's missed
+  refreshes didn't (7.3 %). Home come back to from a title was still made whole in one frame: now the highlight's row at once and
+  the rows below it a card a frame (`CardsMade(back)`), behind the same fade. ▼ or ▶ pressed in the first moment made all of Home at
+  once (the 273 ms of 244): now only the card it goes to (`CardsMade.pressed`). 2 more unit tests, a render test of coming back.
 - **1.67 Stage B: starting and Home** (the owner, 1 Jan 11:44), test build 244 on `dev`. Nothing of the look changed; the
   measuring (`perf/`) untouched.
   *Starting*: Home's saved rows are read while the window is being made; what the first screen doesn't need waits until
