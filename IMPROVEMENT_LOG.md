@@ -18,7 +18,8 @@ known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
   *Diagnostics*: `MainWatch` names the work on the app's thread instead of the page's guess ("Probably", removed); "Placing" and "Drawing" are
   one; a stall's wait for the frame before it is that one's. Failures by why, and downloads made before, counted.
   13 more unit tests (8 planted mistakes, each caught), 3 tests of the real picture loader on GitHub: all pass. 247's file checked: version
-  code 347, both signatures, no compiler warnings; the released v239 untouched. What it gains on the TV: not known until his photos.
+  code 347, both signatures, no compiler warnings; the released v239 untouched. His photos (14:01): PERFORMANCE.md; the
+  standard test has Home at 3.5 %, a rough one from a cold start at 12 %. Nothing changed in the code since.
 - **1.67 Stage B, measuring the stalls** (the owner, 1 Jan 12:43), test build 246. 245's rendering changes undone: the app's
   screens are 244's line for line (checked with git; the render test of coming back to Home stays). The Performance page lists
   the longest stalls with Android's own parts, and adds all of them up by moment (`Stall`, `Stalls`, `Before`); the figures before it

@@ -295,6 +295,33 @@ is to be changed before it has.
 
 Every line of the change column: **tests** and **source**; its effect on the TV: **expected**, owed by 247's photos.
 
+### Build 247, two tests, 1 Jan (the owner's photos)
+
+| | Standard test (13:54, 3 min) | Rough test (14:00, 4 min, from a cold start, 43 pages) | 246 (5–6 min, mixed, 34 pages) |
+| --- | --- | --- | --- |
+| Home missed / 95 % / worst | **3.5 %** / 14 ms / 241 ms | 12 % / 23 ms / 770 ms | 7.4 % / 29 ms / 328 ms |
+| All pages missed | 3.2 % | 7.3 % | 4.3 % |
+| Moving missed | 1.7 % | 2.8 % | 1.0 % |
+| Arrow to picture, typical / 95 % / worst | 32 / 50 / 68 ms | 33 / 61 / 286 ms | 34 / 52 / 69 ms |
+| Missed with nothing pressed | 37 of 367 | 264 of 1,013 | 477 of 864 |
+| Asked again | 3 | 21 (history 8, tmdb/t/p 3) | 107 (tmdb/t/p 51) |
+| Made ahead | 10 | 201 | 278 |
+| Failed card pictures | 4, all "not readable" | 16: 13 "not readable", 3 not there | 12 |
+| The app's memory, highest; clean-ups a minute | 56 MB; 7.2 | 60 MB; 11.5 | 66 MB; 11.4 |
+| Processor; the measuring | 68 %; 1.78 % | 94 %; 2.13 % | 93 %; 0.93 % |
+| Cold start | not in it | 1.3 s (one) | — |
+
+**Measured**: with the standard test Home is under 5 % for the first time, but no earlier build had that test, so how much of it is the
+build's and how much the test's isn't known. Questions asked again are down in both. The rough test is worse than 246 on smoothness: its
+first minute missed 14 % (processor 135 %), the next ones 5.2, 5.5 and 3.5 %. The seconds of the start are only 158 of its 1,013; without them
+it's still above 246. It was quicker browsing too (43 pages in 4 minutes): not a like-for-like comparison.
+**What's left**: coming back to Home is one frame of 212–229 ms, nearly all placing and drawing (170–187); opening a title, up to 579 ms;
+after a start, other work on the thread while Home's lists make their cards (stalls of 350–641 ms).
+**The names**: kinds ("a list's cards", "drawn") are usable, the functions only in part. The build merges small pieces of code (checked in
+247's file): "ConnectionWatch" and "WatchRecord.save" are such merged pieces, and "NetworkFade.getCacheValue" is the picture loader looking in its memory.
+"SeasonMatch.seasons" is real: a show's seasons are lined up with TMDB's on the app's thread (`DetailsViewModel`, **source**).
+**Not known**: what "not readable" pictures are (damaged, or an empty address counted as one); whether 1.3 s is a slower start than 244's 1.0 s.
+
 ## Measured on the TV (the owner's photos of Playback details)
 
 26 Dec 2026, 08:04, just after 1.66-dev.228 was offered (the panel doesn't name the build). Bob's Burgers, 1080p, 25 fps, H.264,

@@ -154,6 +154,9 @@ what's fetched ahead follows the highlight and waits for what's on screen; the t
 **Done when**: the work behind the stalls at rest is named on the TV; fewer pictures and TMDB questions asked again than 246's;
 no more card pictures waited for; starts as in 244; then Home's 5 % is measured again. After it, only if the photos show it: the
 work named, the room for kept pictures, pictures that fail for good.
+**247 on the TV (1 Jan 14:01)**: standard test, Home 3.5 % (under 5 %); asked again 3 and 21 (246: 107). Rough test from a cold start: Home 12 %.
+Next, one build: the first minute after opening; seasons lined up off the app's thread; wrong names on the Stalls page; what "not readable" is;
+then Home come back to. Owed: three cold starts.
 
 ## 6. Search and content discovery (1.68)
 
@@ -174,7 +177,7 @@ upgrade from 1.x checked, release notes, the stable release for the owner's appr
 
 ## Open items
 
-- **Waiting on the owner** (latest first): build 247's photos (Speed, Pictures and internet, Stalls) after the standard test.
+- **Waiting on the owner** (latest first): the word for Stage C's second build (247's photos came, 1 Jan 14:01).
 - **Waiting on the owner's TV** (latest first): 1.66 tested and approved as a whole (31 Dec), without figures: a photo of the panel in a long 4K film (Memory, Frame rate match) would give 1.67 its start; (a 4K film resumed partway and its downloads ahead: seen working, 26 Dec 09:17 and 09:30; no Wi-Fi-off tests: he doesn't do them); 1.66's Stages A and B (the next episode's start, holding ▶, Play from a title's page; a slow connection: one change, said on screen; up again
   once it recovers; a picked quality stays), Settings' arrows in Arabic and the strip beside a panel; 1.64 (v204: removing from Continue watching keeps the place and the
   title comes back when played; Line spacing from ×1.15, each step moving the lines; two accounts with signing out
