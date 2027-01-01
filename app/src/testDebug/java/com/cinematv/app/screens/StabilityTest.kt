@@ -113,6 +113,9 @@ class StabilityTest {
         return sum / n
     }
 
+    /** The pictures' places are drawn once (a big picture's own fade starts then), and the fade let run. */
+    private fun settled(name: String) { pass(4_000, step = 80, real = 25); picture(name); pass(1_600, step = 80, real = 10) }
+
     private fun title(i: Int, id: String) = Fake.video(i).copy(nb = id).also { backgrounds.seedForTests(id, listOf(Fake.backdrop(i))) }
 
     // ---- artwork
@@ -122,7 +125,7 @@ class StabilityTest {
         val a = title(2, "98001"); val b = title(2, "98002"); val c = title(2, "98003")
         var on by mutableStateOf(a)
         compose.activity.setContent { CinemaTheme { Box(Modifier.fillMaxSize().roomBackground()) { HeroBackdrop(on) } } }
-        pass(4_000, step = 80, real = 25)
+        settled("first")
         fun now(name: String) = picture(name).light(0.62, 0.06, 0.96, 0.3)
         val whole = now("hero-0")
         assertTrue("the first title's picture is there ($whole)", whole > 40)
@@ -138,7 +141,7 @@ class StabilityTest {
         val b = Fake.video(4).copy(nb = "98012", imgObjUrl = "file:///nowhere/none.jpg").also { backgrounds.seedForTests("98012", listOf("file:///nowhere/a.jpg", "file:///nowhere/b.jpg")) }
         var on by mutableStateOf(a)
         compose.activity.setContent { CinemaTheme { Box(Modifier.fillMaxSize().roomBackground()) { HeroBackdrop(on) } } }
-        pass(4_000, step = 80, real = 25)
+        settled("first")
         val whole = picture("none-0").light(0.62, 0.06, 0.96, 0.3)
         on = b
         pass(4_000, step = 80, real = 10)
@@ -169,18 +172,18 @@ class StabilityTest {
                 }
             }
         }
-        compose.mainClock.advanceTimeByFrame(); ShadowLooper.idleMainLooper()
+        pass(160, real = 1)
+        assertTrue("Home's top is there", PageMove.homePicture.onScreen())
         assertFalse("its picture isn't there yet", PageMove.homePicture.settled())
         PageMove.open("98021", { page = "title" }, PageMove.homeLogo, PageMove.homePicture, PageMove.homeText)
-        pass(4_000, step = 80, real = 25)
-        picture("late-drawn"); pass(1_600, step = 80, real = 10)
+        settled("late-drawn")
         assertEquals("the title's page is open", "title", page)
         assertTrue("its picture has come", PageMove.pagePicture.settled())
         PageMove.back("98021") { page = "home" }
         var carried = false
-        repeat(60) { pass(16); if (page == "home" && PageMove.carrying(PageMove.homePicture)) carried = true }
+        repeat(60) { pass(16, real = 20); if (page == "home" && PageMove.carrying(PageMove.homePicture)) carried = true }
         assertEquals("home", page)
-        assertTrue("the picture glides back to Home's top", carried)
+        assertTrue("the picture glides back to Home's top (Home's: ${PageMove.homePicture.titleId}, the page's: ${PageMove.pagePicture.titleId})", carried)
     }
 
     // ---- the side menu
@@ -188,6 +191,10 @@ class StabilityTest {
     private fun key(code: Int) {
         compose.activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
         compose.activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+    }
+
+    private fun where() = compose.onAllNodes(isFocused()).fetchSemanticsNodes().joinToString { n ->
+        n.boundsInRoot.toString() + " " + n.config.joinToString { (k, v) -> if (k.name == "Text" || k.name == "ContentDescription") "$v" else "" }
     }
 
     private var section by mutableStateOf("home")
@@ -212,11 +219,12 @@ class StabilityTest {
         pass(2_000, step = 80, real = 10)
         compose.onAllNodes(hasText(titles[0].enTitle!!, substring = true) and hasClickAction())[0].performSemanticsAction(SemanticsActions.RequestFocus)
         pass(600)
+        assertTrue("the highlight starts on the page's first card: ${where()}", where().contains(titles[0].enTitle!!))
     }
 
     /** [label]'s entry has the highlight, and it shows: white behind the entry, dark where its icon is. */
     private fun lit(label: String, why: String) {
-        assertTrue("$why: the menu is open", rail.isOpen)
+        assertTrue("$why: the menu is open (the highlight: ${where()})", rail.isOpen)
         val nodes = compose.onAllNodes(hasContentDescription(label) and hasClickAction() and isFocused()).fetchSemanticsNodes()
         assertEquals("$why: the highlight is on $label", 1, nodes.size)
         val box = nodes[0].boundsInRoot
