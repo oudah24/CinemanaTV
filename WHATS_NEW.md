@@ -1,3 +1,7 @@
 - Test builds only: Settings → About → Performance shows how the app runs on this TV
 - Home opens faster and moves more smoothly, and asks Cinemana for less
 - Pictures are downloaded once, and the ones ahead of you come first
+- An earlier episode never starts again by itself after the TV has slept: the app opens on Home
+- Backgrounds change straight from one picture to the next, and Back zooms out of a title every time
+- The side menu always lights the page you're on
+- Square photos for actors and crew

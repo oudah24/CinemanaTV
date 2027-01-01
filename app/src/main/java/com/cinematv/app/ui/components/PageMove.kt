@@ -83,7 +83,9 @@ import kotlin.math.roundToInt
  * memory keeps the pages' plain fades.
  */
 object PageMove {
-    val on: Boolean get() = !CinemaApp.instance.lowMemory
+    val on: Boolean get() = onForTests ?: !CinemaApp.instance.lowMemory
+    /** Tests only: their made-up TV is short of memory. */
+    internal var onForTests: Boolean? = null
 
     private const val OUT_MS = 170          // the page you're on fades away (what's carried stays)
     private const val MOVE_MS = 480         // the carried parts glide to their places; the new page comes in
@@ -166,10 +168,9 @@ object PageMove {
     private var switched = false
     private var cancelled = false
     private var backAfter = false
-    /** The title pages opened with a move (their Back plays it the other way), and what each carried. */
+    /** The title pages whose Back plays a move, and those opened from Home: their picture and logo go back to its top. */
     private val staged = HashSet<String>()
-    private val withLogo = HashSet<String>()
-    private val withPicture = HashSet<String>()
+    private val fromHome = HashSet<String>()
 
     /**
      * The logo on its way: from where it was ([from]) to its place on the next page ([to], once known): where the
@@ -306,6 +307,7 @@ object PageMove {
         val pic = picture?.takeIf { it.titleId == page && it.settled() }?.let { p ->
             p.rect()?.let { CarriedPicture(p.url, p.titleId, it, p.zoom(), p.look, p.rtl, toward = pagePicture) }
         }
+        val home = picture?.onScreen() == true || logo?.onScreen() == true
         running = true
         opening = true
         switched = false
@@ -317,7 +319,7 @@ object PageMove {
             try {
                 this@PageMove.logo = logoFrom?.let { CarriedLogo(logoUrl, it, toHome = false) }
                 this@PageMove.picture = pic
-                val carrying = fadeAway(pic != null, OUT_MS)
+                fadeAway(pic != null, OUT_MS)
                 if (cancelled) {
                     // Back during the fade: the page you're on shows again (nothing was opened)
                     coroutineScope {
@@ -327,8 +329,9 @@ object PageMove {
                     return@launch
                 }
                 staged += page
-                if (logoFrom != null) withLogo += page else withLogo -= page
-                if (carrying) withPicture += page else withPicture -= page
+                // (what Back carries is what's there by then, whether it was there on the way in or not: a title opened
+                // before its picture had come went back without the zoom: the owner's TV, 1 Jan 2027)
+                if (home) fromHome += page else fromHome -= page
                 arrival.floatValue = 0f                 // the new page's parts start hidden
                 readyPage = null
                 switched = true                         // (from here, Back waits for the page to be open)
@@ -351,16 +354,28 @@ object PageMove {
         }
     }
 
-    /** Back from the title page [id] ([pop] goes back): the move the other way, when it was opened with one. */
+    /** The title page [id] is opened from Home without a move (Continue watching: under its player): its Back has one. */
+    fun openedPlainly(id: String) {
+        if (!on) return
+        val page = id.substringBefore('?')
+        staged += page
+        if (homePicture.onScreen()) fromHome += page else fromHome -= page
+    }
+
+    /**
+     * Back from the title page [id] ([pop] goes back): the move the other way. To Home, the page's picture and logo go
+     * back to its top when they're there to go, whatever the way in was.
+     */
     fun back(id: String, pop: () -> Unit) {
         val s = scope
         if (!on || s == null || id !in staged) { pop(); return }
         if (running) return
         stopHandOver()
         staged -= id
-        val logoFrom = if (withLogo.remove(id)) pageLogo.rect() else null
+        val home = fromHome.remove(id)
+        val logoFrom = if (home) pageLogo.rect() else null
         val logoUrl = pageLogo.url
-        val pic = if (!withPicture.remove(id)) null else pagePicture.takeIf { it.settled() }?.let { p ->
+        val pic = if (!home) null else pagePicture.takeIf { it.settled() }?.let { p ->
             p.rect()?.let { CarriedPicture(p.url, p.titleId, it, p.zoom(), p.look, p.rtl, toward = homePicture) }
         }
         running = true
@@ -500,6 +515,7 @@ object PageMove {
         fading?.cancel(); handing?.cancel()
         atRest()
         handing = null; landing = null; backAfter = false
+        staged.clear(); fromHome.clear()
         release()
     }
 

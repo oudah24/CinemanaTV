@@ -10,8 +10,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
@@ -20,13 +18,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.AsyncImage
 import com.cinematv.app.CinemaApp
 import com.cinematv.app.data.model.StaffPage
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Movie
 import com.cinematv.app.ui.components.EmptyState
 import com.cinematv.app.ui.components.ErrorState
+import com.cinematv.app.ui.components.PersonPhoto
 import com.cinematv.app.ui.components.SkeletonGrid
 import com.cinematv.app.ui.t
 import com.cinematv.app.ui.theme.C
@@ -129,20 +127,8 @@ internal fun PersonHeader(p: StaffPage?, name: String, count: Int, photos: List<
     // the same room as the grid pages' title (and nothing moves when the photo and the count arrive)
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 20.dp, bottom = 6.dp)) {
         val tries = remember(p, photos) { personPhotos(p, photos) }
-        var failed by remember(tries) { mutableIntStateOf(0) }
-        val img = tries.getOrNull(failed)
         val shownName = p?.title?.takeIf { it.isNotBlank() } ?: name
-        // The initial shows when there's no photo (or while it loads / if they all fail).
-        Box(Modifier.size(88.dp).clip(Ui.Pill).background(C.SurfaceHi), contentAlignment = Alignment.Center) {
-            Text(
-                shownName.take(1).uppercase(), color = C.TextDim, fontSize = 34.sp,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-            )
-            if (img != null) AsyncImage(
-                img, null, contentScale = ContentScale.Crop, onError = { failed++ },
-                modifier = Modifier.fillMaxSize().clip(Ui.Pill),
-            )
-        }
+        PersonPhoto(tries, shownName, Modifier.size(88.dp))
         Spacer(Modifier.width(20.dp))
         Column {
             // An Arabic name reaches below the font's own line (the tail of "ى" in bold: 0.32 of the size, the line

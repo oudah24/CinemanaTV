@@ -82,8 +82,9 @@ internal object PictureLoads {
     }
     private const val PATIENCE_MS = 1_500L
 
+    /** [url] is among [loader]'s copies on the TV (read from its storage: not on the screen's thread). */
     @OptIn(coil.annotation.ExperimentalCoilApi::class)
-    private fun onTv(loader: ImageLoader, key: String): Boolean = loader.diskCache?.openSnapshot(key)?.use { true } == true
+    internal fun onTv(loader: ImageLoader, key: String): Boolean = loader.diskCache?.openSnapshot(key)?.use { true } == true
 
     /** Makes no picture of what came: it's only to be kept on the TV. */
     private val unmade = Decoder.Factory { _, _, _ -> Decoder { DecodeResult(ColorDrawable(0), false) } }

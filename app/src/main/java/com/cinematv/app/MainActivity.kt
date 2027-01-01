@@ -38,6 +38,7 @@ import com.cinematv.app.data.repo.Trailer
 import com.cinematv.app.perf.Perf
 import com.cinematv.app.perf.PerfScreen
 import com.cinematv.app.player.PlayerScreen
+import com.cinematv.app.player.Reopening
 import com.cinematv.app.player.Start
 import com.cinematv.app.player.TrailerScreen
 import com.cinematv.app.tv.WatchNext
@@ -90,6 +91,9 @@ object Routes {
 /** Pages fading through: how long the page you leave takes to fade before the next one comes in (ms). */
 private const val FADE_THROUGH_MS = 90
 
+/** Kept with the window's state: it was on a page that plays ([Reopening]). */
+private const val PLAYING = "cinema.playing"
+
 class MainActivity : ComponentActivity() {
     /** A card picked in the TV's own Continue watching row, waiting to be opened (see [WatchNext]). */
     private var link by mutableStateOf<WatchNext.Link?>(null)
@@ -98,15 +102,25 @@ class MainActivity : ComponentActivity() {
     /** This window's way to open a title's page, for the quick-options panel ([AppNav]). */
     private var openDetails: ((String) -> Unit)? = null
     private var openPage: (String) -> Unit = {}
+    /** The page this window is on (its address as the app's pages are declared), and its way back to Home. */
+    private var pageNow: () -> String? = { null }
+    private var toHome: () -> Unit = {}
+    /** The sleep timer ran out on the video on screen: once the TV sleeps (or the app is left), the app is back on Home. */
+    private var asleep = false
 
     @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        // (something was playing and the app was closed since: Home, never that page again: see Reopening)
+        val kept = savedInstanceState != null
+        val afresh = Reopening.afresh(kept, savedInstanceState?.getBoolean(PLAYING) == true, alive = remaking)
+        val follows = Reopening.follows(kept, (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0)
+        remaking = false
+        super.onCreate(if (afresh) null else savedInstanceState)
         val app = application as CinemaApp
-        if (Perf.on) Perf.windowMade(this, home = savedInstanceState == null && app.auth.isLoggedIn && WatchNext.linkFrom(intent) == null)
+        if (Perf.on) Perf.windowMade(this, home = afresh && app.auth.isLoggedIn && !(follows && WatchNext.linkFrom(intent) != null))
         // a window opened fresh starts as the app does (not one Android recreates with its state, nor one over another)
-        UiSession.opened(this, fresh = savedInstanceState == null)
-        if (savedInstanceState == null) link = WatchNext.linkFrom(intent)
+        UiSession.opened(this, fresh = afresh)
+        if (follows) link = WatchNext.linkFrom(intent)
         // Read the settings once before the first frame, so an Arabic app is right-to-left from the
         // start (no first frame in English layout that is then drawn all over again).
         val initial = kotlinx.coroutines.runBlocking { runCatching { app.stores.currentSettings() }.getOrDefault(AppSettings()) }
@@ -172,6 +186,8 @@ class MainActivity : ComponentActivity() {
                         androidx.compose.runtime.SideEffect {
                             openDetails = openTitle
                             openPage = { nav.navigate(it) }
+                            pageNow = { nav.currentBackStackEntry?.destination?.route }
+                            toHome = { nav.popBackStack(Routes.MAIN, inclusive = false) }
                             com.cinematv.app.ui.components.AppNav.use(this@MainActivity, openPage, openTitle)
                         }
                         val openPerson: (String, String, List<String>) -> Unit = { id, name, photos -> nav.navigate(Routes.person(id, name, photos)) }
@@ -201,6 +217,7 @@ class MainActivity : ComponentActivity() {
                                     openDetails = openTitle,
                                     // Continue watching: show page underneath, so Back returns to it. Resumes silently.
                                     playViaDetails = { detailsId, videoId ->
+                                        PageMove.openedPlainly(detailsId)
                                         nav.navigate(Routes.details(detailsId))
                                         nav.navigate(Routes.player(videoId, Start.RESUME))
                                     },
@@ -291,6 +308,8 @@ class MainActivity : ComponentActivity() {
                                         videoId = e.arguments?.getString("id").orEmpty(),
                                         startMs = e.arguments?.getLong("start") ?: Start.RESUME,
                                         exit = { nav.popBackStack() },
+                                        home = toHome,
+                                        onAsleep = { asleep = it },
                                     )
                                 }
                             }
@@ -318,9 +337,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         UiSession.closed(this)
+        remaking = isChangingConfigurations
         if (PageMove.backKey === goBack) PageMove.backKey = null
         com.cinematv.app.ui.components.AppNav.release(this)
         super.onDestroy()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(PLAYING, Reopening.plays(pageNow()))
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -330,6 +355,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private var leftBefore = false
+
+    private companion object {
+        /** A window closing only to be made again at once (a change of the TV's settings): what its pages had goes on. */
+        var remaking = false
+    }
 
     override fun onStart() {
         super.onStart()
@@ -347,6 +377,8 @@ class MainActivity : ComponentActivity() {
      */
     override fun onStop() {
         super.onStop()
+        // (the player has paused and saved its place by now)
+        if (asleep) { asleep = false; toHome() }
         leftBefore = true
         if (Perf.on) Perf.visible(this, false, again = false)
         com.cinematv.app.ui.components.Quiet.hidden = true

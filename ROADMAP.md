@@ -158,6 +158,7 @@ work named, the room for kept pictures, pictures that fail for good.
 Three cold starts: 1.1 s. **Test build 248**: Continue watching's and a title's episodes worked out off the screen's thread; the Stalls page's names.
 248 on the TV (15:02): first minute 13 % (14), then 2.2–3.5 % (3.5–5.5). Next: the same test on the same build after a night in standby; then the
 first minute (Home's rows gone through again as each part comes) only if it's still rough; then Home come back to (one frame of about 0.2 s).
+**Paused by the owner (1 Jan 17:45) for stabilization**: playback after sleep, backgrounds, the side menu, square people. Stage C's two open points above wait.
 
 ## 6. Search and content discovery (1.68)
 
@@ -178,7 +179,7 @@ upgrade from 1.x checked, release notes, the stable release for the owner's appr
 
 ## Open items
 
-- **Waiting on the owner** (latest first): build 248 once more, not updated, after a night in standby (the rough test from a cold start).
+- **Waiting on the owner** (latest first): the stabilization build's checks (IMPROVEMENT_LOG, top), then the night's test on it (the rough test from a cold start).
 - **Waiting on the owner's TV** (latest first): 1.66 tested and approved as a whole (31 Dec), without figures: a photo of the panel in a long 4K film (Memory, Frame rate match) would give 1.67 its start; (a 4K film resumed partway and its downloads ahead: seen working, 26 Dec 09:17 and 09:30; no Wi-Fi-off tests: he doesn't do them); 1.66's Stages A and B (the next episode's start, holding ▶, Play from a title's page; a slow connection: one change, said on screen; up again
   once it recovers; a picked quality stays), Settings' arrows in Arabic and the strip beside a panel; 1.64 (v204: removing from Continue watching keeps the place and the
   title comes back when played; Line spacing from ×1.15, each step moving the lines; two accounts with signing out

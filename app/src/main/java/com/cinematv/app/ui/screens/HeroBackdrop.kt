@@ -17,7 +17,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -45,7 +47,30 @@ internal fun HeroBackdropOf(state: State<Video?>, modifier: Modifier) = HeroBack
 fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     // an episode stands for its show: the show's pictures (looked up and kept once per show)
-    val target = video?.let { Triple(it.poster, it.showId, it.isSeries || it.isEpisode) }
+    val wanted = video?.let { Triple(it.poster, it.showId, it.isSeries || it.isEpisode) }
+    // The picture on show stays until the next title's is ready to draw, and the next one fades in over it: never the
+    // bare room between the two (the owner's TV, 1 Jan 2027). Moving on again meanwhile, only the last title's comes.
+    // One that doesn't come in time (or at all) isn't waited for: the last title's picture goes, its own comes when it can.
+    var on by remember { mutableStateOf(OnShow(wanted, covers = false)) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val wantedNow by rememberUpdatedState(wanted)
+    LaunchedEffect(Unit) {
+        var fading: kotlinx.coroutines.Job? = null
+        snapshotFlow { wantedNow }.collectLatest { next ->
+            if (next == on.title) return@collectLatest
+            val covers = if (next == null) false else kotlinx.coroutines.withTimeoutOrNull(HOLD_MS) {
+                attempt { backdropReady(ctx, next.first, next.second) }.getOrDefault(false)
+            } ?: false
+            // (a fade under way is let finish first: cut short, the picture still under it went at once)
+            fading?.join()
+            on = OnShow(next, covers)
+            fading = this@LaunchedEffect.launch {
+                val from = withFrameNanos { it }
+                while (withFrameNanos { it } - from < (HERO_FADE_MS + 50) * 1_000_000L) { /* a frame at a time */ }
+            }
+        }
+    }
+    val target = on.title
     // another title's picture fading in: it can't be carried to a title's page meanwhile ([PageMove])
     val before = remember { arrayOfNulls<Triple<String?, String, Boolean>>(1) }
     val latest by rememberUpdatedState(target)
@@ -60,14 +85,22 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
     val bare = target != null && look.first == target.second && look.second
     val shading by animateFloatAsState(if (bare) 0f else 1f, tween(HERO_FADE_MS), label = "shading")
     Box(modifier.fillMaxSize()) {
+        val order = remember { intArrayOf(0) }
         AnimatedContent(
-            target,
+            on,
+            contentKey = { it.title },
             transitionSpec = {
                 // (the picture leaving decides: the one coming in hasn't said yet what it is)
-                val leavingBare = look.second && look.first == initialState?.second
+                val leavingBare = look.second && look.first == initialState.title?.second
                 if (leavingBare) fadeIn(tween(POSTER_IN_MS, delayMillis = POSTER_OUT_MS, easing = LinearOutSlowInEasing))
                     .togetherWith(fadeOut(tween(POSTER_OUT_MS, easing = FastOutLinearInEasing)))
-                else fadeIn(tween(HERO_FADE_MS)).togetherWith(fadeOut(tween(HERO_FADE_MS)))
+                // (over the last one, which stays whole under it until it's covered; the newest always on top, also one
+                // come back to before it had gone)
+                else androidx.compose.animation.ContentTransform(
+                    fadeIn(tween(HERO_FADE_MS)),
+                    if (targetState.covers) androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished else fadeOut(tween(HERO_FADE_MS)),
+                    targetContentZIndex = (++order[0]).toFloat(),
+                )
             },
             label = "hero",
             modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.72f)
@@ -75,7 +108,8 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
                 .onPlaced { PageMove.homePicture.placed(it) }
                 .graphicsLayer { alpha = PageMove.pictureAlpha(PageMove.homePicture) }
                 .clipToBounds(),
-        ) { shown ->
+        ) { now ->
+            val shown = now.title
             val url = shown?.first
             // a very slow zoom while you rest on a title (Prime-style); a new title starts it again, coming back from
             // the title's page carries it on from where it was
@@ -108,6 +142,38 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
                 .roomFadeDown(0.45f, 1f)
         )
     }
+}
+
+/** The title whose picture Home's top shows; [covers]: its picture was ready, and hides the one before it. */
+private class OnShow(val title: Triple<String?, String, Boolean>?, val covers: Boolean)
+
+/** The longest the last title's picture stays while the next one's loads (ms). */
+private const val HOLD_MS = 2_500L
+
+/**
+ * Gets title [titleId]'s picture ready to draw at once (in memory, at the screen's size), the one it will start with
+ * ([ShownPicture.prepared]); a title whose sharp pictures aren't known yet, its own from Cinemana ([fallback]: they come in
+ * over it). True: a wide picture, which covers the one before it; false: a poster (it stands in the room alone), or none.
+ */
+private suspend fun backdropReady(ctx: android.content.Context, fallback: String?, titleId: String): Boolean {
+    val loader = CinemaApp.instance.bigPictures
+    val backgrounds = CinemaApp.instance.repo.backdrops.backgrounds
+    val list = if (!PictureSettings.hdBackdrops) null else backgrounds.cached(titleId)?.takeIf { it.isNotEmpty() } ?: backgrounds.saved(titleId)
+    if (!list.isNullOrEmpty()) {
+        val first = ShownPicture.of(titleId)?.takeIf { it in list } ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            backgrounds.startOrder(titleId, list) { PictureLoads.onTv(loader, it) }.first.first()
+        }
+        ShownPicture.prepared(titleId, first)
+        return loader.execute(screenSize(ctx, first)) is coil.request.SuccessResult
+    }
+    val own = fallback?.let { loader.execute(screenSize(ctx, it)) as? coil.request.SuccessResult }?.drawable ?: return false
+    return own.intrinsicHeight > 0 && own.intrinsicWidth > own.intrinsicHeight * 1.2f
+}
+
+/** A big picture as it's drawn: at the screen's size (the files can be 4K). */
+private fun screenSize(ctx: android.content.Context, url: String): coil.request.ImageRequest {
+    val screen = ctx.resources.displayMetrics
+    return coil.request.ImageRequest.Builder(ctx).data(url).size(screen.widthPixels, screen.heightPixels).build()
 }
 
 /** A poster alone leaving (ms), and the next picture coming in after it (ms): a fade-through, no double exposure. */
@@ -167,15 +233,19 @@ fun ShowBackdrop(
         val video = attempt { repo.catalog.cachedInfo(titleId) ?: repo.catalog.info(titleId) }.getOrNull() ?: return@produceKeyedState
         value = attempt { repo.backdrops.backgrounds.forTitle(video, isShow) }.getOrNull()?.takeIf { it.isNotEmpty() }
     }
+    // none of its sharp pictures loads (the internet down, or they're gone): Cinemana's own, never nothing
+    var lost by remember(titleId) { mutableStateOf(false) }
     Box(modifier) {
         val list = pics
         // Cinemana's own picture says what it is only while it's the one shown: under the sharp pictures (a title seen
         // for the first time keeps it there while they come in), a poster's late answer would take the shading off a
         // wide picture, leaving its edges hard (the owner's TV, 24 Dec: every title opened from a person's page)
-        if (checked && (!knownBefore || list.isNullOrEmpty()) && fallback != null) OwnPicture(fallback, posterRoom, onLook.takeIf { list.isNullOrEmpty() })
+        // (or when none of the sharp ones loads)
+        val none = list.isNullOrEmpty() || lost
+        if (checked && (!knownBefore || none) && fallback != null) OwnPicture(fallback, posterRoom, onLook.takeIf { none })
         if (!list.isNullOrEmpty() && titleId != null) {
-            if (onLook != null) SideEffect { onLook(false) }
-            Slideshow(titleId, list, Modifier.fillMaxSize(), spot, zoom)
+            if (onLook != null && !lost) SideEffect { onLook(false) }
+            Slideshow(titleId, list, Modifier.fillMaxSize(), spot, zoom) { lost = !it }
         }
         else if (spot != null) SideEffect { spot.follow(titleId, "", rtl, zoom) }
     }
@@ -227,10 +297,13 @@ private val POSTER_TOP = Ui.EdgeTop
 internal object ShownPicture {
     private var titleId: String? = null
     private var url: String? = null
-    fun note(id: String, picture: String) { titleId = id; url = picture }
-    fun of(id: String): String? = url?.takeIf { titleId == id }
+    /** The next title's, got ready while the one before it is still on show. */
+    private var next: Pair<String, String>? = null
+    fun note(id: String, picture: String) { titleId = id; url = picture; if (next?.first == id) next = null }
+    fun prepared(id: String, picture: String) { next = id to picture }
+    fun of(id: String): String? = next?.takeIf { it.first == id }?.second ?: url?.takeIf { titleId == id }
     /** A window opening fresh is a new visit: its first picture is the one planned for it ([TitleBackgrounds.startOrder]). */
-    internal fun reset() { titleId = null; url = null }
+    internal fun reset() { titleId = null; url = null; next = null }
 }
 
 /**
@@ -240,7 +313,10 @@ internal object ShownPicture {
  * loaded before it fades in. Pictures are fetched at screen size (the files can be 4K).
  */
 @Composable
-private fun Slideshow(titleId: String, list: List<String>, modifier: Modifier, spot: PictureSpot?, zoom: () -> Float) {
+private fun Slideshow(
+    titleId: String, list: List<String>, modifier: Modifier, spot: PictureSpot?, zoom: () -> Float,
+    onDrawn: (Boolean) -> Unit,     // one of them is drawn; false: none of them loads
+) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val loader = CinemaApp.instance.bigPictures
@@ -248,7 +324,7 @@ private fun Slideshow(titleId: String, list: List<String>, modifier: Modifier, s
         // (a page showing the title Home was showing, or back to it: the picture on screen goes on)
         val going = ShownPicture.of(titleId)
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            CinemaApp.instance.repo.backdrops.backgrounds.startOrder(titleId, list, going)
+            CinemaApp.instance.repo.backdrops.backgrounds.startOrder(titleId, list, going) { com.cinematv.app.ui.components.PictureLoads.onTv(loader, it) }
         }
     }
     val p = plan
@@ -267,18 +343,14 @@ private fun Slideshow(titleId: String, list: List<String>, modifier: Modifier, s
     // Settings → Pictures: one picture, or several taking turns every N seconds
     val turns = PictureSettings.backdropTurns
     val seconds = PictureSettings.backdropSeconds
-    suspend fun fetch(url: String): Boolean = attempt {
-        val screen = ctx.resources.displayMetrics
-        loader.execute(
-            coil.request.ImageRequest.Builder(ctx).data(url).size(screen.widthPixels, screen.heightPixels).build()
-        ) is coil.request.SuccessResult
-    }.getOrDefault(false)
+    suspend fun fetch(url: String): Boolean = attempt { loader.execute(screenSize(ctx, url)) is coil.request.SuccessResult }.getOrDefault(false)
     LaunchedEffect(p) {
         val upcoming = p.second ?: return@LaunchedEffect
-        // for another visit: after this one's first picture and a while on it, when nothing on screen wants the internet,
-        // and only kept on the TV (until 1.67 it was made at the screen's size too, and took the place of pictures in use)
-        delay(5_000)
-        while (com.cinematv.app.ui.components.Quiet.busy || com.cinematv.app.ui.components.PictureLoads.busy) delay(300)
+        // for another visit: after this one's first picture, and only kept on the TV. What's on screen goes first, but it
+        // doesn't wait for a quiet moment that may not come: moving on within 5 s (Stage C's first way, builds 247 and 248)
+        // it was never fetched, and every visit after waited for its picture from the internet (the owner, 1 Jan 2027).
+        delay(2_500)
+        kotlinx.coroutines.withTimeoutOrNull(2_000) { while (com.cinematv.app.ui.components.PictureLoads.busy) delay(100) }
         attempt { com.cinematv.app.ui.components.PictureLoads.keep(loader, ctx, upcoming) }
     }
     LaunchedEffect(pics, turns, seconds) {
@@ -292,6 +364,7 @@ private fun Slideshow(titleId: String, list: List<String>, modifier: Modifier, s
             }
         }
     }
+    val failed = remember(pics) { HashSet<String>() }
     Crossfade(current, animationSpec = tween(TURN_FADE_MS), label = "backdrop", modifier = modifier) { url ->
         // (a picture carried here by a page move lands on this one: it shows at once, no fade of its own, hidden until
         // the carried one gives way to it exactly over it; a fade here would show the background through it)
@@ -299,8 +372,17 @@ private fun Slideshow(titleId: String, list: List<String>, modifier: Modifier, s
         AsyncImage(
             model = remember(url) { coil.request.ImageRequest.Builder(ctx).data(url).crossfade(if (landing) 0 else PICTURE_FADE_MS).build() },
             contentDescription = null, imageLoader = loader, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+            // one that doesn't load gives its place to the next
+            onError = {
+                failed += url
+                if (url == current) {
+                    val next = (1..pics.size).map { (index + it) % pics.size }.firstOrNull { pics[it] !in failed }
+                    if (next != null) index = next else onDrawn(false)
+                }
+            },
             // drawn: the carried picture can give way to it (one from the TV's storage fades in first)
             onSuccess = { r ->
+                onDrawn(true)
                 val fades = !landing && r.result.dataSource != coil.decode.DataSource.MEMORY_CACHE
                 if (fades) com.cinematv.app.ui.components.Quiet.fading(PICTURE_FADE_MS)
                 spot?.drawnNow(url, if (fades) PICTURE_FADE_MS else 0)

@@ -106,6 +106,7 @@ object Ui {
     val RowSpace = 14.dp      // below each row of cards (Home, show page, person page)
     /** The wide card everywhere (Home rows, grids, search, a title's episodes): about 4½ across the screen. */
     val Wide = 190.dp
+    val Person = 112.dp       // a person's square photo in a row
     val RadiusS = 8.dp        // badges, small chips
     val RadiusM = 12.dp       // cards, rows, buttons in lists
     val RadiusL = 18.dp       // dialogs, panels
@@ -186,7 +187,7 @@ object Motion {
     val Grow: AnimationSpec<Float> = spring(dampingRatio = 0.75f, stiffness = 380f)
     /** How much: cards and buttons 5% … */
     const val GROW = 1.05f
-    /** … round things (cast photos, round buttons) 10%. */
+    /** … round buttons 10%. */
     const val GROW_ROUND = 1.1f
 }
 

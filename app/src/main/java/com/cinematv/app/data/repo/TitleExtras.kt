@@ -75,7 +75,7 @@ internal class TitleExtras(private val tmdb: Tmdb, private val matcher: TmdbMatc
                             own.forEach { n -> if (' ' in n.trim()) personKey(n).takeIf { it.isNotEmpty() }?.let { names.putIfAbsent(it, n.trim()) } }
                             val photo = p.optString("profile_path").takeIf { it.startsWith("/") } ?: continue
                             for (n in own) {
-                                personKey(n).takeIf { it.isNotEmpty() }?.let { out.putIfAbsent(it, "https://image.tmdb.org/t/p/w185$photo") }
+                                personKey(n).takeIf { it.isNotEmpty() }?.let { out.putIfAbsent(it, "https://image.tmdb.org/t/p/$PERSON_SIZE$photo") }
                             }
                         }
                     }
@@ -119,7 +119,7 @@ internal class TitleExtras(private val tmdb: Tmdb, private val matcher: TmdbMatc
                     }
                 }.getOrNull() ?: continue
                 names[key] = found.optString("name").trim()
-                found.optString("profile_path").takeIf { it.startsWith("/") }?.let { photos.putIfAbsent(key, "https://image.tmdb.org/t/p/w185$it") }
+                found.optString("profile_path").takeIf { it.startsWith("/") }?.let { photos.putIfAbsent(key, "https://image.tmdb.org/t/p/$PERSON_SIZE$it") }
                 break
             }
         }
@@ -166,6 +166,9 @@ internal class TitleExtras(private val tmdb: Tmdb, private val matcher: TmdbMatc
         val YOUTUBE_ID = Regex("""[A-Za-z0-9_-]{11}""")
     }
 }
+
+/** TMDB's size of a person's photo: wider than a card draws it (w185, until 1.67, was stretched a little). */
+private const val PERSON_SIZE = "h632"
 
 /** One of a title's YouTube trailers or teasers, as TMDB lists it ([published]: an ISO date). */
 class TmdbVideo(

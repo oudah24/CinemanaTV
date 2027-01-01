@@ -97,7 +97,8 @@ measured; never invent a number; never weaken a test to make code pass; add a re
 | Renders | `screens.yml` on dev pushes touching `app/**`: Robolectric draws the real composables at 1920×1080; read `CHANGES.md`, investigate every unexpected change | Made-up titles and pictures; not the TV's fonts or speed |
 | On the TV | Only the owner | Feel, speed, playback, memory |
 
-- `/tmp` tools belong to this container and may be gone in a new one; then use the workflows (push to `dev`).
+- `/tmp` tools belong to this container and may be gone in a new one (they are since 1 Jan 2027). Then check on the branch `check-167`
+  (`git push origin HEAD:check-167`, `gh workflow run screens.yml --ref check-167`): built and tested, nothing published; `dev` gets one push at the end.
 - Renders: `git fetch origin +refs/heads/screens:refs/remotes/origin/screens && git archive origin/screens | tar -x -C <dir>`.
   Keep them deterministic: fixed clock (`WallClock` in `PlayerShots`), local pictures (`Fake`), `settle()` not sleeps.
 - Workflow artifacts can't be downloaded from here (their host is blocked); release assets can.
@@ -127,7 +128,9 @@ measured; never invent a number; never weaken a test to make code pass; add a re
 - What the first screen doesn't need waits for it: `HomeReady.await()` (1.67). No `BoxWithConstraints` around a lazy row inside a
   list: its items can't be made ahead (a page tells its rows' width with `LocalRowWidth`).
 - A picture loader gets `PictureLoads.Shared` as its first fetcher (one download for all who want a picture; 1.67), and pictures wanted
-  only later go through `PosterWarmer` or `PictureLoads.keep`, never a request of their own.
+  only later go through `PosterWarmer` or `PictureLoads.keep`, never a request of their own. A picture on show stays until the next is ready
+  to draw (`HeroBackdrop`); what's fetched ahead never waits for a quiet moment without a limit.
+- A page's address says what it was opened with, not what it has come to: one that plays is never restored (`Reopening`).
 - A list that places its items its own way implements `GlidingSpec` (the app's glide, set once); a focus group that
   redirects uses `onEnter`/`onExit` with `goTo` (Helpers.kt), as Compose runs them.
 
@@ -139,6 +142,7 @@ measured; never invent a number; never weaken a test to make code pass; add a re
 - Type: Google Sans for both scripts (the original variable file, unmodified: it's Google's trademark; Android 7 and
   older use the TV's font). Text that can wrap uses `linesFor(text)`: Arabic gets 1.7 times its size between lines
   (2.0 with vowel marks), English keeps its spacing.
+- People: `PersonPhoto` only (square, the cards' corners, cut from below).
 - Subtitles: `SubtitleText` only (fonts, edges, a background per line, line spacing by each font's measured reach).
 - Panels float 16 dp from the edges with 24 dp corners, as wide as their content (side panels 260–400 dp, the side
   menu 168–280 dp). The room behind pages takes the highlighted card's main colour (Oklab, lightness 0.17).

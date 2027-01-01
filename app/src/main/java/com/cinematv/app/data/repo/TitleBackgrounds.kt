@@ -52,6 +52,9 @@ internal class TitleBackgrounds(
         read(file(id))?.first?.also { memory[id] = it }
     }
 
+    /** Tests only: [id]'s pictures, known as if looked up before. */
+    internal fun seedForTests(id: String, list: List<String>) { memory[id] = list }
+
     /** Tests only (the screens'): what TMDB would answer for a title not looked up before (nothing is kept). */
     internal var answerForTests: (suspend (Video) -> List<String>)? = null
 
@@ -136,22 +139,33 @@ internal class TitleBackgrounds(
      * This visit's order, and the picture planned to start the next visit (to be fetched quietly in
      * the meantime, so that it appears at once). The first picture is the one planned last time,
      * the others come shuffled; the next visit's first is picked at random among the pictures that
-     * haven't started a visit lately.
+     * haven't started a visit lately. A planned picture that isn't on the TV yet ([onTv]: you moved on before it
+     * could be fetched) waits for another visit: one that is there starts this one, at once.
      */
-    fun startOrder(id: String, list: List<String>, going: String? = null): Pair<List<String>, String?> {
+    fun startOrder(id: String, list: List<String>, going: String? = null, onTv: (String) -> Boolean = { true }): Pair<List<String>, String?> {
         if (list.size < 2) return list to null
-        // the picture already on screen goes on (Home → the title's page, and back): not a new visit
-        if (going != null && going in list) return (listOf(going) + (list - going).shuffled()) to null
         val saved = firstShown[id].orEmpty()
+        // the picture already on screen goes on (Home → the title's page, and back): not a new visit
+        if (going != null && going in list)
+            return (listOf(going) + (list - going).shuffled()) to saved.firstOrNull()?.takeIf { it in list && it != going }
         val recent = saved.drop(1).filter { it in list }
-        val first = saved.firstOrNull()?.takeIf { it in list && it != recent.firstOrNull() }
-            ?: (list - recent.toSet()).ifEmpty { list }.random()
+        val planned = saved.firstOrNull()?.takeIf { it in list && it != recent.firstOrNull() }
+        val first = startsWith(list, recent, planned, onTv)
         // a few latest first pictures are kept out of the next draw (about half of them, at most 4)
         val history = (listOf(first) + recent.filter { it != first }).take((list.size / 2).coerceIn(1, 4))
-        val next = (list - history.toSet()).ifEmpty { list - first }.random()
+        val next = planned?.takeIf { it != first } ?: (list - history.toSet()).ifEmpty { list - first }.random()
         firstShown[id] = listOf(next) + history
         changed(FIRST, id)
         return (listOf(first) + (list - first).shuffled()) to next
+    }
+
+    /** The picture a visit starts with: see [startOrder]. */
+    private fun startsWith(list: List<String>, recent: List<String>, planned: String?, onTv: (String) -> Boolean): String {
+        if (planned != null && onTv(planned)) return planned
+        val there = list.filter(onTv)
+        // (the last visit's own picture only when it's the only one there)
+        return (there - recent.toSet()).randomOrNull() ?: (there - setOfNotNull(recent.firstOrNull())).randomOrNull() ?: there.firstOrNull()
+            ?: planned ?: (list - recent.toSet()).ifEmpty { list }.random()
     }
 
     private fun readFirst() {

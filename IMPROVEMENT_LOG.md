@@ -6,6 +6,26 @@ known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
 ## Current state (1 Jan 2027)
 
+- **1.67 stabilization** (the owner's four points, 1 Jan 17:45; performance work paused, Stage D not begun). Causes, each read in the code:
+  *Episode 19 started again after the sleep timer on 20*: the next episode starts inside the player, whose page keeps the address it was opened
+  with ("player/19"). The TV asleep, Android closes the app, and later opens it on its saved pages: 19, finished, from its start, and 19's new place
+  took 20's in Continue watching. Now a window that was playing when the app was closed starts on Home (`Reopening`, `MainActivity.onCreate`); a
+  finished sleep timer (either kind) takes the app back to Home once the TV sleeps; the TV's own Continue watching link is followed once; a title still
+  loading when the app is left waits paused, and no next episode starts out of sight. Pages that don't play come back as before.
+  *Backgrounds slower*: Stage C's own doing (247, 248): the next visit's picture was fetched after 5 s and a quiet moment, so moving on sooner it never
+  was, and each visit starts with another picture: from the internet. Now after 2.5 s, waiting 2 s at most; and a visit whose planned picture isn't
+  on the TV starts with one that is (`startOrder`). *The plain colour between titles* (older): the last picture faded out whatever the next one's state.
+  Now it stays until the next is ready to draw (2.5 s at most) and is covered by it; a fade is never cut short; only the last title wanted comes; a picture
+  that doesn't load gives way to the next, then to Cinemana's. Tried first: starting the next fade at once; it dropped the picture underneath (the new test).
+  *No zoom on Back*: it was played only if the picture had been carried on the way in. Now it goes by what's there on the way back, also from a title
+  opened from Continue watching.
+  *The side menu not lighting the page*: whether the menu opens was decided a frame after the highlight came in, from the last key and 0.7 s; out and in again
+  within a frame (or a stall), it wasn't asked at all, and the highlight was on the closed strip. Now the way in itself opens it (`onEnter`), on the page
+  you're on; any key on a stuck strip does too; nothing to go back to on the page: offered until it takes it.
+  *People*: square photos, 112 dp (round, 96), the cards' corners, growth and ring; cut from below so faces stay; TMDB's larger photos (`h632`); the person's page too.
+  Verified: **tests** 356 + 117 on GitHub; **renders** looked at (menu frames one frame earlier, Home's picture no longer dims in a change, people). **Expected**,
+  for the TV: all four as the owner sees them, and real faces in the squares. The workspace was replaced before this work: no local compiler any more.
+
 - **1.67 Stage C, second build** (the owner's photo of three cold starts, 1 Jan 14:13), test build 248. The season matching seen on Settings led to
   the cause: Continue watching's cards check their episodes' looks 4 s after each start, on the screen's thread. Moved off it
   (`EpisodeLooks.episodeLook`, `episodeExtras`; `DetailsViewModel`), and `SeasonMatch.seasons` counts each season once (the same answers). The thread

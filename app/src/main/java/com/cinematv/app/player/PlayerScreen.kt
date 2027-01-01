@@ -68,7 +68,7 @@ internal fun sleepLabel(ui: PlayerUi): String? = when {
 private fun speedLabel(s: Float) = if (s == 1f) t("Normal") else speedText(s)
 
 @Composable
-fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
+fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit, home: () -> Unit = exit, onAsleep: (Boolean) -> Unit = {}) {
     val vm: PlayerViewModel = viewModel(key = "player_$videoId") { PlayerViewModel(videoId, startMs) }
     // pictures being got ready for the pages wait while the video plays (all the bandwidth for the video)
     DisposableEffect(Unit) {
@@ -129,7 +129,10 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
     // middle of one gets the button (where auto-skip acts, the intro is gone before the button shows).
     val showSkip = ui.skipRange != null && menu == null && !showNext && ui.error == null && !ui.loading && !dialog
 
-    LaunchedEffect(ui.exit) { if (ui.exit) exit() }
+    // (closed by itself after a long pause: on Home when the sleep timer had run out)
+    LaunchedEffect(ui.exit) { if (ui.exit) { if (ui.asleep) home() else exit() } }
+    // the sleep timer ran out here: the window goes back to Home once the TV sleeps (MainActivity)
+    DisposableEffect(ui.asleep) { onAsleep(ui.asleep); onDispose { onAsleep(false) } }
 
     // the small seek bar shown for a moment after skipping with the controls hidden
     LaunchedEffect(peekUntil) {
@@ -202,7 +205,7 @@ fun PlayerScreen(videoId: String, startMs: Long, exit: () -> Unit) {
     // pause when the player leaves the screen (another app, the screensaver, the TV sleeping)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
-        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) vm.onStopped() }
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) vm.onStopped() else if (e == Lifecycle.Event.ON_START) vm.onStarted() }
         lifecycle.addObserver(obs)
         onDispose { lifecycle.removeObserver(obs) }
     }

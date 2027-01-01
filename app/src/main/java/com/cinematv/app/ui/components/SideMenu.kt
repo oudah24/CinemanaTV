@@ -94,6 +94,12 @@ private val MENU_MARGIN = Ui.PanelInset + 20.dp   // above the first entry and b
 private val MENU_PILL_END = 18.dp    // after the name
 private val MENU_CORNER = 10.dp
 
+/** The keys that open the menu when the highlight is stuck on its closed strip. */
+private val ARROWS_AND_OK = setOf(
+    android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT, android.view.KeyEvent.KEYCODE_DPAD_UP,
+    android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER,
+)
+
 /** Lets the main screen know whether the side menu is open, and close it (Back). */
 class RailController {
     internal var closer: (() -> Unit)? = null
@@ -134,6 +140,7 @@ fun SideRail(
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val towardMenu = if (rtl) android.view.KeyEvent.KEYCODE_DPAD_RIGHT else android.view.KeyEvent.KEYCODE_DPAD_LEFT
     val toPage = if (rtl) androidx.compose.ui.focus.FocusDirection.Left else androidx.compose.ui.focus.FocusDirection.Right
+    val towardRail = if (rtl) androidx.compose.ui.focus.FocusDirection.Right else androidx.compose.ui.focus.FocusDirection.Left
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     var userOpened by remember { mutableStateOf(false) }
     /**
@@ -142,20 +149,41 @@ fun SideRail(
      */
     fun backToPage(): Boolean =
         FocusMemories.page.requestLast() || controller?.page?.tryFocus() == true
+    val scope = rememberCoroutineScope()
+    var handOver by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val requesters = remember(items) { items.associate { it.key to FocusRequester() } }
+    val currentSelected by rememberUpdatedState(selected)
+    /** The menu opens, on the page you're on. */
+    fun openHere() {
+        userOpened = true
+        requesters[currentSelected]?.tryFocus()
+    }
+    // Landed here by accident (a page reloading, a card disappearing): handed back. (An arrow into the menu opens it as it
+    // comes in, below: [SideRail]'s onEnter. Until 1.67 it was told here, a frame later, by the last key and how long ago it
+    // was: out of the menu and back in within a frame, or a busy moment, and the highlight was on the closed strip, out of
+    // sight, its page's name and icon not lit: the owner, 1 Jan 2027.)
     LaunchedEffect(railFocus) {
-        if (!railFocus) { userOpened = false; return@LaunchedEffect }
-        if (KeyLog.recent(towardMenu)) { userOpened = true; return@LaunchedEffect }
-        // Landed here by accident (a page reloading, a card disappearing): hand it back.
+        if (!railFocus || userOpened) return@LaunchedEffect
+        if (KeyLog.recent(towardMenu)) { openHere(); return@LaunchedEffect }     // (you after all, by another way in)
         repeat(15) { i ->
             kotlinx.coroutines.delay(if (i == 0) 20 else 100)
-            if (!railFocus || userOpened) return@LaunchedEffect
-            if (KeyLog.recent(towardMenu)) { userOpened = true; return@LaunchedEffect }
+            if (!railFocus || userOpened || handOver?.isActive == true) return@LaunchedEffect
             backToPage()
         }
     }
     val hasFocus = railFocus && userOpened && !FocusRestore.restoring
-    val scope = rememberCoroutineScope()
-    var handOver by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    /** The menu closes and the page has the highlight again; a page with nothing to take it yet is offered it until it has. */
+    fun handBack() {
+        userOpened = false
+        if (backToPage() || focusManager.moveFocus(toPage)) return
+        handOver?.cancel()
+        handOver = scope.launch {
+            repeat(150) {
+                kotlinx.coroutines.delay(100)
+                if (!railFocus || userOpened || backToPage()) return@launch
+            }
+        }
+    }
     /**
      * A section was chosen: the menu closes at once. The page you're already on gets the highlight back
      * where you were; a new page takes it itself (its first card, Home's Play, Search's keyboard,
@@ -208,22 +236,13 @@ fun SideRail(
     val wide by remember { derivedStateOf { openState.value > 0.001f } }
     // the one highlight sliding from entry to entry (it comes and goes with the open menu, as one with it)
     val glide = rememberGlideHighlight(MENU_CORNER)
-    val requesters = remember(items) { items.associate { it.key to FocusRequester() } }
-    // Entering the menu always lands on the section you're in (plain focus request, no experimental APIs).
-    val currentSelected by rememberUpdatedState(selected)
     SideEffect {
         controller?.isOpen = hasFocus
-        controller?.closer = { if (!backToPage()) focusManager.moveFocus(toPage) }
+        controller?.closer = { handBack() }
     }
     // Back closes the open menu, whatever page is behind it: added as the menu opens, so it comes before the page's
     // own (Home's "back to the top" used to answer first: the owner, 24 Dec)
-    if (hasFocus) androidx.activity.compose.BackHandler {
-        userOpened = false
-        if (!backToPage()) focusManager.moveFocus(toPage)
-    }
-    LaunchedEffect(hasFocus) {
-        if (hasFocus) runCatching { requesters[currentSelected]?.requestFocus() }
-    }
+    if (hasFocus) androidx.activity.compose.BackHandler { handBack() }
     // where each entry is placed in the open menu's list (counted from the top of the list, inside the menu's margin)
     val placedAt = remember { mutableStateMapOf<String, Float>() }
     val lastStrip = remember(items) { items.lastOrNull { it.strip }?.key }
@@ -358,11 +377,15 @@ fun SideRail(
                         )
                     }
                 }
-                .onFocusChanged { railFocus = it.hasFocus }
+                .onFocusChanged { railFocus = it.hasFocus; if (!it.hasFocus) userOpened = false }
                 // Entering the menu with the arrows lands straight on the section you're in (no other item
                 // lights up first); a request made by the app itself goes exactly where it was asked to.
                 .focusProperties {
-                    onEnter = { if (requestedFocusDirection != androidx.compose.ui.focus.FocusDirection.Enter) goTo(requesters[currentSelected] ?: FocusRequester.Default) }
+                    // (from the page's side it's you, with ◀, ▶ in Arabic: the menu opens; any other way in is no one's ask)
+                    onEnter = {
+                        if (requestedFocusDirection == towardRail) userOpened = true
+                        if (requestedFocusDirection != androidx.compose.ui.focus.FocusDirection.Enter) goTo(requesters[currentSelected] ?: FocusRequester.Default)
+                    }
                     // ▲ on the first entry and ▼ on Settings stay there (never into the page beside the menu)
                     onExit = {
                         if (requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Up || requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Down) cancelFocusChange()
@@ -377,10 +400,10 @@ fun SideRail(
                     val towardPage = if (rtl) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
                     when {
                         // ▶ out of the menu (open or not): back to the item you were on, else the page's top
-                        code == towardPage -> { userOpened = false; backToPage() || focusManager.moveFocus(toPage); true }
+                        code == towardPage -> { handBack(); true }
                         // The highlight is stuck on the closed menu: any other press opens the menu instead
-                        // of moving an invisible highlight.
-                        !userOpened && code != android.view.KeyEvent.KEYCODE_BACK -> { userOpened = true; false }
+                        // of moving an invisible highlight (on the page you're on, whatever the key).
+                        !userOpened && code in ARROWS_AND_OK -> { openHere(); true }
                         else -> false
                     }
                 }

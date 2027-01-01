@@ -51,6 +51,7 @@ data class PlayerUi(
     val subDelayMs: Long = 0L,             // the subtitles moved later (+) or earlier (−), for this title only
     val sleepAt: Long = 0L,                // sleep timer: when playback stops (clock time; 0 = off)
     val sleepAtEnd: Boolean = false,       // sleep timer: stop when this title ends
+    val asleep: Boolean = false,           // the sleep timer ran out, and nothing has played since
     val sleepMinutes: Int = 0,             // the sleep timer chosen: minutes, -1 = the end of this title, 0 = off
     val steppedAt: Long = 0L,              // when the quality changed by itself (the connection slowed, or recovered)
     val steppedTo: String = "",            // ... to which quality (its label)

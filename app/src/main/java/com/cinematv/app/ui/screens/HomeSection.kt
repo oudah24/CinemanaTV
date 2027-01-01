@@ -121,6 +121,8 @@ fun HomeSection(
                     backdrop.value = v
                 }
             }
+            // (a title opened before you'd rested on it: its picture is Home's by the time you're back, for the move back)
+            DisposableEffect(Unit) { onDispose { header?.video?.let { v -> if (v.showId != backdrop.value?.showId) backdrop.value = v } } }
             /** The top follows a card: a card met again keeps the details already looked up for it. */
             fun showHeader(h: HeaderInfo) {
                 val cur = header

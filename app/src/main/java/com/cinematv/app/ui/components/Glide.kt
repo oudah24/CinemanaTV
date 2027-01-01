@@ -105,7 +105,12 @@ class GlideHighlight internal constructor(
     }
 
     /** How much the highlight shows now (none once its item has gone from the screen while highlighted). */
-    internal fun alpha(): Float = if (rectOf(target) == null) 0f else shown.value * groupAlpha()
+    internal fun alpha(): Float {
+        // (read whether or not the item is placed yet: a drawing that found it not placed wasn't told when the highlight
+        // came, and stayed without it)
+        val a = shown.value * groupAlpha()
+        return if (rectOf(target) == null) 0f else a
+    }
 
     /**
      * How near the highlight is to the line along the bottom of item [key] (its height [itemHeight]): 1 where the

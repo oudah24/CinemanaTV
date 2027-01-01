@@ -117,6 +117,9 @@ class PictureSpot(internal val look: PictureLook) {
 
     internal fun placed(c: LayoutCoordinates) { coords = c; rectNow()?.let { kept = it } }
 
+    /** Its page is on screen. */
+    internal fun onScreen(): Boolean = coords?.isAttached == true
+
     /** [url] is drawn; [fading] ms more until it's fully there (a picture loaded from the TV's storage fades in). */
     internal fun drawnNow(url: String, fading: Int) {
         if (url != this.url) return
