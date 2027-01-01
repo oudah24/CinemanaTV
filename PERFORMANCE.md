@@ -338,6 +338,29 @@ fresh install runs: 25 seasons 89 → 11 ms, 12 seasons 17 → 4.6 ms; the same 
 The Stalls page passes over names the build merged, and the next name in the code is given; "Not readable" says what kind.
 **Compare with 247**: the rough test's first minute (missed 14 %), "Nothing pressed" (264, other work 2.4 s), the cold start (1.1 s).
 
+### Build 248, rough test from a cold start, 1 Jan 15:02 (the owner's photos)
+
+| | 248 (4–5 min, 40 pages) | 247 rough (4 min, 43 pages) |
+| --- | --- | --- |
+| By the minute | 13, 2.2, 3.5, 3.4 % | 14, 5.2, 5.5, 3.5 % |
+| Home / all pages missed | 11 % / 5.4 % | 12 % / 7.3 % |
+| Moving; arrow to picture, worst | 2.0 %; 83 ms | 2.8 %; 286 ms |
+| Movies / Series / Search / a title's page | 2.2 / 2.2 / 3.0 / 4.5 % | 4.4 / 7.1 / 4.8 / 4.4 % |
+| Nothing pressed: missed, other work in its stalls | 212, 1.3 s | 264, 2.4 s |
+| Cold start | 1.1 s | 1.3 s |
+| Asked again | 26 (tmdb/t/p 9, history 8, videoSeason 5) | 21 |
+| Memory highest; clean-ups a minute | 59 MB; 12.5 | 60 MB; 11.5 |
+
+**Measured**: better after the first minute, in moving and on the lists' pages; the first minute is as it was. `SeasonMatch` isn't among what was seen
+any more. One rough test each: differences of a point or two say little. Worst: 708 ms on Home 2.4 s after the start (466 other work).
+"Not readable": 9 of 2,977, `IllegalState`: the picture loader had no usable address, or what came wasn't a picture it can read (**source**: it says
+both that way); not the connection.
+**The first minute, what's known**: (1) every test was run minutes after installing. Android 9 compiles a new app when the TV is idle (**source**: its
+documentation; not seen on this TV), and until then much of its code runs slowly the first time. The app's list for that (`baseline-prof.txt`) is whole in
+248's file: 26,259 functions, 5,914 the app's, 9,365 Compose's (**checked**). (2) Home's rows are all gone through again each time a part comes after the
+start: the history, "Because you watched", Cinemana's fresh rows (`allRows`, **source**); what that costs isn't measured.
+**Owed, before any change**: the same build, same test, after a night in standby. If the first minute is then smooth, it's (1) and only follows an update.
+
 ## Measured on the TV (the owner's photos of Playback details)
 
 26 Dec 2026, 08:04, just after 1.66-dev.228 was offered (the panel doesn't name the build). Bob's Burgers, 1080p, 25 fps, H.264,

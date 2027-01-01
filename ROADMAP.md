@@ -156,7 +156,8 @@ no more card pictures waited for; starts as in 244; then Home's 5 % is measured 
 work named, the room for kept pictures, pictures that fail for good.
 **247 on the TV (1 Jan 14:01)**: standard test, Home 3.5 % (under 5 %); asked again 3 and 21 (246: 107). Rough test from a cold start: Home 12 %.
 Three cold starts: 1.1 s. **Test build 248**: Continue watching's and a title's episodes worked out off the screen's thread; the Stalls page's names.
-After its photos: what's left of the first minute, by name; what "not readable" is; then Home come back to (one frame of about 0.2 s).
+248 on the TV (15:02): first minute 13 % (14), then 2.2–3.5 % (3.5–5.5). Next: the same test on the same build after a night in standby; then the
+first minute (Home's rows gone through again as each part comes) only if it's still rough; then Home come back to (one frame of about 0.2 s).
 
 ## 6. Search and content discovery (1.68)
 
@@ -177,7 +178,7 @@ upgrade from 1.x checked, release notes, the stable release for the owner's appr
 
 ## Open items
 
-- **Waiting on the owner** (latest first): build 248's photos (Speed, Pictures and internet, Stalls) after the rough test from a cold start.
+- **Waiting on the owner** (latest first): build 248 once more, not updated, after a night in standby (the rough test from a cold start).
 - **Waiting on the owner's TV** (latest first): 1.66 tested and approved as a whole (31 Dec), without figures: a photo of the panel in a long 4K film (Memory, Frame rate match) would give 1.67 its start; (a 4K film resumed partway and its downloads ahead: seen working, 26 Dec 09:17 and 09:30; no Wi-Fi-off tests: he doesn't do them); 1.66's Stages A and B (the next episode's start, holding ▶, Play from a title's page; a slow connection: one change, said on screen; up again
   once it recovers; a picked quality stays), Settings' arrows in Arabic and the strip beside a panel; 1.64 (v204: removing from Continue watching keeps the place and the
   title comes back when played; Line spacing from ×1.15, each step moving the lines; two accounts with signing out
