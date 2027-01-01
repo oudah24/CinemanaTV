@@ -206,7 +206,13 @@ Not worth work now: memory (no growth, 39 % of the limit), processor while watch
 | Search (its first figures) | not measured | | 5.3 % (95 % 26 ms) |
 | The app's memory, highest; processor | 51 MB; 90 % | | 66 MB; 71 % |
 
-Build 245 takes on what 7.3 % still held (**source**): Home remade in one frame at each Back from a title. Its figure is owed.
+**Build 245** (12:37, 3 minutes, more titles opened from Home and closed than before, as asked): Home 9.8 % (95 % 27 ms, worst
+558 ms), while moving 1.2 % (worst 134 ms), a title's page 3.5 %, Movies 3.0 %, warm start 314 ms, asked again 56 (TMDB pictures 25,
+history 6). Making Home's rows a card a frame on coming back didn't bring its figure down. What the figures do say: of about 320
+refreshes missed on Home, at most 65 came within 0.6 s of an arrow (all pages together), so what's left is not in moving about but
+when Home is opened or come back to. What in those frames takes the time isn't known: the page gives a frame's length, not its
+parts (making, laying out, drawing, sending pictures to the screen), which Android does tell. The share also rises with every title
+opened, so two sessions compare only with about as many.
 Seen and left for Stage C: 21 cards' pictures failed with no request failing (a picture Cinemana or TMDB doesn't have, or one
 that can't be read: not known which), 4 video requests failed, clean-ups held the app up 140 ms once.
 
