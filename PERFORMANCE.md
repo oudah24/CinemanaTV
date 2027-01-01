@@ -40,7 +40,7 @@ all of them up by moment, and lists what the app's thread was seen doing.
 | In all | measured | Android's total, the wait for the screen included: so longer than "Worst" above, which is the app's own work. Without the wait for the frame before (247; 246 counted that time in both) |
 | Other work, Making, Placing and drawing, Handing over | measured | Android's parts: the app's thread busy with something else when the frame was due (246's "Waiting"); keys and Compose making what changed; placing, lists making their cards, and writing the drawing down, one figure since Compose does all of it in Android's drawing step; handing it over with new pictures |
 | No processor | measured | how long of it the app's thread wanted a processor and none was free (Android's count, every 30 ms); part of the others, not added to them |
-| Seen at | **seen**, by samples | what the app's thread was doing when looked at during the stall, by the app's own function nearest to it; a look is taken only after 30 ms busy without a break, at most one in 50 ms. "—": not caught |
+| Seen at | **seen**, by samples | what the app's thread was doing when looked at during the stall, by the app's own function nearest to it; a look is taken only after 30 ms busy without a break, at most one in 50 ms. "—": not caught. The release keeps its names (`-dontobfuscate`, checked in 247's file), but a function folded into another by the build shows as that other |
 | Graphics | measured, as what's left | the graphics chip and the wait for the screen |
 | Page, When | told by the clock | the moment is what came just before: starting; within 3 s of a start; within 1.5 s of a page coming on by Back, or by opening it; within 0.6 s of an arrow; none of these |
 
@@ -114,7 +114,7 @@ of it (`Perf.on` = `DEV_BUILD`, a constant).
 | 1.65 (dev 220, after the review) | 264 (run here; GitHub's build ran them too) | 139 (80 render tests): 138 as approved, 1 new |
 | 1.65 (dev 224, the owner's TV checks of 25 Dec evening) | 265 (run here; GitHub's build ran them too) | 141 (84 render tests): 138 as approved, 3 new |
 | 1.65 (v226, released: build 220's code) | 264 (run here; GitHub's builds 225 and 226 ran them too) | 139 (80 render tests): 138 as approved, 1 new; now the baseline |
-| 1.67 (dev 247, Stage C) | 346 (run here; GitHub's build runs them too) | the renders, and 3 tests of the real picture loader |
+| 1.67 (dev 247, Stage C) | 346 (run here; GitHub's build ran them too) | 155: 146 as approved, 7 new (the Performance page, Home opened), 2 differ by the live memory figure; and 3 tests of the real picture loader |
 | 1.66 (v239, released: build 238's code) | 315 (run here; GitHub's builds 238 and 239 ran them too) | 148: 139 as approved, 9 new; now the baseline |
 
 ### Build times (GitHub runs, 24 Dec 2026)
