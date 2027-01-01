@@ -140,7 +140,10 @@ work, APK size (29.9 MB in 1.62: fonts 6.2 MB). **Acceptance:** each claim measu
 PERFORMANCE.md's baselines; budgets met.
 
 **Stage A (31 Dec)**: measuring on the TV, Settings → About → Performance (test builds only). Nothing optimised.
-**Stage A done (1 Jan)**: the baseline is in PERFORMANCE.md, with four causes for Stage B, which waits for the owner's go-ahead.
+**Stage A done (1 Jan)**: the baseline is in PERFORMANCE.md, with four causes for the stages after it.
+
+**Stage B (1 Jan, test build 244)**: starting and Home (IMPROVEMENT_LOG.md). Waiting for the owner's photos. For Stage C:
+pictures asked for twice, the room for kept pictures, the other requests (PERFORMANCE.md, causes 3 and 4).
 
 ## 6. Search and content discovery (1.68)
 

@@ -6,6 +6,30 @@ known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
 ## Current state (31 Dec 2026)
 
+- **1.67 Stage B: starting and Home** (the owner, 1 Jan 11:44), test build 244 on `dev`. Nothing of the look changed; the
+  measuring (`perf/`) untouched.
+  *Starting*: Home's saved rows are read while the window is being made; what the first screen doesn't need waits until
+  Home answers the remote (`HomeReady`: the player's parts, the videos kept, pictures further down, the whole history,
+  Cinemana's fresh Home while the saved one shows; 4 s at most). Home's rows stay in memory (`Catalog.homeNow`): a window
+  opened again has them at once, and the settings, places and alerts start as last read instead of empty.
+  *Home*: on screen a card a frame, the top row's first two and the highlight first (`CardsMade`); ▼ in that moment makes
+  the rest and goes down. A row below the screen is made between frames, card by card: `TvRow` was in a
+  `BoxWithConstraints`, which hides its cards from Compose's making ahead, so a whole row was made in one frame (found in
+  Compose 1.10.3's code). Home's page no longer reads the highlighted card, so a step along a row redraws the top only.
+  Fresh rows equal to the shown ones stay the same objects (`keepSame`). The history is put in order off the screen's thread.
+  *Requests*: the watch history's first and last page tell whether it changed (`WatchedMark`, each account's own; read whole
+  once a day, and whenever they differ); Home sent less than 10 minutes ago isn't asked for by a window opened again
+  (only if every part came; Home in the side menu always asks); the update check likewise, if it found nothing (a cold start
+  and Settings always ask); a title's details asked for by two at once is one request.
+  *What to know*: an episode taken out of the history on another device and one watched there at the same moment still show
+  (either page differs); fresh Home rows may come up to a second later than before, after the highlight is there.
+  Rejected: holding the first picture until Home is ready (a dark screen for longer); splitting the saved file to read the
+  top rows first (the whole read now runs beside the window's making).
+  Verified: 331 unit tests (6 new, `HomeOpeningTest`); render tests open the real Home: the highlight there within 8 frames,
+  ▼ at once and later, ▶, ▲ (render 90); 146 renders the same, 83–84 as before by their memory figure; 0 build warnings;
+  signed as 1.66; 30,025,824 bytes. Every gain in time is **expected** until the TV shows it. Build 243 wasn't published (a
+  storage test failed by the clock on a slow machine: TECHNICAL_DEBT.md).
+
 - **1.67 Stage A: measuring on the TV** (the owner, 31 Dec 17:53), on `dev`. New `perf/`: `PerfCounts.kt` (plain counting,
   tested), `Perf.kt` (what listens), `PerfReport.kt` and `PerfScreen.kt` (the page). Uses what's there: Android's frame
   times, Coil's and OkHttp's own listeners; no dependency added. Only in test builds. Nothing optimised. What each figure

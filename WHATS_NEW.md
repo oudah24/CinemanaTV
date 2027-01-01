@@ -1,1 +1,2 @@
 - Test builds only: Settings → About → Performance shows how the app runs on this TV
+- Home opens faster and moves more smoothly, and asks Cinemana for less

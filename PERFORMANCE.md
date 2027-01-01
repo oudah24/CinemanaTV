@@ -191,6 +191,19 @@ page's: 16 ms).
    room helps is to be measured.
 Not worth work now: memory (no growth, 39 % of the limit), processor while watching, answering the remote.
 
+**Stage B (1 Jan, build 244) works on 1 and 2.** Targets, to be compared with the table above (the TV's figures are owed):
+
+| Figure | 242 | Target |
+| --- | --- | --- |
+| Cold start | 1.6–1.8 s | under 1.3 s |
+| Warm start | 0.36–0.52 s | under 0.35 s |
+| Missed refreshes on Home | 10 % | under 5 % |
+| Requests to Cinemana at a cold start | 45–63 | fewer: an unchanged watch history takes 2, not up to 25 |
+| Asked again: history; Home and GitHub on a warm start within 10 minutes | 28; all of Home, 2 | about 2 for each check, every 3 minutes at most; none |
+
+Compare like with like: a few minutes after installing, as 242 was. Android compiles an app's code when the TV is idle, some
+time after an install; until then it runs slower (**expected** from Android's documentation; not measured on the Cube).
+
 ## Measured on the TV (the owner's photos of Playback details)
 
 26 Dec 2026, 08:04, just after 1.66-dev.228 was offered (the panel doesn't name the build). Bob's Burgers, 1080p, 25 fps, H.264,

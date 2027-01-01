@@ -124,6 +124,8 @@ measured; never invent a number; never weaken a test to make code pass; add a re
 - State a window of the app shares through an object (a pop-up, a toast, a focus memory) gets a `reset()` beside it and
   a line in `UiSession.start()` (UiSession.kt, beside MainActivity, which reports each window opened and closed); what
   belongs to the app (settings, caches) doesn't.
+- What the first screen doesn't need waits for it: `HomeReady.await()` (1.67). No `BoxWithConstraints` around a lazy row inside a
+  list: its items can't be made ahead (a page tells its rows' width with `LocalRowWidth`).
 - A list that places its items its own way implements `GlidingSpec` (the app's glide, set once); a focus group that
   redirects uses `onEnter`/`onExit` with `goTo` (Helpers.kt), as Compose runs them.
 

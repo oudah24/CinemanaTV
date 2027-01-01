@@ -215,3 +215,7 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
     the top-left, not the top-right). The app asks for exact items almost everywhere; where it asks a whole page (the
     side menu's `backToPage` fallback), Arabic may land on the page's left side. → Phase 8: setting the window's own
     direction instead (it would change how Android lays out its own dialogs too), or checking each such request.
+
+- **A storage test can fail by the clock** (`DurabilityTest`, "many changes while writes fail"; seen once, build 243, 1 Jan): it has
+  0.36 s to make 50 changes before the store's own tries run out; a slow machine takes longer, and nothing tries again after. The
+  store does as meant (the next change or leaving the app tries again). To do: the test waits on the tries, not the clock.
