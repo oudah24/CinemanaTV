@@ -210,19 +210,15 @@ class StabilityTest {
 
     /** Back pressed in the moment a title opens: you stay on the page, and nothing that was to be carried is left over it. */
     @Test fun backWhileATitleOpensLeavesNothingBehind() {
-        val a = title(2, "98031")
+        val spot = com.cinematv.app.ui.components.PictureSpot(com.cinematv.app.ui.components.PictureLook.HOME)
         var opened = false
         compose.activity.setContent {
-            CinemaTheme {
-                Box(Modifier.fillMaxSize().roomBackground()) {
-                    Box(Modifier.fillMaxSize().onPlaced { PageMove.placed(PageMove.HOME) }) { HeroBackdrop(a) }
-                    PageMove.Layer()
-                }
-            }
+            CinemaTheme { Box(Modifier.fillMaxSize().roomBackground()) { Box(Modifier.fillMaxSize().onPlaced { spot.placed(it) }); PageMove.Layer() } }
         }
-        settled("leave")
-        assertTrue("Home's picture is there to be carried", PageMove.homePicture.settled())
-        PageMove.open("98031", { opened = true }, PageMove.homeLogo, PageMove.homePicture, PageMove.homeText)
+        pass(200)
+        spot.follow("98031", Fake.backdrop(2), false) { 1f }; spot.drawnNow(Fake.backdrop(2), 0)
+        assertTrue("a picture is there to be carried", spot.settled())
+        PageMove.open("98031", { opened = true }, picture = spot)
         pass(48)
         assertTrue("on its way", PageMove.carrying(PageMove.pagePicture))
         PageMove.backPressed()
