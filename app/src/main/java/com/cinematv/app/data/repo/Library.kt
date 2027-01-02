@@ -3,12 +3,14 @@ package com.cinematv.app.data.repo
 import com.cinematv.app.stopIfCancelled
 import com.cinematv.app.attempt
 import com.cinematv.app.data.model.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * The account's library on Cinemana: My List, Favourites and the history (server lists, one live copy every screen
@@ -227,20 +229,24 @@ class Library internal constructor(
             refreshWatched(uid)                      // stale: show it, refresh behind the scenes
             return c.items
         }
-        val disk = attempt {
-            watchedFile(uid)?.takeIf { it.exists() }?.let { gson.fromJson<List<Video>>(it.readText(), historyListType) }
-        }.getOrNull()
+        // (hundreds of titles: read away from the caller's thread, which is the screen's for a title's page, History and
+        // the player's episode list, and read once; until 1.67 it held the screen up after each episode watched)
+        val disk = reading.run(key) {
+            listCache[key]?.items ?: withContext(Dispatchers.IO) {
+                attempt { watchedFile(uid)?.takeIf { it.exists() }?.let { gson.fromJson<List<Video>>(it.readText(), historyListType) } }.getOrNull()
+            }?.also { if (it.isNotEmpty()) listCache[key] = Cached(it, 0L, 25) }
+        }
         if (!disk.isNullOrEmpty()) {
-            listCache[key] = Cached(disk, 0L, 25)
             if (stores.signedInUserId() == uid) watchedList.value = disk
             refreshWatched(uid)
             return disk
         }
         return userListCached(UserListKind.WATCHED, 25).also { list ->
             if (stores.signedInUserId() == uid) watchedList.value = list
-            attempt { watchedFile(uid)?.writeText(gson.toJson(list)) }
+            withContext(Dispatchers.IO) { attempt { watchedFile(uid)?.writeText(gson.toJson(list)) } }
         }
     }
+    private val reading = com.cinematv.app.OnePerKey()
 
     /** Each account's [WatchedMark], kept beside its copy of the history. */
     private val marks = object {

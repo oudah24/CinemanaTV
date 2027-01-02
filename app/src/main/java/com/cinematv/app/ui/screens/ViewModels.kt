@@ -14,12 +14,14 @@ import com.cinematv.app.data.model.SortOption
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.data.repo.AppSettings
 import com.cinematv.app.data.repo.ProgressEntry
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Details route argument for a show, carrying the last watched episode when known. */
 fun showWithHint(showId: String, lastEpisode: String?): String =
@@ -210,18 +212,20 @@ class PagedViewModel(private val loader: suspend (page: Int) -> List<Video>, pri
 /** History: newest first; All / Movies / Series (Series = one card per show). */
 class HistoryViewModel : ViewModel() {
     val filter = MutableStateFlow("all")
-    private var shows: Map<String, String> = emptyMap()   // video id -> show id
+    @Volatile private var shows: Map<String, String> = emptyMap()   // video id -> show id
 
     // One card per show everywhere (All and Series); movies as they are.
     val paged = PagedViewModel({ p ->
-        if (p != 1) return@PagedViewModel emptyList()
-        val all = app.repo.library.watchHistory()
-        shows = all.associate { it.video.id to it.showId }
-        when (filter.value) {
-            "movies" -> all.filter { !it.video.isSeries && !it.video.isEpisode }
-            "series" -> app.repo.library.groupByShow(all.filter { it.video.isSeries || it.video.isEpisode })
-            else -> app.repo.library.groupByShow(all)
-        }.map { it.video }
+        // (hundreds of titles put in order: away from the screen's own thread, as Home's are)
+        if (p != 1) emptyList() else withContext(Dispatchers.Default) {
+            val all = app.repo.library.watchHistory()
+            shows = all.associate { it.video.id to it.showId }
+            when (filter.value) {
+                "movies" -> all.filter { !it.video.isSeries && !it.video.isEpisode }
+                "series" -> app.repo.library.groupByShow(all.filter { it.video.isSeries || it.video.isEpisode })
+                else -> app.repo.library.groupByShow(all)
+            }.map { it.video }
+        }
     })
 
     fun showIdOf(videoId: String): String = shows[videoId] ?: videoId

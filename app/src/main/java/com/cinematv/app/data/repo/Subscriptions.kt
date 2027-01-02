@@ -90,20 +90,11 @@ class Subscriptions internal constructor(
         }
     }
 
-    /**
-     * Checks finished shows (at most every 6 hours each) for episodes added since. Home asks for it each time it loads:
-     * one check at a time for an account (until 1.67 a second one began beside the first and asked for the same shows).
-     */
+    /** Checks finished shows (at most every 6 hours each) for episodes added since. */
     suspend fun checkNewEpisodes() {
+        val now = System.currentTimeMillis()
         // for the account signed in now: what it finds is its own, also if another signs in meanwhile
         val owner = stores.ownerNow()
-        if (!checking.add(owner)) return
-        try { check(owner) } finally { checking.remove(owner) }
-    }
-    private val checking: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
-
-    private suspend fun check(owner: String) {
-        val now = System.currentTimeMillis()
         attempt { watchFollowedAndRecent(now, owner) }
         // the 12 checked longest ago first (until 1.64 the 12 checked most lately: with more than 12 finished shows,
         // the same 12 were checked every time and the others never again)
