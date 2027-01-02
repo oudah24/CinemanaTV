@@ -266,7 +266,7 @@ class Library internal constructor(
                     return@launch
                 }
                 val pages = ArrayList<List<String>>()
-                var fresh = userList(UserListKind.WATCHED, 25, pages)
+                var fresh = userList(UserListKind.WATCHED, 25, pages, behind = true)
                 // Shorter than the copy shown (not through this TV: its own changes start the list afresh):
                 // Cinemana sometimes sends part of it. Asked again in a few seconds; a shorter list is only
                 // believed when it comes twice, and the copy shown stays meanwhile.
@@ -274,7 +274,7 @@ class Library internal constructor(
                 if (shown != null && fresh.size < shown.size) {
                     kotlinx.coroutines.delay(3_000)
                     pages.clear()
-                    fresh = userList(UserListKind.WATCHED, 25, pages)
+                    fresh = userList(UserListKind.WATCHED, 25, pages, behind = true)
                 }
                 if (fresh.isNotEmpty()) {
                     listCache[uid + ":" + UserListKind.WATCHED.code] = Cached(fresh, System.currentTimeMillis(), 25)
@@ -343,18 +343,19 @@ class Library internal constructor(
 
     private fun invalidate(kind: UserListKind) { stores.signedInUserId()?.let { listCache.remove(it + ":" + kind.code) } }
 
-    /** [read]: the ids of each page read, in order (for [WatchedMark]). */
-    suspend fun userList(kind: UserListKind, maxPages: Int = 5, read: MutableList<List<String>>? = null): List<Video> {
+    /** [read]: the ids of each page read, in order (for [WatchedMark]). [behind]: no one waits for it ([Behind]). */
+    suspend fun userList(kind: UserListKind, maxPages: Int = 5, read: MutableList<List<String>>? = null, behind: Boolean = false): List<Video> {
         val uid = stores.signedInUserId() ?: return emptyList()
         auth.ensureFresh()
         val out = LinkedHashMap<String, Video>()
+        suspend fun ask(pg: Int) = listOrNone { api.userList(pg.toString(), uid, kind.code).data.orEmpty() }
         // Pages are requested a few at a time instead of one after another (much faster for History).
         var page = 0
         val batch = 5
         while (page < maxPages) {
             val pages = (page until minOf(page + batch, maxPages)).toList()
             val results = coroutineScope {
-                pages.map { pg -> async { listOrNone { api.userList(pg.toString(), uid, kind.code).data.orEmpty() } } }.map { it.await() }
+                pages.map { pg -> async { if (behind) Behind.ask { ask(pg) } else ask(pg) } }.map { it.await() }
             }
             read?.addAll(results.map { p -> p.mapNotNull { it.nb } })
             var done = false

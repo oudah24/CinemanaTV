@@ -140,6 +140,19 @@ internal class RetryReads(private val pause: (Long) -> Unit = { Thread.sleep(it)
     }
 }
 
+/**
+ * Requests to Cinemana that no one waits for right now: "More like this" and "Because you watched" (up to 24 titles'
+ * details at a time), a person's titles (up to 80), the watch history read again. Only [AT_ONCE] of them go out together,
+ * and the client takes [LEFT_FREE] more: what you open and Play never stand in line behind them. (Until 1.67 all shared
+ * the client's 5 places, first come, first served.) Only the request itself goes in [ask], never one within another.
+ */
+internal object Behind {
+    const val AT_ONCE = 5
+    const val LEFT_FREE = 3
+    private val places = kotlinx.coroutines.sync.Semaphore(AT_ONCE)
+    suspend fun <T> ask(request: suspend () -> T): T { places.acquire(); try { return request() } finally { places.release() } }
+}
+
 class Network(private val stores: Stores, private val refresher: suspend (failedToken: String?) -> Boolean) {
 
     private val headers = Interceptor { chain ->
@@ -200,6 +213,8 @@ class Network(private val stores: Stores, private val refresher: suspend (failed
     val okHttp: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectionPool(keptOpen())
+            // (more at a time than what no one waits for may take: see [Behind])
+            .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = Behind.AT_ONCE + Behind.LEFT_FREE })
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .addInterceptor(watch)
