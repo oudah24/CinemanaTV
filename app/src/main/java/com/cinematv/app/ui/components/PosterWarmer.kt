@@ -78,7 +78,8 @@ object PosterWarmer {
         com.cinematv.app.HomeReady.await()
         var waited = 0
         while (paused || Quiet.hidden || ((Quiet.busy || PictureLoads.busy) && waited < SCREEN_FIRST_MS)) {
-            val step = if (paused || Quiet.hidden) 1_000 else 150
+            if (Quiet.hidden) { Quiet.untilShown(); continue }
+            val step = if (paused) 1_000 else 150
             delay(step.toLong()); waited += step
         }
     }
@@ -90,7 +91,8 @@ object PosterWarmer {
                 // nothing while a video plays; scrolling, pictures on screen and the app in the background come first
                 var waited = 0
                 while (paused || Quiet.busy || (PictureLoads.busy && waited < SCREEN_FIRST_MS)) {
-                    val step = if (paused || Quiet.hidden) 1_000 else 150
+                    if (Quiet.hidden) { Quiet.untilShown(); continue }
+                    val step = if (paused) 1_000 else 150
                     delay(step.toLong()); waited += step
                 }
                 // taken off the list and the worker count lowered together: nothing is ever left waiting

@@ -120,7 +120,7 @@ object TitleReader {
     private suspend fun work() {
         while (true) {
             // a video playing gets the TV's whole attention; scrolling and the app in the background wait too
-            while (PosterWarmer.playerOpen || Quiet.busy) delay(if (PosterWarmer.playerOpen || Quiet.hidden) 1_000 else 150)
+            while (PosterWarmer.playerOpen || Quiet.busy) if (Quiet.hidden) Quiet.untilShown() else delay(if (PosterWarmer.playerOpen) 1_000 else 150)
             val job = synchronized(lock) {
                 urgent.removeFirstOrNull() ?: later.removeFirstOrNull() ?: run { running = false; null }
             } ?: return

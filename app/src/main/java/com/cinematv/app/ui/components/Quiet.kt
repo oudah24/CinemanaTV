@@ -31,6 +31,7 @@ import com.cinematv.app.ui.theme.C
 import com.cinematv.app.ui.theme.Motion
 import com.cinematv.app.ui.theme.Ui
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /**
  * When background work (the text reader, pictures fetched ahead) holds back: while the highlight moves (a key
@@ -39,7 +40,12 @@ import kotlinx.coroutines.delay
  */
 object Quiet {
     /** The app is in the background (MainActivity: between onStop and onStart). */
-    @Volatile var hidden = false
+    var hidden: Boolean
+        get() = away.value
+        set(v) { away.value = v }
+    private val away = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** Waits until the app is on screen, without looking again and again meanwhile (until 1.67 each worker did, every second of the TV's sleep). */
+    suspend fun untilShown() { away.first { !it } }
     val busy: Boolean get() = hidden || PageMove.running || System.currentTimeMillis().let { it - KeyLog.at < MOVING_MS || it < fadingUntil }
 
     /** How long since the last key (ms). */
