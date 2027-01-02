@@ -213,9 +213,10 @@ class StabilityTest {
         var pulsing by mutableStateOf(true)
         compose.activity.setContent { CinemaTheme { Box(Modifier.fillMaxSize().roomBackground()) { if (pulsing) com.cinematv.app.ui.components.SkeletonRows(1) } } }
         pass(400)
+        val window = compose.activity.window.decorView
         fun look(): com.cinematv.app.perf.Rest {
             var r: com.cinematv.app.perf.Rest? = null
-            val t = Thread { r = com.cinematv.app.perf.lookAtRest("home", 600L, compose.activity.window.decorView) { 0 } }.apply { start() }
+            val t = Thread { r = com.cinematv.app.perf.lookAtRest("home", 600L, window) { 0 } }.apply { start() }
             while (t.isAlive) pass(16)
             return r!!
         }

@@ -386,7 +386,8 @@ object Perf {
         resting = true; restedAt = now
         Thread({
             try {
-                val r = lookAtRest(on, 2_000L, window?.get()) { synchronized(lock) { whole.drawn } }
+                // (a look that fails is only a look missed)
+                val r = runCatching { lookAtRest(on, 2_000L, window?.get()) { synchronized(lock) { whole.drawn } } }.getOrNull() ?: return@Thread
                 // (a key pressed meanwhile: it wasn't at rest)
                 if (page == on && maxOf(arrowAt, pageAt) < now) synchronized(lock) { rests[on] = r.after(rests[on]) }
                 restCost += SystemClock.currentThreadTimeMillis()
