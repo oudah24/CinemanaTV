@@ -6,3 +6,4 @@
 - The side menu always lights the page you're on
 - Square photos for actors and crew
 - Many titles that showed only a poster now get a wide picture on their cards, new anime above all
+- The app rests while the TV sleeps: background pictures no longer keep changing all night

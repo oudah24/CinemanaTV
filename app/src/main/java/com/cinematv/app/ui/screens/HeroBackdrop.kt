@@ -353,10 +353,17 @@ private fun Slideshow(
         kotlinx.coroutines.withTimeoutOrNull(2_000) { while (com.cinematv.app.ui.components.PictureLoads.busy) delay(100) }
         attempt { com.cinematv.app.ui.components.PictureLoads.keep(loader, ctx, upcoming) }
     }
-    LaunchedEffect(pics, turns, seconds) {
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(pics, turns, seconds, life) {
         if (pics.size < 2 || !turns) return@LaunchedEffect
         while (true) {
             delay(seconds * 1_000L)
+            // (out of sight, the TV asleep: none change, and the one on show has its whole turn once it's back. Until 1.67 they
+            // went on all night, a picture read and made every 9 s: 3,837 of them on the owner's TV, 2 Jan 2027)
+            if (!life.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                life.currentStateFlow.first { it.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) }
+                continue
+            }
             val next = (index + 1) % pics.size
             if (fetch(pics[next])) {
                 spot?.busy(TURN_FADE_MS)        // (fading from one picture to the next: not carried meanwhile)

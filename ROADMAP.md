@@ -10,7 +10,7 @@ Status words: **done** (released), **on dev** (built and checked, not released),
 | 2. Data integrity and account reliability | 1.64 (released 25 Dec as v204) | done; two checks owed by the TV |
 | 3. Architecture and codebase refinement | 1.65 (released 25 Dec as v226) | done; tested on the owner's TV (1.65-dev.220) and approved |
 | 4. Intelligent playback | 1.66 (released 31 Dec as v239) | done; tested on the owner's TV (1.66-dev.238) and approved |
-| 5. Performance and resource intelligence | 1.67 | Stages A and B done; Stage C and the stabilization confirmed or paused; artwork coverage on the owner's TV (test build 258) |
+| 5. Performance and resource intelligence | 1.67 | Stages A and B done; Stage C and the stabilization confirmed or paused; artwork coverage working better on the owner's TV (258); the night's slideshow fixed (test build 261) |
 | 6. Search and content discovery | 1.68 | planned |
 | 7. Personalization and an intelligent Home | 1.69 | planned |
 | 8. Stability and release candidate | 1.70 | planned |
@@ -181,7 +181,7 @@ upgrade from 1.x checked, release notes, the stable release for the owner's appr
 
 ## Open items
 
-- **Waiting on the owner** (latest first): the artwork on build 258 (his four anime; any wrong picture); the night's test on build 258 (the rough test from a cold start); his word on releasing 1.67. The stabilization's four points work (1 Jan 18:37).
+- **Waiting on the owner** (latest first): test build 261 (the backgrounds still change, also after sleep); any of his four anime still a poster; his word on releasing 1.67. The stabilization's four points work (1 Jan 18:37).
 - **Waiting on the owner's TV** (latest first): 1.66 tested and approved as a whole (31 Dec), without figures: a photo of the panel in a long 4K film (Memory, Frame rate match) would give 1.67 its start; (a 4K film resumed partway and its downloads ahead: seen working, 26 Dec 09:17 and 09:30; no Wi-Fi-off tests: he doesn't do them); 1.66's Stages A and B (the next episode's start, holding ▶, Play from a title's page; a slow connection: one change, said on screen; up again
   once it recovers; a picked quality stays), Settings' arrows in Arabic and the strip beside a panel; 1.64 (v204: removing from Continue watching keeps the place and the
   title comes back when played; Line spacing from ×1.15, each step moving the lines; two accounts with signing out

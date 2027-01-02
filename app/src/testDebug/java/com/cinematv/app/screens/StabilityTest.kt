@@ -124,6 +124,24 @@ class StabilityTest {
 
     // ---- artwork
 
+    /** A title's pictures take turns on screen; the TV asleep (the app out of sight), none is loaded; then they go on. */
+    @Test fun picturesDontTakeTurnsWhileTheTvSleeps() {
+        val a = Fake.video(2).copy(nb = "98011")
+        backgrounds.seedForTests(a.id, listOf(Fake.backdrop(2), Fake.backdrop(3), Fake.backdrop(5)))
+        compose.activity.setContent { CinemaTheme { Box(Modifier.fillMaxSize().roomBackground()) { HeroBackdrop(a) } } }
+        settled("turns")
+        fun turnsIn(ms: Long): Int {
+            var last = ShownPicture.of(a.id); var n = 0
+            repeat((ms / 400).toInt()) { pass(400, step = 80, real = 10); val now = ShownPicture.of(a.id); if (now != last) { n++; last = now } }
+            return n
+        }
+        assertTrue("they take turns on screen", turnsIn(20_000) >= 1)
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        assertEquals("asleep", 0, turnsIn(60_000))
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        assertTrue("awake again", turnsIn(20_000) >= 1)
+    }
+
     /** From a title to the next, then quickly on to a third: the picture's place is never darker than both titles' own. */
     @Test fun aPictureStaysUntilTheNextIsThere() {
         val a = title(2, "98001"); val b = title(2, "98002"); val c = title(2, "98003")

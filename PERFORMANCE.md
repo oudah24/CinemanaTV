@@ -114,6 +114,7 @@ of it (`Perf.on` = `DEV_BUILD`, a constant).
 | 1.65 (dev 220, after the review) | 264 (run here; GitHub's build ran them too) | 139 (80 render tests): 138 as approved, 1 new |
 | 1.65 (dev 224, the owner's TV checks of 25 Dec evening) | 265 (run here; GitHub's build ran them too) | 141 (84 render tests): 138 as approved, 3 new |
 | 1.65 (v226, released: build 220's code) | 264 (run here; GitHub's builds 225 and 226 ran them too) | 139 (80 render tests): 138 as approved, 1 new; now the baseline |
+| 1.67 (dev 261, asleep) | 372 | as 258's; 114 screen tests |
 | 1.67 (dev 258, artwork) | 372 | the same as 254's, 4 new; 113 screen tests |
 | 1.67 (dev 254, stabilization) | 357 | 132 as approved, 25 changed or new, each looked into; 8 tests of real screens (artwork, menu, pictures) |
 | 1.67 (dev 248, Stage C) | 348 (run here; GitHub's build runs them too) | as 247 |
@@ -362,6 +363,25 @@ documentation; not seen on this TV), and until then much of its code runs slowly
 248's file: 26,259 functions, 5,914 the app's, 9,365 Compose's (**checked**). (2) Home's rows are all gone through again each time a part comes after the
 start: the history, "Because you watched", Cinemana's fresh rows (`allRows`, **source**); what that costs isn't measured.
 **Owed, before any change**: the same build, same test, after a night in standby. If the first minute is then smooth, it's (1) and only follows an update.
+
+### Build 258: everyday use, then the rough test after a night, 2 Jan 06:45 and 06:51 (the owner's photos)
+
+| | Rough test, 258 after a night (3–4 min, 38 pages) | 248 rough, just installed | Everyday use, 258 (42 min, 61 pages) |
+| --- | --- | --- | --- |
+| By the minute | 10, 3.7, 3.1 % | 13, 2.2, 3.5, 3.4 % | 2.9, 4.7, 6.2 % …, then 0–1.4 % (4 min each) |
+| Home / all pages missed | 8.4 % / 5.0 % | 11 % / 5.4 % | 0.5 % / 0.8 % |
+| Moving; arrow to picture, worst | 1.7 %; 87 ms | 2.0 %; 83 ms | 0.9 %; 109 ms |
+| Movies / Series / Search / a title's page | 3.8 / 3.0 / 3.3 / 3.9 % | 2.2 / 2.2 / 3.0 / 4.5 % | 1.1 / 0.7 / — / 2.1 % |
+| Nothing pressed / after Back / opening a page: missed | 181 / 157 / 152 | 212 / — / — | 136 / 304 / 335 |
+| Cold start | 1.1 s | 1.1 s | 1.2 s typical of 3 |
+| Asked again | 23 | 26 | 39 |
+| Memory highest; clean-ups a minute | 57 MB; 12.0 | 59 MB; 12.5 | 70 MB; 44.5 (the night's, below) |
+
+**Measured**: the night helped the first minute a little (13 → 10 %), no more: the TV compiling the app isn't the main cause. The artwork work of 258 shows no cost.
+Everyday use's percentages are over many quiet frames (90,526 of 106,828 with nothing pressed): not to be compared with a test's. What's left in both: coming
+back (16 stalls, 2.2 s of placing and drawing) and opening a page (16, 1.3 s), then the first seconds after a start (8 stalls, 0.5 s of other work).
+**Clean-ups and backgrounds of the everyday session** (1,876, 512 s of them; 3,837 backgrounds) are the night's: the slideshow went on while the TV slept
+(IMPROVEMENT_LOG.md; fixed in 261). They're counted since the last Reset, not only while on screen.
 
 ## Measured on the TV (the owner's photos of Playback details)
 

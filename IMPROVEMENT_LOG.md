@@ -4,8 +4,13 @@ What was done, decided, tried and rejected, and how each was verified (newest fi
 notes. Facts here were checked; anything not checked says so. How work is done: CLAUDE.md; what's next: ROADMAP.md;
 known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
-## Current state (1 Jan 2027)
+## Current state (2 Jan 2027)
 
+- **Backgrounds changed all night while the TV slept** (found in the owner's photos of 258, 2 Jan 06:45), fixed in test build 261. 3,837 backgrounds loaded,
+  95 % from the TV's copies, in 42 minutes on screen: at the setting's 9 s each that's 9.6 hours, the night. `Slideshow`'s turns wait by the clock, which goes on when
+  the app is out of sight (animations stop by themselves). Now none change until the app is back on screen, and the picture on show then has its whole turn.
+  Older than 1.67 (**source**). The app's other repeated work was looked through: it waits when hidden, or belongs to the player's own pages. **Tests**: asleep a minute, none change (without the fix: 7). **Expected**: the TV's figures after a night.
+- **The owner on build 258** (2 Jan 06:52): "The cards images now working better". The four anime aren't named one by one. His night's test: PERFORMANCE.md.
 - **1.67 artwork coverage** (the owner, 1 Jan 20:00: cards showing a poster though the title's page has wide pictures), test build 258. Causes, read in the
   code; what the sites have, read on their public pages (TMDB's picture pages can't be read from here):
   (1) a card took its page's pictures only if the page had been opened *before* the card was first looked up, and only TMDB's; (2) a page's backgrounds
