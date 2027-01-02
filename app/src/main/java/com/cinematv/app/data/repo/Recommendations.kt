@@ -50,14 +50,14 @@ class Recommendations internal constructor(
             }
         }
         val franchise = async {
-            if (core.length < 4) emptyList() else listOrNone { api.search(core, null, type, years, 0, lvl) }
+            if (core.length < 4) emptyList() else listOrNone { Behind.ask { api.search(core, null, type, years, 0, lvl) } }
                 .filter { franchiseCore(it.title(false)) == core }
         }
         val director = async {
-            src.directors.mapNotNull { it.id }.take(2).flatMap { id -> listOrNone { listOf(api.staff(id, lvl)) }.flatMap { it.items.orEmpty() } }
+            src.directors.mapNotNull { it.id }.take(2).flatMap { id -> listOrNone { listOf(Behind.ask { api.staff(id, lvl) }) }.flatMap { it.items.orEmpty() } }
         }
         val byGenre = async {
-            src.genreIds.take(2).map { g -> async { listOrNone { api.search(null, null, type, years, 0, lvl, g) } } }.flatMap { it.await() }
+            src.genreIds.take(2).map { g -> async { listOrNone { Behind.ask { api.search(null, null, type, years, 0, lvl, g) } } } }.flatMap { it.await() }
         }
         val watched = async {
             val server = attempt { library.watchedServer() }.getOrDefault(emptyList()).map { it.showId }
@@ -80,7 +80,7 @@ class Recommendations internal constructor(
 
         // Candidates without genre information get their details (in parallel, cached, capped).
         val needInfo = candidates.filter { (it.genres.isEmpty() && it.showId !in fromGenre) || it.id != it.showId }.take(24)
-        val filled = needInfo.map { c -> async { c.showId to attempt { catalog.info(c.showId) }.getOrNull() } }
+        val filled = needInfo.map { c -> async { c.showId to attempt { Behind.ask { catalog.info(c.showId) } }.getOrNull() } }
             .associate { it.await() }
         val full = candidates.map { c -> filled[c.showId] ?: c }.filter { it.id == it.showId }   // shows, not single episodes
 
