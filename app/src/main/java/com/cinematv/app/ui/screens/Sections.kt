@@ -95,7 +95,7 @@ fun UserListSection(kind: UserListKind, title: String, appState: AppStateViewMod
     val vm: PagedViewModel = viewModel(key = "list_${kind.code}") {
         PagedViewModel({ p -> if (p == 1) CinemaApp.instance.repo.library.userListCached(kind, maxPages = 10, maxAgeMs = 30_000L) else emptyList() })
     }
-    LaunchedEffect(Unit) { vm.reload() }
+    LaunchedEffect(Unit) { vm.shown() }
     // The live copy: a title removed (here or anywhere else) disappears at once, an added one appears.
     val live by CinemaApp.instance.repo.library.listFlow(kind).collectAsStateWithLifecycle()
     DisposableEffect(kind) {
@@ -125,7 +125,7 @@ fun HistorySection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     val state = remember(progress) { { v: Video -> historyState(v, vm.showIdOf(v.id), progress) } }
     var picker by remember { mutableStateOf<Picker?>(null) }
     val shows = listOf("all" to t("All"), "movies" to t("Movies"), "series" to t("Series"))
-    LaunchedEffect(Unit) { vm.paged.reload() }
+    LaunchedEffect(Unit) { vm.paged.shown() }
     Box(Modifier.fillMaxSize()) {
         PagedGrid(
             vm.paged, appState,

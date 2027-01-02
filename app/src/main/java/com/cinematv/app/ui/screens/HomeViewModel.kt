@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import com.cinematv.app.data.model.Video
 import com.cinematv.app.data.repo.Row
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -45,6 +46,9 @@ class HomeViewModel : ViewModel() {
     val more: StateFlow<Map<String, RowMore>> = _more
     private var moreGeneration = 0             // results of a load started before Home was reloaded are dropped
     private var lastKey: String? = null
+    private var loading: kotlinx.coroutines.Job? = null
+    /** Home starts over (another language or parental level), and its own copy hasn't been read for it yet. */
+    private var startOver = false
     /**
      * What the top of Home shows (the highlighted card's details) and its big picture: kept here while a title's
      * page is open, so Back finds Home's top as it was, at once (the staged move's logo lands on it).
@@ -73,8 +77,16 @@ class HomeViewModel : ViewModel() {
      * (only if it actually changed, so nothing moves under the highlight for no reason).
      * With rows to show, Cinemana is asked once Home is on screen and answers the remote; not at all when it
      * sent them minutes ago (the app opened again), unless [anyway] (Home chosen in the side menu).
+     * One load at a time: a newer one takes the place of the one under way (1.67: Home chosen twice asked for it all twice,
+     * and rows asked for before a change of language or parental level could arrive after the new ones, over them).
      */
-    fun load(reset: Boolean = false, quietly: Boolean = false, anyway: Boolean = false) = viewModelScope.launch {
+    fun load(reset: Boolean = false, quietly: Boolean = false, anyway: Boolean = false) {
+        loading?.cancel()
+        if (reset) startOver = true
+        loading = viewModelScope.launch { loadNow(startOver, quietly, anyway) }
+    }
+
+    private suspend fun loadNow(reset: Boolean, quietly: Boolean, anyway: Boolean) = coroutineScope {
         if (reset || (_rows.value !is Load.Ok && !(quietly && _rows.value is Load.Err))) {
             // the saved copy of Home and the cards' saved pictures are read side by side (a moment each); the
             // first cards show their pictures at once
@@ -85,11 +97,12 @@ class HomeViewModel : ViewModel() {
             kotlinx.coroutines.withTimeoutOrNull(1_000) { app.stores.progress.first() }
             _rows.value = if (cached != null) Load.Ok(cached) else Load.Loading
         }
+        startOver = false
         if (reset) dropMore { false }
         (_rows.value as? Load.Ok)?.let { shown ->
             prefetchImages(shown.data)
             if (!reset && !quietly && !anyway) HomeReady.await()
-            if (!reset && !quietly && !anyway && app.repo.catalog.homeIsFresh()) { afterHome(); return@launch }
+            if (!reset && !quietly && !anyway && app.repo.catalog.homeIsFresh()) { afterHome(); return@coroutineScope }
         }
         attempt { app.repo.catalog.home() }
             .onSuccess { fresh ->

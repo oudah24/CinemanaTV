@@ -2,7 +2,6 @@ package com.cinematv.app
 
 import com.cinematv.app.data.repo.Tmdb
 import com.cinematv.app.ui.components.AheadQueue
-import com.cinematv.app.ui.components.OnePerKey
 import com.cinematv.app.ui.components.comingCards
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
