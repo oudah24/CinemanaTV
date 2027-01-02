@@ -27,6 +27,7 @@ import com.cinematv.app.ui.screens.*
 import com.cinematv.app.ui.theme.CinemaTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.*
+import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -37,104 +38,53 @@ import java.util.concurrent.TimeUnit
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
 class RestTraceTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    private val backgrounds get() = CinemaApp.instance.repo.backdrops.backgrounds
+    @get:Rule val compose = androidx.compose.ui.test.junit4.createEmptyComposeRule()
+    private val app get() = CinemaApp.instance
+    private lateinit var act: com.cinematv.app.MainActivity
 
-    @Before fun fresh() {
-        runBlocking { RoomLight.reset() }
-        FocusMemories.reset(); FocusRestore.reset(); ShownPicture.reset(); PageMove.reset(); PageMove.onForTests = true
-        compose.mainClock.autoAdvance = false
-    }
-    @After fun done() {
-        PageMove.reset(); PageMove.onForTests = null
-        coil.Coil.imageLoader(CinemaApp.instance).memoryCache?.clear(); CinemaApp.instance.bigPictures.memoryCache?.clear()
-    }
     private fun pass(ms: Long, step: Long = 16, real: Long = 3) {
         var t = 0L
         while (t < ms) { compose.mainClock.advanceTimeBy(step); ShadowLooper.idleMainLooper(step, TimeUnit.MILLISECONDS); Thread.sleep(real); t += step }
     }
+    private fun key(code: Int) { act.dispatchKeyEvent(android.view.KeyEvent(0, code)); act.dispatchKeyEvent(android.view.KeyEvent(1, code)) }
     private fun rest(name: String, seconds: Int) {
-        var draws = 0
-        val writes = HashMap<String, Int>(); val sample = HashMap<String, String>()
-        compose.activity.window.decorView.viewTreeObserver.addOnDrawListener { draws++ }
-        val h = Snapshot.registerApplyObserver { set, _ -> set.forEach { o ->
+        val writes = HashMap<String, Int>(); val sample = HashMap<String, String>(); var n = 0
+        val h = Snapshot.registerApplyObserver { set, _ -> synchronized(writes) { n++; set.forEach { o ->
             val k = o.javaClass.simpleName + "@" + System.identityHashCode(o).toString(16)
-            synchronized(writes) { writes[k] = (writes[k] ?: 0) + 1; val s = o.toString().take(70); sample[k] = (sample[k]?.take(150) ?: "") + (if ((writes[k] ?: 0) % 40 == 1) " | $s" else "") }
-        } }
+            writes[k] = (writes[k] ?: 0) + 1; if ((writes[k] ?: 0) % 60 == 1) sample[k] = (sample[k]?.take(160) ?: "") + " | " + o.toString().take(60)
+        } } }
         val per = ArrayList<Int>()
-        repeat(seconds) { val b = draws; pass(1_000); per += draws - b }
+        repeat(seconds) { val b = n; pass(1_000); per += n - b }
         h.dispose()
-        println("TRACE $name draws/s $per writes " + synchronized(writes) { writes.entries.sortedByDescending { it.value }.take(7).joinToString(" ;; ") { "${it.key} x${it.value} ${sample[it.key]}" } })
+        println("TRACE $name page=${act.let { compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes().firstOrNull()?.boundsInRoot }} changes/s $per " +
+            synchronized(writes) { writes.entries.sortedByDescending { it.value }.take(8).joinToString(" ;; ") { "${it.key} x${it.value} ${sample[it.key]}" } })
+        runCatching { act.run { window.decorView.captureRoboImage("build/screens/trace-$name.png") } }
     }
 
-    @Test fun hero() {
-        val a = Fake.video(2).copy(nb = "98111")
-        backgrounds.seedForTests(a.id, listOf(Fake.backdrop(2), Fake.backdrop(3), Fake.backdrop(5)))
-        compose.activity.setContent { CinemaTheme { Box(Modifier.fillMaxSize().roomBackground()) { HeroBackdrop(a) } } }
-        pass(11_000); rest("1-hero", 20)
-    }
-
-    @Test fun home() {
+    @Test fun wholeApp() {
         Strings.arabic = false
-        val app = CinemaApp.instance
+        PageMove.reset(); PageMove.onForTests = true
         runBlocking {
             app.stores.updateSettings { it.copy(arabicUi = false) }; app.repo.backdrops.loadSaved()
             app.repo.catalog.seedHomeForTests(listOf(0 to "Action", 20 to "Drama", 40 to "Comedy").map { (from, title) ->
                 com.cinematv.app.data.repo.Row("t$from", title, Fake.videos(from, 10))
-            })
+            }, System.currentTimeMillis())
         }
-        backgrounds.seedForTests(Fake.video(0).id, listOf(Fake.backdrop(2), Fake.backdrop(3), Fake.backdrop(5)))
-        val rail = RailController()
-        compose.activity.setContent {
-            val input = LocalInputModeManager.current
-            SideEffect { input.requestInputMode(InputMode.Keyboard) }
-            CinemaTheme {
-                val s: AppStateViewModel = viewModel()
-                Box(Modifier.fillMaxSize().roomBackground()) {
-                    Box(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED).focusRequester(rail.page).verticalStop()) { HomeSection(s, {}, { _, _ -> }, { _, _ -> }) }
-                    SideRail(railItems, "home", onSelect = {}, controller = rail)
-                    PageMove.Layer()
-                }
-            }
+        app.repo.catalog.seedForTests(Fake.video(0))
+        app.repo.backdrops.backgrounds.seedForTests(Fake.video(0).id, listOf(Fake.backdrop(2), Fake.backdrop(3), Fake.backdrop(5)))
+        app.stores.cachedSession = com.cinematv.app.data.repo.Session("a", "", Long.MAX_VALUE, "", "Test")
+        compose.mainClock.autoAdvance = false
+        val scenario = androidx.test.core.app.ActivityScenario.launch(com.cinematv.app.MainActivity::class.java)
+        try {
+            scenario.onActivity { act = it }
+            pass(14_000); rest("1-home", 20)
+            key(android.view.KeyEvent.KEYCODE_DPAD_CENTER); pass(12_000); rest("2-title", 20)
+            key(android.view.KeyEvent.KEYCODE_BACK); pass(12_000); rest("3-home-after-back", 20)
+            key(android.view.KeyEvent.KEYCODE_DPAD_LEFT); pass(1_000); key(android.view.KeyEvent.KEYCODE_DPAD_DOWN); pass(500); key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            pass(12_000); rest("4-movies", 12)
+        } finally {
+            scenario.close(); app.stores.cachedSession = null; PageMove.reset(); PageMove.onForTests = null
+            coil.Coil.imageLoader(app).memoryCache?.clear(); app.bigPictures.memoryCache?.clear()
         }
-        pass(14_000); rest("2-home", 20)
-    }
-
-    @Test fun cards() {
-        val v = Fake.videos(0, 8).mapIndexed { i, x -> if (i == 0) x.copy(nb = "98120", enTitle = "A Very Long Title That Never Fits Under Its Own Card Whatever Is Done About It") else x }
-        compose.activity.setContent {
-            val input = LocalInputModeManager.current
-            SideEffect { input.requestInputMode(InputMode.Keyboard) }
-            CinemaTheme { Box(Modifier.fillMaxSize().roomBackground()) { Column(Modifier.padding(top = 200.dp)) { MediaRow("Row", v, false, onFocus = {}, onClick = {}) } } }
-        }
-        pass(2_000)
-        compose.onAllNodes(hasText("A Very Long", substring = true) and hasClickAction())[0].performSemanticsAction(SemanticsActions.RequestFocus)
-        pass(3_000); rest("3-long-name", 12)
-    }
-
-    @Test fun back() {
-        val late = Fake.video(2).copy(nb = "98131")
-        backgrounds.seedForTests(late.id, listOf(Fake.backdrop(2), Fake.backdrop(3), Fake.backdrop(5)))
-        var page by mutableStateOf("home")
-        compose.activity.setContent {
-            CinemaTheme {
-                Box(Modifier.fillMaxSize().roomBackground()) {
-                    if (page == "home") Box(Modifier.fillMaxSize().onPlaced { PageMove.placed(PageMove.HOME) }) { HeroBackdrop(late) }
-                    else Box(Modifier.fillMaxSize().onPlaced { PageMove.placed("98131") }) {
-                        ShowBackdrop(late.poster, late.id, false,
-                            Modifier.align(Alignment.TopEnd).fillMaxWidth(PageMove.PAGE_PICTURE_WIDTH).fillMaxHeight(PageMove.PAGE_PICTURE_HEIGHT).onPlaced { c -> PageMove.pagePicture.placed(c) },
-                            spot = PageMove.pagePicture)
-                        PageMove.PictureSlot(PageMove.pagePicture)
-                        SideEffect { PageMove.ready("98131") }
-                    }
-                    PageMove.Layer()
-                }
-            }
-        }
-        pass(11_000)
-        PageMove.open("98131", { page = "title" }, PageMove.homeLogo, PageMove.homePicture, PageMove.homeText)
-        pass(4_000); rest("4-title", 11)
-        PageMove.back("98131") { page = "home" }
-        pass(4_000); rest("5-home-after-back", 20)
     }
 }
