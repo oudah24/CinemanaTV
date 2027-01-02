@@ -557,7 +557,12 @@ object PageMove {
         val s = scope
         handing = if (spots != null && s != null && (logo != null || picture != null)) {
             s.launch { try { handOver(spots.first, spots.second) } finally { if (moveNo == no) release() } }
-        } else null
+        } else {
+            // (nowhere to land: an opening stopped by Back. Until 1.67 what it carried stayed over the pages, drawn again on
+            // every frame, until the next title was opened)
+            release()
+            null
+        }
         if (handing == null) release()
         // a Back pressed while the page was opening: back now that it's open
         if (backAfter && switched && !cancelled) {
