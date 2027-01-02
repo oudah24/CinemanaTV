@@ -122,7 +122,10 @@ fun HistorySection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     val progress by appState.progress.collectAsStateWithLifecycle()
     // Where you are in each title, on its card as on the Continue watching cards: UP NEXT · S1 · E20,
     // S1 · E19 · 18m left, WATCHED.
-    val state = remember(progress) { { v: Video -> historyState(v, vm.showIdOf(v.id), progress) } }
+    val state = remember(progress) {
+        val latest = latestByShow(progress);
+        { v: Video -> historyState(v, vm.showIdOf(v.id), progress, latest) }
+    }
     var picker by remember { mutableStateOf<Picker?>(null) }
     val shows = listOf("all" to t("All"), "movies" to t("Movies"), "series" to t("Series"))
     LaunchedEffect(Unit) { vm.paged.shown() }
@@ -149,8 +152,21 @@ fun HistorySection(appState: AppStateViewModel, openDetails: (String) -> Unit) {
     }
 }
 
+/** Each show's current episode, of all that's kept (up to 1,000), found once for all of History's cards (until 1.67 once for each, as it was made). */
+internal fun latestByShow(progress: Map<String, com.cinematv.app.data.repo.ProgressEntry>): Map<String, com.cinematv.app.data.repo.ProgressEntry> {
+    val out = HashMap<String, com.cinematv.app.data.repo.ProgressEntry>()
+    for (e in progress.values) {
+        val show = e.seriesId ?: continue
+        if (e.standsForShow() && (out[show]?.let { e.updatedAt > it.updatedAt } != false)) out[show] = e
+    }
+    return out
+}
+
 /** What a History card says (on its picture), from the shared watched / continue / next rules. */
-private fun historyState(v: Video, showId: String, progress: Map<String, com.cinematv.app.data.repo.ProgressEntry>): CardSigns {
+internal fun historyState(
+    v: Video, showId: String, progress: Map<String, com.cinematv.app.data.repo.ProgressEntry>,
+    latestOf: Map<String, com.cinematv.app.data.repo.ProgressEntry>,
+): CardSigns {
     val L = com.cinematv.app.ui.Labels
     val isShow = v.isEpisode || v.isSeries
     if (!isShow) {
@@ -161,8 +177,7 @@ private fun historyState(v: Video, showId: String, progress: Map<String, com.cin
             else -> CardSigns()
         }
     }
-    val entries = progress.values.filter { it.seriesId == showId }
-    val latest = entries.filter { it.standsForShow() }.maxByOrNull { it.updatedAt }
+    val latest = latestOf[showId]
     // the same signs as the Continue watching cards: the episode at the start, the bar and the time left
     return when {
         // nothing under way on this TV: the episode watched last
