@@ -208,6 +208,30 @@ class StabilityTest {
         assertTrue("the picture glides back to Home's top (Home's: ${PageMove.homePicture.titleId}, the page's: ${PageMove.pagePicture.titleId})", carried)
     }
 
+    /** Back pressed in the moment a title opens: you stay on the page, and nothing that was to be carried is left over it. */
+    @Test fun backWhileATitleOpensLeavesNothingBehind() {
+        val a = title(2, "98031")
+        var opened = false
+        compose.activity.setContent {
+            CinemaTheme {
+                Box(Modifier.fillMaxSize().roomBackground()) {
+                    Box(Modifier.fillMaxSize().onPlaced { PageMove.placed(PageMove.HOME) }) { HeroBackdrop(a) }
+                    PageMove.Layer()
+                }
+            }
+        }
+        settled("leave")
+        assertTrue("Home's picture is there to be carried", PageMove.homePicture.settled())
+        PageMove.open("98031", { opened = true }, PageMove.homeLogo, PageMove.homePicture, PageMove.homeText)
+        pass(48)
+        assertTrue("on its way", PageMove.carrying(PageMove.pagePicture))
+        PageMove.backPressed()
+        pass(2_500)
+        assertFalse("not opened", opened)
+        assertFalse("the move is over", PageMove.running)
+        assertFalse("nothing left carried over the page", PageMove.carrying(PageMove.pagePicture))
+    }
+
     // ---- the side menu
 
     /** A key of the remote, as the app's window takes it (MainActivity notes it first). */
