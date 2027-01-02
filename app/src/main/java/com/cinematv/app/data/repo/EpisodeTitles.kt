@@ -63,7 +63,7 @@ data class Pic(val url: String, val width: Int, val writing: Boolean = false)
 class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
     private val dir = cacheDir?.resolve("episode_info")?.apply { mkdirs() }
     /** show id -> its TVmaze episodes ("season:number" -> name / still) */
-    private val memory = ConcurrentHashMap<String, ShowEpisodes>()
+    private val memory = BoundedCache<String, ShowEpisodes>(SHOWS_HELD)      // (the others' are read from the TV again)
     /** One lookup per show at a time; different shows are looked up side by side. */
     private val inflight = ConcurrentHashMap<String, Deferred<ShowEpisodes?>>()
     private val refreshing = ConcurrentHashMap<String, Deferred<ShowEpisodes?>>()
@@ -90,7 +90,7 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
      * e.g. while its card is highlighted or while its page loads its own episodes.
      */
     fun warm(show: Video) {
-        if (memory.containsKey(show.id)) return
+        if (memory[show.id] != null) return
         scope.launch { attempt { byNumber(show) } }
     }
 
@@ -221,9 +221,12 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
      */
     private suspend fun byNumber(show: Video): ShowEpisodes? {
         memory[show.id]?.let { return it }
+        // (shared until it ends: until 1.67 it was let go as soon as one who waited left, as a card does when the highlight
+        // moves on, and the next one asked TVmaze again beside it)
         val job = inflight.getOrPut(show.id) { scope.async(start = CoroutineStart.LAZY) { load(show) } }
+        job.invokeOnCompletion { inflight.remove(show.id, job) }
         job.start()
-        return try { job.await() } finally { inflight.remove(show.id, job) }
+        return job.await()
     }
 
     private suspend fun load(show: Video): ShowEpisodes? {
@@ -439,3 +442,6 @@ fun sharedPictures(show: Video?, episodes: List<Video>): Set<String> {
     return counts.filterValues { it > 1 }.keys +
         listOfNotNull(show?.imgObjUrl, show?.imgMediumThumbObjUrl, show?.imgThumbObjUrl).filter { it.isNotBlank() }
 }
+
+/** The shows whose TVmaze episodes are held in memory at most: those used last. */
+private const val SHOWS_HELD = 150
