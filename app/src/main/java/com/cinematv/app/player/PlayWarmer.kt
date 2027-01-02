@@ -39,7 +39,7 @@ object PlayWarmer {
         SubtitleFiles.warmFor(videoId)
         app.appScope.launch(Dispatchers.IO) {
             attempt {
-                val streams = app.repo.catalog.freshStreams(videoId) ?: app.repo.catalog.streams(videoId)
+                val streams = app.repo.catalog.readyStreams(videoId)
                 if (streams.isEmpty()) return@attempt
                 val video = app.repo.catalog.info(videoId)
                 val show = if (video.isSeries || video.isEpisode) video.showId else null

@@ -232,23 +232,33 @@ class Catalog internal constructor(
     /** The list, or none when it can't be had (a cancelled load stops instead of posting "empty": [attempt]). */
     private suspend inline fun <T> safe(block: () -> List<T>): List<T> = attempt(block).getOrDefault(emptyList())
 
-    /** Genres, biggest first (the server lists tiny niche tags before Action, Drama, …). */
+    /**
+     * Genres, biggest first (the server lists tiny niche tags before Action, Drama, …). Movies and Series share them, for
+     * an hour. Throws when they can't be had (until 1.67 it gave none, and the page's genres stayed empty).
+     */
     suspend fun categories(): List<Category> =
-        attempt { api.categories() }.getOrDefault(emptyList())
-            .sortedByDescending { c -> c.langs.sumOf { it.langFreq?.toLongOrNull() ?: 0L } }
+        genresKept?.takeIf { System.currentTimeMillis() - it.first in 0 until GENRES_FRESH_MS }?.second
+            ?: one.run("genres", JOIN_MS) {
+                genresKept?.takeIf { System.currentTimeMillis() - it.first in 0 until GENRES_FRESH_MS }?.second
+                    ?: api.categories().sortedByDescending { c -> c.langs.sumOf { it.langFreq?.toLongOrNull() ?: 0L } }
+                        .also { if (it.isNotEmpty()) genresKept = System.currentTimeMillis() to it }
+            }
+    @Volatile private var genresKept: Pair<Long, List<Category>>? = null
+
+    /**
+     * What's asked for by several at once is asked once (1.67, Stage D; a title's details until then, the only one): the
+     * highlighted card's loading ahead, its page, the player and Continue watching want the same episodes, files and
+     * details within a moment of each other. Who comes second waits for the first one's answer, [JOIN_MS] at most: then
+     * it asks itself (the first one's connection may be stuck).
+     */
+    private val one = com.cinematv.app.OnePerKey()
 
     suspend fun info(id: String, force: Boolean = false): Video {
         if (!force) infoCache[id]?.let { return it }
-        // (asked by two at once, as Home's top and its Continue watching card do: one request, both have the answer)
-        val turn = infoTurns.getOrPut(id) { kotlinx.coroutines.sync.Mutex() }
-        try {
-            return turn.withLock {
-                if (!force) infoCache[id]?.let { return it }
-                api.videoInfo(id).also { infoCache[id] = it; backdrops.noteCast(it) }
-            }
-        } finally { if (!turn.isLocked) infoTurns.remove(id, turn) }
+        return one.run("i:$id", JOIN_MS) {
+            infoCache[id]?.takeIf { !force } ?: api.videoInfo(id).also { infoCache[id] = it; backdrops.noteCast(it) }
+        }
     }
-    private val infoTurns = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
 
     fun cachedInfo(id: String): Video? = infoCache[id]
 
@@ -268,8 +278,13 @@ class Catalog internal constructor(
      * the fuller one stays.
      */
     suspend fun episodes(rootId: String, force: Boolean = false): List<Video> {
+        val asked = System.currentTimeMillis()
+        fun kept(now: Long) = episodesCache[rootId]?.takeIf { (at, _) -> at >= asked || (!force && now - at < episodesMaxAge) }?.second
+        return kept(asked) ?: one.run("e:$rootId", JOIN_MS) { kept(System.currentTimeMillis()) ?: episodesNow(rootId) }
+    }
+
+    private suspend fun episodesNow(rootId: String): List<Video> {
         val cached = episodesCache[rootId]
-        if (!force) cached?.let { (at, list) -> if (System.currentTimeMillis() - at < episodesMaxAge) return list }
         // no answer (a bad connection): the list from earlier as it was, if there is one (asked again next time)
         val first = try { loadEpisodes(rootId) } catch (e: Exception) {
             stopIfCancelled()
@@ -333,6 +348,13 @@ class Catalog internal constructor(
         api.transcodedFiles(id).filter { !it.videoUrl.isNullOrBlank() }.sortedByDescending { it.height }
             .also { if (it.isNotEmpty()) streamsCache[id] = System.currentTimeMillis() to it }
 
+    /**
+     * The same, for who can start with files asked for a moment ago, or being asked for now (Play pressed while the title's
+     * page gets them ready): never asked for twice, nor waited for long behind another's request.
+     */
+    suspend fun readyStreams(id: String): List<TranscodedFile> =
+        freshStreams(id) ?: one.run("s:$id", PLAY_JOIN_MS) { freshStreams(id) ?: streams(id) }
+
     private val streamsCache = BoundedCache<String, Pair<Long, List<TranscodedFile>>>(20)
 
     /**
@@ -351,3 +373,10 @@ class Catalog internal constructor(
 
 /** How long Home's rows from Cinemana count as fresh for a window opened again (Home chosen in the side menu always asks). */
 private const val HOME_FRESH_MS = 10 * 60_000L
+
+/** How long genres are kept (Movies and Series show the same ones). */
+private const val GENRES_FRESH_MS = 60 * 60_000L
+
+/** How long one waits for the same thing asked for by another, before asking itself; and for a title's files, as Play does. */
+private const val JOIN_MS = 4_000L
+private const val PLAY_JOIN_MS = 1_500L

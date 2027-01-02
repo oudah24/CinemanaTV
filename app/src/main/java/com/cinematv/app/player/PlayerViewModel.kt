@@ -305,7 +305,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
                 val (video, streams) = triedAgain {
                     kotlinx.coroutines.coroutineScope {
                         val v = async { asking("details") { repo.catalog.info(id) } }
-                        val f = async { asking("files") { repo.catalog.freshStreams(id) ?: repo.catalog.streams(id) } }
+                        val f = async { asking("files") { repo.catalog.readyStreams(id) } }
                         // its subtitles start downloading as soon as they're known (the start waits for them: [prepare])
                         val d = v.await().also { app.appScope.launch { SubtitleFiles.warm(it.subtitles) } }
                         d to f.await()
@@ -470,7 +470,7 @@ class PlayerViewModel(initialId: String, private val initialStartMs: Long) : Vie
      * show, else the highest the screen shows, within what the connection keeps up now), to get it ready on the TV (#121). [fresh]: asked from Cinemana again.
      */
     private suspend fun fileToKeep(id: String, fresh: Boolean): FileToKeep? = attempt {
-        val streams = (if (fresh) null else repo.catalog.freshStreams(id)) ?: repo.catalog.streams(id)
+        val streams = if (fresh) repo.catalog.streams(id) else repo.catalog.readyStreams(id)
         val prefs = seriesRoot?.let { app.stores.showPrefs(it.id) }
         val stream = streams.getOrNull(startIndex(id, streams, prefs?.qualityHeight, nextAtMost)) ?: return null
         val url = cleanUrl(stream.videoUrl.orEmpty())

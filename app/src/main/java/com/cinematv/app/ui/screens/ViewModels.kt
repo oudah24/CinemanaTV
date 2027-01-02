@@ -200,6 +200,9 @@ class PagedViewModel(private val loader: suspend (page: Int) -> List<Video>, pri
         }
     }
 
+    /** The page is shown (again): a fresh copy, unless its first one is on its way already (it was asked for twice until 1.67). */
+    fun shown() { if (job?.isActive != true || _items.value.isNotEmpty()) reload() }
+
     /** A new sort / genre / filter: the old cards stay until the new ones are ready. */
     fun resetAndLoad() = reload(newOrder = true)
 }
@@ -349,6 +352,22 @@ class SearchViewModel : ViewModel() {
     }
 }
 
+/**
+ * Cinemana's pages from [from] on, one after another, until 12 titles to [keep] are found (at most 8 pages), and the page
+ * to go on from. A page that doesn't come fails it whole: the same pages are then read again (they're remembered a
+ * while), and none of their titles is missed (until 1.67 those before it were never shown).
+ */
+internal suspend fun filteredPages(from: Int, keep: (Video) -> Boolean, page: suspend (Int) -> List<Video>): Pair<List<Video>, Int> {
+    val out = ArrayList<Video>()
+    var at = from
+    while (out.size < 12 && at - from < 8) {
+        val raw = page(at++)
+        if (raw.isEmpty()) break
+        out += raw.filter(keep)
+    }
+    return out to at
+}
+
 class BrowseViewModel(val kind: String) : ViewModel() {
     val categories = MutableStateFlow<List<Category>>(emptyList())
     val selected = MutableStateFlow("0")
@@ -362,16 +381,11 @@ class BrowseViewModel(val kind: String) : ViewModel() {
     private suspend fun load(p: Int): List<Video> {
         val l = lang.value
         if (l.isEmpty()) return app.repo.catalog.browse(kind, selected.value, p, sort.value)
-        if (p == 0) serverPage = 0
         // enough titles in that language for a good part of a screen, or the end of the list
-        val out = ArrayList<Video>()
-        var asked = 0
-        while (out.size < 12 && asked < 8) {
-            val raw = app.repo.catalog.browse(kind, selected.value, serverPage, sort.value, lang = l)
-            serverPage++; asked++
-            if (raw.isEmpty()) break
-            out += raw.filter { it.isArabicAudio }
+        val (out, next) = filteredPages(if (p == 0) 0 else serverPage, keep = { it.isArabicAudio }) { n ->
+            app.repo.catalog.browse(kind, selected.value, n, sort.value, lang = l)
         }
+        serverPage = next
         return out
     }
 
@@ -387,7 +401,14 @@ class BrowseViewModel(val kind: String) : ViewModel() {
         paged.resetAndLoad()
     }
 
-    init { viewModelScope.launch { categories.value = app.repo.catalog.categories() } }
+    /** The genres didn't come (a bad connection): asked again by itself, as the titles are. */
+    private val genres: Retry = Retry(viewModelScope) { loadGenres() }
+
+    init { loadGenres() }
+
+    private fun loadGenres() {
+        viewModelScope.launch { attempt { app.repo.catalog.categories() }.onSuccess { categories.value = it; genres.worked() }.onFailure { genres.failed() } }
+    }
 
     fun select(cat: String) {
         if (cat == selected.value) return
