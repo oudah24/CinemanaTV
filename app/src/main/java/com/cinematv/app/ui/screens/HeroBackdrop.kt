@@ -360,7 +360,7 @@ private fun Slideshow(
             delay(seconds * 1_000L)
             // (out of sight, the TV asleep: none change, and the one on show has its whole turn once it's back. Until 1.67 they
             // went on all night, a picture read and made every 9 s: 3,837 of them on the owner's TV, 2 Jan 2027)
-            if (!life.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+            if (false && !life.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
                 life.currentStateFlow.first { it.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) }
                 continue
             }
