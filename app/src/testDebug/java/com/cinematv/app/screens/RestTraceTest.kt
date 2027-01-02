@@ -46,6 +46,7 @@ class RestTraceTest {
         var t = 0L
         while (t < ms) { compose.mainClock.advanceTimeBy(step); ShadowLooper.idleMainLooper(step, TimeUnit.MILLISECONDS); Thread.sleep(real); t += step }
     }
+    private fun session(s: Any?) { com.cinematv.app.data.repo.Stores::class.java.getDeclaredField("cachedSession").apply { isAccessible = true }.set(app.stores, s) }
     private fun key(code: Int) { act.dispatchKeyEvent(android.view.KeyEvent(0, code)); act.dispatchKeyEvent(android.view.KeyEvent(1, code)) }
     private fun rest(name: String, seconds: Int) {
         val writes = HashMap<String, Int>(); val sample = HashMap<String, String>(); var n = 0
@@ -72,7 +73,7 @@ class RestTraceTest {
         }
         app.repo.catalog.seedForTests(Fake.video(0))
         app.repo.backdrops.backgrounds.seedForTests(Fake.video(0).id, listOf(Fake.backdrop(2), Fake.backdrop(3), Fake.backdrop(5)))
-        app.stores.cachedSession = com.cinematv.app.data.repo.Session("a", "", Long.MAX_VALUE, "", "Test")
+        session(com.cinematv.app.data.repo.Session("a", "", Long.MAX_VALUE, "", "Test"))
         compose.mainClock.autoAdvance = false
         val scenario = androidx.test.core.app.ActivityScenario.launch(com.cinematv.app.MainActivity::class.java)
         try {
@@ -83,7 +84,7 @@ class RestTraceTest {
             key(android.view.KeyEvent.KEYCODE_DPAD_LEFT); pass(1_000); key(android.view.KeyEvent.KEYCODE_DPAD_DOWN); pass(500); key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
             pass(12_000); rest("4-movies", 12)
         } finally {
-            scenario.close(); app.stores.cachedSession = null; PageMove.reset(); PageMove.onForTests = null
+            scenario.close(); session(null); PageMove.reset(); PageMove.onForTests = null
             coil.Coil.imageLoader(app).memoryCache?.clear(); app.bigPictures.memoryCache?.clear()
         }
     }
