@@ -38,9 +38,9 @@ import java.util.concurrent.TimeUnit
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
 class RestTraceTest {
-    @get:Rule val compose = androidx.compose.ui.test.junit4.createEmptyComposeRule()
+    @get:Rule val compose = androidx.compose.ui.test.junit4.createAndroidComposeRule<ComponentActivity>()
     private val app get() = CinemaApp.instance
-    private lateinit var act: com.cinematv.app.MainActivity
+    private val act get() = compose.activity
 
     private fun pass(ms: Long, step: Long = 16, real: Long = 3) {
         var t = 0L
@@ -69,30 +69,27 @@ class RestTraceTest {
         runCatching { act.run { window.decorView.captureRoboImage("build/screens/trace-$name.png") } }
     }
 
-    @Test fun wholeApp() {
-        Strings.arabic = false
-        PageMove.reset(); PageMove.onForTests = true
-        runBlocking {
-            app.stores.updateSettings { it.copy(arabicUi = false) }; app.repo.backdrops.loadSaved()
-            app.repo.catalog.seedHomeForTests(listOf(0 to "Action", 20 to "Drama", 40 to "Comedy").map { (from, title) ->
-                com.cinematv.app.data.repo.Row("t$from", title, Fake.videos(from, 10))
-            }, System.currentTimeMillis())
-        }
-        app.repo.catalog.seedForTests(Fake.video(0))
-        app.repo.backdrops.backgrounds.seedForTests(Fake.video(0).id, listOf(Fake.backdrop(2), Fake.backdrop(3), Fake.backdrop(5)))
-        session(com.cinematv.app.data.repo.Session("a", "", Long.MAX_VALUE, "", "Test"))
+    @Composable private fun Page(content: @Composable BoxScope.() -> Unit) {
+        val input = LocalInputModeManager.current
+        SideEffect { input.requestInputMode(InputMode.Keyboard) }
+        CinemaTheme { Box(Modifier.fillMaxSize().roomBackground(), content = content) }
+    }
+    private fun focus(text: String) = compose.onAllNodes(hasText(text, substring = true) and hasClickAction())[0].performSemanticsAction(SemanticsActions.RequestFocus)
+
+    @Test fun longName() {
         compose.mainClock.autoAdvance = false
-        val scenario = androidx.test.core.app.ActivityScenario.launch(com.cinematv.app.MainActivity::class.java)
-        try {
-            scenario.onActivity { act = it }
-            pass(14_000); rest("1-home", 20)
-            key(android.view.KeyEvent.KEYCODE_DPAD_CENTER); pass(12_000); rest("2-title", 20)
-            key(android.view.KeyEvent.KEYCODE_BACK); pass(12_000); rest("3-home-after-back", 20)
-            key(android.view.KeyEvent.KEYCODE_DPAD_LEFT); pass(1_000); key(android.view.KeyEvent.KEYCODE_DPAD_DOWN); pass(500); key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
-            pass(12_000); rest("4-movies", 12)
-        } finally {
-            scenario.close(); session(null); PageMove.reset(); PageMove.onForTests = null
-            coil.Coil.imageLoader(app).memoryCache?.clear(); app.bigPictures.memoryCache?.clear()
-        }
+        val v = Fake.videos(0, 3)
+        act.setContent { Page { Row(Modifier.padding(60.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            v.forEachIndexed { i, x -> BannerCard(x, false, line = if (i == 0) "S1 \u00b7 E12 \u00b7 The Long Way Home Through the Mountains and Over the Sea" else "S1 \u00b7 E3", titleTop = true) {} }
+        } } }
+        pass(2_000); focus("The Long Way"); pass(3_000); rest("5-long-episode-name", 24)
+    }
+
+    @Test fun series() {
+        compose.mainClock.autoAdvance = false
+        val vm = androidx.lifecycle.ViewModelProvider(act, androidx.lifecycle.viewmodel.viewModelFactory { addInitializer(BrowseViewModel::class) { BrowseViewModel("2") } })["browse_2", BrowseViewModel::class.java]
+        vm.paged.seedForTests(Fake.videos(0, 20))
+        act.setContent { Page { val s: AppStateViewModel = viewModel(); Box(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED)) { BrowseSection("2", "Series", s) {} } } }
+        pass(4_000); focus("Roots"); pass(4_000); rest("6-series", 15)
     }
 }
