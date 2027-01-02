@@ -77,6 +77,7 @@ fun BoxScope.ReconnectingPill() {
             Modifier.background(C.SurfaceHi, Ui.Pill).padding(horizontal = 16.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            com.cinematv.app.perf.MovingHere("Reconnecting")
             CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
             Spacer(Modifier.width(10.dp))
             Text(t("Reconnecting…"), style = MaterialTheme.typography.labelLarge, color = C.Text)

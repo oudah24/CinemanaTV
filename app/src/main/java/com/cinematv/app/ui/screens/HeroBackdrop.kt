@@ -116,7 +116,7 @@ fun HeroBackdrop(video: Video?, modifier: Modifier = Modifier) {
             val zoom = remember(url) { androidx.compose.animation.core.Animatable(HeroZoom.resume(url)) }
             LaunchedEffect(url) {
                 val left = ((HeroZoom.MAX - zoom.value) / (HeroZoom.MAX - 1f) * HeroZoom.MS).toInt()
-                if (left > 0) zoom.animateTo(HeroZoom.MAX, tween(left, easing = androidx.compose.animation.core.LinearEasing))
+                if (left > 0) com.cinematv.app.perf.Moving.during("the slow zoom") { zoom.animateTo(HeroZoom.MAX, tween(left, easing = androidx.compose.animation.core.LinearEasing)) }
             }
             DisposableEffect(url) { onDispose { if (shown == latest) HeroZoom.keep(url, zoom.value) } }
             // shows: their sharp pictures, taking turns (Cinemana's small one only until they're known)

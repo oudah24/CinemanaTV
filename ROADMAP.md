@@ -151,6 +151,8 @@ work not yet named (PERFORMANCE.md).
 
 **Stage C (1 Jan, test build 247)**: pictures, what's kept and background work. One download for all who want a picture; TMDB asked once;
 what's fetched ahead follows the highlight and waits for what's on screen; the thread's work seen by name; stalls counted once.
+**Waiting on the TV (279)**: what keeps Home drawing at rest (Performance → At rest: a minute on Home, a minute on Series, a photo).
+
 **Done when**: the work behind the stalls at rest is named on the TV; fewer pictures and TMDB questions asked again than 246's;
 no more card pictures waited for; starts as in 244; then Home's 5 % is measured again. After it, only if the photos show it: the
 work named, the room for kept pictures, pictures that fail for good.

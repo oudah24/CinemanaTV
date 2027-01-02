@@ -396,6 +396,7 @@ class StatesShots {
     @Test fun performanceMemory() = performance(false, 1, "86-performance-memory")
     @Test fun performanceInternet() = performance(false, 2, "87-performance-internet")
     @Test fun performanceStalls() = performance(false, 3, "91-performance-stalls")
+    @Test fun performanceRest() = performance(false, 4, "96-performance-rest")
     @Test fun performanceArabic() = performance(true, 0, "88-performance-speed-ar")
     @Test fun performanceInternetArabic() = performance(true, 2, "89-performance-internet-ar")
 
@@ -421,6 +422,10 @@ class StatesShots {
                     queued = 14 + i, work = if (i == 5) null else com.cinematv.app.perf.Work(com.cinematv.app.perf.WorkKind.values()[i % 9], listOf("BannerArt", "HomeViewModel.prefetchImages", "SubtitleText", "MediaRow")[i % 4]))
             },
             works = List(9) { i -> com.cinematv.app.perf.Work(com.cinematv.app.perf.WorkKind.values()[i], listOf("BannerArt", "HomeViewModel.prefetchImages", "SubtitleText", "MediaRow")[i % 4]) to List(6) { 2_140 - i * 210 + it } },
+            rests = listOf("home" to 60, "series" to 58).map { (p, n) -> com.cinematv.app.perf.Rest(
+                p, n, n * 3, List(6) { i -> (if (i == 1) null else com.cinematv.app.perf.Work(com.cinematv.app.perf.WorkKind.values()[i], listOf("BannerArt", "HomeViewModel.prefetchImages", "SubtitleText", "MediaRow")[i % 4])) to 46 - i * 8 },
+                List(6) { i -> listOf("InfiniteTransition.onFrame", "Transition.onFrame · HeroBackdrop", "SuspendAnimationKt.updateState · CardTitleText")[i % 3] to n * 2 - i * 9 }, listOf("a long name", "placeholders"), listOf("AndroidComposeView" to n, "View" to 2), 97, 3, 2,
+            ) },
             downloadedAgain = 112, picturesDownloaded = 726,
             moments = com.cinematv.app.perf.Moment.values().map { m -> com.cinematv.app.perf.MomentNow(m, frames(2_974), 184, listOf(12, 140, 620, 2_310, 240, 1_180, 890)) },
         )

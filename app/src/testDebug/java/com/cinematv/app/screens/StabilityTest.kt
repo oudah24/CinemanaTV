@@ -208,6 +208,30 @@ class StabilityTest {
         assertTrue("the picture glides back to Home's top (Home's: ${PageMove.homePicture.titleId}, the page's: ${PageMove.pagePicture.titleId})", carried)
     }
 
+    /** The test build's look at a page at rest: a page that keeps moving says what moves it; a still one, nothing. */
+    @Test fun aPageAtRestSaysWhatMovesIt() {
+        var pulsing by mutableStateOf(true)
+        compose.activity.setContent { CinemaTheme { Box(Modifier.fillMaxSize().roomBackground()) { if (pulsing) com.cinematv.app.ui.components.SkeletonRows(1) } } }
+        pass(400)
+        val window = compose.activity.window.decorView
+        fun look(): com.cinematv.app.perf.Rest {
+            var r: com.cinematv.app.perf.Rest? = null
+            val t = Thread { r = com.cinematv.app.perf.lookAtRest("home", 600L, window) { 0 } }.apply { start() }
+            while (t.isAlive) pass(16)
+            return r!!
+        }
+        val moving = look()
+        assertTrue("changes: $moving", moving.changes > 5)
+        assertTrue("by: ${moving.by}", moving.by.first().first.startsWith("InfiniteTransition"))
+        if (com.cinematv.app.perf.Perf.on) assertEquals(listOf("placeholders"), moving.moving)
+        assertTrue("waiting: $moving", moving.waiting > 50)
+        pulsing = false; pass(400)
+        val still = look()
+        assertEquals("$still", 0, still.changes)
+        assertEquals(emptyList<String>(), still.moving)
+        assertEquals("$still", 0, still.waiting)
+    }
+
     // ---- the side menu
 
     /** A key of the remote, as the app's window takes it (MainActivity notes it first). */

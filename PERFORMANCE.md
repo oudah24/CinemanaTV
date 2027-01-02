@@ -392,7 +392,23 @@ doesn't say how long it was on each page). Processor 18–19 % in the first 16 m
 Looked for on GitHub, counting what changes each second at rest: Home's top with its pictures taking turns, Home's rows, Home after Back, the whole app on Home,
 and Series: nothing but the pictures' own fades (1.2 s in 9). Not tried with success: a card with a long episode name, which slides for as long as it's highlighted
 (**source**): the likeliest on Home, not on Series (40,685 frames in 258's session). Suspected and ruled out: a carried logo left over after a stopped opening
-(`PageMove.finish` lets it go already; a test passes on the code as it is). **Next**: one minute at rest on a short name, one on a long one, one on Series, a Reset before each.
+(`PageMove.finish` lets it go already; a test passes on the code as it is). The three tests he was asked for: below.
+
+**One minute at rest, three times** (build 261, **TV**, his 12 photos, 2 Jan 09:22 to 09:27; a Reset before each):
+
+| Highlighted | Home's frames | With nothing pressed | Processor, in the minute / in all | Backgrounds loaded |
+| --- | --- | --- | --- | --- |
+| A short name | 4,030 | 3,793 | 43 % / 38 % | 19 |
+| A long name | 4,500 | 4,145 | 47 % / 40 % | 27 |
+| (Series was meant; the page says Home) | 4,984 | 4,734 | 47 % / 40 % | 24 |
+
+Home draws at every refresh whatever is highlighted: the long name isn't why. Series at rest isn't measured. On GitHub nothing does it (**tests**): Home made like
+his (Continue watching with bars, badges and logos, his TV's settings), also as Android 9: 0 redraws and 0 changes a second between the background's turns.
+
+**The look at rest** (build 279, development builds only: `perf/RestLook.kt`; Settings → About → Performance → At rest). A page on for 14 s with nothing pressed is
+looked at for 2 s, twice a minute at most: frames a second, what the app's thread is at, what changes and what made it, which view asks to be drawn, whether something
+waits for the next frame, and which known movers run. The busiest look at a page is kept, with how many of its looks were busy. Its cost is in "Of it, this measuring".
+**Tests**: a page that pulses names the pulse; the same page still says nothing. **Next**: his photo of it, after a minute on Home and a minute on Series.
 
 ## Measured on the TV (the owner's photos of Playback details)
 
