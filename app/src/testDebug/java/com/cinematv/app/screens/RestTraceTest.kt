@@ -19,7 +19,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.cinematv.app.AppStateViewModel
+import com.cinematv.app.ui.screens.AppStateViewModel
 import com.cinematv.app.CinemaApp
 import com.cinematv.app.ui.Strings
 import com.cinematv.app.ui.components.*
