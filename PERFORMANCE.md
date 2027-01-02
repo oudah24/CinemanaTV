@@ -383,6 +383,17 @@ back (16 stalls, 2.2 s of placing and drawing) and opening a page (16, 1.3 s), t
 **Clean-ups and backgrounds of the everyday session** (1,876, 512 s of them; 3,837 backgrounds) are the night's: the slideshow went on while the TV slept
 (IMPROVEMENT_LOG.md; fixed in 261). They're counted since the last Reset, not only while on screen.
 
+### Build 261, everyday use, 2 Jan 08:15 (the owner's photos, 27 min)
+
+Backgrounds loaded: 141 (258 over a night: 3,837); clean-ups 1.4 a minute (44.5); memory 69 MB at most; asked again 2. Home missed 0.1 %, all pages 0.3 %;
+the worst: a title's page after Back, 442 ms, Home after Back, 266. The gap since installing was about an hour, so a whole night is still to be seen.
+**Open: Home keeps drawing at rest.** 36,781 of its frames, nearly all with nothing pressed: about 10 minutes at every refresh, or more minutes at less (the page
+doesn't say how long it was on each page). Processor 18–19 % in the first 16 minutes, 41 % in the last 10; which of them was the video isn't known.
+Looked for on GitHub, counting what changes each second at rest: Home's top with its pictures taking turns, Home's rows, Home after Back, the whole app on Home,
+and Series: nothing but the pictures' own fades (1.2 s in 9). Not tried with success: a card with a long episode name, which slides for as long as it's highlighted
+(**source**): the likeliest on Home, not on Series (40,685 frames in 258's session). Suspected and ruled out: a carried logo left over after a stopped opening
+(`PageMove.finish` lets it go already; a test passes on the code as it is). **Next**: one minute at rest on a short name, one on a long one, one on Series, a Reset before each.
+
 ## Measured on the TV (the owner's photos of Playback details)
 
 26 Dec 2026, 08:04, just after 1.66-dev.228 was offered (the panel doesn't name the build). Bob's Burgers, 1080p, 25 fps, H.264,

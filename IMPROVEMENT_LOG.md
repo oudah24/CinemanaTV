@@ -6,6 +6,8 @@ known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 
 ## Current state (2 Jan 2027)
 
+- **The owner, 2 Jan 08:16: "Don't release a stable version until I tell you so."** 1.67 waits for his word; `main` stays 1.66 (v239).
+- **Build 261 on the TV** (his photos, 08:15): the slideshow's loads are down to what's on screen; whether Home draws more than it should at rest is open (PERFORMANCE.md). No code changed.
 - **Backgrounds changed all night while the TV slept** (found in the owner's photos of 258, 2 Jan 06:45), fixed in test build 261. 3,837 backgrounds loaded,
   95 % from the TV's copies, in 42 minutes on screen: at the setting's 9 s each that's 9.6 hours, the night. `Slideshow`'s turns wait by the clock, which goes on when
   the app is out of sight (animations stop by themselves). Now none change until the app is back on screen, and the picture on show then has its whole turn.

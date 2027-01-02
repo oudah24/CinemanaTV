@@ -181,7 +181,7 @@ upgrade from 1.x checked, release notes, the stable release for the owner's appr
 
 ## Open items
 
-- **Waiting on the owner** (latest first): test build 261 (the backgrounds still change, also after sleep); any of his four anime still a poster; his word on releasing 1.67. The stabilization's four points work (1 Jan 18:37).
+- **Waiting on the owner** (latest first): three one-minute rests (PERFORMANCE.md, build 261); his word before any stable release (2 Jan 08:16); test build 261 (the backgrounds still change, also after sleep); any of his four anime still a poster; his word on releasing 1.67. The stabilization's four points work (1 Jan 18:37).
 - **Waiting on the owner's TV** (latest first): 1.66 tested and approved as a whole (31 Dec), without figures: a photo of the panel in a long 4K film (Memory, Frame rate match) would give 1.67 its start; (a 4K film resumed partway and its downloads ahead: seen working, 26 Dec 09:17 and 09:30; no Wi-Fi-off tests: he doesn't do them); 1.66's Stages A and B (the next episode's start, holding ▶, Play from a title's page; a slow connection: one change, said on screen; up again
   once it recovers; a picked quality stays), Settings' arrows in Arabic and the strip beside a panel; 1.64 (v204: removing from Continue watching keeps the place and the
   title comes back when played; Line spacing from ×1.15, each step moving the lines; two accounts with signing out
