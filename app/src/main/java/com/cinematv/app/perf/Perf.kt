@@ -123,6 +123,7 @@ object Perf {
     /** The app came to the front, or left it. */
     fun visible(activity: Activity, shown: Boolean, again: Boolean) {
         if (shown) {
+            window = java.lang.ref.WeakReference(activity.window.decorView)
             @Suppress("DEPRECATION") val hz = runCatching { activity.windowManager.defaultDisplay.refreshRate }.getOrDefault(0f)
             if (hz > 10f) refreshNs = (1e9 / hz).toLong()
             if (again && starting == null) starting = Starting('R', System.nanoTime()).also { it.readyAt = it.from }
@@ -372,6 +373,7 @@ object Perf {
 
     /** The pages seen at rest, the busiest look at each ([Rest]; under [lock]). */
     private val rests = LinkedHashMap<String, Rest>()
+    @Volatile private var window: java.lang.ref.WeakReference<android.view.View>? = null
     @Volatile private var resting = false
     private var restedAt = 0L
     @Volatile private var restCost = 0L
@@ -384,9 +386,9 @@ object Perf {
         resting = true; restedAt = now
         Thread({
             try {
-                val r = lookAtRest(on, 2_000L) { synchronized(lock) { whole.drawn } }
+                val r = lookAtRest(on, 2_000L, window?.get()) { synchronized(lock) { whole.drawn } }
                 // (a key pressed meanwhile: it wasn't at rest)
-                if (page == on && maxOf(arrowAt, pageAt) < now) synchronized(lock) { if ((rests[on]?.frames ?: -1) <= r.frames) rests[on] = r }
+                if (page == on && maxOf(arrowAt, pageAt) < now) synchronized(lock) { rests[on] = r.after(rests[on]) }
                 restCost += SystemClock.currentThreadTimeMillis()
             } finally { resting = false }
         }, "rest").apply { isDaemon = true }.start()

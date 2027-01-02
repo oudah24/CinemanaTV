@@ -216,6 +216,12 @@ class PerfTest {
         assertEquals("—", com.cinematv.app.perf.changedBy(emptyArray()) { false })
     }
 
+    @Test fun `a page's looks at rest - the busiest kept, all counted`() {
+        fun look(frames: Int) = com.cinematv.app.perf.Rest("home", frames, 0)
+        val r = look(1).after(look(60).after(look(37).after(null)))
+        assertEquals(Triple(60, 3, 2), Triple(r.frames, r.looks, r.busy))
+    }
+
     @Test fun `only a test build measures`() {
         // (the build's own channel: GitHub runs these for test builds and for releases)
         assertEquals(BuildConfig.DEV_BUILD, Perf.on)

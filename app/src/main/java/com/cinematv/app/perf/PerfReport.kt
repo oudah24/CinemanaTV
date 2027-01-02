@@ -197,19 +197,20 @@ fun report(n: PerfNow): List<Tab> {
             ),
         ),
         // (a page drawn on and on with nothing pressed: what it's at, and what changes)
-        n.rests.take(3).let { rests ->
+        n.rests.take(2).let { rests ->
             Tab(
                 t("At rest"), small = true,
                 left = if (rests.isEmpty()) listOf(Part.Lines(t("Rest on a page for 20 seconds without pressing anything, then come back here"), emptyList())) else rests.map { r ->
                     Part.Table(
-                        pageName(r.page) + " · " + shown("${r.frames}") + " " + t("frames a second"), listOf(t("Seen at"), "%"),
+                        pageName(r.page) + " · " + shown("${r.frames}") + " " + t("frames a second") + " · " + t("drawing in") + " " + shown("${r.busy} / ${r.looks}"), listOf(t("Seen at"), "%"),
                         r.seen.map { (w, part) -> listOf(w?.let(::workName) ?: t("nothing to do"), "$part") },
                     )
                 },
                 right = rests.map { r ->
                     Part.Table(
                         shown("${r.changes}") + " " + t("changes a second") + " · " + t("moving:") + " " + r.moving.joinToString(", ").ifEmpty { "—" }, listOf(t("Changed by"), t("a second")),
-                        r.by.map { (who, many) -> listOf(who, "$many") },
+                        listOf(listOf(t("Something waiting for the next frame"), shown("${r.waiting} %"))) + r.asked.map { (view, many) -> listOf(view + " · " + t("asked to be drawn"), "$many") } +
+                            r.by.map { (who, many) -> listOf(who, "$many") },
                     )
                 },
             )

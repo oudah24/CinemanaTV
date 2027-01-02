@@ -215,7 +215,7 @@ class StabilityTest {
         pass(400)
         fun look(): com.cinematv.app.perf.Rest {
             var r: com.cinematv.app.perf.Rest? = null
-            val t = Thread { r = com.cinematv.app.perf.lookAtRest("home", 600L) { 0 } }.apply { start() }
+            val t = Thread { r = com.cinematv.app.perf.lookAtRest("home", 600L, compose.activity.window.decorView) { 0 } }.apply { start() }
             while (t.isAlive) pass(16)
             return r!!
         }
@@ -223,10 +223,12 @@ class StabilityTest {
         assertTrue("changes: $moving", moving.changes > 5)
         assertTrue("by: ${moving.by}", moving.by.first().first.startsWith("InfiniteTransition"))
         if (com.cinematv.app.perf.Perf.on) assertEquals(listOf("placeholders"), moving.moving)
+        assertTrue("waiting: $moving", moving.waiting > 50)
         pulsing = false; pass(400)
         val still = look()
         assertEquals("$still", 0, still.changes)
         assertEquals(emptyList<String>(), still.moving)
+        assertEquals("$still", 0, still.waiting)
     }
 
     // ---- the side menu
