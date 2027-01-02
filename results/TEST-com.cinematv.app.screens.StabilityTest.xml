@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.cinematv.app.screens.StabilityTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2027-01-02T08:23:23.847Z" hostname="runnervmtxfie" time="37.5">
+  <properties/>
+  <testcase name="theMenuLightsThePageYoureOnArabic" classname="com.cinematv.app.screens.StabilityTest" time="5.465"/>
+  <testcase name="picturesDontTakeTurnsWhileTheTvSleeps" classname="com.cinematv.app.screens.StabilityTest" time="14.223"/>
+  <testcase name="aPictureStaysUntilTheNextIsThere" classname="com.cinematv.app.screens.StabilityTest" time="4.106"/>
+  <testcase name="theMenuLightsThePageYoureOn" classname="com.cinematv.app.screens.StabilityTest" time="5.403"/>
+  <testcase name="castRow" classname="com.cinematv.app.screens.StabilityTest" time="1.288"/>
+  <testcase name="aPageAtRestSaysWhatMovesIt" classname="com.cinematv.app.screens.StabilityTest" time="0.508"/>
+  <testcase name="aPictureThatDoesntComeIsntWaitedForever" classname="com.cinematv.app.screens.StabilityTest" time="2.3"/>
+  <testcase name="castRowArabic" classname="com.cinematv.app.screens.StabilityTest" time="1.295"/>
+  <testcase name="backCarriesAPictureThatCameLate" classname="com.cinematv.app.screens.StabilityTest" time="2.912"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

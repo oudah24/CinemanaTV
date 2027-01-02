@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.cinematv.app.screens.StatesShots" tests="22" skipped="0" failures="0" errors="0" timestamp="2027-01-02T08:24:01.359Z" hostname="runnervmtxfie" time="13.964">
+  <properties/>
+  <testcase name="timeBesidePoster" classname="com.cinematv.app.screens.StatesShots" time="0.491"/>
+  <testcase name="continueWatchingArabic" classname="com.cinematv.app.screens.StatesShots" time="0.95"/>
+  <testcase name="updateDialog" classname="com.cinematv.app.screens.StatesShots" time="0.553"/>
+  <testcase name="signIn" classname="com.cinematv.app.screens.StatesShots" time="0.706"/>
+  <testcase name="exitDialogArabic" classname="com.cinematv.app.screens.StatesShots" time="0.541"/>
+  <testcase name="emptyAnswerArabic" classname="com.cinematv.app.screens.StatesShots" time="0.585"/>
+  <testcase name="statesArabic" classname="com.cinematv.app.screens.StatesShots" time="0.586"/>
+  <testcase name="statesEnglish" classname="com.cinematv.app.screens.StatesShots" time="0.585"/>
+  <testcase name="performanceInternetArabic" classname="com.cinematv.app.screens.StatesShots" time="0.58"/>
+  <testcase name="performanceRest" classname="com.cinematv.app.screens.StatesShots" time="0.554"/>
+  <testcase name="nameBesideBadge" classname="com.cinematv.app.screens.StatesShots" time="0.48"/>
+  <testcase name="emptyAnswerEnglish" classname="com.cinematv.app.screens.StatesShots" time="0.581"/>
+  <testcase name="longTitlesArabic" classname="com.cinematv.app.screens.StatesShots" time="0.892"/>
+  <testcase name="performanceArabic" classname="com.cinematv.app.screens.StatesShots" time="0.587"/>
+  <testcase name="signInArabic" classname="com.cinematv.app.screens.StatesShots" time="0.566"/>
+  <testcase name="performanceSpeed" classname="com.cinematv.app.screens.StatesShots" time="0.579"/>
+  <testcase name="performanceMemory" classname="com.cinematv.app.screens.StatesShots" time="0.564"/>
+  <testcase name="posterCards" classname="com.cinematv.app.screens.StatesShots" time="0.616"/>
+  <testcase name="performanceStalls" classname="com.cinematv.app.screens.StatesShots" time="0.597"/>
+  <testcase name="performanceInternet" classname="com.cinematv.app.screens.StatesShots" time="0.563"/>
+  <testcase name="longTitlesEnglish" classname="com.cinematv.app.screens.StatesShots" time="0.889"/>
+  <testcase name="continueWatchingEnglish" classname="com.cinematv.app.screens.StatesShots" time="0.919"/>
+  <system-out><![CDATA[FocusRelatedWarning: 
+   FocusRequester is not initialized. Here are some possible fixes:
+
+   1. Remember the FocusRequester: val focusRequester = remember { FocusRequester() }
+   2. Did you forget to add a Modifier.focusRequester() ?
+   3. Are you attempting to request focus during composition? Focus requests should be made in
+   response to some event. Eg Modifier.clickable { focusRequester.requestFocus() }
+
+FocusRelatedWarning: 
+   FocusRequester is not initialized. Here are some possible fixes:
+
+   1. Remember the FocusRequester: val focusRequester = remember { FocusRequester() }
+   2. Did you forget to add a Modifier.focusRequester() ?
+   3. Are you attempting to request focus during composition? Focus requests should be made in
+   response to some event. Eg Modifier.clickable { focusRequester.requestFocus() }
+
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.cinematv.app.screens.SharedDownloadsTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2027-01-02T08:23:23.106Z" hostname="runnervmtxfie" time="0.727">
+  <properties/>
+  <testcase name="aPictureWantedByAllAtOnceIsDownloadedOnce" classname="com.cinematv.app.screens.SharedDownloadsTest" time="0.241"/>
+  <testcase name="oneThatIsntThereIsAskedForOnce" classname="com.cinematv.app.screens.SharedDownloadsTest" time="0.233"/>
+  <testcase name="aPictureKeptAheadIsOnTheTvForTheCard" classname="com.cinematv.app.screens.SharedDownloadsTest" time="0.252"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

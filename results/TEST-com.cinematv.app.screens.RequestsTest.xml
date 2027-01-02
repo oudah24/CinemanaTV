@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.cinematv.app.screens.RequestsTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2027-01-02T08:23:15.964Z" hostname="runnervmtxfie" time="7.136">
+  <properties/>
+  <testcase name="aShowsEpisodesWantedByAllAtOnceAreAskedForOnce" classname="com.cinematv.app.screens.RequestsTest" time="1.504"/>
+  <testcase name="homesNewestLoadIsTheOneShown" classname="com.cinematv.app.screens.RequestsTest" time="1.332"/>
+  <testcase name="whatNoOneWaitsForLeavesRoomForWhatIsOpened" classname="com.cinematv.app.screens.RequestsTest" time="0.135"/>
+  <testcase name="playTakesTheFilesItsPageIsAskingFor" classname="com.cinematv.app.screens.RequestsTest" time="0.327"/>
+  <testcase name="genresThatDidntComeAreAskedForAgainAndSharedByMoviesAndSeries" classname="com.cinematv.app.screens.RequestsTest" time="3.065"/>
+  <testcase name="theWatchHistoryIsReadOffTheScreensThread" classname="com.cinematv.app.screens.RequestsTest" time="0.035"/>
+  <testcase name="aListOpenedForTheFirstTimeIsAskedForOnce" classname="com.cinematv.app.screens.RequestsTest" time="0.519"/>
+  <testcase name="whoWaitedForARequestThatFailedAsksItself" classname="com.cinematv.app.screens.RequestsTest" time="0.219"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
