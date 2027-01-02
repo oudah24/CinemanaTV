@@ -36,7 +36,7 @@ import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+@Config(sdk = [28], qualifiers = "w960dp-h540dp-land-television-xhdpi")
 class RestTraceTest {
     @get:Rule val compose = androidx.compose.ui.test.junit4.createAndroidComposeRule<ComponentActivity>()
     private val app get() = CinemaApp.instance
