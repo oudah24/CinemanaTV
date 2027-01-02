@@ -207,6 +207,15 @@ class PerfTest {
         assertEquals(30, sums.top(5)[1].second[Moment.IDLE.ordinal]); assertEquals(20, sums.top(5)[1].second[Moment.BACK.ordinal])
     }
 
+    @Test fun `a change at rest - told by what made it, in Compose and in the app`() {
+        val state = arrayOf(at("java.lang.Throwable", "<init>"), at("androidx.compose.runtime.snapshots.SnapshotKt", "notifyWrite"), at("androidx.compose.runtime.SnapshotMutableStateImpl", "setValue"))
+        val pulse = state + at("androidx.compose.animation.core.InfiniteTransition\$TransitionAnimationState", "setValue") + at("androidx.compose.runtime.Recomposer", "performRecompose")
+        assertEquals("InfiniteTransition.setValue", com.cinematv.app.perf.changedBy(pulse) { false })
+        val own = state + at("com.cinematv.app.ui.components.BadgePlace", "setAt") + at("androidx.compose.runtime.Composer", "invoke")
+        assertEquals("Composer.invoke · BadgePlace.setAt", com.cinematv.app.perf.changedBy(own) { false })
+        assertEquals("—", com.cinematv.app.perf.changedBy(emptyArray()) { false })
+    }
+
     @Test fun `only a test build measures`() {
         // (the build's own channel: GitHub runs these for test builds and for releases)
         assertEquals(BuildConfig.DEV_BUILD, Perf.on)

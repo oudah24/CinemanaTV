@@ -21,6 +21,7 @@ data class PerfNow(
     val requests: List<Pair<String, LaneNow>>, val connections: Int, val repeated: Int, val repeatedTop: List<Pair<String, Int>>,
     val stalls: List<Stall> = emptyList(), val moments: List<MomentNow> = emptyList(),
     val works: List<Pair<Work, List<Int>>> = emptyList(), val watched: Boolean = true, val downloadedAgain: Int = 0, val picturesDownloaded: Int = 0,
+    val rests: List<Rest> = emptyList(),
 )
 
 /** The frames of a [moment]: as counted, refreshes missed, and its stalls ([Stalls.of]). */
@@ -195,6 +196,24 @@ fun report(n: PerfNow): List<Tab> {
                 ),
             ),
         ),
+        // (a page drawn on and on with nothing pressed: what it's at, and what changes)
+        n.rests.take(3).let { rests ->
+            Tab(
+                t("At rest"), small = true,
+                left = if (rests.isEmpty()) listOf(Part.Lines(t("Rest on a page for 20 seconds without pressing anything, then come back here"), emptyList())) else rests.map { r ->
+                    Part.Table(
+                        pageName(r.page) + " · " + shown("${r.frames}") + " " + t("frames a second"), listOf(t("Seen at"), "%"),
+                        r.seen.map { (w, part) -> listOf(w?.let(::workName) ?: t("nothing to do"), "$part") },
+                    )
+                },
+                right = rests.map { r ->
+                    Part.Table(
+                        shown("${r.changes}") + " " + t("changes a second") + " · " + t("moving:") + " " + r.moving.joinToString(", ").ifEmpty { "—" }, listOf(t("Changed by"), t("a second")),
+                        r.by.map { (who, many) -> listOf(who, "$many") },
+                    )
+                },
+            )
+        },
     )
 }
 

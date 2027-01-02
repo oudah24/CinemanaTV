@@ -126,9 +126,11 @@ object Prefetch {
 private val LocalSkeletonPulse = staticCompositionLocalOf<State<Float>?> { null }
 
 @Composable
-private fun rememberSkeletonPulse(): State<Float> =
-    rememberInfiniteTransition(label = "skeleton")
+private fun rememberSkeletonPulse(): State<Float> {
+    com.cinematv.app.perf.MovingHere("placeholders")
+    return rememberInfiniteTransition(label = "skeleton")
         .animateFloat(0.45f, 0.9f, infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "skA")
+}
 
 /** The blocks inside pulse together, on one animation (not one each). */
 @Composable

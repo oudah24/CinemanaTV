@@ -286,7 +286,7 @@ fun CardTitleText(
     val speed = with(androidx.compose.ui.platform.LocalDensity.current) { 42.dp.toPx() }   // px a second
     LaunchedEffect(shown) {
         kotlinx.coroutines.delay(900)                 // read the start first
-        while (true) {
+        if (over[0] > 0) com.cinematv.app.perf.Moving.during("a long name") { while (true) {
             val d = over[0]
             if (d <= 0) break                         // it fits: nothing to slide
             shift.animateTo(
@@ -296,7 +296,7 @@ fun CardTitleText(
             kotlinx.coroutines.delay(1500)
             shift.animateTo(0f, androidx.compose.animation.core.tween(450, easing = androidx.compose.animation.core.FastOutSlowInEasing))
             kotlinx.coroutines.delay(1800)
-        }
+        } }
     }
     Text(
         shown, style = style, maxLines = 1, softWrap = false,

@@ -593,6 +593,7 @@ object PageMove {
         SideEffect { appRtl = rtl }
         if (!running && logo == null && picture == null) return
         // (what's carried is drawn again on each frame: where it lands is read as it goes)
+        com.cinematv.app.perf.MovingHere("a page's move")
         LaunchedEffect(Unit) { while (true) withFrameNanos { frame.longValue = it } }
         picture?.let { p ->
             val ctx = LocalContext.current

@@ -31,6 +31,9 @@ object Perf {
     /** An arrow that changed nothing on screen by then isn't waiting for a picture. */
     private const val ANSWER_NS = 700_000_000L
     private const val PAGE_NS = 3_000_000_000L
+    /** A page on this long with nothing pressed is at rest (Home's slow zoom takes 9 s). */
+    private const val REST_NS = 14_000_000_000L
+    private const val LOOK_AGAIN_NS = 28_000_000_000L
 
     private val lock = Any()
     private val worker by lazy { Handler(HandlerThread("measure", Process.THREAD_PRIORITY_BACKGROUND).apply { start() }.looper) }
@@ -364,7 +367,29 @@ object Perf {
     // ---- memory and long use, on [worker] ----
 
     private val look = object : Runnable {
-        override fun run() { lookNow(); worker.postDelayed(this, LOOK_MS) }
+        override fun run() { lookNow(); restNow(); worker.postDelayed(this, LOOK_MS) }
+    }
+
+    /** The pages seen at rest, the busiest look at each ([Rest]; under [lock]). */
+    private val rests = LinkedHashMap<String, Rest>()
+    @Volatile private var resting = false
+    private var restedAt = 0L
+    @Volatile private var restCost = 0L
+
+    /** A page on for a while with nothing pressed: looked at for two seconds, every half minute at most, on a thread of its own. */
+    private fun restNow() {
+        val on = page; val now = System.nanoTime()
+        if (resting || on == SELF || on == "player" || on == "trailer" || starting?.let { it.kind != 'R' } == true) return
+        if (now - maxOf(arrowAt, pageAt, startedAt) < REST_NS || now - restedAt < LOOK_AGAIN_NS) return
+        resting = true; restedAt = now
+        Thread({
+            try {
+                val r = lookAtRest(on, 2_000L) { synchronized(lock) { whole.drawn } }
+                // (a key pressed meanwhile: it wasn't at rest)
+                if (page == on && maxOf(arrowAt, pageAt) < now) synchronized(lock) { if ((rests[on]?.frames ?: -1) <= r.frames) rests[on] = r }
+                restCost += SystemClock.currentThreadTimeMillis()
+            } finally { resting = false }
+        }, "rest").apply { isDaemon = true }.start()
     }
 
     private fun lookNow() {
@@ -448,6 +473,7 @@ object Perf {
                 pictures = pictureLanes.map { it.key to it.value.copy() }, pictureMemoryMb = memory, pictureTvMb = disk,
                 requests = requestLanes.map { it.key to it.value.copy() }, connections = connections, repeated = repeats.count, repeatedTop = repeats.top(5),
                 works = works.top(9), watched = watch.works, downloadedAgain = downloaded.again, picturesDownloaded = downloaded.all,
+                rests = rests.values.sortedByDescending { it.frames },
                 stalls = stalls.longest, moments = Moment.values().map { m -> MomentNow(m, moments[m]?.now() ?: FramesNow(), moments[m]?.dropped ?: 0, stalls.of(m)) },
             )
         }
@@ -460,7 +486,7 @@ object Perf {
     fun lookSoon() {
         worker.post {
             lookNow()
-            ownCpu = SystemClock.currentThreadTimeMillis() + watch.costMs
+            ownCpu = SystemClock.currentThreadTimeMillis() + watch.costMs + restCost
         }
     }
 
@@ -468,7 +494,7 @@ object Perf {
     fun reset() {
         kept().edit().clear().apply()
         synchronized(lock) {
-            frames = HashMap(); moving = Frames(); whole = Frames(); run.cut(); frozen = 0; stalls = Stalls(); moments.clear(); works = WorkSums(); downloaded.clear()
+            frames = HashMap(); moving = Frames(); whole = Frames(); run.cut(); frozen = 0; stalls = Stalls(); moments.clear(); works = WorkSums(); downloaded.clear(); rests.clear()
             answers = Spread(); pages = Spread(); connections = 0; repeats = Repeats(); timeline = Timeline()
             clear(pictureLanes); clear(requestLanes)
             usedMs = 0L; peakHeap = 0L; peakNative = 0L; peakTotal = weight.totalMb
