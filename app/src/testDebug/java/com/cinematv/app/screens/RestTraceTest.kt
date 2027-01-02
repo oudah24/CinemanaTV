@@ -61,10 +61,15 @@ class RestTraceTest {
             synchronized(stacks) { val k = o.javaClass.simpleName + "@" + System.identityHashCode(o).toString(16) + " " + st; stacks[k] = (stacks[k] ?: 0) + 1 }
         }
         val per = ArrayList<Int>()
-        repeat(seconds) { val b = n; pass(1_000); per += n - b }
+        var wants = 0
+        val pre = android.view.ViewTreeObserver.OnPreDrawListener { wants++; true }
+        act.window.decorView.viewTreeObserver.addOnPreDrawListener(pre)
+        val w = ArrayList<Int>()
+        repeat(seconds) { val b = n; val c = wants; pass(1_000); per += n - b; w += wants - c }
+        act.window.decorView.viewTreeObserver.removeOnPreDrawListener(pre)
         h.dispose(); g.dispose()
         println("TRACE $name stacks " + synchronized(stacks) { stacks.entries.sortedByDescending { it.value }.take(8).joinToString(" ;; ") { "x${it.value} ${it.key}" } })
-        println("TRACE $name changes/s $per " +
+        println("TRACE $name REDRAWS/s $w changes/s $per " +
             synchronized(writes) { writes.entries.sortedByDescending { it.value }.take(8).joinToString(" ;; ") { "${it.key} x${it.value} ${sample[it.key]}" } })
         runCatching { act.run { window.decorView.captureRoboImage("build/screens/trace-$name.png") } }
     }
@@ -75,7 +80,23 @@ class RestTraceTest {
 
     private fun art(t: String, s: String, l: String, p: String, n: String) = com.cinematv.app.data.repo.CardArt(titled = t, scene = s, logo = l, poster = p, name = n)
 
+    private fun likeHisTv() {
+        com.cinematv.app.CinemaApp::class.java.getDeclaredField("lowMemory\$delegate").apply { isAccessible = true }.set(app, lazyOf(false))
+    }
+
+    @Test fun series() {
+        likeHisTv(); compose.mainClock.autoAdvance = false
+        val vm = androidx.lifecycle.ViewModelProvider(act, androidx.lifecycle.viewmodel.viewModelFactory { addInitializer(BrowseViewModel::class) { BrowseViewModel("2") } })["browse_2", BrowseViewModel::class.java]
+        vm.paged.seedForTests(Fake.videos(0, 80))
+        act.setContent { val input = LocalInputModeManager.current; SideEffect { input.requestInputMode(InputMode.Keyboard) }
+            CinemaTheme { Box(Modifier.fillMaxSize().roomBackground()) { val s: AppStateViewModel = viewModel(); Box(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED)) { BrowseSection("2", "Series", s) {} } } } }
+        pass(4_000)
+        repeat(4) { KeyLog.record(android.view.KeyEvent.KEYCODE_DPAD_DOWN); key(android.view.KeyEvent.KEYCODE_DPAD_DOWN); pass(700) }
+        pass(6_000); rest("s-series", 10)
+    }
+
     @Test fun likeTheOwners() {
+        likeHisTv()
         Strings.arabic = false
         PageMove.reset(); PageMove.onForTests = true
         runBlocking { RoomLight.reset() }
@@ -110,7 +131,7 @@ class RestTraceTest {
                 Box(Modifier.fillMaxSize().roomBackground()) {
                     Box(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED).focusRequester(rail.page).verticalStop()) { HomeSection(s, {}, { _, _ -> }, { _, _ -> }) }
                     SideRail(railItems, "home", onSelect = {}, controller = rail)
-                    PageMove.Layer(); OverlayHost()
+                    PageMove.Layer()
                 }
             }
         }
