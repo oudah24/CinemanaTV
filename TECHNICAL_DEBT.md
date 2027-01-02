@@ -87,7 +87,7 @@ Sizes are lines of Kotlin, counted 24 Dec 2026 (59 files, 21,909 lines in `app/s
    change how one-line Arabic sits everywhere: a visual change, the owner's to see first. → Phase 8, with renders of
    it for the owner.
 6. **In-memory lookups without a size limit** (source): `Backdrops.arts` and similar maps. Small entries, a few MB in
-   a very long session. → Phase 2/5.
+   a very long session. → Phase 2/5. (TVmaze's episodes have a limit since 1.67.)
 7. **Arabic text direction is handled place by place** (source): isolate marks in `Labels`, `SubtitleChoices`,
    `AboutPanel`, the details panel. A new line of numbers and Latin units without them comes out reordered in
    Arabic. → Phase 3 (one helper) and 8 (a test that scans for it). **Not done in 1.65**: the second stage went to the

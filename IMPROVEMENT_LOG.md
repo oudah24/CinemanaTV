@@ -7,6 +7,18 @@ known weak spots: TECHNICAL_DEBT.md; measurements: PERFORMANCE.md.
 ## Current state (2 Jan 2027)
 
 - **The owner, 2 Jan 08:16: "Don't release a stable version until I tell you so."** 1.67 waits for his word; `main` stays 1.66 (v239).
+- **1.67 Stage D and part of E** (the owner's brief, 2 Jan 10:51), test build 282, four commits after 279 (`e33efba`: the point to go back to). Home's drawing at
+  rest wasn't touched. Found in the source, each shown by a test that fails with the old code put back (**tests**: 10 of them):
+  (1) a show's episodes and a title's files were asked for twice when its card's loading ahead, its page or Play wanted them at once: `OnePerKey` for all
+  (`Catalog`), 4 s patience at most, 1.5 s for Play. (2) My List, Favourites and History asked twice on their first opening. (3) Genres asked for by Movies and
+  Series each, and a failure left them empty until the page was made again. (4) Two loads of Home could run together, and the older rows land over the newer
+  (after a change of parental level or language). (5) The Arabic filter on a bad connection never showed the titles of the pages before the one that failed.
+  (6) "More like this", "Because you watched", a person's titles and the history's refresh could fill all five of the client's places before what you open: `Behind`
+  (5 of them together, 3 more places kept free). (7) A TVmaze lookup was asked again when the first who wanted it had left. (8) The watch history's copy was read on
+  the screen's thread after each episode watched; History was put in order there, and each of its cards looked through all that's kept. (9) Asleep, three
+  workers looked every second whether the app was back: they wait now (`Quiet.untilShown`). TVmaze's episodes in memory: 150 shows at most.
+  *Looked at and left*: picture sizes, the two picture caches, retries, the update check, the player's timers, list keys: no fault found. **Expected**, for the TV: fewer
+  requests, a shorter wait on Play and pages right after opening a title, a shorter pause on Back after an episode.
 - **Home draws at every refresh at rest, whatever is highlighted** (**TV**: his three one-minute tests of 261, 09:22 to 09:27; about 40 % of a core). The cause isn't
   known: nothing made here does it, as Android 9 either. So test build 279 has the TV name it: Performance → At rest (PERFORMANCE.md). Nothing else changed in it.
 - **Build 261 on the TV** (his photos, 08:15): the slideshow's loads are down to what's on screen; whether Home draws more than it should at rest is open (PERFORMANCE.md). No code changed.

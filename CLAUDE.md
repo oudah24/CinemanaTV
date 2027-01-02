@@ -125,6 +125,8 @@ measured; never invent a number; never weaken a test to make code pass; add a re
 - State a window of the app shares through an object (a pop-up, a toast, a focus memory) gets a `reset()` beside it and
   a line in `UiSession.start()` (UiSession.kt, beside MainActivity, which reports each window opened and closed); what
   belongs to the app (settings, caches) doesn't.
+- Cinemana is asked once for what several want at once (`OnePerKey`, in `Catalog`); requests no one waits for go through `Behind.ask`, the request alone;
+  work that waits for the app to be on screen uses `Quiet.untilShown()`, never a look every second (1.67).
 - What the first screen doesn't need waits for it: `HomeReady.await()` (1.67). No `BoxWithConstraints` around a lazy row inside a
   list: its items can't be made ahead (a page tells its rows' width with `LocalRowWidth`).
 - A picture loader gets `PictureLoads.Shared` as its first fetcher (one download for all who want a picture; 1.67), and pictures wanted
