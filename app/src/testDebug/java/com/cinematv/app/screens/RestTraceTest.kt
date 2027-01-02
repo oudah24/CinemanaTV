@@ -54,10 +54,17 @@ class RestTraceTest {
             val k = o.javaClass.simpleName + "@" + System.identityHashCode(o).toString(16)
             writes[k] = (writes[k] ?: 0) + 1; if ((writes[k] ?: 0) % 60 == 1) sample[k] = (sample[k]?.take(160) ?: "") + " | " + o.toString().take(60)
         } } }
+        val stacks = HashMap<String, Int>()
+        val g = Snapshot.registerGlobalWriteObserver { o ->
+            val st = Throwable().stackTrace.filter { e -> e.className.startsWith("com.cinematv") && "RestTrace" !in e.className || "animation" in e.className || "focus" in e.className || "Recomposer" in e.className }
+                .take(5).joinToString("<") { e -> e.className.substringAfterLast('.') + "." + e.methodName + ":" + e.lineNumber }
+            synchronized(stacks) { val k = o.javaClass.simpleName + "@" + System.identityHashCode(o).toString(16) + " " + st; stacks[k] = (stacks[k] ?: 0) + 1 }
+        }
         val per = ArrayList<Int>()
         repeat(seconds) { val b = n; pass(1_000); per += n - b }
-        h.dispose()
-        println("TRACE $name page=${act.let { compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes().firstOrNull()?.boundsInRoot }} changes/s $per " +
+        h.dispose(); g.dispose()
+        println("TRACE $name stacks " + synchronized(stacks) { stacks.entries.sortedByDescending { it.value }.take(8).joinToString(" ;; ") { "x${it.value} ${it.key}" } })
+        println("TRACE $name changes/s $per " +
             synchronized(writes) { writes.entries.sortedByDescending { it.value }.take(8).joinToString(" ;; ") { "${it.key} x${it.value} ${sample[it.key]}" } })
         runCatching { act.run { window.decorView.captureRoboImage("build/screens/trace-$name.png") } }
     }
