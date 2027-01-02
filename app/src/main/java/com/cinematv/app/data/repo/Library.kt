@@ -232,7 +232,7 @@ class Library internal constructor(
         // (hundreds of titles: read away from the caller's thread, which is the screen's for a title's page, History and
         // the player's episode list, and read once; until 1.67 it held the screen up after each episode watched)
         val disk = reading.run(key) {
-            listCache[key]?.items ?: withContext(Dispatchers.IO) {
+            listCache[key]?.items ?: run {
                 attempt { watchedFile(uid)?.takeIf { it.exists() }?.let { gson.fromJson<List<Video>>(it.readText(), historyListType) } }.getOrNull()
             }?.also { if (it.isNotEmpty()) listCache[key] = Cached(it, 0L, 25) }
         }

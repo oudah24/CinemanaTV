@@ -226,7 +226,7 @@ class EpisodeTitles(private val http: OkHttpClient, cacheDir: File?) {
         val job = inflight.getOrPut(show.id) { scope.async(start = CoroutineStart.LAZY) { load(show) } }
         job.invokeOnCompletion { inflight.remove(show.id, job) }
         job.start()
-        return job.await()
+        return try { job.await() } finally { inflight.remove(show.id, job) }
     }
 
     private suspend fun load(show: Video): ShowEpisodes? {

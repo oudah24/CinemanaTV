@@ -203,7 +203,7 @@ class PagedViewModel(private val loader: suspend (page: Int) -> List<Video>, pri
     }
 
     /** The page is shown (again): a fresh copy, unless its first one is on its way already (it was asked for twice until 1.67). */
-    fun shown() { if (job?.isActive != true || _items.value.isNotEmpty()) reload() }
+    fun shown() { reload() }
 
     /** A new sort / genre / filter: the old cards stay until the new ones are ready. */
     fun resetAndLoad() = reload(newOrder = true)
@@ -365,7 +365,7 @@ internal suspend fun filteredPages(from: Int, keep: (Video) -> Boolean, page: su
     val out = ArrayList<Video>()
     var at = from
     while (out.size < 12 && at - from < 8) {
-        val raw = page(at++)
+        val raw = runCatching { page(at++) }.getOrElse { if (at - from > 1) return emptyList<Video>() to at; throw it }
         if (raw.isEmpty()) break
         out += raw.filter(keep)
     }
@@ -411,7 +411,7 @@ class BrowseViewModel(val kind: String) : ViewModel() {
     init { loadGenres() }
 
     private fun loadGenres() {
-        viewModelScope.launch { attempt { app.repo.catalog.categories() }.onSuccess { categories.value = it; genres.worked() }.onFailure { genres.failed() } }
+        viewModelScope.launch { attempt { app.repo.catalog.categories() }.onSuccess { categories.value = it; genres.worked() } }
     }
 
     fun select(cat: String) {

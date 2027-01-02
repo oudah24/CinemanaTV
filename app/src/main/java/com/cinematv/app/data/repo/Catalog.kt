@@ -280,7 +280,7 @@ class Catalog internal constructor(
     suspend fun episodes(rootId: String, force: Boolean = false): List<Video> {
         val asked = System.currentTimeMillis()
         fun kept(now: Long) = episodesCache[rootId]?.takeIf { (at, _) -> at >= asked || (!force && now - at < episodesMaxAge) }?.second
-        return kept(asked) ?: one.run("e:$rootId", JOIN_MS) { kept(System.currentTimeMillis()) ?: episodesNow(rootId) }
+        return kept(asked) ?: episodesNow(rootId)
     }
 
     private suspend fun episodesNow(rootId: String): List<Video> {
@@ -353,7 +353,7 @@ class Catalog internal constructor(
      * page gets them ready): never asked for twice, nor waited for long behind another's request.
      */
     suspend fun readyStreams(id: String): List<TranscodedFile> =
-        freshStreams(id) ?: one.run("s:$id", PLAY_JOIN_MS) { freshStreams(id) ?: streams(id) }
+        freshStreams(id) ?: streams(id)
 
     private val streamsCache = BoundedCache<String, Pair<Long, List<TranscodedFile>>>(20)
 

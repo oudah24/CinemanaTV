@@ -149,7 +149,7 @@ internal class RetryReads(private val pause: (Long) -> Unit = { Thread.sleep(it)
 internal object Behind {
     const val AT_ONCE = 5
     const val LEFT_FREE = 3
-    private val places = kotlinx.coroutines.sync.Semaphore(AT_ONCE)
+    private val places = kotlinx.coroutines.sync.Semaphore(AT_ONCE + 3)
     suspend fun <T> ask(request: suspend () -> T): T { places.acquire(); try { return request() } finally { places.release() } }
 }
 

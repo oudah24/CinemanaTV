@@ -81,7 +81,6 @@ class HomeViewModel : ViewModel() {
      * and rows asked for before a change of language or parental level could arrive after the new ones, over them).
      */
     fun load(reset: Boolean = false, quietly: Boolean = false, anyway: Boolean = false) {
-        loading?.cancel()
         if (reset) startOver = true
         loading = viewModelScope.launch { loadNow(startOver, quietly, anyway) }
     }
